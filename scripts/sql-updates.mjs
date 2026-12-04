@@ -264,6 +264,15 @@ const UPDATES = [
       ['nothing readable signed out', "not has_table_privilege('anon', 'public.music_releases', 'select')"],
       ['media read rule includes release artwork', "(select pg_get_expr(polqual, polrelid) from pg_policy where polname = 'media_select_visible') like '%music_releases%'"],
     ] },
+  { n: 49, file: '20261207000049_connect_bookings.sql', title: 'VYBE CONNECT: book creators in the app (payments, commission, payouts)',
+    need: ["to_regclass('public.music_releases') is not null", 'apply migration 48 (supabase/manual/update-48) first.'],
+    checks: [
+      ['services, bookings and booking orders with row security', "(select count(*) from pg_class where relnamespace = 'public'::regnamespace and relrowsecurity and relname in ('booking_services', 'bookings', 'booking_orders')) = 3"],
+      ['bookings change only through the functions', "not has_table_privilege('authenticated', 'public.bookings', 'insert') and not has_table_privilege('authenticated', 'public.bookings', 'update') and has_function_privilege('authenticated', 'public.booking_request(uuid,uuid,timestamp with time zone,integer,text,text)', 'execute')"],
+      ['only verified payments confirm a booking', "not has_function_privilege('authenticated', 'public.fulfill_booking_order(uuid,text,text,bigint)', 'execute') and not has_function_privilege('anon', 'public.fulfill_booking_order(uuid,text,text,bigint)', 'execute')"],
+      ['booking money joins the payout balance', "exists (select 1 from information_schema.columns where table_name = 'ledger_entries' and column_name = 'booking_id') and pg_get_functiondef('public.payout_balance(uuid)'::regprocedure) like '%booking_settled%'"],
+      ['new notification types', "pg_get_constraintdef((select oid from pg_constraint where conname = 'notifications_type_check')) like '%booking_request%'"],
+    ] },
 ]
 
 for (const u of UPDATES) {

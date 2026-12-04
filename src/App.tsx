@@ -29,6 +29,9 @@ const Earnings = lazy(() => import('./pages/Earnings'))
 const CreatorHQ = lazy(() => import('./pages/CreatorHQ'))
 const Industry = lazy(() => import('./pages/Industry'))
 const ReleasePage = lazy(() => import('./pages/Release'))
+const Book = lazy(() => import('./pages/Book'))
+const Bookings = lazy(() => import('./pages/Bookings'))
+const BookingPage = lazy(() => import('./pages/BookingPage'))
 const Receipt = lazy(() => import('./pages/Receipt'))
 const AdminFinance = lazy(() => import('./pages/admin/Finance'))
 const MyTickets = lazy(() => import('./pages/MyTickets'))
@@ -177,6 +180,9 @@ export function App() {
           <Route path="pages/:slug" element={<OrgPage />} />
           <Route path="music" element={<Music />} />
           <Route path="music/r/:id" element={<ReleasePage />} />
+          <Route path="book/:username" element={<Book />} />
+          <Route path="bookings" element={<Bookings />} />
+          <Route path="bookings/:id" element={<BookingPage />} />
           <Route path="profile/edit" element={<EditProfile />} />
           <Route path="profile/settings" element={<ProfileSettings />} />
           <Route path="profile/settings/follow" element={<FollowSettings />} />

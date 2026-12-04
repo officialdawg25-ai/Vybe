@@ -4416,3 +4416,141 @@ describe('migrations 47–48: packaged updates', () => {
     }
   })
 })
+
+describe('migration 49: VYBE CONNECT bookings', () => {
+  let cre = '', client = '', other = '', admin = '', svc = '', fixed = '', bk = '', bps = 0, net = 0
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const soon = (h: number) => new Date(Date.now() + h * 3600_000).toISOString()
+  const balance = async (uid: string) => (await as(uid, `select public.payout_balance() b`))[0].b
+  const journalBalanced = async (key: string) => (await server(`select coalesce(sum(l.amount_cents), 0)::int s, count(*)::int n from public.journal_lines l join public.journal_entries e on e.id = l.entry_id where e.idempotency_key = $1`, [key]))[0]
+
+  it('setup: apply 49; a creator open to bookings, a client, a stranger, an admin', async () => {
+    await db.exec(migration('20261207000049_connect_bookings.sql'))
+    cre = await mk('m49cre'); client = await mk('m49client'); other = await mk('m49other'); admin = await mk('m49admin')
+    await server(`insert into public.staff (user_id, role) values ($1, 'admin')`, [admin])
+    await server(`update public.platform_config set vat_registered = true, vat_rate_bps = 1500, settlement_hold_days = 3`)
+    await as(cre, `insert into public.creator_profiles (user_id, open_to) values (auth.uid(), '{bookings}')`)
+  })
+
+  it('creators list services; others see only active ones on a visible page', async () => {
+    await fails(client, `insert into public.booking_services (title, duration_minutes, price_cents) values ('DJ set', 120, 250000)`)   // not a creator
+    await fails(cre, `insert into public.booking_services (title, duration_minutes, price_cents) values ('Too cheap', 60, 100)`)
+    fixed = (await as(cre, `insert into public.booking_services (title, duration_minutes, price_cents) values ('DJ set', 120, 250000) returning id`))[0].id
+    svc = (await as(cre, `insert into public.booking_services (title, duration_minutes) values ('Studio session', 180) returning id`))[0].id
+    await as(cre, `insert into public.booking_services (title, duration_minutes, active) values ('Hidden', 60, false)`)
+    expect((await as(client, `select count(*)::int n from public.booking_services`))[0].n).toBe(2)
+    await as(client, `update public.booking_services set price_cents = 5000 where id = $1`, [fixed])   // row security: changes nothing
+    expect((await as(client, `select price_cents from public.booking_services where id = $1`, [fixed]))[0].price_cents).toBe(250000)
+  })
+
+  it('requests are validated; nothing is written directly; only the two parties see a booking', async () => {
+    await fails(cre, `select public.booking_request($1, null, $2, 60, '', 'Booking myself for fun')`, [cre, soon(48)])
+    await fails(client, `select public.booking_request($1, null, $2, 60, '', 'Too soon for anyone')`, [cre, soon(1)])
+    await fails(client, `select public.booking_request($1, null, $2, 60, '', 'hi')`, [cre, soon(48)])
+    await fails(client, `select public.booking_request($1, null, $2, 60, '', 'Not a creator at all here')`, [other, soon(48)])
+    await fails(client, `insert into public.bookings (client, creator, title, starts_at, duration_minutes) values (auth.uid(), $1, 'Sneaky', $2, 60)`, [cre, soon(48)])
+    bk = (await as(client, `select public.booking_request($1, $2, $3, null, 'Durban', 'Please play our launch party on Friday.') id`, [cre, svc, soon(72)]))[0].id
+    await fails(client, `select public.booking_request($1, $2, $3, null, 'Durban', 'A second request while one waits.')`, [cre, fixed, soon(72)])
+    expect((await as(cre, `select title, duration_minutes, status from public.bookings where id = $1`, [bk]))[0]).toEqual({ title: 'Studio session', duration_minutes: 180, status: 'requested' })
+    expect(await as(other, `select 1 from public.bookings where id = $1`, [bk])).toEqual([])
+    await fails(client, `update public.bookings set status = 'confirmed' where id = $1`, [bk])
+    expect((await server(`select count(*)::int n from public.notifications where user_id = $1 and type = 'booking_request'`, [cre]))[0].n).toBe(1)
+    // blocked members cannot book; an off switch stops new requests
+    await as(cre, `insert into public.blocks (blocker, blocked) values (auth.uid(), $1)`, [other])
+    await fails(other, `select public.booking_request($1, null, $2, 60, '', 'Blocked people cannot book this')`, [cre, soon(48)])
+  })
+
+  it('the creator accepts with a price; the server freezes commission (Free plan 10%) and VAT inside it', async () => {
+    await fails(client, `select public.booking_respond($1, true, 300000, '')`, [bk])
+    await fails(cre, `select public.booking_respond($1, true, 100, '')`, [bk])
+    await as(cre, `select public.booking_respond($1, true, 300000, 'See you there')`, [bk])
+    const b = (await as(client, `select status, price_cents, commission_bps, commission_cents, commission_vat_cents, creator_net_cents from public.bookings where id = $1`, [bk]))[0]
+    bps = (await server(`select public.commission_for($1, 'booking') r`, [cre]))[0].r                    // the Free plan's live rate (set by the migration 47 tests)
+    expect(bps).toBeGreaterThanOrEqual(500); expect(bps).toBeLessThanOrEqual(1000)
+    const comm = Math.round(300000 * bps / 10000)
+    net = 300000 - comm
+    expect(b).toEqual({ status: 'awaiting_payment', price_cents: 300000, commission_bps: bps, commission_cents: comm, commission_vat_cents: Math.round(comm * 1500 / 11500), creator_net_cents: net })
+    await fails(cre, `select public.booking_respond($1, false, null, '')`, [bk])                       // already answered
+  })
+
+  it('only a verified payment confirms it: one balanced journal entry and the creator ledger row, held until settled', async () => {
+    await fails(other, `select public.create_booking_order($1, 'payfast', 'idem-49-a')`, [bk])
+    const o = (await as(client, `select public.create_booking_order($1, 'payfast', 'idem-49-a') o`, [bk]))[0].o
+    expect(o.total_cents).toBe(300000)
+    expect((await as(client, `select public.create_booking_order($1, 'payfast', 'idem-49-a') o`, [bk]))[0].o.id).toBe(o.id)   // idempotent
+    await fails(client, `select public.fulfill_booking_order($1, 'payfast', 'pf-1', 300000)`, [o.id])
+    await expect(server(`select public.fulfill_booking_order($1, 'payfast', 'pf-1', 1)`, [o.id])).rejects.toThrow(/Amount mismatch/)
+    await expect(server(`select public.fulfill_booking_order($1, 'ozow', 'pf-1', 300000)`, [o.id])).rejects.toThrow(/Provider mismatch/)
+    await server(`select public.fulfill_booking_order($1, 'payfast', 'pf-1', 300000)`, [o.id])
+    await server(`select public.fulfill_booking_order($1, 'payfast', 'pf-1', 300000)`, [o.id])           // webhook retry: no double posting
+    expect((await as(client, `select status from public.bookings where id = $1`, [bk]))[0].status).toBe('confirmed')
+    expect(await journalBalanced(`booking-sale:${bk}`)).toEqual({ s: 0, n: 4 })
+    expect((await server(`select count(*)::int n, sum(amount_cents)::int a from public.ledger_entries where booking_id = $1`, [bk]))[0]).toEqual({ n: 1, a: net })
+    const bal = await balance(cre)
+    expect(bal.balance_cents).toBe(net)
+    expect(bal.available_cents).toBe(0)                                                               // not released yet
+  })
+
+  it('released when the client confirms it happened; then it can be paid out', async () => {
+    await fails(client, `select public.booking_complete($1)`, [bk])                                    // not started yet
+    await server(`update public.bookings set starts_at = now() - interval '4 hours' where id = $1`, [bk])
+    await fails(cre, `select public.booking_complete($1)`, [bk])
+    await as(client, `select public.booking_complete($1)`, [bk])
+    expect((await balance(cre)).available_cents).toBe(net)
+  })
+
+  it('hold period: an unconfirmed booking releases itself after the hold unless a problem is reported', async () => {
+    const b2 = (await as(client, `select public.booking_request($1, $2, $3, null, '', 'Another set for the after party.') id`, [cre, fixed, soon(72)]))[0].id
+    await as(cre, `select public.booking_respond($1, true, null, '')`, [b2])                            // fixed price stays
+    expect((await as(cre, `select price_cents from public.bookings where id = $1`, [b2]))[0].price_cents).toBe(250000)
+    const o = (await as(client, `select public.create_booking_order($1, 'ozow', 'idem-49-b') o`, [b2]))[0].o
+    await server(`select public.fulfill_booking_order($1, 'ozow', 'oz-1', 250000)`, [o.id])
+    await server(`update public.bookings set starts_at = now() - interval '2 days' where id = $1`, [b2])
+    expect((await balance(cre)).available_cents).toBe(net)                                          // within the 3-day hold
+    await as(client, `select public.booking_report_issue($1, 'The DJ never arrived at the venue.')`, [b2])
+    await server(`update public.bookings set starts_at = now() - interval '10 days' where id = $1`, [b2])
+    expect((await balance(cre)).available_cents).toBe(net)                                          // disputed: held
+    await fails(cre, `select public.admin_resolve_booking($1, false, 'Refund')`, [b2])
+    await as(admin, `select public.admin_resolve_booking($1, false, 'No-show confirmed by venue')`, [b2])
+    expect((await as(client, `select status, refund_due_cents from public.bookings where id = $1`, [b2]))[0]).toEqual({ status: 'cancelled', refund_due_cents: 250000 })
+    await fails(admin, `select public.admin_mark_booking_refunded($1, '')`, [b2])
+    await as(admin, `select public.admin_mark_booking_refunded($1, 'PF-REF-9')`, [b2])
+    await fails(admin, `select public.admin_mark_booking_refunded($1, 'PF-REF-9')`, [b2])
+    expect(await journalBalanced(`booking-refund:${b2}`)).toEqual({ s: 0, n: 4 })
+    const bal = await balance(cre)
+    expect(bal.balance_cents).toBe(net)                                                            // sale and refund cancel out
+    expect(bal.available_cents).toBe(net)
+  })
+
+  it('cancellation rules: free before payment; the client needs 48 hours notice after payment; late payments are owed back', async () => {
+    const b3 = (await as(client, `select public.booking_request($1, $2, $3, null, '', 'A third gig, this time in Cape Town.') id`, [cre, fixed, soon(30)]))[0].id
+    await as(cre, `select public.booking_respond($1, true, null, '')`, [b3])
+    const o = (await as(client, `select public.create_booking_order($1, 'payfast', 'idem-49-c') o`, [b3]))[0].o
+    await server(`select public.fulfill_booking_order($1, 'payfast', 'pf-3', 250000)`, [o.id])
+    await fails(client, `select public.booking_cancel($1, 'Changed my mind')`, [b3])                    // under 48 hours
+    await as(cre, `select public.booking_cancel($1, 'Double-booked, sorry')`, [b3])                     // creator can: full refund due
+    expect((await as(client, `select status, refund_due_cents from public.bookings where id = $1`, [b3]))[0]).toEqual({ status: 'cancelled', refund_due_cents: 250000 })
+
+    const b4 = (await as(client, `select public.booking_request($1, $2, $3, null, '', 'A fourth gig for the weekend market.') id`, [cre, fixed, soon(96)]))[0].id
+    await as(cre, `select public.booking_respond($1, true, null, '')`, [b4])
+    const o4 = (await as(client, `select public.create_booking_order($1, 'payfast', 'idem-49-d') o`, [b4]))[0].o
+    await as(client, `select public.booking_cancel($1, '')`, [b4])                                     // before payment: free
+    await server(`select public.fulfill_booking_order($1, 'payfast', 'pf-4', 250000)`, [o4.id])         // money arrives anyway
+    const r = (await as(client, `select status, refund_due_cents, sale_posted from public.bookings where id = $1`, [b4]))[0]
+    expect(r).toEqual({ status: 'cancelled', refund_due_cents: 250000, sale_posted: false })
+    expect((await server(`select count(*)::int n from public.ledger_entries where booking_id = $1`, [b4]))[0].n).toBe(0)
+    await as(admin, `select public.admin_mark_booking_refunded($1, 'PF-REF-10')`, [b4])
+    expect(await journalBalanced(`booking-late-refund:${b4}`)).toEqual({ s: 0, n: 2 })
+  })
+})
+
+describe('migration 49: packaged update', () => {
+  it('update-49 runs again cleanly and every check row is true', async () => {
+    await db.exec('reset role')
+    const results = await db.exec(readFileSync(new URL('../../supabase/manual/update-49/run-me.sql', import.meta.url), 'utf8'))
+    const rows = results[results.length - 1].rows as { item: string; ok: boolean }[]
+    expect(rows.length).toBe(5)
+    expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
+  })
+})

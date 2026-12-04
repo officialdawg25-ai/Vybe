@@ -2853,3 +2853,14 @@ html:has(.door) .bottomnav-handle { display: none; }   /* the door screen keeps 
 .ind-card { min-width: 0; }
 .ind-opp { all: unset; display: block; width: 100%; cursor: pointer; box-sizing: border-box; }
 .ind-opp:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 8px; }
+/* VYBE CONNECT (migration 49) */
+.pf-actions .pf-book { flex: 1 1 100%; min-height: 48px; border-radius: 999px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.book-services { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); }
+.book-svc { display: flex; flex-direction: column; gap: 2px; cursor: pointer; position: relative; }
+.book-svc input { position: absolute; opacity: 0; pointer-events: none; }
+.book-svc.on { outline: 2px solid var(--brand); outline-offset: -2px; }
+.book-svc:focus-within { box-shadow: 0 0 0 3px var(--focus); }
+.book-how svg { vertical-align: -3px; margin-right: 4px; }
+.book-send { min-height: 48px; }
+.bk-st { font-weight: 600; }
+.bk-confirmed, .bk-completed { color: var(--ok); } .bk-disputed, .bk-cancelled, .bk-declined { color: var(--danger); } .bk-awaiting_payment, .bk-requested { color: var(--warn); }

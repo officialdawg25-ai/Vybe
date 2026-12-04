@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Bell, ChevronDown, ChevronUp, Clapperboard, UserPlus, Wallet, Sparkles, Briefcase, Ticket, CalendarDays, Compass, Home, LogOut, MessageCircle, Radio, Search, Settings, Shield, Building2, Users, UsersRound } from 'lucide-react'
+import { Bell, ChevronDown, ChevronUp, Clapperboard, UserPlus, Wallet, Sparkles, Briefcase, Ticket, CalendarDays, CalendarCheck, Compass, Home, LogOut, MessageCircle, Radio, Search, Settings, Shield, Building2, Users, UsersRound } from 'lucide-react'
 import { useAuth } from './auth/AuthProvider'
 import { configProblem, configured, supabase } from './lib/supabase'
 import { signOutThisTab } from './lib/session'
@@ -107,6 +107,7 @@ function AccountMenu({ mine }: { mine: string }) {
       <Link to="/app/tickets" role="menuitem" className="pop-item"><Ticket size={20} aria-hidden /> My tickets</Link>
       <Link to="/app/hq" role="menuitem" className="pop-item"><Sparkles size={20} aria-hidden /> Creator HQ</Link>
       <Link to="/app/industry" role="menuitem" className="pop-item"><Briefcase size={20} aria-hidden /> Industry</Link>
+      <Link to="/app/bookings" role="menuitem" className="pop-item"><CalendarCheck size={20} aria-hidden /> Bookings</Link>
       <Link to="/app/earnings" role="menuitem" className="pop-item"><Wallet size={20} aria-hidden /> Earnings</Link>
       <Link to="/app/live" role="menuitem" className="pop-item"><Radio size={20} aria-hidden /> Live</Link>
       <Link to="/org" role="menuitem" className="pop-item"><Building2 size={20} aria-hidden /> Organization portal</Link>
@@ -223,6 +224,8 @@ export function Shell() {
           {NAV.map(n => <NavLink key={n.to} to={n.to} end={'end' in n} className={cls} onClick={n.to === '/app' ? homeTap : undefined}><n.icon size={22} aria-hidden /> {n.label}</NavLink>)}
           <div className="side-sep" role="separator" />
           <NavLink to="/app/tickets" className={cls}><Ticket size={22} aria-hidden /> My tickets</NavLink>
+          <NavLink to="/app/hq" className={cls}><Sparkles size={22} aria-hidden /> Creator HQ</NavLink>
+          <NavLink to="/app/bookings" className={cls}><CalendarCheck size={22} aria-hidden /> Bookings</NavLink>
           <NavLink to="/app/messages" className={cls}><MessageCircle size={22} aria-hidden /> {t('nav.messages')}{unreadChats > 0 && <span className="badge">{unreadChats > 99 ? '99+' : unreadChats}</span>}</NavLink>
           <NavLink to="/app/notifications" className={cls}><Bell size={22} aria-hidden /> {t('nav.notifications')}{unread > 0 && <span className="badge">{unread > 99 ? '99+' : unread}</span>}</NavLink>
           <NavLink to="/app/live" className={cls}><Radio size={22} aria-hidden /> Live</NavLink>

@@ -15,9 +15,10 @@ import { Empty, ErrorState, Field, Spinner, Tabs, errMsg, toast, useSigned } fro
 import { PortfolioThumb } from '../components/CreatorWork'
 import { CreatorMusic } from '../components/CreatorMusic'
 import { CreatorFees } from '../components/CreatorFees'
+import { CreatorBookings } from '../components/CreatorBookings'
 
-type Tab = 'overview' | 'brand' | 'portfolio' | 'music' | 'career' | 'fees'
-const TABS: { id: Tab; label: string }[] = [{ id: 'overview', label: 'Overview' }, { id: 'brand', label: 'Brand Studio' }, { id: 'portfolio', label: 'Portfolio' }, { id: 'music', label: 'Music' }, { id: 'career', label: 'Career' }, { id: 'fees', label: 'Plans & fees' }]
+type Tab = 'overview' | 'brand' | 'portfolio' | 'music' | 'bookings' | 'career' | 'fees'
+const TABS: { id: Tab; label: string }[] = [{ id: 'overview', label: 'Overview' }, { id: 'brand', label: 'Brand Studio' }, { id: 'portfolio', label: 'Portfolio' }, { id: 'music', label: 'Music' }, { id: 'bookings', label: 'Bookings' }, { id: 'career', label: 'Career' }, { id: 'fees', label: 'Plans & fees' }]
 
 /** Creator HQ: the creator side of a VYBE profile. Everything here is the person's own data; nothing is invented. */
 export default function CreatorHQ() {
@@ -47,6 +48,7 @@ export default function CreatorHQ() {
       {tab === 'brand' && <BrandStudio />}
       {tab === 'portfolio' && <Portfolio all={disciplines.data!} />}
       {tab === 'music' && <CreatorMusic />}
+      {tab === 'bookings' && <CreatorBookings />}
       {tab === 'career' && <Career />}
       {tab === 'fees' && <CreatorFees />}
     </div>
@@ -132,7 +134,7 @@ function Overview({ c, all, onSaved }: { c: CreatorProfile; all: Discipline[]; o
         <div className="chips" role="group" aria-label="Open to">
           {OPEN_TO.map(([k, label]) => <button key={k} type="button" className={`chip${openTo.includes(k) ? ' on' : ''}`} aria-pressed={openTo.includes(k)} onClick={() => setOpenTo(openTo.includes(k) ? openTo.filter(x => x !== k) : [...openTo, k])}>{label}</button>)}
         </div>
-        <p className="t-meta">Shown on your creator page so people know what to reach out about. Bookings and payments aren’t available in the app yet.</p>
+        <p className="t-meta">Shown on your creator page so people know what to reach out about. With Bookings on, people can book and pay you in the app (set up what you offer under the Bookings tab).</p>
         <h2 className="t-section" style={{ marginTop: 8 }}>Who can see your creator page</h2>
         <VisibilityPicker id="hq-vis" value={vis} onChange={setVis} />
         <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginTop: 8 }}>

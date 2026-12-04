@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Ban, Briefcase, Camera, ChevronLeft, Clapperboard, Ellipsis, Heart, Images, LayoutGrid, Link2, MessageCircle, Pencil, Play, Settings2, Share2, SquarePlus, UserRound, UserSquare } from 'lucide-react'
+import { Ban, Briefcase, CalendarCheck, Camera, ChevronLeft, Clapperboard, Ellipsis, Heart, Images, LayoutGrid, Link2, MessageCircle, Pencil, Play, Settings2, Share2, SquarePlus, UserRound, UserSquare } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync } from '../lib/hooks'
@@ -167,6 +167,7 @@ export default function ProfilePage() {
         )}
         {!preview && (
           <div className="pf-actions">
+            {!mine && creatorPage.data?.open_to.includes('bookings') && <Link className="btn primary pf-book" to={`/app/book/${p.username}`}><CalendarCheck size={18} aria-hidden /> Book {name}</Link>}
             {mine ? <><Link className="btn primary pf-main" to="/app/profile/edit"><Pencil size={16} aria-hidden /> Edit profile</Link><button className="btn pf-icon" onClick={share} aria-label="Share profile"><Share2 size={18} /></button></> : <>
               <FollowButton type="profile" id={p.id} following={Boolean(s?.i_follow)} onChange={() => stats.reload()} label={name} size="md" idleText={s?.follows_me ? 'Follow back' : 'Follow'} className="pf-main" />
               <button className="btn pf-icon" onClick={message} aria-label={`Message ${name}`}><MessageCircle size={18} /></button>
