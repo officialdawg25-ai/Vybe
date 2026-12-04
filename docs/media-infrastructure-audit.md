@@ -38,7 +38,8 @@ by the owner; the action is named).
 | Image uploads are re-encoded client-side to WebP at most 2048 px; a smaller display copy (`display_path`) exists for photos; videos get a smaller copy and a poster from `media-process`. | VERIFIED |
 | Limits enforced by the app: images 25 MB, videos 50 MB, songs 50 MB, chat files 200 MB; the `media` bucket itself allows 250 MB (raised for long voice notes, migration 12), so the app's limits are the effective ones; uploads over the resumable threshold use TUS. | VERIFIED |
 | R2 is used only for music releases (presigned PUT/GET from the `r2-media` function; R2 credentials are function secrets, never in the app). | VERIFIED |
-| Cloudflare Stream is not used. There is no `CLOUDFLARE_STREAM_API_TOKEN`. | BLOCKED (owner: create a Stream API token with Stream:Edit and add it as a Supabase function secret) |
+| Cloudflare Stream is not used by the app yet. The owner has since added `CLOUDFLARE_STREAM_API_TOKEN` as a Supabase function secret (seen in the dashboard, 4 Dec 2026); no code reads it yet and it has not been tested against the Stream API. | PARTIAL (secret present, untested) |
+| Secret `CLOUDFLARE_R2_ENDPOINT` has the same SHA-256 digest as `CLOUDFLARE_ACCOUNT_ID`, so it holds the account ID rather than an endpoint URL. No code reads it (`r2-media` builds `<account>.r2.cloudflarestorage.com` from `CLOUDFLARE_ACCOUNT_ID`), so nothing is broken; it can be left or corrected. | VERIFIED (digest comparison) |
 | Usage and cost baseline (Supabase egress/storage, R2 operations) could not be read: the Supabase and Cloudflare connectors in this session are not connected (proxy 403 / tools unavailable). No numbers are quoted here because none were measured. | BLOCKED (owner: connect the Supabase and Cloudflare connectors, or export the usage pages) |
 | Deleting a music draft leaves its R2 objects behind (no orphan cleanup yet). | VERIFIED (known gap) |
 
@@ -94,7 +95,7 @@ R2 holds the bytes; nothing private becomes public; no second storage or identit
 4. **Uploads.** New uploads get a presigned PUT (single part up to 50 MB; multipart for larger video) from `r2-media`, after
    the server checks type, size and quota. The client still re-encodes images first. Secrets stay in function secrets.
 5. **Video.** Cloudflare Stream direct creator uploads and HLS playback would replace the single MP4/WebM plus smaller copy,
-   giving adaptive bitrate. BLOCKED on the Stream token (section 1). Until then the current original + smaller copy remains.
+   giving adaptive bitrate. The token is now configured; this is the next build (new reels first, existing videos untouched).
 6. **Migration (Phase 4).** An idempotent admin job copies objects Supabase → R2 in batches, verifies size and SHA-256, writes
    the `media_objects` row, and never deletes. Rollback is deleting rows. Deleting Supabase originals is a separate step that
    needs explicit production approval after verification.
@@ -115,6 +116,5 @@ R2 holds the bytes; nothing private becomes public; no second storage or identit
 
 1. Confirm the production names (section 0).
 2. Connect the Supabase and Cloudflare connectors (or share usage exports) so a measured cost baseline can be produced.
-3. Create a Cloudflare Stream API token and add it as a function secret, if adaptive video is wanted.
-4. Approve the R2 delivery design (section 3) before the `media_objects` migration and the `media-url` function are built.
-5. Decide who carries provider fees on cancelled stages and bookings.
+3. Approve the R2 delivery design (section 3) before the `media_objects` migration and the `media-url` function are built.
+4. Decide who carries provider fees on cancelled stages and bookings.
