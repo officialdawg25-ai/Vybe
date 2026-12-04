@@ -1,12 +1,13 @@
 import { md5 } from './md5.ts'
 import type { Env } from './http.ts'
 
-export interface OrderRow { id: string; buyer: string; event_id: string | null; status: string; provider: string | null; total_cents: number; expires_at: string; kind?: 'ticket' | 'badge' | 'sponsor' }
+export interface OrderRow { id: string; buyer: string; event_id: string | null; status: string; provider: string | null; total_cents: number; expires_at: string; kind?: 'ticket' | 'badge' | 'sponsor' | 'booking'; booking_id?: string }
 
 /** Where the buyer lands after paying: tickets go to the order page, VYBE Verified and boosts back to their own screens. */
 export const returnUrl = (env: Env, o: OrderRow, suffix = '') =>
   o.kind === 'badge' ? `${env.APP_ORIGIN}/app/profile/settings/verified?order=${o.id}${suffix ? `&${suffix}` : ''}`
     : o.kind === 'sponsor' ? `${env.APP_ORIGIN}/app/boost?order=${o.id}${suffix ? `&${suffix}` : ''}`
+    : o.kind === 'booking' ? `${env.APP_ORIGIN}/app/bookings/${o.booking_id}?order=${o.id}${suffix ? `&${suffix}` : ''}`
     : `${env.APP_ORIGIN}/app/orders/${o.id}${suffix ? `?${suffix}` : ''}`
 
 export const rands = (cents: number) => (cents / 100).toFixed(2)

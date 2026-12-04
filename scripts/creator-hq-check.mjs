@@ -114,7 +114,7 @@ const creator = { user_id: ME, headline: 'Singer and photographer', about: 'Durb
   await t.page.getByRole('button', { name: 'Save', exact: true }).click(); await t.page.waitForTimeout(400)
   const patch = t.seen.writes.find(x => x.p === '/rest/v1/creator_profiles' && x.m === 'PATCH')
   check('overview saves open-to and visibility', JSON.stringify(patch?.body?.open_to) === '["bookings","collaborations"]' && patch?.body?.visibility === 'followers' && /user_id=eq\./.test(patch?.q ?? ''))
-  check('bookings are not offered as a working feature', /Bookings and payments aren’t available in the app yet/.test(await t.page.locator('main').innerText()))
+  check('bookings are offered only as a real setting', /With Bookings on, people can book and pay you in the app/.test(await t.page.locator('main').innerText()))
   await shot(t.page, '03-hq-overview-desktop')
 
   await t.page.getByRole('tab', { name: 'Brand Studio' }).click(); await t.page.waitForSelector('#bk-t')
@@ -207,6 +207,7 @@ const creator = { user_id: ME, headline: 'Singer and photographer', about: 'Durb
   await t.page.getByRole('tab', { name: 'Opportunities' }).click()
   await t.page.getByRole('button', { name: /Opening slot/ }).click()
   check('opportunity says VYBE does not handle its payment', await t.page.getByText(/VYBE doesn’t handle payment for opportunities/).isVisible())
+  await t.page.getByRole('button', { name: 'EP' }).waitFor({ timeout: 5000 }).catch(() => {})
   check('private portfolio items cannot be attached', (await t.page.getByRole('button', { name: 'Draft' }).count()) === 0 && (await t.page.getByRole('button', { name: 'EP' }).count()) === 1)
   await t.page.getByRole('button', { name: 'EP' }).click(); await t.page.fill('#ap-msg', 'I play Afro-house every weekend.'); await shot(t.page, '10-industry-apply')
   await t.page.getByRole('button', { name: 'Send application' }).click(); await t.page.waitForTimeout(400)

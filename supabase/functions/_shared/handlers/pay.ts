@@ -1,7 +1,8 @@
 import { asUser, clientIp, dbError, json, need, preflight, service, sha256Hex, text, whoami, type Deps } from '../http.ts'
 import { ozowCheckout, payfastCheckout, rands, toCents, verifyOzowHash, verifyPayfastSignature, pfEncode, type OrderRow } from '../payments.ts'
 
-/** A payment reference is a ticket order, a VYBE Verified (badge) order or a post boost (sponsor) order; each lives in its own table with the same shape. */
+/** A payment reference is a ticket order, a VYBE Verified (badge) order, a post boost (sponsor) order or a creator booking
+ *  (VYBE CONNECT) order; each lives in its own table with the same shape. */
 async function getOrder(deps: Deps, id: string): Promise<OrderRow | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null
   const svc = service(deps)
@@ -10,17 +11,21 @@ async function getOrder(deps: Deps, id: string): Promise<OrderRow | null> {
   const badge = (await (await svc.rest(`/rest/v1/badge_orders?id=eq.${id}&select=id,buyer,status,provider,total_cents,expires_at`)).json().catch(() => [])) as OrderRow[]
   if (badge[0]) return { ...badge[0], event_id: null, kind: 'badge' }
   const sponsor = (await (await svc.rest(`/rest/v1/sponsor_orders?id=eq.${id}&select=id,buyer,status,provider,total_cents,expires_at`)).json().catch(() => [])) as OrderRow[]
-  return sponsor[0] ? { ...sponsor[0], event_id: null, kind: 'sponsor' } : null
+  if (sponsor[0]) return { ...sponsor[0], event_id: null, kind: 'sponsor' }
+  const booking = (await (await svc.rest(`/rest/v1/booking_orders?id=eq.${id}&select=id,buyer,status,provider,total_cents,expires_at,booking_id`)).json().catch(() => [])) as OrderRow[]
+  return booking[0] ? { ...booking[0], event_id: null, kind: 'booking' } : null
 }
 /** The table each kind of order lives in (used for the per-network attempt limit). */
-const tableOf = (o: OrderRow) => (o.kind === 'badge' ? 'badge_orders' : o.kind === 'sponsor' ? 'sponsor_orders' : 'orders')
+const tableOf = (o: OrderRow) => (o.kind === 'badge' ? 'badge_orders' : o.kind === 'sponsor' ? 'sponsor_orders' : o.kind === 'booking' ? 'booking_orders' : 'orders')
 const fulfil = (svc: ReturnType<typeof service>, o: OrderRow, provider: string, ref: string, method: string | null) =>
   o.kind === 'badge' ? svc.rpc('fulfill_badge_order', { p_order: o.id, p_provider: provider, p_ref: ref, p_amount_cents: o.total_cents })
     : o.kind === 'sponsor' ? svc.rpc('fulfill_sponsor_order', { p_order: o.id, p_provider: provider, p_ref: ref, p_amount_cents: o.total_cents })
+    : o.kind === 'booking' ? svc.rpc('fulfill_booking_order', { p_order: o.id, p_provider: provider, p_ref: ref, p_amount_cents: o.total_cents })
     : svc.rpc('fulfill_order', { p_order: o.id, p_provider: provider, p_ref: ref, p_amount_cents: o.total_cents, p_method: method })
 const close = (svc: ReturnType<typeof service>, o: OrderRow, status: string) =>
   o.kind === 'badge' ? svc.rpc('close_badge_order', { p_order: o.id, p_status: status })
     : o.kind === 'sponsor' ? svc.rpc('close_sponsor_order', { p_order: o.id, p_status: status })
+    : o.kind === 'booking' ? svc.rpc('close_booking_order', { p_order: o.id, p_status: status })
     : svc.rpc('close_order', { p_order: o.id, p_status: status })
 
 /**
@@ -78,7 +83,12 @@ export async function handlePayStart(req: Request, deps: Deps): Promise<Response
     if (ev[0]?.status === 'cancelled') return json({ error: 'This event has been cancelled.' }, 409)
     if (ev[0]?.sales_review !== undefined && ev[0].sales_review !== 'approved') return json({ error: 'Ticket sales for this event are paused while VYBE reviews it.' }, 409)
   }
-  const title = order.kind === 'badge' ? 'VYBE Verified' : order.kind === 'sponsor' ? 'VYBE sponsored post' : `Tickets: ${ev[0]?.title ?? 'VYBE event'}`
+  if (order.kind === 'booking') {
+    // The booking must still be waiting for payment (the creator or client may have cancelled since the order was made).
+    const bk = (await (await svc.rest(`/rest/v1/bookings?id=eq.${order.booking_id}&select=status`)).json().catch(() => [])) as { status: string }[]
+    if (bk[0]?.status !== 'awaiting_payment') return json({ error: 'This booking is no longer waiting for payment.' }, 409)
+  }
+  const title = order.kind === 'badge' ? 'VYBE Verified' : order.kind === 'sponsor' ? 'VYBE sponsored post' : order.kind === 'booking' ? 'VYBE booking' : `Tickets: ${ev[0]?.title ?? 'VYBE event'}`
   if (order.provider === 'payfast') {
     if (need(deps.env, 'PAYFAST_MERCHANT_ID', 'PAYFAST_MERCHANT_KEY', 'APP_ORIGIN').length) return json({ error: 'PayFast is not configured yet.' }, 503)
     return json(payfastCheckout(deps.env, order, me, title))
