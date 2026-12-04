@@ -1,6 +1,7 @@
 import { supabase } from './supabase'
 import { callFunction } from './functions'
-import { RESUMABLE_FROM, UploadError, fingerprint, queued, resumeStore, uploadObject } from './upload'
+import { UploadError, backoff, queued, uploadObject, xhrRequest } from './upload'
+import { uploadToStream } from './stream'
 
 /** Progress and cancellation for one upload. `first` lets a cover image jump the upload queue. */
 export interface Transfer { onProgress?: (sent: number, total: number) => void; signal?: AbortSignal; first?: boolean; fingerprint?: string }
@@ -51,16 +52,57 @@ export async function shrinkImage(file: File, max = 2048): Promise<File> {
   } catch { return file }
 }
 
+/**
+ * Photos and videos never go to Supabase Storage any more (migrations 51 and 52): videos go straight to Cloudflare Stream
+ * (lib/stream), pictures straight to the private Cloudflare R2 bucket (`uploadToR2`). Uploaded exactly as chosen: no
+ * re-compression or resizing here, so they keep their original resolution and quality.
+ */
 export async function uploadMedia(uid: string, file: File, t: Transfer = {}): Promise<{ path: string; type: 'image' | 'video' }> {
   const check = validateMedia(file)
   if (!check.ok) throw new Error(check.error)
-  // Uploaded exactly as chosen: no re-compression or resizing, so photos and videos keep their original resolution and quality.
-  // Large files go up in resumable chunks (see lib/upload.ts).
-  // A big file whose upload was interrupted by a reload continues into the same object (see resumeStore in lib/upload.ts).
-  const fp = file.size > RESUMABLE_FROM ? fingerprint('media', uid, file) : undefined
-  const path = (fp && resumeStore.get(fp)?.path) || mediaPath(uid, file.type)
-  await put('media', path, file, file.type, '31536000', { ...t, fingerprint: fp })
-  return { path, type: check.type }
+  if (check.type === 'video') return uploadToStream(file, t)
+  return { path: await uploadToR2(uid, file, t), type: 'image' }
+}
+
+const R2_TRIES = 4
+let r2Blocked = false                                  // this browser cannot reach R2 (not configured, or the bucket refuses it)
+
+/**
+ * Sends a picture from this device straight to R2: a 15-minute signed PUT URL from the media-url function, the file to
+ * R2 (progress reported), then the function checks what arrived (size, real picture type) before the path can be used.
+ * Only if R2 cannot be used at all from this browser (not configured, or the bucket's access rules refuse the app) does
+ * the picture go to Supabase Storage as before, so posting never breaks; the admin copy job then moves it to R2.
+ */
+export async function uploadToR2(uid: string, file: Blob, t: Transfer = {}): Promise<string> {
+  const type = file.type || 'image/webp'
+  const fallback = async () => { const path = mediaPath(uid, type); await put('media', path, file, type, '31536000', t); return path }
+  if (r2Blocked) return fallback()
+  return queued(async () => {
+    for (let attempt = 0; ; attempt++) {
+      if (t.signal?.aborted) throw new UploadError('cancelled', 'Upload cancelled.')
+      let u: { url: string; path: string; headers: Record<string, string> }
+      try { u = await callFunction('media-url', { action: 'upload-url', bytes: file.size, type }) } catch (e) {
+        const msg = String((e as Error).message)
+        if (/not set up/i.test(msg)) { r2Blocked = true; return null }
+        if (/25 MB|JPG, PNG/i.test(msg) || attempt + 1 >= R2_TRIES) throw new UploadError('rejected', msg)
+        await new Promise(res => setTimeout(res, backoff(attempt))); continue
+      }
+      try {
+        const res = await xhrRequest({ method: 'PUT', url: u.url, headers: u.headers, body: file, signal: t.signal, onProgress: sent => t.onProgress?.(sent, file.size) })
+        if (res.status < 200 || res.status >= 300) throw new UploadError(res.status >= 500 ? 'server' : 'rejected', `Upload failed (${res.status}).`)
+      } catch (e) {
+        const err = e as UploadError
+        if (err.kind === 'cancelled') throw err
+        // Status 0 on the first try is the browser refusing the cross-origin PUT (the bucket's access rules), not the network.
+        if (err.kind === 'network' && attempt === 0 && navigator.onLine !== false) { r2Blocked = true; return null }
+        if (!err.retryable || attempt + 1 >= R2_TRIES) throw err
+        await new Promise(res => setTimeout(res, backoff(attempt))); continue
+      }
+      await callFunction('media-url', { action: 'confirm', path: u.path })
+      t.onProgress?.(file.size, file.size)
+      return u.path
+    }
+  }, t.first).then(p => p ?? fallback())
 }
 
 const cache = new Map<string, { url: string; exp: number }>()
@@ -70,30 +112,54 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 const TTL = 3600
 
 /**
- * Videos uploaded straight to Cloudflare Stream ('<owner>/stream-<id>', poster '….jpg') are not in storage: the
- * stream-video function signs them (the MP4 and the poster), for files the member may see, by the same rule as storage.
- * A video Stream is still preparing has no URL yet (null), and is asked again on the next read.
+ * Every member file is signed by the media-url function, which serves it from where it is (migration 52): R2 for
+ * pictures, Cloudflare Stream for videos, Supabase Storage for anything not moved yet, after checking the member may see
+ * it (the same rule as storage). R2 and Stream URLs stay the same for an hour, so the browser cache keeps working.
+ * Requests made in the same moment go as one call. If the function cannot be reached, stored files are signed by
+ * storage directly, exactly as before; files only on R2 or Stream then wait for the next try.
  */
-const STREAM = /^[0-9a-f-]{36}\/stream-[0-9a-f]{32}(\.jpg)?$/
-async function signStream(paths: string[]): Promise<void> {
-  for (let i = 0; i < paths.length; i += 40) {
+const OFF_STORAGE = /^[0-9a-f-]{36}\/(stream-[0-9a-f]{32}(\.jpg)?|r2-[0-9a-f-]{36}\.[a-z]+)$/
+const processing = new Set<string>()
+const missing = new Set<string>()                 // the server found nothing to serve: no hammering
+let batch: Set<string> | null = null
+let batchRun: Promise<void> | null = null
+function signLater(path: string): Promise<void> {
+  if (!batch) {
+    batch = new Set()
+    const mine = batch
+    batchRun = new Promise<void>(res => setTimeout(() => { batch = null; void signMany([...mine]).finally(res) }, 12))
+  }
+  batch.add(path)
+  return batchRun!
+}
+async function signMany(paths: string[]): Promise<void> {
+  for (let i = 0; i < paths.length; i += 100) {
+    const part = paths.slice(i, i + 100)
     try {
-      const r = await callFunction<{ urls: Record<string, string>; until?: string }>('stream-video', { action: 'sign', paths: paths.slice(i, i + 40) })
-      const exp = Math.min(Date.now() + TTL * 1000, r.until ? Date.parse(r.until) : Infinity)
-      for (const [p, url] of Object.entries(r.urls ?? {})) cache.set(p, { url, exp })
-    } catch { /* not signed: shown as unavailable, asked again next time */ }
+      const r = await callFunction<{ urls: Record<string, string>; expires?: Record<string, number>; processing?: string[]; missing?: string[] }>('media-url', { action: 'sign', paths: part })
+      for (const [p, url] of Object.entries(r.urls ?? {})) { cache.set(p, { url, exp: Math.min(r.expires?.[p] ?? Infinity, Date.now() + 2 * TTL * 1000) }); processing.delete(p); missing.delete(p) }
+      for (const p of r.processing ?? []) processing.add(p)
+      for (const p of r.missing ?? []) missing.add(p)
+    } catch {
+      const stored = part.filter(p => !OFF_STORAGE.test(p))
+      if (stored.length) {
+        const { data } = await supabase.storage.from('media').createSignedUrls(stored, TTL).catch(() => ({ data: null }))
+        for (const x of data ?? []) if (x.path && x.signedUrl) cache.set(x.path, { url: x.signedUrl, exp: Date.now() + TTL * 1000 })
+      }
+    }
   }
 }
 
-/** Signs one path, retrying transient failures (network, rate limits) so a hiccup never leaves a picture permanently blank. */
+/**
+ * Signs one path, retrying transient failures so a hiccup never leaves a picture permanently blank. A video Cloudflare is
+ * still preparing (a chat video sent a moment ago) is asked again every 8 s for up to 4 minutes.
+ */
 async function sign(path: string): Promise<string | null> {
-  if (STREAM.test(path)) { await signStream([path]); return fresh(path) }
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const { data, error } = await supabase.storage.from('media').createSignedUrl(path, TTL)
-      if (data?.signedUrl) { cache.set(path, { url: data.signedUrl, exp: Date.now() + TTL * 1000 }); return data.signedUrl }
-      if (error && /not.?found|does not exist/i.test(error.message)) return null          // really missing: do not hammer
-    } catch { /* network error: retry */ }
+  for (let attempt = 0, waited = 0; attempt < 3; attempt++) {
+    await signLater(path)
+    const hit = fresh(path); if (hit) return hit
+    if (missing.has(path)) return null
+    if (processing.has(path) && waited < 30) { waited++; attempt--; await sleep(8000); continue }
     await sleep(350 * 2 ** attempt)
   }
   return null
@@ -120,19 +186,11 @@ export const signedExpiresIn = (path?: string | null) => { const hit = path ? ca
  * Any path the batch could not sign is retried on its own, so a partial failure never blanks a picture.
  */
 export async function primeSignedUrls(paths: (string | null | undefined)[]) {
-  const all = [...new Set(paths.filter((p): p is string => Boolean(p)))].filter(p => !fresh(p) && !inflight.has(p))
-  const streamed = all.filter(p => STREAM.test(p)), need = all.filter(p => !STREAM.test(p))
-  if (streamed.length) {
-    const b = signStream(streamed)
-    for (const p of streamed) inflight.set(p, b.then(() => fresh(p)).finally(() => inflight.delete(p)))
-  }
+  const need = [...new Set(paths.filter((p): p is string => Boolean(p)))].filter(p => !fresh(p) && !inflight.has(p))
   if (!need.length) return
-  const batch = (async () => {
-    const { data } = await supabase.storage.from('media').createSignedUrls(need, TTL)
-    for (const r of data ?? []) if (r.path && r.signedUrl) cache.set(r.path, { url: r.signedUrl, exp: Date.now() + TTL * 1000 })
-  })().catch(() => {})
-  for (const p of need) inflight.set(p, batch.then(() => fresh(p) ?? sign(p)).finally(() => inflight.delete(p)))
-  await batch
+  const run = signMany(need).catch(() => {})
+  for (const p of need) inflight.set(p, run.then(() => fresh(p) ?? sign(p)).finally(() => inflight.delete(p)))
+  await run
 }
 
 /** Synchronous cache read so already-signed images render on the first paint. */
@@ -197,6 +255,9 @@ export async function uploadSong(uid: string, file: File, t: Transfer = {}): Pro
 
 /** Removes objects this member uploaded but never used (a removed attachment, a discarded draft). Best effort. */
 export const discardUploads = (bucket: 'media' | 'attachments' | 'brand', paths: (string | null | undefined)[]) => {
-  const list = paths.filter((p): p is string => Boolean(p) && !STREAM.test(p!))   // Stream uploads are swept by stream-video cleanup
+  const direct = paths.filter((p): p is string => Boolean(p) && OFF_STORAGE.test(p!))
+  // Direct R2 / Stream uploads: the server removes them if nothing uses them (and the daily sweep catches the rest).
+  if (direct.length) void callFunction('media-url', { action: 'discard', paths: direct }).then(() => {}, () => {})
+  const list = paths.filter((p): p is string => Boolean(p) && !OFF_STORAGE.test(p!))
   if (list.length) void supabase.storage.from(bucket).remove(list).then(() => {}, () => {})
 }

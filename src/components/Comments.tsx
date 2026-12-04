@@ -12,7 +12,7 @@ import { timeAgo } from '../lib/format'
 import { ReportSheet } from './Report'
 import { VoiceNote, VoiceRecorder } from './VoiceNote'
 import { VideoNoteButton, VideoNotePlayer } from './VideoNote'
-import { uploadMedia } from '../lib/media'
+import { uploadMedia, discardUploads } from '../lib/media'
 import { playSound } from '../lib/sounds'
 import { isMissingSchema } from '../lib/tickets'
 import type { PublicProfile } from '../lib/types'
@@ -85,7 +85,7 @@ export function Comments({ postId, postAuthor, dock = false, off = false }: { po
     const file = new File([clip.blob], `note.${clip.mime === 'video/mp4' ? 'mp4' : 'webm'}`, { type: clip.mime })
     const up = await uploadMedia(uid!, file)
     const { error } = await supabase.from('comments').insert({ post_id: postId, author: uid, body: '', video_path: up.path, video_ms: Math.max(500, Math.round(clip.ms)), parent_id: replyTo?.id ?? null })
-    if (error) { await supabase.storage.from('media').remove([up.path]); throw new Error(isMissingSchema(error) ? 'Video notes need the latest database update.' : error.message.includes('rate limit') ? 'Slow down a little.' : error.message) }
+    if (error) { discardUploads('media', [up.path]); throw new Error(isMissingSchema(error) ? 'Video notes need the latest database update.' : error.message.includes('rate limit') ? 'Slow down a little.' : error.message) }
     playSound('comment'); setReplyTo(null); reload()
   }
   const remove = async (c: C) => {
@@ -93,7 +93,7 @@ export function Comments({ postId, postAuthor, dock = false, off = false }: { po
     const { error } = await supabase.from('comments').delete().eq('id', c.id)
     if (error) return toast(errMsg(error))
     const files = [c.audio_path, c.video_path].filter((x): x is string => Boolean(x))
-    if (files.length && c.author === uid) await supabase.storage.from('media').remove(files)
+    if (files.length && c.author === uid) discardUploads('media', files)
     reload()
   }
 

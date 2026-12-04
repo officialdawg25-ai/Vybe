@@ -22,6 +22,7 @@ export interface PresignInput {
   expires: number              // seconds, 1..604800
   now: Date
   headers?: Record<string, string>   // extra headers the caller MUST send with exactly these values (signed)
+  query?: Record<string, string>     // extra query parameters, e.g. { cors: '' } for the bucket CORS sub-resource
 }
 
 export async function presign(i: PresignInput): Promise<string> {
@@ -39,6 +40,7 @@ export async function presign(i: PresignInput): Promise<string> {
     'X-Amz-Date': amzDate,
     'X-Amz-Expires': String(Math.max(1, Math.min(604800, Math.floor(i.expires)))),
     'X-Amz-SignedHeaders': signedHeaders,
+    ...(i.query ?? {}),
   }
   const query = Object.keys(q).sort().map(k => `${rfc3986(k)}=${rfc3986(q[k])}`).join('&')
   const uri = i.path.split('/').map(rfc3986).join('/')

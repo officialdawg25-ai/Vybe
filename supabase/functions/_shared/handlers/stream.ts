@@ -55,33 +55,15 @@ export const signedHls = (hls: string, uid: string, token: string) => hls.replac
 /** PostgREST `in` list with every value quoted (paths contain dots and slashes). */
 const inList = (xs: string[]) => `in.(${xs.map(x => `"${x.replace(/"/g, '')}"`).join(',')})`
 
-export async function handleStreamVideo(req: Request, deps: Deps): Promise<Response> {
-  const pre = preflight(req); if (pre) return pre
-  if (req.method !== 'POST') return json({ error: 'POST only' }, 405)
-  const me = await whoami(deps, req)
-  if (!me) return json({ error: 'Sign in' }, 401)
+export type StreamVideo = { readyToStream?: boolean; status?: { state?: string; errReasonText?: string }; playback?: { hls?: string }; input?: { width?: number; height?: number }; duration?: number }
+
+/** Stream access shared by stream-video and media-url (service role and the Cloudflare token: server only). */
+export function streamKit(deps: Deps, now: number) {
   const env = deps.env
-  if (need(env, ...SECRETS).length) return json({ error: 'Video streaming is not set up yet.', configured: false }, 503)
-  const body = (await req.json().catch(() => ({}))) as { action?: string; paths?: unknown; limit?: number; bytes?: number; seconds?: number; path?: unknown; thumb_pct?: number }
-  const now = deps.now ? deps.now() : Date.now()
   const svc = service(deps)
   const cf = (path: string, init: RequestInit = {}) => deps.fetch(`https://api.cloudflare.com/client/v4/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/stream${path}`,
     { ...init, headers: { authorization: `Bearer ${env.CLOUDFLARE_STREAM_API_TOKEN}`, 'content-type': 'application/json', ...(init.headers ?? {}) } })
-  const paths = Array.isArray(body.paths) ? [...new Set(body.paths.filter((p): p is string => typeof p === 'string' && PATH.test(p)))].slice(0, MAX_PATHS) : []
 
-  /** Which of these files the caller may see: the same rule as the storage policy, run with THEIR row security. */
-  const visible = async (ps: string[]): Promise<Set<string>> => {
-    if (!ps.length) return new Set()
-    const r = await asUser(deps, me.token).rpc('media_visible_many', { p_paths: ps })
-    if (!r.ok) return new Set()
-    return new Set(((await r.json()) as (string | { media_visible_many: string })[]).map(x => (typeof x === 'string' ? x : x.media_visible_many)))
-  }
-  /** Ingest only: which of these stored videos are in posts the caller can see. */
-  const inPosts = async (ps: string[]): Promise<Set<string>> => {
-    if (!ps.length) return new Set()
-    const r = await asUser(deps, me.token).rest(`/rest/v1/post_media?select=path&type=eq.video&path=${encodeURIComponent(inList(ps))}`)
-    return r.ok ? new Set(((await r.json()) as { path: string }[]).map(x => x.path)) : new Set()
-  }
   const rows = async (ps: string[]): Promise<StreamRow[]> => {
     if (!ps.length) return []
     const r = await svc.rest(`/rest/v1/stream_videos?select=media_path,uid,owner,status,hls_url,mp4_ready,checked_at&media_path=${encodeURIComponent(inList(ps))}`)
@@ -89,7 +71,6 @@ export async function handleStreamVideo(req: Request, deps: Deps): Promise<Respo
   }
   const patchRow = (path: string, patch: Record<string, unknown>) =>
     svc.rest(`/rest/v1/stream_videos?media_path=eq.${encodeURIComponent(path)}`, { method: 'PATCH', body: JSON.stringify(patch) })
-  type StreamVideo = { readyToStream?: boolean; status?: { state?: string; errReasonText?: string }; playback?: { hls?: string }; input?: { width?: number; height?: number }; duration?: number }
 
   /** Ask Stream to copy one stored video; records it. Returns the Stream uid, or an error text. */
   const ingestOne = async (path: string, owner: string): Promise<{ uid?: string; error?: string }> => {
@@ -107,13 +88,12 @@ export async function handleStreamVideo(req: Request, deps: Deps): Promise<Respo
   }
 
   /**
-   * Refresh a video's state from Stream (at most every 20 s per video): processing → ready, and for direct uploads, whether
-   * the MP4 rendition (used where the app plays a plain file: memories, chat, fallback) exists, asking for it once ready.
+   * Refresh a video's state from Stream (at most every 20 s per video): processing → ready, and whether the MP4 rendition
+   * (used wherever the app plays a plain file: chat, comments, memories, avatars, fallback) exists, asking for it once ready.
    */
   const refresh = async (row: StreamRow): Promise<StreamRow> => {
-    const direct = STREAM_PATH.test(row.media_path)
     const due = now - Date.parse(row.checked_at) >= RECHECK_MS
-    if (!due || !(row.status === 'queued' || (direct && row.status === 'ready' && !row.mp4_ready))) return row
+    if (!due || !(row.status === 'queued' || (row.status === 'ready' && !row.mp4_ready))) return row
     const patch: Record<string, unknown> = { checked_at: new Date(now).toISOString() }
     let status: StreamRow['status'] = row.status
     if (row.status === 'queued') {
@@ -124,7 +104,7 @@ export async function handleStreamVideo(req: Request, deps: Deps): Promise<Respo
       else if (res?.status?.state === 'error') Object.assign(patch, { status: (status = 'error'), error: (res.status.errReasonText ?? 'Stream could not process this video.').slice(0, 500) })
       else if (res?.playback?.hls && !row.hls_url) patch.hls_url = res.playback.hls
     }
-    if (direct && status === 'ready' && !row.mp4_ready) {
+    if (status === 'ready' && !row.mp4_ready) {
       const d = await cf(`/${row.uid}/downloads`)
       const dl = ((await d.json().catch(() => null)) as { result?: { default?: { status?: string } } } | null)?.result?.default
       if (dl?.status === 'ready') patch.mp4_ready = true
@@ -146,11 +126,38 @@ export async function handleStreamVideo(req: Request, deps: Deps): Promise<Respo
     return get()                                         // a concurrent first call may have stored its key first: use that one
   }
 
-  const isAdmin = async () => { const r = await asUser(deps, me.token).rpc('is_admin', {}); return r.ok && (await r.json()) === true }
-
   /** The Stream host a video is served from (customer-<code>.cloudflarestream.com), from its HLS URL. */
   const host = (r: StreamRow) => (r.hls_url ? new URL(r.hls_url).origin : null)
   const until = new Date((Math.floor(now / 3_600_000) + 2) * 3_600_000).toISOString()
+  return { svc, cf, rows, patchRow, ingestOne, refresh, signingKey, host, until }
+}
+
+export async function handleStreamVideo(req: Request, deps: Deps): Promise<Response> {
+  const pre = preflight(req); if (pre) return pre
+  if (req.method !== 'POST') return json({ error: 'POST only' }, 405)
+  const me = await whoami(deps, req)
+  if (!me) return json({ error: 'Sign in' }, 401)
+  const env = deps.env
+  if (need(env, ...SECRETS).length) return json({ error: 'Video streaming is not set up yet.', configured: false }, 503)
+  const body = (await req.json().catch(() => ({}))) as { action?: string; paths?: unknown; limit?: number; bytes?: number; seconds?: number; path?: unknown; thumb_pct?: number }
+  const now = deps.now ? deps.now() : Date.now()
+  const paths = Array.isArray(body.paths) ? [...new Set(body.paths.filter((p): p is string => typeof p === 'string' && PATH.test(p)))].slice(0, MAX_PATHS) : []
+  /** Which of these files the caller may see: the same rule as the storage policy, run with THEIR row security. */
+  const visible = async (ps: string[]): Promise<Set<string>> => {
+    if (!ps.length) return new Set()
+    const r = await asUser(deps, me.token).rpc('media_visible_many', { p_paths: ps })
+    if (!r.ok) return new Set()
+    return new Set(((await r.json()) as (string | { media_visible_many: string })[]).map(x => (typeof x === 'string' ? x : x.media_visible_many)))
+  }
+  /** Ingest only: which of these stored videos are in posts the caller can see. */
+  const inPosts = async (ps: string[]): Promise<Set<string>> => {
+    if (!ps.length) return new Set()
+    const r = await asUser(deps, me.token).rest(`/rest/v1/post_media?select=path&type=eq.video&path=${encodeURIComponent(inList(ps))}`)
+    return r.ok ? new Set(((await r.json()) as { path: string }[]).map(x => x.path)) : new Set()
+  }
+  const isAdmin = async () => { const r = await asUser(deps, me.token).rpc('is_admin', {}); return r.ok && (await r.json()) === true }
+
+  const { svc, cf, rows, patchRow, ingestOne, refresh, signingKey, host, until } = streamKit(deps, now)
 
   if (body.action === 'play') {
     const see = await visible(paths)

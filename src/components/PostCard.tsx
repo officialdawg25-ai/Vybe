@@ -19,7 +19,7 @@ import { VerifiedBadge } from './VerifiedBadge'
 import { useLiveProfiles } from '../lib/liveProfiles'
 import { setFeedClock, useFeedSong } from '../lib/feedSound'
 import { brandUrl } from '../lib/social'
-import { signedUrl } from '../lib/media'
+import { signedUrl, discardUploads } from '../lib/media'
 
 const VIS = {
   public: { icon: Globe, label: 'Public' },
@@ -118,7 +118,7 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden }: { post: Po
     const { error } = await supabase.from('posts').delete().eq('id', post.id)
     if (error) return toast(errMsg(error))
     const paths = [...new Set([post.media_path, ...(post.post_media ?? []).flatMap(m => [m.path, m.poster_path, m.display_path])].filter((x): x is string => Boolean(x)))]
-    if (paths.length) await supabase.storage.from('media').remove(paths)
+    if (paths.length) discardUploads('media', paths)
     onDeleted(post.id)
   }
   const saveEdit = async () => {

@@ -1,5 +1,5 @@
 import { supabase } from './supabase'
-import { uploadMedia, validateMedia } from './media'
+import { uploadMedia, validateMedia, discardUploads } from './media'
 import { learnAvatar } from './identity'
 import { isMissingSchema } from './tickets'
 
@@ -11,11 +11,11 @@ export async function saveAvatar(uid: string, file: File, oldPath?: string | nul
   // A still picture replaces any motion clip, so the profile never shows an old clip over the new photo.
   let { error } = await supabase.from('profiles').update({ avatar_path: up.path, avatar_motion_path: null }).eq('id', uid)
   if (error && isMissingSchema(error)) ({ error } = await supabase.from('profiles').update({ avatar_path: up.path }).eq('id', uid))
-  if (error) { await supabase.storage.from('media').remove([up.path]); throw error }
+  if (error) { discardUploads('media', [up.path]); throw error }
   // Every avatar on screen (feed, comments, chats, rail, other tabs) switches now, before the old file is removed.
   learnAvatar(uid, up.path, oldPath)
   // The old file is no longer referenced by the profile, so storage policy already stops others reading it; removing it is cleanup.
-  if (oldPath && oldPath !== up.path) await supabase.storage.from('media').remove([oldPath])
+  if (oldPath && oldPath !== up.path) discardUploads('media', [oldPath])
   return up.path
 }
 
@@ -57,10 +57,10 @@ export async function saveMotionAvatar(uid: string, clip: File, poster: File, ol
   if (clip.size > MOTION_MAX_BYTES) throw new Error('A profile clip must be 8 MB or smaller.')
   const [still, motion] = [await uploadMedia(uid, poster), await uploadMedia(uid, clip)]
   const { error } = await supabase.from('profiles').update({ avatar_path: still.path, avatar_motion_path: motion.path }).eq('id', uid)
-  if (error) { await supabase.storage.from('media').remove([still.path, motion.path]); throw error }
+  if (error) { discardUploads('media', [still.path, motion.path]); throw error }
   learnAvatar(uid, still.path, old.avatar)
   const drop = [old.avatar, old.motion].filter((x): x is string => Boolean(x) && x !== still.path && x !== motion.path)
-  if (drop.length) await supabase.storage.from('media').remove(drop)
+  if (drop.length) discardUploads('media', drop)
   return { avatar: still.path, motion: motion.path }
 }
 
@@ -70,7 +70,7 @@ export async function saveCover(uid: string, file: File, oldPath?: string | null
   if (!c.ok || c.type !== 'image') throw new Error('Choose a JPG, PNG or WebP image under 25 MB.')
   const up = await uploadMedia(uid, file)
   const { error } = await supabase.from('profiles').update({ cover_path: up.path }).eq('id', uid)
-  if (error) { await supabase.storage.from('media').remove([up.path]); throw error }
-  if (oldPath && oldPath !== up.path) await supabase.storage.from('media').remove([oldPath])
+  if (error) { discardUploads('media', [up.path]); throw error }
+  if (oldPath && oldPath !== up.path) discardUploads('media', [oldPath])
   return up.path
 }

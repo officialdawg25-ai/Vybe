@@ -30,3 +30,6 @@ verify_jwt = false
 verify_jwt = true
 [functions.stream-video]
 verify_jwt = true
+
+[functions.media-url]
+verify_jwt = true

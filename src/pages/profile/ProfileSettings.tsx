@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { discardUploads } from '../../lib/media'
 import { Link, useNavigate } from 'react-router-dom'
 import { Archive, ArrowLeft, BadgeCheck, ChevronRight, Eye, FileText, Images, Lock, Megaphone, Settings2, Share2, Sparkles, Tag, UserPlus, type LucideIcon } from 'lucide-react'
 import { useAuth } from '../../auth/AuthProvider'
@@ -104,7 +105,7 @@ export function ArchivePage({ onlyHighlights = false }: { onlyHighlights?: boole
     if (!confirm('Delete this memory permanently?')) return
     const { error } = await supabase.from('memories').delete().eq('id', m.id)
     if (error) return toast(errMsg(error))
-    if (m.media_path) await supabase.storage.from('media').remove([m.media_path]); list.reload()
+    if (m.media_path) discardUploads('media', [m.media_path]); list.reload()
   }
   const live = (m: Memory) => new Date(m.expires_at).getTime() > Date.now()
   return (
@@ -165,7 +166,7 @@ export function ManagePosts() {
     const { error } = await supabase.from('posts').delete().eq('id', p.id)
     if (error) return toast(errMsg(error))
     const paths = [...new Set([p.media_path, ...media.flatMap(x => [x.path, x.poster_path, x.display_path])].filter((x): x is string => Boolean(x)))]
-    if (paths.length) await supabase.storage.from('media').remove(paths)
+    if (paths.length) discardUploads('media', paths)
     list.reload()
   }
   return (

@@ -4773,3 +4773,83 @@ describe('migration 51: packaged update', () => {
   })
 })
 
+
+describe('migration 52: pictures on R2, every video on Stream', () => {
+  let a = '', b = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const obj = (name: string, mime: string) => server(`insert into storage.objects (bucket_id, name, metadata) values ('media', $1, jsonb_build_object('mimetype', $2::text))`, [name, mime])
+
+  it('setup: apply 52', async () => {
+    await db.exec(migration('20261210000052_media_r2_store.sql'))
+    a = await mk('m52a'); b = await mk('m52b')
+  })
+
+  it('app users can neither read nor write the R2 records, nor run the server lists', async () => {
+    for (const who of [a, b]) {
+      await fails(who, `select * from public.media_objects`)
+      await fails(who, `insert into public.media_objects (path, owner, bytes, content_type, source) values (auth.uid()::text || '/x.png', auth.uid(), 1, 'image/png', 'upload')`)
+      await fails(who, `select * from public.media_copy_failures`)
+      for (const fn of ['r2_copy_candidates(5)', 'r2_copy_pending()', 'stream_copy_pending()', 'r2_orphans(5)', 'media_move_progress()']) await fails(who, `select * from public.${fn}`)
+      await fails(who, `select public.media_in_use('x')`)
+    }
+  })
+
+  it('a picture uploaded straight to R2 can be used only once the server recorded it, and only by its uploader', async () => {
+    const pic = `${a}/r2-11111111-2222-4333-8444-555555555555.webp`
+    const post = (await as(a, `insert into public.posts (author, body, visibility) values (auth.uid(), 'r2', 'public') returning id`))[0].id
+    await fails(a, `insert into public.post_media (post_id, path, type, sort) values ($1, $2, 'image', 0)`, [post, pic])
+    await server(`insert into public.media_objects (path, owner, bytes, content_type, source) values ($1, $2, 1234, 'image/webp', 'upload')`, [pic, a])
+    await as(a, `insert into public.post_media (post_id, path, type, sort) values ($1, $2, 'image', 0)`, [post, pic])
+    const theirs = (await as(b, `insert into public.posts (author, body, visibility) values (auth.uid(), 'x', 'public') returning id`))[0].id
+    await fails(b, `insert into public.post_media (post_id, path, type, sort) values ($1, $2, 'image', 0)`, [theirs, pic])
+    // shape rules: pictures only, the owner's own folder
+    await expect(server(`insert into public.media_objects (path, owner, bytes, content_type, source) values ($1, $2, 1, 'video/mp4', 'upload')`, [`${a}/v.mp4`, a])).rejects.toThrow()
+    await expect(server(`insert into public.media_objects (path, owner, bytes, content_type, source) values ('../etc', $1, 1, 'image/png', 'upload')`, [a])).rejects.toThrow()
+  })
+
+  it('a profile clip may be a confirmed Stream upload of the member’s own', async () => {
+    const clip = `${a}/stream-cccc5555cccc5555cccc5555cccc5555`
+    await server(`insert into public.stream_videos (media_path, uid, owner, status) values ($1, 'cccc5555cccc5555cccc5555cccc5555', $2, 'uploading')`, [clip, a])
+    await fails(a, `update public.profiles set avatar_motion_path = $1 where id = auth.uid()`, [clip])
+    await server(`update public.stream_videos set status = 'queued' where media_path = $1`, [clip])
+    await as(a, `update public.profiles set avatar_motion_path = $1 where id = auth.uid()`, [clip])
+    await fails(b, `update public.profiles set avatar_motion_path = $1 where id = auth.uid()`, [clip])
+  })
+
+  it('the copy job lists stored pictures and videos still in use, never unused uploads, copies already made or set-aside files', async () => {
+    const used = `${b}/avatar.png`, unused = `${b}/draft.png`, copied = `${b}/cover.jpg`, broken = `${b}/broken.jpg`, note = `${b}/note.webm`, unusedVideo = `${b}/draft.mp4`
+    await obj(used, 'image/png'); await obj(unused, 'image/png'); await obj(copied, 'image/jpeg'); await obj(broken, 'image/jpeg'); await obj(note, 'video/webm'); await obj(unusedVideo, 'video/mp4')
+    await server(`update public.profiles set avatar_path = $1, cover_path = $2 where id = $3`, [used, copied, b])
+    const post = (await as(b, `insert into public.posts (author, body, visibility) values (auth.uid(), 'pics', 'public') returning id`))[0].id
+    await as(b, `insert into public.post_media (post_id, path, type, sort) values ($1, $2, 'image', 0), ($1, $3, 'video', 1)`, [post, broken, note])
+    await server(`insert into public.media_objects (path, owner, bytes, content_type, sha256, source) values ($1, $2, 10, 'image/jpeg', repeat('a', 64), 'copy')`, [copied, b])
+    await server(`insert into public.media_copy_failures (path, target, error) values ($1, 'r2', 'damaged')`, [broken])
+    const pics = (await server(`select path, owner, content_type from public.r2_copy_candidates(100)`)).filter((r: any) => r.owner === b)
+    expect(pics).toEqual([{ path: used, owner: b, content_type: 'image/png' }])
+    const vids = (await server(`select media_path, owner from public.stream_backfill_candidates(100)`)).filter((r: any) => r.owner === b)
+    expect(vids).toEqual([{ media_path: note, owner: b }])
+    const prog = await server(`select kind, moved, remaining, failed from public.media_move_progress()`)
+    expect(prog.find((r: any) => r.kind === 'pictures')).toMatchObject({ failed: 1 })
+    expect(Number(prog.find((r: any) => r.kind === 'pictures').moved)).toBeGreaterThanOrEqual(1)
+  })
+
+  it('only unused direct uploads older than a day are swept; copies of stored files never are', async () => {
+    const old = `${b}/r2-11111111-2222-4333-8444-999999999999.png`, kept = `${b}/r2-11111111-2222-4333-8444-888888888888.png`
+    await server(`insert into public.media_objects (path, owner, bytes, content_type, source, created_at) values ($1, $3, 5, 'image/png', 'upload', now() - interval '2 days'), ($2, $3, 5, 'image/png', 'upload', now() - interval '2 days')`, [old, kept, b])
+    await server(`update public.profiles set avatar_path = $1 where id = $2`, [kept, b])
+    await server(`update public.media_objects set created_at = now() - interval '2 days' where source = 'copy'`)
+    const swept = (await server(`select path from public.r2_orphans(200)`)).map((r: any) => r.path).filter((p: string) => p.startsWith(`${b}/`))
+    expect(swept).toEqual([old])
+  })
+})
+
+describe('migration 52: packaged update', () => {
+  it('update-52 runs again cleanly and every check row is true', async () => {
+    await db.exec('reset role')
+    const results = await db.exec(readFileSync(new URL('../../supabase/manual/update-52/run-me.sql', import.meta.url), 'utf8'))
+    const rows = results[results.length - 1].rows as { item: string; ok: boolean }[]
+    expect(rows.length).toBe(4)
+    expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
+  })
+})

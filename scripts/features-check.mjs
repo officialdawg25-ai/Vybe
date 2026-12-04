@@ -24,6 +24,13 @@ async function ctxWith({ signedIn = true, profile = me(), width = 1280, pay = 'o
   const ctx = await browser.newContext({ viewport: { width, height: 900 }, permissions: ['microphone'] })
   await ctx.addInitScript(([s, signed]) => { try { sessionStorage.setItem('vybe:splash:v1', '1'); if (signed) localStorage.setItem('sb-mock-auth-token', s) } catch {} }, [JSON.stringify(session), signedIn])
   const state = { profile, calls: recordCalls, uploads: [], orders: [] }
+  // Pictures go straight to R2 (media-url): record the PUT like a storage upload.
+  await ctx.route('https://r2.mock.test/**', async route => {
+    const r = route.request()
+    if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' } })
+    state.uploads.push({ path: `/r2/object/media/${new URL(r.url()).pathname.slice('/vybe/media/'.length)}`, type: r.headers()['content-type'], size: r.postDataBuffer()?.length ?? 0 })
+    return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: '' })
+  })
   await ctx.route('https://mock.supabase.test/**', async route => {
     const r = route.request(), u = new URL(r.url()), h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-expose-headers': 'content-range' }
     const json = (b, s = 200) => route.fulfill({ status: s, headers: h, contentType: 'application/json', body: JSON.stringify(b) })
@@ -35,6 +42,12 @@ async function ctxWith({ signedIn = true, profile = me(), width = 1280, pay = 'o
       if (fn === 'pay-start') return pay === 'ok' ? json({ action: 'https://pay.ozow.com', method: 'POST', fields: { SiteCode: 'X', Amount: '175.50', HashCheck: 'abc' } }) : json({ error: 'Ozow is not configured yet.' }, 503)
       if (fn === 'livekit-token') return live === 'ticket' ? json({ error: 'You need a ticket for this event to watch' }, 403) : json({ error: 'Live streaming is not configured yet.' }, 503)
       if (fn === 'refund-process') return json({ status: 'succeeded' })
+      if (fn === 'media-url') {
+        const b = r.postDataJSON?.() ?? {}
+        if (b.action === 'upload-url') { const path = `${ME}/r2-${crypto.randomUUID()}.${b.type === 'image/jpeg' ? 'jpg' : 'webp'}`; return json({ url: `https://r2.mock.test/vybe/media/${path}?X-Amz-Signature=x`, path, headers: { 'content-type': b.type } }) }
+        if (b.action === 'confirm') return json({ path: b.path })
+        if (b.action === 'sign') return json({ urls: Object.fromEntries((b.paths ?? []).map(x => [x, `https://mock.supabase.test/storage/v1/object/sign/media/${x}?token=t`])), expires: {}, processing: [], missing: [] })
+      }
       return json({ error: 'unknown function' }, 404)
     }
     if (p.startsWith('/storage/v1/')) {
@@ -145,8 +158,9 @@ async function ctxWith({ signedIn = true, profile = me(), width = 1280, pay = 'o
 {
   const { ctx, state } = await ctxWith(); const page = await ctx.newPage()
   await page.goto(BASE + '/app'); await page.waitForTimeout(900)
-  const batch = state.calls.filter(c => c === 'POST /storage/v1/object/sign/media')
-  check('images: avatars and photos are signed in ONE batch request per page of posts', batch.length >= 1 && !state.calls.some(c => /^POST \/storage\/v1\/object\/sign\/media\/.+/.test(c)), state.calls.filter(c => /storage/.test(c)).join(' | '))
+  // Every file is signed by the media-url function (R2, Stream or storage, wherever it is), batched: never one call per picture.
+  const batch = state.calls.filter(c => /^fn media-url .*"action":"sign"/.test(c))
+  check('images: avatars and photos are signed in ONE batch request per page of posts', batch.length >= 1 && batch.length <= 3 && !state.calls.some(c => /^POST \/storage\/v1\/object\/sign\/media/.test(c)), state.calls.filter(c => /storage|media-url/.test(c)).join(' | ').slice(0, 400))
   const fit = await page.locator('.igp-slide img').first().evaluate(i => getComputedStyle(i).objectFit)
   check('images: post photos use object-fit: contain (never cropped)', fit === 'contain')
   await ctx.close()

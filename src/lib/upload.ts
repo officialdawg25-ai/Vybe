@@ -17,7 +17,7 @@ const MAX_ATTEMPTS = 6
 
 export interface Reply { status: number; header: (name: string) => string | null; text: string }
 export interface Req {
-  method: 'POST' | 'PATCH' | 'HEAD' | 'DELETE'; url: string; headers: Record<string, string>; body?: Blob
+  method: 'POST' | 'PUT' | 'PATCH' | 'HEAD' | 'DELETE'; url: string; headers: Record<string, string>; body?: Blob
   onProgress?: (sent: number) => void; signal?: AbortSignal
 }
 /** XMLHttpRequest, because fetch still cannot report upload progress in most browsers. */

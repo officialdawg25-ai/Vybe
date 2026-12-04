@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { setStreamPoster, uploadToStream } from '../lib/stream'
+import { registerAsset } from '../lib/library'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { ArrowLeft, Film, Gauge, Globe, ImageIcon, Music2, Scissors, Sparkles, Users, Volume2 } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
@@ -122,6 +123,7 @@ export default function ReelCreate() {
         const pm = await supabase.from('post_media').insert({ post_id: ins.data.id, sort: 0, path: r.path, type: 'video', ...(stillPath ? { poster_path: stillPath } : {}) })
         if (pm.error) await supabase.from('post_media').insert({ post_id: ins.data.id, sort: 0, path: r.path, type: 'video' })
         savedId = ins.data.id as string
+        void registerAsset({ path: r.path, kind: 'video', mime: f.type, bytes: f.size, thumb_path: stillPath, title: text.slice(0, 120) || 'Reel' }).catch(() => {})
         if (alsoMemory) await createMemory(me, { kind: 'video', reuse_path: r.path, text, visibility: vis, filter: fx, song: picked ? { track_id: picked.track_id, title: picked.title, artist: picked.artist, start_ms: picked.start_ms } : null }).catch(e => toast(`Reel shared; the memory was not: ${errMsg(e)}`))
         playSound('share')
       }

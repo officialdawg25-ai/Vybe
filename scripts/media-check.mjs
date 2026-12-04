@@ -601,7 +601,7 @@ for (const [pid, n] of [[TALL, 1], [WIDE, 1], [GALLERY, 3]]) {
   // a) Still processing: the poster area says so; once Stream is ready (re-checked by the app) the adaptive stream plays.
   {
     let plays = 0
-    const fn = { 'stream-video': b => b.action === 'play' ? [++plays < 2 ? { videos: {}, processing: b.paths } : { videos: Object.fromEntries(b.paths.map(x => [x, { hls: HLS }])), processing: [] }] : [{ urls: {}, processing: b.paths }] }
+    const fn = { 'stream-video': b => [++plays < 2 ? { videos: {}, processing: b.paths } : { videos: Object.fromEntries(b.paths.map(x => [x, { hls: HLS }])), processing: [] }], 'media-url': b => [{ urls: {}, processing: b.paths ?? [] }] }
     const t = await open(b, `/app/reels?start=${SP}`, { posts: [p], files, fn, init: avc })
     await serve(t.ctx)
     const shown = await t.page.getByText('Processing video…').first().waitFor({ timeout: 15000 }).then(() => true, () => false)
@@ -616,14 +616,14 @@ for (const [pid, n] of [[TALL, 1], [WIDE, 1], [GALLERY, 3]]) {
   }
   // b) HLS breaks: the player falls back to Stream's MP4, signed through the function (never Supabase storage).
   {
-    const fn = { 'stream-video': b => b.action === 'play' ? [{ videos: Object.fromEntries(b.paths.map(x => [x, { hls: HLS.replace('video.m3u8', 'missing.m3u8') }])), processing: [] }]
-      : [{ urls: Object.fromEntries((b.paths ?? []).map(x => [x, `${HOST}/TOKEN.abc.def/${x.endsWith('.jpg') ? 'thumbnails/thumbnail.jpg' : 'downloads/default.mp4'}`])), processing: [] }] }
+    const signed = b => [{ urls: Object.fromEntries((b.paths ?? []).map(x => [x, `${HOST}/TOKEN.abc.def/${x.endsWith('.jpg') ? 'thumbnails/thumbnail.jpg' : 'downloads/default.mp4'}`])), processing: [] }]
+    const fn = { 'stream-video': b => [{ videos: Object.fromEntries(b.paths.map(x => [x, { hls: HLS.replace('video.m3u8', 'missing.m3u8') }])), processing: [] }], 'media-url': signed }
     const t = await open(b, `/app/reels?start=${SP}`, { posts: [p], files, fn, init: avc })
     await serve(t.ctx)
     await t.page.waitForFunction(() => { const v = document.querySelector('.reel video'); return v && v.currentTime > 0.5 && !v.currentSrc.startsWith('blob:') }, null, { timeout: 25000 }).catch(() => {})
     const r = await t.page.evaluate(() => { const v = document.querySelector('.reel video'); return v ? { src: v.currentSrc.split('/').slice(-2).join('/'), t: +v.currentTime.toFixed(2) } : null })
-    const asked = (t.seen.fn ?? []).filter(x => x.name === 'stream-video').map(x => x.body.action)
-    check('stream direct: broken stream falls back to Stream’s MP4 and plays', r?.src === 'downloads/default.mp4' && r.t >= 0.5 && asked.includes('sign'), { ...r, asked })
+    const asked = (t.seen.fn ?? []).map(x => `${x.name}:${x.body.action}`)
+    check('stream direct: broken stream falls back to Stream’s MP4 and plays', r?.src === 'downloads/default.mp4' && r.t >= 0.5 && asked.includes('media-url:sign'), { ...r, asked: [...new Set(asked)] })
     check('stream direct: no page errors (mp4)', t.errors.length === 0, t.errors.join(' | '))
     await t.ctx.close()
   }
@@ -654,6 +654,33 @@ for (const [pid, n] of [[TALL, 1], [WIDE, 1], [GALLERY, 3]]) {
     check('stream direct: no page errors (composer)', t.errors.length === 0, t.errors.join(' | '))
     await t.ctx.close()
   }
+}
+
+// ---------------------------------------------------------------- 4g. Pictures go straight to Cloudflare R2 (no Supabase Storage)
+{
+  const PIC = `${ME}/r2-11111111-2222-4333-8444-555555555555.webp`, PUTURL = `https://acct.r2.cloudflarestorage.com/vybe/media/${PIC}?X-Amz-Signature=abc`
+  const fn = { 'media-url': b => b.action === 'upload-url' ? [{ url: PUTURL, path: PIC, headers: { 'content-type': b.type } }] : b.action === 'confirm' ? [{ path: b.path }] : [{ urls: {}, expires: {}, processing: [] }] }
+  const t = await open(b, '/app/create', { posts, files, fn })
+  const sent = [], stored = [], gallery = []
+  await t.ctx.route('https://acct.r2.cloudflarestorage.com/**', async route => { const q = route.request(); sent.push({ method: q.method(), type: q.headers()['content-type'] }); return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: '' }) })
+  t.page.on('request', r => {
+    if (/\/storage\/v1\/(object|upload)\//.test(r.url()) && !/\/sign\//.test(r.url()) && r.method() !== 'GET') stored.push(r.url())
+    if (r.url().includes('/rest/v1/post_media') && r.method() === 'POST') { try { gallery.push(...[].concat(JSON.parse(r.postData() ?? 'null') ?? [])) } catch { /* not JSON */ } }
+  })
+  const box = t.page.getByLabel("What's on your mind?")
+  await box.waitFor({ timeout: 15000 })
+  await t.page.locator('input[type=file][accept*="image/jpeg"]').first().setInputFiles(`${process.env.MEDIA_DIR}/landscape.jpg`)
+  for (let i = 0; i < 40 && !(t.seen.fn ?? []).some(x => x.body?.action === 'confirm'); i++) await t.page.waitForTimeout(200)
+  await box.fill('Straight to R2')
+  await t.page.getByRole('button', { name: 'Post', exact: true }).click({ timeout: 10000 }).catch(() => {})
+  await t.page.waitForTimeout(2500)
+  const asked = (t.seen.fn ?? []).filter(x => x.name === 'media-url').map(x => x.body.action)
+  const row = t.seen.inserts.find(x => !x.table && x.media_path)
+  check('r2 direct: the composer PUTs the photo to R2 with its type, then confirms it', sent.some(x => x.method === 'PUT' && /^image\//.test(x.type ?? '')) && asked.includes('upload-url') && asked.includes('confirm'), { sent, asked })
+  check('r2 direct: the post uses the R2 path', row?.media_path === PIC && gallery.some(g => g.path === PIC), { media_path: row?.media_path, gallery: gallery.map(g => g.path) })
+  check('r2 direct: nothing is uploaded to Supabase Storage', stored.length === 0, stored)
+  check('r2 direct: no page errors', t.errors.length === 0, t.errors.join(' | '))
+  await t.ctx.close()
 }
 
 // ---------------------------------------------------------------- 5. startup timing (first frame), cold and warm, local server

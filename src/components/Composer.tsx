@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
 import { Avatar, errMsg, toast } from '../ui'
 import { useSubmit } from '../lib/hooks'
-import { uploadMedia, validateMedia } from '../lib/media'
+import { uploadMedia, validateMedia, discardUploads } from '../lib/media'
 import { withPostSelect } from '../lib/posts'
 import { publishProblem } from '../lib/postRules'
 import { playSound } from '../lib/sounds'
@@ -44,7 +44,7 @@ export function Composer({ communityId, eventId, organizationId, placeholder = "
       playSound('send'); onPosted(data as unknown as Post)
       setBody(''); clear()
     } catch (e) {
-      if (uploaded) await supabase.storage.from('media').remove([uploaded.path]) // don't orphan the upload
+      if (uploaded) discardUploads('media', [uploaded.path]) // don't orphan the upload
       const m = errMsg(e)
       setErr(m.includes('rate limit') ? "You're posting too fast. Try again in a few minutes." : m)
       toast('Could not post')

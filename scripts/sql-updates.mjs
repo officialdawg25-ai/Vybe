@@ -290,6 +290,14 @@ const UPDATES = [
       ['backfill and orphan lists are for the server only', "not has_function_privilege('authenticated', 'public.stream_backfill_candidates(integer)', 'execute') and not has_function_privilege('authenticated', 'public.stream_orphans(integer)', 'execute')"],
       ['direct uploads count as uploaded once confirmed; visibility check for members only', "pg_get_functiondef('public.media_uploaded(text)'::regprocedure) like '%stream_videos%' and has_function_privilege('authenticated', 'public.media_visible_many(text[])', 'execute') and not has_function_privilege('anon', 'public.media_visible_many(text[])', 'execute') and not has_function_privilege('authenticated', 'public.media_uploaded(text)', 'execute')"],
     ] },
+  { n: 52, file: '20261210000052_media_r2_store.sql', title: 'Pictures on Cloudflare R2, every video on Stream (nothing deleted)',
+    need: ["to_regclass('public.stream_videos') is not null", 'apply update 51 first.'],
+    checks: [
+      ['R2 records and copy failures exist with row security', "(select count(*) from pg_class where relnamespace = 'public'::regnamespace and relrowsecurity and relname in ('media_objects', 'media_copy_failures')) = 2"],
+      ['app users cannot read or write them', "not has_table_privilege('authenticated', 'public.media_objects', 'select') and not has_table_privilege('authenticated', 'public.media_objects', 'insert') and not has_table_privilege('anon', 'public.media_objects', 'select') and not has_table_privilege('authenticated', 'public.media_copy_failures', 'select')"],
+      ['copy lists and progress are for the server only', "not has_function_privilege('authenticated', 'public.r2_copy_candidates(integer)', 'execute') and not has_function_privilege('authenticated', 'public.media_move_progress()', 'execute') and not has_function_privilege('authenticated', 'public.media_in_use(text)', 'execute') and not has_function_privilege('authenticated', 'public.r2_orphans(integer)', 'execute')"],
+      ['R2 uploads count as uploaded once recorded', "pg_get_functiondef('public.media_uploaded(text)'::regprocedure) like '%media_objects%'"],
+    ] },
 ]
 
 for (const u of UPDATES) {

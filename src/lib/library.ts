@@ -1,7 +1,6 @@
 import { supabase } from './supabase'
 import { isMissingSchema } from './tickets'
-import { discardUploads, uploadMedia, type Transfer } from './media'
-import { queued, uploadObject } from './upload'
+import { discardUploads, uploadMedia, uploadToR2, type Transfer } from './media'
 
 /** One photo or video in a member's (or an organisation's) media library. `status` is set only by the media-process worker. */
 export interface Asset {
@@ -81,10 +80,8 @@ async function displayCopy(bmp: ImageBitmap, file: File): Promise<Blob | null> {
 
 /** Uploads an image made on the device (a still or a display copy) into the member's own folder. */
 export async function uploadStill(uid: string, blob: Blob, signal?: AbortSignal): Promise<string> {
-  const type = blob.type || 'image/webp'
-  const path = `${uid}/${crypto.randomUUID()}.${type === 'image/jpeg' ? 'jpg' : 'webp'}`
-  await queued(() => uploadObject({ bucket: 'media', path, file: blob, contentType: type, cacheControl: '31536000', signal }))
-  return path
+  const type = blob.type === 'image/jpeg' ? 'image/jpeg' : 'image/webp'
+  return uploadToR2(uid, blob.type === type ? blob : new Blob([blob], { type }), { signal })   // straight to R2 (lib/media)
 }
 /** Uploads a still made by makeThumb into the member's own folder. */
 export const uploadThumb = (uid: string, t: Thumb, signal?: AbortSignal) => uploadStill(uid, t.blob, signal)
