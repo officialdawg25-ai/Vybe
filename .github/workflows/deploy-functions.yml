@@ -26,6 +26,6 @@ jobs:
       - uses: supabase/setup-cli@v1
         with: { version: latest }
       - name: Deploy every function in supabase/functions
-        run: supabase functions deploy --project-ref "$PROJECT_REF"
+        run: supabase functions deploy --project-ref "$PROJECT_REF" --yes
       - name: List what is live
         run: supabase functions list --project-ref "$PROJECT_REF"
