@@ -363,6 +363,11 @@ describe('livekit', () => {
     const viewers = JSON.stringify({ event: 'participant_joined', room: { name: 'room-abc', numParticipants: 43 } })
     const sha2 = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(viewers)))))
     const v = await send(await tokenFor({ sha256: sha2 }), viewers); expect(v.f.rpcs('live_apply_event')).toEqual([{ p_room: 'room-abc', p_event: 'viewers', p_viewers: 42 }])
+    // VYBE STAGE (migration 50): a published track records who published it; the database keeps only the host's.
+    const pub = JSON.stringify({ event: 'track_published', room: { name: 'room-abc' }, participant: { identity: UID } })
+    const sha3 = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pub)))))
+    const p = await send(await tokenFor({ sha256: sha3 }), pub); expect(p.f.rpcs('live_host_published')).toEqual([{ p_room: 'room-abc', p_identity: UID }])
+    expect(p.f.rpcs('live_apply_event')).toHaveLength(0)
   })
   it('token helpers: expired and wrongly signed tokens fail verification', async () => {
     const t = await signToken({ apiKey: 'k', secret: 'sss', video: {}, ttlSec: 10, now: 1_000_000 })

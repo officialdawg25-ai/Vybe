@@ -16,9 +16,10 @@ import { PortfolioThumb } from '../components/CreatorWork'
 import { CreatorMusic } from '../components/CreatorMusic'
 import { CreatorFees } from '../components/CreatorFees'
 import { CreatorBookings } from '../components/CreatorBookings'
+import { CreatorStage } from '../components/CreatorStage'
 
-type Tab = 'overview' | 'brand' | 'portfolio' | 'music' | 'bookings' | 'career' | 'fees'
-const TABS: { id: Tab; label: string }[] = [{ id: 'overview', label: 'Overview' }, { id: 'brand', label: 'Brand Studio' }, { id: 'portfolio', label: 'Portfolio' }, { id: 'music', label: 'Music' }, { id: 'bookings', label: 'Bookings' }, { id: 'career', label: 'Career' }, { id: 'fees', label: 'Plans & fees' }]
+type Tab = 'overview' | 'brand' | 'portfolio' | 'music' | 'bookings' | 'stage' | 'career' | 'fees'
+const TABS: { id: Tab; label: string }[] = [{ id: 'overview', label: 'Overview' }, { id: 'brand', label: 'Brand Studio' }, { id: 'portfolio', label: 'Portfolio' }, { id: 'music', label: 'Music' }, { id: 'bookings', label: 'Bookings' }, { id: 'stage', label: 'Stage' }, { id: 'career', label: 'Career' }, { id: 'fees', label: 'Plans & fees' }]
 
 /** Creator HQ: the creator side of a VYBE profile. Everything here is the person's own data; nothing is invented. */
 export default function CreatorHQ() {
@@ -49,6 +50,7 @@ export default function CreatorHQ() {
       {tab === 'portfolio' && <Portfolio all={disciplines.data!} />}
       {tab === 'music' && <CreatorMusic />}
       {tab === 'bookings' && <CreatorBookings />}
+      {tab === 'stage' && <CreatorStage />}
       {tab === 'career' && <Career />}
       {tab === 'fees' && <CreatorFees />}
     </div>

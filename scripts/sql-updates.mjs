@@ -273,6 +273,15 @@ const UPDATES = [
       ['booking money joins the payout balance', "exists (select 1 from information_schema.columns where table_name = 'ledger_entries' and column_name = 'booking_id') and pg_get_functiondef('public.payout_balance(uuid)'::regprocedure) like '%booking_settled%'"],
       ['new notification types', "pg_get_constraintdef((select oid from pg_constraint where conname = 'notifications_type_check')) like '%booking_request%'"],
     ] },
+  { n: 50, file: '20261208000050_stage_passes.sql', title: 'VYBE STAGE: paid live stages (passes, commission, payouts)',
+    need: ["to_regclass('public.bookings') is not null", 'apply migration 49 (supabase/manual/update-49) first.'],
+    checks: [
+      ['stage passes and orders with row security, changed only by functions', "(select count(*) from pg_class where relnamespace = 'public'::regnamespace and relrowsecurity and relname in ('stage_passes', 'stage_orders')) = 2 and not has_table_privilege('authenticated', 'public.stage_passes', 'insert') and not has_table_privilege('authenticated', 'public.stage_passes', 'update')"],
+      ['only verified payments create a pass', "not has_function_privilege('authenticated', 'public.fulfill_stage_order(uuid,text,text,bigint)', 'execute') and not has_function_privilege('anon', 'public.fulfill_stage_order(uuid,text,text,bigint)', 'execute') and not has_function_privilege('authenticated', 'public.live_host_published(text,text)', 'execute')"],
+      ['paid stages admit pass holders only', "pg_get_functiondef('public.can_watch_stream(uuid)'::regprocedure) like '%stage_passes%' and exists (select 1 from pg_trigger where tgname = 'stage_guard')"],
+      ['stage money joins the payout balance', "exists (select 1 from information_schema.columns where table_name = 'ledger_entries' and column_name = 'stage_pass_id') and pg_get_functiondef('public.payout_balance(uuid)'::regprocedure) like '%stage_settled%'"],
+      ['new notification types', "pg_get_constraintdef((select oid from pg_constraint where conname = 'notifications_type_check')) like '%stage_pass%'"],
+    ] },
 ]
 
 for (const u of UPDATES) {

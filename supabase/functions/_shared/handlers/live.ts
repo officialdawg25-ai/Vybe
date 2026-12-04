@@ -101,11 +101,13 @@ export async function handleLiveWebhook(req: Request, deps: Deps): Promise<Respo
   if (need(deps.env, 'LIVEKIT_API_KEY', 'LIVEKIT_API_SECRET').length) return text('not configured', 503)
   const body = await req.text()
   if (!(await verifyWebhook(req.headers.get('authorization'), body, deps.env.LIVEKIT_API_KEY!, deps.env.LIVEKIT_API_SECRET!, deps.now?.()))) return text('bad signature', 401)
-  const ev = JSON.parse(body) as { event?: string; room?: { name?: string; numParticipants?: number; num_participants?: number } }
+  const ev = JSON.parse(body) as { event?: string; room?: { name?: string; numParticipants?: number; num_participants?: number }; participant?: { identity?: string } }
   const room = ev.room?.name
   if (!room || !ev.event) return text('ignored')
   const svc = service(deps)
   if (ev.event === 'room_started' || ev.event === 'room_finished') await svc.rpc('live_apply_event', { p_room: room, p_event: ev.event })
+  // The host's own camera or microphone reached the room: proof a (paid) stage actually happened (migration 50).
+  if (ev.event === 'track_published' && ev.participant?.identity) await svc.rpc('live_host_published', { p_room: room, p_identity: ev.participant.identity })
   if (ev.event === 'participant_joined' || ev.event === 'participant_left') {
     const n = ev.room?.numParticipants ?? ev.room?.num_participants
     if (typeof n === 'number') await svc.rpc('live_apply_event', { p_room: room, p_event: 'viewers', p_viewers: Math.max(0, n - 1) })   // minus the host

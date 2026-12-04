@@ -4554,3 +4554,145 @@ describe('migration 49: packaged update', () => {
     expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
   })
 })
+
+describe('migration 50: VYBE STAGE paid live stages', () => {
+  let host = '', fan = '', fan2 = '', other = '', admin = '', st = '', st2 = '', st3 = '', pass = '', bps = 0, net = 0
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const balance = async (uid: string) => (await as(uid, `select public.payout_balance() b`))[0].b
+  const journalBalanced = async (key: string) => (await server(`select coalesce(sum(l.amount_cents), 0)::int s, count(*)::int n from public.journal_lines l join public.journal_entries e on e.id = l.entry_id where e.idempotency_key = $1`, [key]))[0]
+  const buy = async (uid: string, sid: string, idem: string, ref: string) => {
+    const o = (await as(uid, `select public.create_stage_order($1, 'payfast', $2) o`, [sid, idem]))[0].o
+    await server(`select public.fulfill_stage_order($1, 'payfast', $2, $3)`, [o.id, ref, o.total_cents])
+    return o
+  }
+  const broadcastAndEnd = async (sid: string, endedDaysAgo: number) => {
+    const room = (await server(`select room from public.live_streams where id = $1`, [sid]))[0].room
+    await server(`update public.live_streams set status = 'live', started_at = now() where id = $1`, [sid])
+    await server(`select public.live_host_published($1, $2)`, [room, host])
+    await server(`update public.live_streams set status = 'ended', ended_at = now() - make_interval(days => $2) where id = $1`, [sid, endedDaysAgo])
+  }
+
+  it('setup: apply 50; a creator host, two fans, a stranger, an admin', async () => {
+    await db.exec(migration('20261208000050_stage_passes.sql'))
+    host = await mk('m50host'); fan = await mk('m50fan'); fan2 = await mk('m50fan2'); other = await mk('m50other'); admin = await mk('m50admin')
+    await server(`insert into public.staff (user_id, role) values ($1, 'admin')`, [admin])
+    await server(`update public.platform_config set vat_registered = true, vat_rate_bps = 1500, settlement_hold_days = 3`)
+    await as(host, `insert into public.creator_profiles (user_id) values (auth.uid())`)
+  })
+
+  it('paid stages are made and priced only through VYBE STAGE, by creators, within R10 to R5 000', async () => {
+    await fails(host, `insert into public.live_streams (host, title, access) values (auth.uid(), 'Sneaky paid', 'paid')`)
+    await fails(fan, `select public.stage_create('Not a creator', null, 'public', 5000)`)
+    await fails(host, `select public.stage_create('Too cheap', null, 'public', 500)`)
+    await fails(host, `select public.stage_create('Too dear', null, 'public', 600000)`)
+    st = (await as(host, `select public.stage_create('Album launch live', now() + interval '1 day', 'public', 5000) id`))[0].id
+    await fails(host, `update public.live_streams set access = 'open' where id = $1`, [st])          // cannot make it free behind buyers' backs
+    await as(host, `update public.live_streams set title = 'Album launch, live' where id = $1`, [st])  // other edits still work
+    await fails(fan, `select public.stage_set_price($1, 9000)`, [st])
+    await as(host, `select public.stage_set_price($1, 6000)`, [st])
+    expect((await as(fan, `select title, access, price_cents from public.live_streams where id = $1`, [st]))[0]).toEqual({ title: 'Album launch, live', access: 'paid', price_cents: 6000 })
+    // an event's ticket-holder stream still needs its event
+    await fails(host, `insert into public.live_streams (host, title, access) values (auth.uid(), 'Ticket stream', 'ticket')`)
+  })
+
+  it('without a pass nobody but the host gets in', async () => {
+    expect((await as(fan, `select public.can_watch_stream($1) ok`, [st]))[0].ok).toBe(false)
+    expect((await as(host, `select public.can_watch_stream($1) ok`, [st]))[0].ok).toBe(true)
+    await expect(as(fan, `select public.live_token_gate($1, false)`, [st])).rejects.toThrow(/need a pass/)
+  })
+
+  it('a verified payment creates the pass: commission frozen from the plan, one balanced journal entry, money held', async () => {
+    await fails(host, `select public.create_stage_order($1, 'payfast', 'idem-50-own')`, [st])
+    await as(host, `insert into public.blocks (blocker, blocked) values (auth.uid(), $1)`, [other])
+    await fails(other, `select public.create_stage_order($1, 'payfast', 'idem-50-blk')`, [st])
+    const o = (await as(fan, `select public.create_stage_order($1, 'payfast', 'idem-50-a') o`, [st]))[0].o
+    expect(o.total_cents).toBe(6000)
+    expect((await as(fan, `select public.create_stage_order($1, 'payfast', 'idem-50-a') o`, [st]))[0].o.id).toBe(o.id)   // idempotent
+    await fails(fan, `select public.fulfill_stage_order($1, 'payfast', 'pf-50', 6000)`, [o.id])
+    await expect(server(`select public.fulfill_stage_order($1, 'payfast', 'pf-50', 1)`, [o.id])).rejects.toThrow(/Amount mismatch/)
+    await server(`select public.fulfill_stage_order($1, 'payfast', 'pf-50', 6000)`, [o.id])
+    await server(`select public.fulfill_stage_order($1, 'payfast', 'pf-50', 6000)`, [o.id])            // webhook retry: no double pass
+    bps = (await server(`select public.commission_for($1, 'stage_ticket') r`, [host]))[0].r
+    const comm = Math.round(6000 * bps / 10000); net = 6000 - comm
+    const p = (await as(fan, `select id, status, price_cents, commission_bps, commission_cents, commission_vat_cents, host_net_cents from public.stage_passes where stream_id = $1`, [st]))[0]
+    pass = p.id
+    expect(p).toMatchObject({ status: 'active', price_cents: 6000, commission_bps: bps, commission_cents: comm, commission_vat_cents: Math.round(comm * 1500 / 11500), host_net_cents: net })
+    expect((await as(fan, `select public.can_watch_stream($1) ok`, [st]))[0].ok).toBe(true)
+    expect((await as(fan, `select public.live_token_gate($1, false) g`, [st]))[0].g.role).toBe('viewer')
+    await fails(fan, `select public.create_stage_order($1, 'payfast', 'idem-50-b')`, [st])              // already holds one
+    expect(await journalBalanced(`stage-sale:${pass}`)).toEqual({ s: 0, n: 4 })
+    expect((await as(host, `select count(*)::int n from public.stage_passes where stream_id = $1`, [st]))[0].n).toBe(1)   // the host sees sales
+    expect(await as(other, `select 1 from public.stage_passes where id = $1`, [pass])).toEqual([])
+    await fails(host, `select public.stage_set_price($1, 9000)`, [st])                                  // price fixed once sold
+    const bal = await balance(host); expect(bal.balance_cents).toBe(net); expect(bal.available_cents).toBe(0)
+  })
+
+  it('money is released only after the host really broadcast, the stage ended and the hold passed', async () => {
+    const room = (await server(`select room from public.live_streams where id = $1`, [st]))[0].room
+    await fails(host, `select public.live_host_published($1, $2)`, [room, host])                        // webhook only
+    await server(`update public.live_streams set status = 'live', started_at = now() where id = $1`, [st])
+    await server(`select public.live_host_published($1, $2)`, [room, fan])                             // a viewer publishing proves nothing
+    expect((await server(`select host_published_at from public.live_streams where id = $1`, [st]))[0].host_published_at).toBeNull()
+    await server(`select public.live_host_published($1, $2)`, [room, host])
+    await server(`update public.live_streams set status = 'ended', ended_at = now() - interval '1 day' where id = $1`, [st])
+    expect((await balance(host)).available_cents).toBe(0)                                               // inside the 3-day hold
+    expect((await as(fan, `select status from public.stage_passes where id = $1`, [pass]))[0].status).toBe('active')   // played: no refund
+    await server(`update public.live_streams set ended_at = now() - interval '4 days' where id = $1`, [st])
+    expect((await balance(host)).available_cents).toBe(net)
+    await fails(fan, `select public.stage_report_issue($1, 'Too late to complain about this one.')`, [pass])
+  })
+
+  it('a reported problem holds the money; an admin refunds and the entry is reversed', async () => {
+    st2 = (await as(host, `select public.stage_create('Acoustic night', null, 'public', 6000) id`))[0].id
+    await buy(fan2, st2, 'idem-50-c', 'pf-51')
+    const p2 = (await as(fan2, `select id from public.stage_passes where stream_id = $1`, [st2]))[0].id
+    await fails(fan2, `select public.stage_report_issue($1, 'It has not even started yet.')`, [p2])     // not started yet
+    await broadcastAndEnd(st2, 1)
+    await fails(fan2, `select public.stage_report_issue($1, 'bad')`, [p2])
+    await as(fan2, `select public.stage_report_issue($1, 'The sound cut out after two minutes.')`, [p2])
+    expect((await as(fan2, `select public.can_watch_stream($1) ok`, [st2]))[0].ok).toBe(false)          // ended anyway
+    await server(`update public.live_streams set ended_at = now() - interval '10 days' where id = $1`, [st2])
+    expect((await balance(host)).available_cents).toBe(net)                                             // disputed pass held
+    await fails(host, `select public.admin_resolve_stage_pass($1, false, 'Refund')`, [p2])
+    await as(admin, `select public.admin_resolve_stage_pass($1, false, 'Stream log shows a two-minute show')`, [p2])
+    await fails(admin, `select public.admin_mark_stage_refunded($1, '')`, [p2])
+    await as(admin, `select public.admin_mark_stage_refunded($1, 'PF-REF-50')`, [p2])
+    await fails(admin, `select public.admin_mark_stage_refunded($1, 'PF-REF-50')`, [p2])
+    expect(await journalBalanced(`stage-refund:${p2}`)).toEqual({ s: 0, n: 4 })
+    expect((await as(fan2, `select status, refund_ref from public.stage_passes where id = $1`, [p2]))[0]).toEqual({ status: 'refunded', refund_ref: 'PF-REF-50' })
+    const bal = await balance(host); expect(bal.balance_cents).toBe(net); expect(bal.available_cents).toBe(net)
+  })
+
+  it('a stage cancelled before the host broadcast owes every holder a refund; late payments are owed back', async () => {
+    st3 = (await as(host, `select public.stage_create('Studio session live', null, 'public', 2500) id`))[0].id
+    await buy(fan, st3, 'idem-50-d', 'pf-52')
+    const pend = (await as(fan2, `select public.create_stage_order($1, 'ozow', 'idem-50-e') o`, [st3]))[0].o
+    await as(host, `update public.live_streams set status = 'cancelled' where id = $1`, [st3])
+    const p3 = (await as(fan, `select id, status from public.stage_passes where stream_id = $1`, [st3]))[0]
+    expect(p3.status).toBe('refund_due')
+    expect((await server(`select count(*)::int n from public.notifications where user_id = $1 and type = 'stage_update'`, [fan]))[0].n).toBeGreaterThanOrEqual(1)
+    expect((await server(`select count(*)::int n from public.reconciliation_exceptions where kind = 'stage_refund_due' and ref_key = $1 and status = 'open'`, [st3]))[0].n).toBe(1)
+    await server(`select public.fulfill_stage_order($1, 'ozow', 'oz-50', 2500)`, [pend.id])             // money arrives after the cancel
+    const late = (await as(fan2, `select id, status, sale_posted from public.stage_passes where stream_id = $1`, [st3]))[0]
+    expect(late).toMatchObject({ status: 'refund_due', sale_posted: false })
+    expect((await as(fan2, `select public.can_watch_stream($1) ok`, [st3]))[0].ok).toBe(false)
+    expect((await server(`select count(*)::int n from public.ledger_entries where stage_pass_id = $1`, [late.id]))[0].n).toBe(0)
+    await as(admin, `select public.admin_mark_stage_refunded($1, 'OZ-REF-50')`, [late.id])
+    expect(await journalBalanced(`stage-late-refund:${late.id}`)).toEqual({ s: 0, n: 2 })
+    await as(admin, `select public.admin_mark_stage_refunded($1, 'PF-REF-51')`, [p3.id])
+    expect((await server(`select count(*)::int n from public.reconciliation_exceptions where kind = 'stage_refund_due' and ref_key = $1 and status = 'open'`, [st3]))[0].n).toBe(0)
+    expect((await balance(host)).available_cents).toBe(net)
+  })
+})
+
+describe('migration 50: packaged update', () => {
+  it('update-50 runs again cleanly and every check row is true', async () => {
+    await db.exec('reset role')
+    const results = await db.exec(readFileSync(new URL('../../supabase/manual/update-50/run-me.sql', import.meta.url), 'utf8'))
+    const rows = results[results.length - 1].rows as { item: string; ok: boolean }[]
+    expect(rows.length).toBe(5)
+    expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
+  })
+})
+
