@@ -2830,3 +2830,13 @@ html:has(.door) .bottomnav-handle { display: none; }   /* the door screen keeps 
 .hq-work .chips { flex-wrap: wrap; }
 .hq .btn { white-space: nowrap; flex-shrink: 0; }
 .hq-thumb-icon { aspect-ratio: 16 / 7; }
+
+/* ---------------------------------------------------------------- Industry */
+.ind-filters { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); align-items: end; }
+@media (min-width: 720px) { .ind-filters { grid-template-columns: 2fr 1fr 1fr 1fr auto; } }
+.ind-filters .field { margin: 0; min-width: 0; }
+.ind-go { padding-bottom: 2px; }
+.ind-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); }
+.ind-card { min-width: 0; }
+.ind-opp { all: unset; display: block; width: 100%; cursor: pointer; box-sizing: border-box; }
+.ind-opp:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 8px; }

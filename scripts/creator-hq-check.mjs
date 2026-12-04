@@ -36,6 +36,8 @@ async function open(url, w = {}, viewport = { width: 390, height: 844 }) {
       const fn = p.slice('/rest/v1/rpc/'.length); seen.rpc.push({ fn, args: body() })
       if (fn === 'my_profile') return json(me)
       if (fn === 'org_role') return json('owner')
+      if (fn === 'industry_directory') return json(w.dir ?? [])
+      if (fn === 'opportunity_apply') return json('app-1')
       return json(null)
     }
     if (p === '/rest/v1/creator_disciplines') return json(DISC)
@@ -61,7 +63,13 @@ async function open(url, w = {}, viewport = { width: 390, height: 844 }) {
       if (m === 'POST') { state.goals.push({ id: 'g' + state.goals.length, status: 'open', ...body() }); return json(null, 201) }
       return json(state.goals)
     }
+    if (p === '/rest/v1/opportunities') {
+      if (m === 'POST' || m === 'PATCH') return json(null, 201)
+      return json(w.opps ?? [])
+    }
+    if (p === '/rest/v1/opportunity_applications') return json(w.apps ?? [])
     if (p === '/rest/v1/posts') return json([{ id: '11111111-2222-4333-8444-555555555555', body: 'Golden hour shoot', media_path: null, created_at: now }])
+    if (p === '/rest/v1/organizations' && u.searchParams.get('select') === 'industry_roles') return m === 'PATCH' ? json(null, 204) : json({ industry_roles: ['venue'] })
     if (p === '/rest/v1/organizations') return json(obj ? { id: ORG, name: 'Studio 45', slug: 'studio-45', kind: 'organizer', description: '', avatar_path: null, cover_path: null, verified_at: null, created_by: ME, created_at: now } : [{ id: ORG, name: 'Studio 45', slug: 'studio-45', kind: 'organizer', description: '', avatar_path: null, created_by: ME, created_at: now }])
     if (p === '/rest/v1/organization_members') return json(obj ? { role: 'owner', status: 'active' } : [{ organization_id: ORG, user_id: ME, role: 'owner', status: 'active' }])
     if (p === '/rest/v1/profiles') return json(obj ? me : [me])
@@ -179,6 +187,48 @@ const creator = { user_id: ME, headline: 'Singer and photographer', about: 'Durb
   check('confirming goes through career_credit_confirm', JSON.stringify(t.seen.rpc.find(x => x.fn === 'career_credit_confirm')?.args) === JSON.stringify({ p_credit: CR, p_confirm: true }))
   await shot(t.page, '08-org-credits')
   check('no page errors (org credits)', t.errors.length === 0, t.errors.join(' | '))
+  await t.ctx.close()
+}
+
+// 4. Industry: directory filters, opportunity application, my applications (phone).
+{
+  const OPP = 'abababab-0000-4000-8000-000000000046'
+  const dir = [{ id: 'bbbbbbbb-0000-4000-8000-000000000002', username: 'thabo', display_name: 'Thabo', avatar_path: null, verified_until: null, location: 'Durban', headline: 'Afro-house producer', open_to: ['collaborations'], disciplines: ['producer', 'dj'] }]
+  const opps = [{ id: OPP, organization_id: ORG, kind: 'gig', title: 'Opening slot', description: 'Play our launch party.', disciplines: ['dj'], city: 'Durban', remote: false, compensation: 'paid', compensation_note: 'Fee agreed per set', deadline: later, status: 'open', created_at: now, organizations: { name: 'Studio 45', slug: 'studio-45', avatar_path: null } }]
+  const items = [{ id: 'p1', user_id: ME, kind: 'link', media_path: null, post_id: null, url: 'https://music.example/maya', title: 'EP', description: '', discipline: null, sort: 0, visibility: 'followers', created_at: now },
+    { id: 'p2', user_id: ME, kind: 'link', media_path: null, post_id: null, url: 'https://drafts.example', title: 'Draft', description: '', discipline: null, sort: 1, visibility: 'private', created_at: now }]
+  const t = await open('/app/industry', { creator, dir, opps, items, apps: [{ id: 'a1', opportunity_id: OPP, applicant: ME, message: 'Hi there, I DJ.', portfolio_items: [], status: 'shortlisted', created_at: now, updated_at: now }] })
+  await t.page.waitForSelector('#ind-q', { timeout: 15000 }); await t.page.waitForTimeout(400)
+  check('directory lists creators with discipline and open-to', /Thabo/.test(await t.page.locator('main').innerText()) && /Open to collaborations/.test(await t.page.locator('main').innerText()))
+  await t.page.selectOption('#ind-d', 'dj'); await t.page.fill('#ind-c', 'Durban'); await t.page.getByRole('button', { name: 'Search' }).click(); await t.page.waitForTimeout(400)
+  const last = t.seen.rpc.filter(x => x.fn === 'industry_directory').at(-1)?.args
+  check('directory filters go to the server', last?.p_discipline === 'dj' && last?.p_city === 'Durban' && last?.p_open_to === null, JSON.stringify(last))
+  check('no horizontal scroll on a phone (directory)', await noOverflow(t.page)); await shot(t.page, '09-industry-directory')
+  await t.page.getByRole('tab', { name: 'Opportunities' }).click()
+  await t.page.getByRole('button', { name: /Opening slot/ }).click()
+  check('opportunity says VYBE does not handle its payment', await t.page.getByText(/VYBE doesn’t handle payment for opportunities/).isVisible())
+  check('private portfolio items cannot be attached', (await t.page.getByRole('button', { name: 'Draft' }).count()) === 0 && (await t.page.getByRole('button', { name: 'EP' }).count()) === 1)
+  await t.page.getByRole('button', { name: 'EP' }).click(); await t.page.fill('#ap-msg', 'I play Afro-house every weekend.'); await shot(t.page, '10-industry-apply')
+  await t.page.getByRole('button', { name: 'Send application' }).click(); await t.page.waitForTimeout(400)
+  check('application goes through opportunity_apply with the chosen item', JSON.stringify(t.seen.rpc.find(x => x.fn === 'opportunity_apply')?.args) === JSON.stringify({ p_opportunity: OPP, p_message: 'I play Afro-house every weekend.', p_items: ['p1'] }))
+  await t.page.getByRole('tab', { name: 'My applications' }).click()
+  check('my applications show status', await t.page.getByText(/Studio 45 · Shortlisted/).waitFor({ timeout: 5000 }).then(() => true, () => false))
+  check('no page errors (industry)', t.errors.length === 0, t.errors.join(' | '))
+  await t.ctx.close()
+}
+{
+  const t = await open('/org/studio-45?tab=opportunities', {}, { width: 1280, height: 900 })
+  const ok = await t.page.getByRole('button', { name: 'Post an opportunity' }).waitFor({ timeout: 15000 }).then(() => true, () => false)
+  check('organisation sees industry roles and can post', ok && await t.page.getByRole('button', { name: 'Venue', pressed: true }).count() === 1)
+  if (ok) {
+    await t.page.getByRole('button', { name: 'Post an opportunity' }).click()
+    await t.page.fill('#op-t', 'Opening slot'); await t.page.fill('#op-desc', 'Play our launch party on Friday.'); await t.page.getByRole('button', { name: 'DJ', exact: true }).click()
+    await t.page.getByRole('button', { name: 'Post', exact: true }).click(); await t.page.waitForTimeout(400)
+  }
+  const post = t.seen.writes.find(x => x.p === '/rest/v1/opportunities' && x.m === 'POST')?.body
+  check('opportunity posted for the organisation by me', post?.organization_id === ORG && post?.created_by === ME && post?.kind === 'gig' && JSON.stringify(post?.disciplines) === '["dj"]', JSON.stringify(post))
+  await shot(t.page, '11-org-opportunities')
+  check('no page errors (org opportunities)', t.errors.length === 0, t.errors.join(' | '))
   await t.ctx.close()
 }
 

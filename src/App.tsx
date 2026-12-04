@@ -27,6 +27,7 @@ const PostPage = lazy(() => import('./pages/PostPage'))
 const OrderPage = lazy(() => import('./pages/Orders'))
 const Earnings = lazy(() => import('./pages/Earnings'))
 const CreatorHQ = lazy(() => import('./pages/CreatorHQ'))
+const Industry = lazy(() => import('./pages/Industry'))
 const Receipt = lazy(() => import('./pages/Receipt'))
 const AdminFinance = lazy(() => import('./pages/admin/Finance'))
 const MyTickets = lazy(() => import('./pages/MyTickets'))
@@ -207,6 +208,7 @@ export function App() {
           <Route path="orders/:id/receipt" element={<Receipt />} />
           <Route path="earnings" element={<Earnings />} />
           <Route path="hq" element={<CreatorHQ />} />
+          <Route path="industry" element={<Industry />} />
           <Route path="organizations" element={<Navigate to="/org" replace />} />
           <Route path="admin" element={<Navigate to="/admin" replace />} />
         </Route>

@@ -91,6 +91,7 @@ export default function Settings() {
         <Link className="chip" to="/app/profile/edit">Edit profile</Link>
         <Link className="chip" to="/app/profile/settings">Profile settings</Link>
         <Link className="chip" to="/app/hq">Creator HQ</Link>
+        <Link className="chip" to="/app/industry">Industry</Link>
         <Link className="chip" to="/app/live">Live</Link>
         <Link className="chip" to="/org">Organization portal</Link>
         <Link className="chip" to="/app/settings/chat-security">Chat security</Link>

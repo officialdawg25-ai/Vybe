@@ -37,6 +37,7 @@ export default function CreatorHQ() {
           <h1 className="t-title">Creator HQ</h1>
           <p className="t-support">{creator.data.headline || 'Your creator page, brand and career in one place.'}</p>
         </div>
+        <Link className="btn" to="/app/industry?tab=opportunities">Opportunities</Link>
         {profile && <Link className="btn" to={`/app/u/${profile.username}?tab=work`}>View my creator page</Link>}
       </header>
       <Tabs value={tab} onChange={t => setParams({ tab: t }, { replace: true })} items={TABS} />

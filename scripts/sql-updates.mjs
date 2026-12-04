@@ -237,6 +237,15 @@ const UPDATES = [
       ['nothing readable signed out', "not has_table_privilege('anon', 'public.creator_profiles', 'select') and not has_table_privilege('anon', 'public.portfolio_items', 'select')"],
       ['media read rule includes portfolio and logos', "(select pg_get_expr(polqual, polrelid) from pg_policy where polname = 'media_select_visible') like '%portfolio_items%'"],
     ] },
+  { n: 46, file: '20261205000046_industry.sql', title: 'VYBE INDUSTRY: directory, organisation industry roles, opportunities and applications',
+    need: ["to_regclass('public.creator_profiles') is not null", 'apply migration 45 (supabase/manual/update-45) first.'],
+    checks: [
+      ['opportunities and applications with row security', "(select count(*) from pg_class where relnamespace = 'public'::regnamespace and relrowsecurity and relname in ('opportunities', 'opportunity_applications')) = 2"],
+      ['applications only through the functions', "not has_table_privilege('authenticated', 'public.opportunity_applications', 'insert') and has_function_privilege('authenticated', 'public.opportunity_apply(uuid,text,uuid[])', 'execute') and has_function_privilege('authenticated', 'public.opportunity_review(uuid,text)', 'execute')"],
+      ['directory for signed-in people only', "has_function_privilege('authenticated', 'public.industry_directory(text,text,text,text,integer,integer)', 'execute') and not has_function_privilege('anon', 'public.industry_directory(text,text,text,text,integer,integer)', 'execute')"],
+      ['organisation industry roles', "exists (select 1 from information_schema.columns where table_name = 'organizations' and column_name = 'industry_roles')"],
+      ['new notification types', "pg_get_constraintdef((select oid from pg_constraint where conname = 'notifications_type_check')) like '%opportunity_application%'"],
+    ] },
 ]
 
 for (const u of UPDATES) {

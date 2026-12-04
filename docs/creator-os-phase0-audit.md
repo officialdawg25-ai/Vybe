@@ -184,8 +184,8 @@ The new UI shows real data only, with empty states. It has no buttons for featur
 | # | Phase | Needs from the owner | State |
 |---|---|---|---|
 | 1 | Creator HQ foundation | Supabase token renewed | Built, waiting to go live (migration 45) |
-| 1b | Shared Android/iOS app | Signing secrets added; Apple Developer account for iPhones | Android APK and iOS Simulator builds in CI |
-| 2 | VYBE INDUSTRY | none | Next: no outside service needed |
+| 1b | Shared Android/iOS app | Signing secrets added; Apple Developer account for iPhones | Built: Android APK and iOS Simulator builds pass in CI |
+| 2 | VYBE INDUSTRY | Supabase token renewed | Built, waiting to go live (migration 46): directory, industry roles, opportunities, applications |
 | 3 | Commercial model: creator subscriptions and the published fee page | Decide prices and commission rates | Uses existing plans and fee policies |
 | 4 | Media on Cloudflare R2 and Stream | Cloudflare API token with R2 and Stream permissions, account ID | Blocked on credentials |
 | 5 | VYBE MUSIC | Phase 4 for audio files | Rights and splits can start before audio |
