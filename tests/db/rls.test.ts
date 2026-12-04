@@ -4046,3 +4046,236 @@ describe('migration 44: packaged update', () => {
     expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
   })
 })
+
+describe('migration 45: Creator HQ — disciplines, Brand Studio, portfolio, career centre', () => {
+  let maya = '', fan = '', stranger = '', blocked = '', orgOwner = '', org = '', post = '', othersPost = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const upload = (path: string) => server(`insert into storage.objects (bucket_id, name) values ('media', $1)`, [path])
+
+  it('setup: apply 45; a creator, a follower, a stranger, a blocked user and an organisation owner', async () => {
+    await db.exec(migration('20261204000045_creator_hq.sql'))
+    maya = await mk('m45maya'); fan = await mk('m45fan'); stranger = await mk('m45stranger'); blocked = await mk('m45blocked'); orgOwner = await mk('m45org')
+    org = (await as(orgOwner, `insert into public.organizations (name, slug, kind, created_by) values ('Studio 45', 'studio-45', 'organizer', auth.uid()) returning id`))[0].id
+    await as(fan, `insert into public.follows (follower, target_type, target_id) values (auth.uid(), 'profile', $1)`, [maya])
+    await as(maya, `insert into public.blocks (blocker, blocked) values (auth.uid(), $1)`, [blocked])
+    post = (await as(maya, `insert into public.posts (author, body) values (auth.uid(), 'my best work') returning id`))[0].id
+    othersPost = (await as(stranger, `insert into public.posts (author, body) values (auth.uid(), 'not maya''s') returning id`))[0].id
+    expect((await as(maya, `select count(*)::int n from public.creator_disciplines`))[0].n).toBeGreaterThanOrEqual(27)
+  })
+
+  it('the discipline list is staff-curated and needs sign-in', async () => {
+    await fails(maya, `insert into public.creator_disciplines (slug, label, category) values ('hacker', 'Hacker', 'other')`)
+    await fails(null, `select * from public.creator_disciplines`)
+  })
+
+  it('a creator profile is the person’s own (one per profile, no spoofing, no second identity)', async () => {
+    await fails(maya, `insert into public.creator_profiles (user_id, headline) values ($1, 'spoof')`, [fan])
+    await as(maya, `insert into public.creator_profiles (user_id, headline, open_to, visibility) values (auth.uid(), 'Singer and photographer', '{bookings,collaborations}', 'public')`)
+    await fails(maya, `insert into public.creator_profiles (user_id) values (auth.uid())`)
+    await fails(maya, `update public.creator_profiles set open_to = '{money}' where user_id = auth.uid()`)
+    expect(await as(stranger, `update public.creator_profiles set headline = 'hacked' where user_id = $1 returning 1`, [maya])).toEqual([])
+    expect((await as(stranger, `select headline from public.creator_profiles where user_id = $1`, [maya]))[0].headline).toBe('Singer and photographer')
+  })
+
+  it('several disciplines, one primary, only through creator_set_disciplines', async () => {
+    await fails(maya, `insert into public.creator_profile_disciplines (user_id, discipline) values (auth.uid(), 'dj')`)
+    await fails(fan, `select public.creator_set_disciplines('[{"discipline":"dj"}]'::jsonb)`)          // no Creator HQ yet
+    await fails(maya, `select public.creator_set_disciplines('[{"discipline":"wizard"}]'::jsonb)`)
+    await fails(maya, `select public.creator_set_disciplines('[{"discipline":"dj","is_primary":true},{"discipline":"singer","is_primary":true}]'::jsonb)`)
+    await as(maya, `select public.creator_set_disciplines('[{"discipline":"singer","since_year":2015},{"discipline":"photographer","is_primary":true}]'::jsonb)`)
+    const rows = await as(stranger, `select discipline, is_primary from public.creator_profile_disciplines where user_id = $1 order by discipline`, [maya])
+    expect(rows).toEqual([{ discipline: 'photographer', is_primary: true }, { discipline: 'singer', is_primary: false }])
+    await as(maya, `select public.creator_set_disciplines('[{"discipline":"dj"}]'::jsonb)`)
+    expect(await as(maya, `select discipline, is_primary from public.creator_profile_disciplines where user_id = auth.uid()`)).toEqual([{ discipline: 'dj', is_primary: true }])
+  })
+
+  it('Brand Studio: valid palette and fonts, logo must be the creator’s own finished upload', async () => {
+    await fails(maya, `insert into public.creator_brand_kits (user_id, palette) values (auth.uid(), '{red}')`)
+    await fails(maya, `insert into public.creator_brand_kits (user_id, heading_font) values (auth.uid(), 'comic-sans')`)
+    const mine = `${maya}/${crypto.randomUUID()}.png`, theirs = `${stranger}/${crypto.randomUUID()}.png`
+    await upload(theirs)
+    await fails(maya, `insert into public.creator_brand_kits (user_id, logo_path) values (auth.uid(), $1)`, [theirs])
+    await fails(maya, `insert into public.creator_brand_kits (user_id, logo_path) values (auth.uid(), $1)`, [mine])   // not uploaded yet
+    await upload(mine)
+    await as(maya, `insert into public.creator_brand_kits (user_id, palette, heading_font, logo_path, tagline, tone) values (auth.uid(), '{#ff3366,#111111}', 'display', $1, 'Light, sound, story', '{bold,warm}')`, [mine])
+    expect((await as(stranger, `select tagline from public.creator_brand_kits where user_id = $1`, [maya]))[0].tagline).toBe('Light, sound, story')
+    expect((await as(stranger, `select count(*)::int n from storage.objects where name = $1`, [mine]))[0].n).toBe(1)   // the logo can be shown
+    await fails(fan, `insert into public.creator_brand_kits (user_id) values ($1)`, [maya])
+  })
+
+  it('portfolio: one source per item, own media and own posts only, per-item visibility', async () => {
+    const img = `${maya}/${crypto.randomUUID()}.jpg`; await upload(img)
+    await fails(maya, `insert into public.portfolio_items (kind, media_path, url, title) values ('image', $1, 'https://x.example', 'Two sources')`, [img])
+    await fails(maya, `insert into public.portfolio_items (kind, media_path, title) values ('video', $1, 'Wrong kind')`, [img])
+    await fails(maya, `insert into public.portfolio_items (kind, post_id, title) values ('post', $1, 'Not mine')`, [othersPost])
+    await fails(maya, `insert into public.portfolio_items (kind, url, title) values ('link', 'javascript:alert(1)', 'Bad link')`)
+    await fails(fan, `insert into public.portfolio_items (kind, url, title) values ('link', 'https://x.example', 'No HQ')`)
+    await as(maya, `insert into public.portfolio_items (kind, media_path, title, discipline) values ('image', $1, 'Golden hour', 'photographer')`, [img])
+    await as(maya, `insert into public.portfolio_items (kind, post_id, title) values ('post', $1, 'Best post')`, [post])
+    await as(maya, `insert into public.portfolio_items (kind, url, title, visibility) values ('link', 'https://music.example/maya', 'EP', 'followers')`)
+    await as(maya, `insert into public.portfolio_items (kind, url, title, visibility) values ('link', 'https://drafts.example', 'Draft', 'private')`)
+    const titles = async (who: string | null) => (await as(who, `select title from public.portfolio_items where user_id = $1 order by title`, [maya])).map((r: any) => r.title)
+    expect(await titles(maya)).toEqual(['Best post', 'Draft', 'EP', 'Golden hour'])
+    expect(await titles(fan)).toEqual(['Best post', 'EP', 'Golden hour'])
+    expect(await titles(stranger)).toEqual(['Best post', 'Golden hour'])
+    expect(await titles(blocked)).toEqual([])
+    await fails(null, `select * from public.portfolio_items`)
+    await fails(maya, `update public.portfolio_items set media_path = $1 where title = 'Golden hour'`, [`${stranger}/x.jpg`])   // source is fixed
+    expect(await as(stranger, `delete from public.portfolio_items where user_id = $1 returning 1`, [maya])).toEqual([])
+  })
+
+  it('a creator page set to followers or only me hides everything on it', async () => {
+    await as(maya, `update public.creator_profiles set visibility = 'followers' where user_id = auth.uid()`)
+    expect(await as(stranger, `select 1 from public.creator_profiles where user_id = $1`, [maya])).toEqual([])
+    expect(await as(stranger, `select 1 from public.portfolio_items where user_id = $1`, [maya])).toEqual([])
+    expect(await as(stranger, `select 1 from public.creator_brand_kits where user_id = $1`, [maya])).toEqual([])
+    expect((await as(fan, `select count(*)::int n from public.portfolio_items where user_id = $1`, [maya]))[0].n).toBe(3)
+    await as(maya, `update public.creator_profiles set visibility = 'private' where user_id = auth.uid()`)
+    expect(await as(fan, `select 1 from public.creator_profile_disciplines where user_id = $1`, [maya])).toEqual([])
+    expect((await as(maya, `select count(*)::int n from public.portfolio_items where user_id = auth.uid()`))[0].n).toBe(4)
+    await as(maya, `update public.creator_profiles set visibility = 'public' where user_id = auth.uid()`)
+    expect(await as(blocked, `select 1 from public.creator_profiles where user_id = $1`, [maya])).toEqual([])
+  })
+
+  it('career credits: only the named organisation confirms; editing clears it; goals stay private', async () => {
+    await fails(maya, `insert into public.career_credits (title, role, confirmed_at) values ('Tour', 'Singer', now())`)
+    const id = (await as(maya, `insert into public.career_credits (title, role, organisation_name, organization_id, year) values ('Summer tour', 'Lead vocals', 'Studio 45', $1, 2026) returning id`, [org]))[0].id
+    await fails(maya, `update public.career_credits set confirmed_at = now() where id = $1`, [id])
+    await fails(maya, `select public.career_credit_confirm($1, true)`, [id])
+    await fails(stranger, `select public.career_credit_confirm($1, true)`, [id])
+    expect((await as(orgOwner, `select title from public.career_credits where id = $1`, [id]))[0].title).toBe('Summer tour')
+    await as(orgOwner, `select public.career_credit_confirm($1, true)`, [id])
+    const c = (await as(stranger, `select confirmed_at, confirmed_by from public.career_credits where id = $1`, [id]))[0]
+    expect(c.confirmed_at).not.toBeNull(); expect(c.confirmed_by).toBe(orgOwner)
+    await as(maya, `update public.career_credits set url = 'https://press.example/tour' where id = $1`, [id])   // a link does not change what was confirmed
+    expect((await as(maya, `select confirmed_at from public.career_credits where id = $1`, [id]))[0].confirmed_at).not.toBeNull()
+    await as(maya, `update public.career_credits set role = 'Headliner' where id = $1`, [id])
+    expect((await as(maya, `select confirmed_at from public.career_credits where id = $1`, [id]))[0].confirmed_at).toBeNull()
+    await as(maya, `insert into public.career_goals (title, target_date) values ('Release an EP', '2027-06-01')`)
+    expect(await as(fan, `select 1 from public.career_goals where user_id = $1`, [maya])).toEqual([])
+    expect((await as(maya, `select count(*)::int n from public.career_goals`))[0].n).toBe(1)
+  })
+
+  it('turning Creator HQ off removes everything that hangs off it', async () => {
+    await as(fan, `insert into public.creator_profiles (user_id) values (auth.uid())`)
+    await as(fan, `insert into public.portfolio_items (kind, url, title) values ('link', 'https://fan.example', 'Mine')`)
+    await as(fan, `delete from public.creator_profiles where user_id = auth.uid()`)
+    expect((await server(`select count(*)::int n from public.portfolio_items where user_id = $1`, [fan]))[0].n).toBe(0)
+  })
+})
+
+describe('migration 45: packaged update', () => {
+  it('supabase/manual/update-45/run-me.sql runs again cleanly on a database that has it, and every check row is true', async () => {
+    await db.exec('reset role')
+    const results = await db.exec(readFileSync(new URL('../../supabase/manual/update-45/run-me.sql', import.meta.url), 'utf8'))
+    const rows = results[results.length - 1].rows as { item: string; ok: boolean }[]
+    expect(rows.length).toBe(7)
+    expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
+  })
+})
+
+describe('migration 46: VYBE INDUSTRY — directory, opportunities, applications', () => {
+  let org = '', owner = '', editor = '', cre = '', cre2 = '', plain = '', blocker = '', opp = '', app = '', item = '', privItem = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const dir = async (who: string, args = 'null, null, null, null') => (await as(who, `select public.industry_directory(${args}) d`))[0].d as any[]
+
+  it('setup: apply 46; an organisation, creators with pages, a plain user and someone who blocks', async () => {
+    await db.exec(migration('20261205000046_industry.sql'))
+    owner = await mk('m46owner'); editor = await mk('m46editor'); cre = await mk('m46cre'); cre2 = await mk('m46cre2'); plain = await mk('m46plain'); blocker = await mk('m46blocker')
+    org = (await as(owner, `insert into public.organizations (name, slug, kind, created_by) values ('Label 46', 'label-46', 'business', auth.uid()) returning id`))[0].id
+    await server(`insert into public.organization_members (organization_id, user_id, role, status) values ($1, $2, 'editor', 'active')`, [org, editor])
+    await server(`update public.profiles set location = 'Durban' where id = $1`, [cre])
+    await as(cre, `insert into public.creator_profiles (user_id, headline, open_to) values (auth.uid(), 'Afro-house producer', '{collaborations}')`)
+    await as(cre, `select public.creator_set_disciplines('[{"discipline":"producer"},{"discipline":"dj"}]'::jsonb)`)
+    await as(cre2, `insert into public.creator_profiles (user_id, headline, visibility) values (auth.uid(), 'Hidden poet', 'private')`)
+    await as(blocker, `insert into public.creator_profiles (user_id, headline) values (auth.uid(), 'Blocks people')`)
+    await as(blocker, `insert into public.blocks (blocker, blocked) values (auth.uid(), $1)`, [plain])
+    item = (await as(cre, `insert into public.portfolio_items (kind, url, title, visibility) values ('link', 'https://x.example/set', 'Live set', 'followers') returning id`))[0].id
+    privItem = (await as(cre, `insert into public.portfolio_items (kind, url, title, visibility) values ('link', 'https://x.example/draft', 'Draft', 'private') returning id`))[0].id
+  })
+
+  it('directory: filters by discipline, city, open-to and text; hides private pages, blocks and yourself; signed-in only', async () => {
+    const ids = (r: any[]) => r.map(x => x.id)
+    expect(ids(await dir(plain))).toContain(cre)
+    expect(ids(await dir(plain))).not.toContain(cre2)
+    expect(ids(await dir(plain))).not.toContain(blocker)
+    expect(ids(await dir(cre))).not.toContain(cre)
+    expect(ids(await dir(plain, `'producer', null, null, null`))).toEqual([cre])
+    expect(ids(await dir(plain, `'poet', null, null, null`))).toEqual([])
+    expect(ids(await dir(plain, `null, 'durb', null, null`))).toEqual([cre])
+    expect(ids(await dir(plain, `null, null, 'bookings', null`))).not.toContain(cre)
+    expect(ids(await dir(plain, `null, null, null, 'afro'`))).toEqual([cre])
+    expect((await dir(plain, `'producer', null, null, null`))[0].disciplines).toEqual(['producer', 'dj'])   // primary first
+    await fails(null, `select public.industry_directory()`)
+  })
+
+  it('opportunities: only owners/admins post, disciplines must exist, closed ones are hidden from outsiders', async () => {
+    await fails(editor, `insert into public.opportunities (organization_id, kind, title, description, compensation) values ($1, 'gig', 'Opening slot', 'Play our launch party.', 'paid')`, [org])
+    await fails(cre, `insert into public.opportunities (organization_id, kind, title, description, compensation) values ($1, 'gig', 'Opening slot', 'Play our launch party.', 'paid')`, [org])
+    await fails(owner, `insert into public.opportunities (organization_id, kind, title, description, compensation, disciplines) values ($1, 'gig', 'Opening slot', 'Play our launch party.', 'paid', '{wizard}')`, [org])
+    await fails(owner, `insert into public.opportunities (organization_id, kind, title, description, compensation, deadline) values ($1, 'gig', 'Opening slot', 'Play our launch party.', 'paid', now() - interval '1 day')`, [org])
+    opp = (await as(owner, `insert into public.opportunities (organization_id, kind, title, description, compensation, compensation_note, disciplines, city) values ($1, 'gig', 'Opening slot', 'Play our launch party.', 'paid', 'Fee agreed per set', '{dj,producer}', 'Durban') returning id`, [org]))[0].id
+    expect(await as(plain, `select title from public.opportunities where id = $1`, [opp])).toEqual([{ title: 'Opening slot' }])
+    expect(await as(cre, `update public.opportunities set title = 'hacked' where id = $1 returning 1`, [opp])).toEqual([])
+    await fails(null, `select * from public.opportunities`)
+  })
+
+  it('applying: Creator HQ needed, own non-private items only, once, not to your own organisation; org is notified', async () => {
+    await fails(plain, `select public.opportunity_apply($1, 'I would love to play this.')`, [opp])
+    await fails(owner, `select public.opportunity_apply($1, 'Applying to myself here.')`, [opp])
+    await fails(cre, `select public.opportunity_apply($1, 'Here is my private draft.', array[$2]::uuid[])`, [opp, privItem])
+    await fails(cre2, `select public.opportunity_apply($1, 'Here is someone else''s set.', array[$2]::uuid[])`, [opp, item])
+    await fails(cre, `insert into public.opportunity_applications (opportunity_id, applicant, message) values ($1, auth.uid(), 'Direct insert attempt')`, [opp])
+    app = (await as(cre, `select public.opportunity_apply($1, 'I play Afro-house every weekend.', array[$2]::uuid[]) id`, [opp, item]))[0].id
+    await fails(cre, `select public.opportunity_apply($1, 'Applying a second time.')`, [opp])
+    expect((await server(`select count(*)::int n from public.notifications where user_id = $1 and type = 'opportunity_application'`, [owner]))[0].n).toBe(1)
+    expect((await server(`select count(*)::int n from public.notifications where user_id = $1 and type = 'opportunity_application'`, [editor]))[0].n).toBe(0)
+  })
+
+  it('reviewing: owners/admins see applications and the attached followers-only item; editors and others do not', async () => {
+    expect((await as(owner, `select message from public.opportunity_applications where id = $1`, [app]))[0].message).toBe('I play Afro-house every weekend.')
+    expect(await as(editor, `select 1 from public.opportunity_applications where id = $1`, [app])).toEqual([])
+    expect(await as(cre2, `select 1 from public.opportunity_applications where id = $1`, [app])).toEqual([])
+    expect(await as(owner, `select title from public.portfolio_items where id = $1`, [item])).toEqual([{ title: 'Live set' }])   // followers-only, shared by applying
+    expect(await as(owner, `select 1 from public.portfolio_items where id = $1`, [privItem])).toEqual([])
+    await fails(editor, `select public.opportunity_review($1, 'accepted')`, [app])
+    await fails(cre, `select public.opportunity_review($1, 'accepted')`, [app])
+    await fails(owner, `select public.opportunity_review($1, 'hired')`, [app])
+    await as(owner, `select public.opportunity_review($1, 'shortlisted')`, [app])
+    expect((await as(cre, `select status from public.opportunity_applications where id = $1`, [app]))[0].status).toBe('shortlisted')
+    expect((await server(`select count(*)::int n from public.notifications where user_id = $1 and type = 'application_update'`, [cre]))[0].n).toBe(1)
+  })
+
+  it('withdrawing hides the shared item again, blocks review, and allows a fresh application later', async () => {
+    await fails(owner, `select public.opportunity_withdraw($1)`, [app])
+    await as(cre, `select public.opportunity_withdraw($1)`, [app])
+    expect(await as(owner, `select 1 from public.portfolio_items where id = $1`, [item])).toEqual([])
+    await fails(owner, `select public.opportunity_review($1, 'accepted')`, [app])
+    const again = (await as(cre, `select public.opportunity_apply($1, 'Trying again with a new note.') id`, [opp]))[0].id
+    expect(again).toBe(app)
+    await as(owner, `update public.opportunities set status = 'closed' where id = $1`, [opp])
+    expect(await as(plain, `select 1 from public.opportunities where id = $1`, [opp])).toEqual([])
+    expect(await as(cre, `select 1 from public.opportunities where id = $1`, [opp])).toEqual([{ '?column?': 1 }])   // applicants still see it
+    await fails(cre2, `select public.opportunity_apply($1, 'Too late to apply now.')`, [opp])
+  })
+
+  it('confirming a credit notifies the creator; industry roles are checked', async () => {
+    const cid = (await as(cre, `insert into public.career_credits (title, role, organization_id) values ('Launch party', 'DJ', $1) returning id`, [org]))[0].id
+    await as(owner, `select public.career_credit_confirm($1, true)`, [cid])
+    expect((await server(`select count(*)::int n from public.notifications where user_id = $1 and type = 'credit_confirmed'`, [cre]))[0].n).toBe(1)
+    await as(owner, `update public.organizations set industry_roles = '{label,venue}' where id = $1`, [org])
+    await fails(owner, `update public.organizations set industry_roles = '{mafia}' where id = $1`, [org])
+  })
+})
+
+describe('migration 46: packaged update', () => {
+  it('supabase/manual/update-46/run-me.sql runs again cleanly on a database that has it, and every check row is true', async () => {
+    await db.exec('reset role')
+    const results = await db.exec(readFileSync(new URL('../../supabase/manual/update-46/run-me.sql', import.meta.url), 'utf8'))
+    const rows = results[results.length - 1].rows as { item: string; ok: boolean }[]
+    expect(rows.length).toBe(5)
+    expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
+  })
+})

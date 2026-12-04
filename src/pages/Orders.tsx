@@ -11,6 +11,7 @@ import { downloadIcs } from '../lib/discover'
 import { formatEventTime } from '../lib/format'
 import { ProviderLogo } from '../components/brand/PaymentMarks'
 import { TicketPass, type PassTicket } from '../components/tickets/TicketPass'
+import { PUBLIC_ORIGIN } from '../lib/native'
 
 interface Ev { id: string; title: string; starts_at: string; ends_at: string | null; timezone: string; venue: string | null; address: string | null; city: string | null; online_url: string | null }
 interface Order { id: string; status: string; total_cents: number; fee_cents: number; subtotal_cents: number; provider: string | null; event_id: string; created_at: string; paid_at: string | null; events: Ev | null }
@@ -60,7 +61,7 @@ export default function OrderPage() {
   const ev = o.events
   const provider = o.provider === 'ozow' ? 'ozow' : o.provider === 'payfast' ? 'payfast' : null
   const share = async () => {
-    const url = `${window.location.origin}/app/plans/${o.event_id}`
+    const url = `${PUBLIC_ORIGIN}/app/plans/${o.event_id}`
     try { if (navigator.share) await navigator.share({ title: ev?.title, text: `I’m going to ${ev?.title}! Come with me 🎟️`, url }); else { await navigator.clipboard.writeText(url); toast('Link copied') } } catch { /* closed */ }
   }
   return (

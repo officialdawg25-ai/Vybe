@@ -226,6 +226,26 @@ const UPDATES = [
       ['retention registry: nothing approved by this update', "(select count(*) from public.retention_policies) >= 12 and not exists (select 1 from public.retention_policies where approved and approval_reference = '')"],
       ['retention and investigation data are admin/investigator-only', "not has_table_privilege('authenticated', 'public.retention_runs', 'insert') and not has_table_privilege('anon', 'public.scan_cases', 'select')"],
     ] },
+  { n: 45, file: '20261204000045_creator_hq.sql', title: 'Creator HQ foundation: disciplines, Brand Studio, portfolio, career centre',
+    need: ["to_regclass('public.seat_holds') is not null", 'apply migration 44 (supabase/manual/update-44) first.'],
+    checks: [
+      ['creator tables with row security', "(select count(*) from pg_class where relnamespace = 'public'::regnamespace and relrowsecurity and relname in ('creator_disciplines', 'creator_profiles', 'creator_profile_disciplines', 'creator_brand_kits', 'portfolio_items', 'career_credits', 'career_goals')) = 7"],
+      ['discipline list seeded (no creators, portfolios or numbers)', "(select count(*) from public.creator_disciplines) >= 27"],
+      ['disciplines only through creator_set_disciplines', "not has_table_privilege('authenticated', 'public.creator_profile_disciplines', 'insert') and has_function_privilege('authenticated', 'public.creator_set_disciplines(jsonb)', 'execute')"],
+      ['credit confirmation only by the organisation', "not has_column_privilege('authenticated', 'public.career_credits', 'confirmed_at', 'update') and has_function_privilege('authenticated', 'public.career_credit_confirm(uuid,boolean)', 'execute')"],
+      ['own uploads only for portfolio media and logos', "exists (select 1 from pg_trigger where tgname = 'creator_media_guard' and tgrelid = 'public.portfolio_items'::regclass)"],
+      ['nothing readable signed out', "not has_table_privilege('anon', 'public.creator_profiles', 'select') and not has_table_privilege('anon', 'public.portfolio_items', 'select')"],
+      ['media read rule includes portfolio and logos', "(select pg_get_expr(polqual, polrelid) from pg_policy where polname = 'media_select_visible') like '%portfolio_items%'"],
+    ] },
+  { n: 46, file: '20261205000046_industry.sql', title: 'VYBE INDUSTRY: directory, organisation industry roles, opportunities and applications',
+    need: ["to_regclass('public.creator_profiles') is not null", 'apply migration 45 (supabase/manual/update-45) first.'],
+    checks: [
+      ['opportunities and applications with row security', "(select count(*) from pg_class where relnamespace = 'public'::regnamespace and relrowsecurity and relname in ('opportunities', 'opportunity_applications')) = 2"],
+      ['applications only through the functions', "not has_table_privilege('authenticated', 'public.opportunity_applications', 'insert') and has_function_privilege('authenticated', 'public.opportunity_apply(uuid,text,uuid[])', 'execute') and has_function_privilege('authenticated', 'public.opportunity_review(uuid,text)', 'execute')"],
+      ['directory for signed-in people only', "has_function_privilege('authenticated', 'public.industry_directory(text,text,text,text,integer,integer)', 'execute') and not has_function_privilege('anon', 'public.industry_directory(text,text,text,text,integer,integer)', 'execute')"],
+      ['organisation industry roles', "exists (select 1 from information_schema.columns where table_name = 'organizations' and column_name = 'industry_roles')"],
+      ['new notification types', "pg_get_constraintdef((select oid from pg_constraint where conname = 'notifications_type_check')) like '%opportunity_application%'"],
+    ] },
 ]
 
 for (const u of UPDATES) {

@@ -15,6 +15,7 @@ import { Avatar, Empty, ErrorState, Spinner, Tabs, errMsg, toast, useSigned } fr
 import { formatEventTime } from '../lib/format'
 import { isMissingSchema } from '../lib/tickets'
 import type { Community, EventRow, Post, PublicProfile } from '../lib/types'
+import { PUBLIC_ORIGIN } from '../lib/native'
 
 type Tab = 'posts' | 'plans' | 'members' | 'about'
 interface Member { user_id: string; role: string; status: string; profiles: PublicProfile }
@@ -75,7 +76,7 @@ export default function CommunityDetail() {
     const { error } = await supabase.from('community_members').delete().eq('community_id', com.id).eq('user_id', m.user_id)
     if (error) toast(errMsg(error)); else members.reload()
   }
-  const share = async () => { const url = `${window.location.origin}/app/communities/${com.id}`; if (navigator.share) { try { await navigator.share({ url, title: com.name }) } catch { /* dismissed */ } } else { await navigator.clipboard.writeText(url); toast('Community link copied') } }
+  const share = async () => { const url = `${PUBLIC_ORIGIN}/app/communities/${com.id}`; if (navigator.share) { try { await navigator.share({ url, title: com.name }) } catch { /* dismissed */ } } else { await navigator.clipboard.writeText(url); toast('Community link copied') } }
   const activeCount = members.data?.filter(m => m.status === 'active').length ?? 0
   const requests = canMod ? members.data?.filter(m => m.status === 'pending').length ?? 0 : 0
   const del = async () => { if (confirm('Delete this community and all its posts?')) { const { error } = await supabase.from('communities').delete().eq('id', com.id); if (error) toast(errMsg(error)); else nav('/app/communities', { replace: true }) } }

@@ -9,3 +9,7 @@ dist
 *.log
 dist-mock
 splash-frames/
+
+# Signing keys never go in the repo
+*.jks
+*.keystore

@@ -17,6 +17,7 @@ import { useChromeless } from '../lib/chrome'
 import { getDataMode, readConditions } from '../lib/dataMode'
 import { record } from '../lib/metrics'
 import { PROFILES, captureSize, chooseProfile, readLiveStats, sizeLabel, type LivePref, type LiveStats, type ProfileId } from '../lib/liveQuality'
+import { PUBLIC_ORIGIN } from '../lib/native'
 
 const PREF_KEY = 'vybe:live-quality'
 const readPref = (): LivePref => { try { const v = localStorage.getItem(PREF_KEY) as LivePref | null; return v && (v === 'auto' || v in PROFILES) ? v : 'auto' } catch { return 'auto' } }
@@ -270,7 +271,7 @@ function LiveStage({ s, host }: { s: Row; host: boolean }) {
     try { await (pub?.track as unknown as { restartTrack: (o: { facingMode: string }) => Promise<void> } | undefined)?.restartTrack({ facingMode: next }); setFacing(next) } catch { toast('Could not switch the camera.') }
   }
   const shareLive = async () => {
-    const url = `${window.location.origin}/app/live/${s.id}`
+    const url = `${PUBLIC_ORIGIN}/app/live/${s.id}`
     try { if (navigator.share) await navigator.share({ title: s.title, url }); else { await navigator.clipboard.writeText(url); toast('Link copied') } } catch { /* dismissed */ }
   }
   const toggleMic = async () => { await room.current?.localParticipant.setMicrophoneEnabled(!mic); setMic(m => !m) }

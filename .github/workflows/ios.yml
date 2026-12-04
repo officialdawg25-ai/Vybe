@@ -1,0 +1,33 @@
+# Builds the VYBE iOS app (the same Capacitor wrapper and web build as Android) for the iOS Simulator, without signing.
+# This proves the shared Android/iOS code compiles on every relevant change. Installing on a real iPhone, TestFlight or
+# the App Store needs an Apple Developer account and signing certificates, which are not set up yet.
+name: iOS app
+on:
+  push:
+    branches: ['**']
+    paths: ['src/**', 'public/**', 'index.html', 'package.json', 'package-lock.json', 'vite.config.ts', 'capacitor.config.ts', 'ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+concurrency: { group: 'ios-${{ github.ref }}', cancel-in-progress: true }
+permissions: { contents: read }
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - name: Build the web app
+        run: npm ci && npm run build
+      - name: Copy it into the iOS project
+        run: npx cap sync ios
+      - name: Build for the iOS Simulator (unsigned)
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} MARKETING_VERSION=0.1.${{ github.run_number }} build | tail -40
+          app=$(find build/Build/Products -name 'App.app' -maxdepth 3 | head -1)
+          test -n "$app" && (cd "$(dirname "$app")" && zip -qry "$GITHUB_WORKSPACE/vybe-ios-simulator.zip" App.app)
+          ls -l vybe-ios-simulator.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: 'vybe-ios-simulator-0.1.${{ github.run_number }}', path: vybe-ios-simulator.zip, if-no-files-found: error }

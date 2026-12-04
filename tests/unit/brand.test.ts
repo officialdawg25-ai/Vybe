@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { splashMode } from '../../src/brand/splash'
+import { splashMode } from '../../src/brand/splashRules'
 import { DEFAULT_HERO, normaliseHero, validateHeroFile } from '../../src/lib/hero'
 import { friendsAndMe, homeReason, rankByInterest, sharedInterests } from '../../src/lib/feeds'
 import { WORDMARK } from '../../src/brand/logoPaths'

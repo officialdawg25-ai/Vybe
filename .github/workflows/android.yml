@@ -1,0 +1,60 @@
+# Builds the VYBE Android app (Capacitor wrapper around the same web build the website serves) as an installable APK.
+# No store account is needed. Every run uploads the APK as a workflow artifact; pushes to main also replace the
+# "android-latest" pre-release so the newest APK can be downloaded straight to a phone.
+# Signing: if the ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD secrets
+# exist, a release APK is signed with that key (needed for updates to install over each other and for a future Play
+# Store listing). Without them a debug-signed APK is built, which installs fine but each one is signed with a fresh key.
+name: Android app
+on:
+  push:
+    branches: ['**']
+    paths: ['src/**', 'public/**', 'index.html', 'package.json', 'package-lock.json', 'vite.config.ts', 'capacitor.config.ts', 'android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+concurrency: { group: 'android-${{ github.ref }}', cancel-in-progress: true }
+permissions: { contents: read }
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: { contents: write }
+    env:
+      VYBE_VERSION_CODE: ${{ github.run_number }}
+      VYBE_VERSION_NAME: 0.1.${{ github.run_number }}
+      HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - name: Build the web app
+        run: npm ci && npm run build
+      - name: Copy it into the Android project
+        run: npx cap sync android
+      - name: Signing key (optional)
+        if: env.HAS_KEY == 'true'
+        env: { KEY_B64: '${{ secrets.ANDROID_KEYSTORE_BASE64 }}' }
+        run: |
+          echo "$KEY_B64" | base64 -d > "$RUNNER_TEMP/vybe.jks"
+          echo "VYBE_KEYSTORE_FILE=$RUNNER_TEMP/vybe.jks" >> "$GITHUB_ENV"
+      - name: Build the APK
+        working-directory: android
+        env:
+          VYBE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          VYBE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          VYBE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          if [ "$HAS_KEY" = true ]; then ./gradlew --no-daemon assembleRelease; src=app/build/outputs/apk/release/app-release.apk
+          else ./gradlew --no-daemon assembleDebug; src=app/build/outputs/apk/debug/app-debug.apk; fi
+          mkdir -p ../out && cp "$src" "../out/vybe-$VYBE_VERSION_NAME.apk"
+          ls -l ../out
+      - uses: actions/upload-artifact@v4
+        with: { name: 'vybe-android-${{ env.VYBE_VERSION_NAME }}', path: out/*.apk, if-no-files-found: error }
+      - name: Publish as the android-latest pre-release (main only)
+        if: github.ref == 'refs/heads/main'
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release delete android-latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create android-latest out/*.apk --prerelease --target "$GITHUB_SHA" --title "VYBE Android $VYBE_VERSION_NAME" \
+            --notes "Latest Android build from main ($GITHUB_SHA). Open this page on your phone, download the APK and allow installs from your browser. $([ "$HAS_KEY" = true ] && echo 'Release-signed.' || echo 'Debug-signed: uninstall the previous build before installing this one.')"
