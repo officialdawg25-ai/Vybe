@@ -20,6 +20,7 @@ import { markCopyBroken, noteStall, pickContext, pickVideoPath, setVideoQuality,
 import { brandUrl } from '../lib/social'
 import { ReportSheet } from '../components/Report'
 import { StudioSheet } from '../components/studio/Overlays'
+import { PUBLIC_ORIGIN } from '../lib/native'
 
 /** A post can open here if it has a video (a reel, or a post's video tapped in the feed). */
 const videoOf = (p: Post) => p.post_media?.find(m => m.type === 'video') ?? (p.media_type === 'video' && p.media_path ? { path: p.media_path, type: 'video' as const, poster_path: null, display_path: null } : null)
@@ -342,7 +343,7 @@ function ReelMenu({ post, onClose, onRemoved }: { post: Post; onClose: () => voi
   const quality = useVideoQuality(), stalledLow = useStalledLow(), menuPolicy = usePolicy()
   const media = videoOf(post)
   const hasCopy = media ? pickVideoPath(media, quality, pickContext(menuPolicy, stalledLow)).hasCopy : false
-  const copy = async () => { try { await navigator.clipboard.writeText(`${location.origin}/app/posts/${post.id}`); toast('Link copied') } catch { toast('Could not copy the link') } onClose() }
+  const copy = async () => { try { await navigator.clipboard.writeText(`${PUBLIC_ORIGIN}/app/posts/${post.id}`); toast('Link copied') } catch { toast('Could not copy the link') } onClose() }
   const del = async () => {
     if (!confirm('Delete this reel?')) return
     const { error } = await supabase.from('posts').delete().eq('id', post.id)

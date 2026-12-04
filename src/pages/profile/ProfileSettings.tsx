@@ -10,6 +10,7 @@ import { Avatar, Empty, ErrorState, Spinner, errMsg, toast, useSigned } from '..
 import { sharePost } from '../../lib/posts'
 import { isVerified } from '../../lib/social'
 import { isMissingSchema } from '../../lib/tickets'
+import { PUBLIC_ORIGIN } from '../../lib/native'
 
 const Back = ({ title, to = '/app/profile/settings' }: { title: string; to?: string }) => (
   <header className="row" style={{ alignItems: 'center', marginBottom: 12 }}><Link className="icon-btn" to={to} aria-label="Back"><ArrowLeft size={22} /></Link><h1 className="t-title">{title}</h1></header>
@@ -40,7 +41,7 @@ export default function ProfileSettings() {
     { to: '/app/boost', icon: Megaphone, label: 'Ads & boosts', hint: 'Boost a post and see how it performs' },
     { to: '/app/profile/settings/verified', icon: BadgeCheck, label: 'VYBE Verified', hint: isVerified(profile) ? 'Your badge is active' : 'Get the blue tick' },
   ]
-  const share = async () => { const url = `${window.location.origin}/app/u/${profile.username}`; if (navigator.share) { try { await navigator.share({ url, title: profile.display_name || profile.username }) } catch { /* dismissed */ } } else { await navigator.clipboard.writeText(url); toast('Profile link copied') } }
+  const share = async () => { const url = `${PUBLIC_ORIGIN}/app/u/${profile.username}`; if (navigator.share) { try { await navigator.share({ url, title: profile.display_name || profile.username }) } catch { /* dismissed */ } } else { await navigator.clipboard.writeText(url); toast('Profile link copied') } }
   return (
     <>
       <Back title="Profile settings" to={`/app/u/${profile.username}`} />
@@ -49,7 +50,7 @@ export default function ProfileSettings() {
         <li><button className="ps-row" onClick={share}><Share2 size={24} aria-hidden /><span className="grow"><b>Share profile</b><span className="t-meta" style={{ display: 'block' }}>Copy or send your profile link</span></span></button></li>
         <li><Link to="/app/settings" className="ps-row"><Settings2 size={24} aria-hidden /><span className="grow"><b>Account settings</b><span className="t-meta" style={{ display: 'block' }}>Notifications, theme, sound, data export</span></span><ChevronRight size={20} aria-hidden /></Link></li>
       </ul>
-      <p className="t-meta" style={{ marginTop: 16 }}>Your profile link: <b>{window.location.origin}/app/u/{profile.username}</b></p>
+      <p className="t-meta" style={{ marginTop: 16 }}>Your profile link: <b>{PUBLIC_ORIGIN}/app/u/{profile.username}</b></p>
     </>
   )
 }

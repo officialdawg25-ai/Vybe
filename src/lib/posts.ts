@@ -1,6 +1,7 @@
 import { supabase } from './supabase'
 import { isMissingSchema } from './tickets'
 import type { Post } from './types'
+import { PUBLIC_ORIGIN } from './native'
 
 export const BASE_SELECT = '*, profiles:author(id,username,display_name,avatar_path), reactions(count), comments(count), mine_reaction:reactions(user_id), mine_save:saves(user_id)'
 /** Adds the organization ("page") and shared-plan embeds. Needs migration 6; fetchPosts falls back to BASE_SELECT without it. */
@@ -93,7 +94,7 @@ export async function friendIds(uid: string): Promise<string[]> {
 }
 
 export async function sharePost(id: string, text: string) {
-  const url = `${window.location.origin}/app/posts/${id}`
+  const url = `${PUBLIC_ORIGIN}/app/posts/${id}`
   if (navigator.share) {
     try { await navigator.share({ url, text }); return 'shared' } catch { return 'cancelled' }
   }

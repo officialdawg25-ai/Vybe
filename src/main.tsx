@@ -5,10 +5,12 @@ import { AuthProvider } from './auth/AuthProvider'
 import { App } from './App'
 import { Toaster } from './ui'
 import { unlockAudioOnGesture } from './lib/sounds'
+import { initNative } from './lib/native'
 import './lib/fieldMetrics'
 import './styles.css'
 
 unlockAudioOnGesture()
+void initNative()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

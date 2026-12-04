@@ -20,6 +20,7 @@ import { VerifiedBadge } from '../components/VerifiedBadge'
 import { CreatorWork, useCreatorPage } from '../components/CreatorWork'
 import { Avatar, Empty, ErrorState, Sheet, Spinner, errMsg, toast, useSigned } from '../ui'
 import type { Profile } from '../lib/types'
+import { PUBLIC_ORIGIN } from '../lib/native'
 
 type Tab = 'posts' | 'shots' | 'tagged' | 'about' | 'work'
 const COLS = 'id,username,display_name,bio,avatar_path,location,interests,dm_policy'
@@ -93,7 +94,7 @@ export default function ProfilePage() {
     if (error) return toast(errMsg(error))
     toast('Blocked'); nav('/app', { replace: true })
   }
-  const share = async () => { const url = `${window.location.origin}/app/u/${p.username}`; if (navigator.share) { try { await navigator.share({ url, title: name }) } catch { /* dismissed */ } } else { await navigator.clipboard.writeText(url); toast('Profile link copied') } }
+  const share = async () => { const url = `${PUBLIC_ORIGIN}/app/u/${p.username}`; if (navigator.share) { try { await navigator.share({ url, title: name }) } catch { /* dismissed */ } } else { await navigator.clipboard.writeText(url); toast('Profile link copied') } }
   const pickImage = async (kind: 'avatar' | 'cover', f?: File) => {
     if (!f) return
     if (kind === 'cover' && !/^image\/(jpeg|png|webp)$/.test(f.type)) return toast('A cover is a photo: choose a JPG, PNG or WebP image.')

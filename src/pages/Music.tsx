@@ -13,6 +13,7 @@ import { supabase } from '../lib/supabase'
 import { StudioSheet } from '../components/studio/Overlays'
 import { OrgTile } from '../components/discover/OrgRail'
 import { Empty, ErrorState, Spinner, errMsg, toast, useSigned } from '../ui'
+import { PUBLIC_ORIGIN } from '../lib/native'
 
 type Tab = 'foryou' | 'trending' | 'saved'
 type WithArt = OrgCard & { cover_path?: string | null; location?: string | null }
@@ -25,7 +26,7 @@ const STREAMING = [
   { key: 'yt', label: 'Open artist in YouTube', color: '#ff0000', url: (q: string) => `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}` },
 ]
 const share = async (title: string, path: string) => {
-  const url = `${location.origin}${path}`
+  const url = `${PUBLIC_ORIGIN}${path}`
   try { if (navigator.share) { await navigator.share({ title, url }); return } await navigator.clipboard.writeText(url); toast('Link copied') } catch { /* cancelled */ }
 }
 

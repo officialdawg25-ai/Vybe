@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from './supabase'
 import { isMissingSchema } from './tickets'
 import { useAsync } from './hooks'
+import { PUBLIC_ORIGIN } from './native'
 
 export interface Category { slug: string; label: string; group_key: 'concerts' | 'events'; sort: number; active: boolean }
 export interface DiscoverEvent {
@@ -106,7 +107,7 @@ export function eventIcs(e: { id: string; title: string; starts_at: string; ends
     'END:VEVENT', 'END:VCALENDAR'].join('\r\n')
 }
 export function downloadIcs(e: Parameters<typeof eventIcs>[0]) {
-  const blob = new Blob([eventIcs(e, window.location.origin)], { type: 'text/calendar;charset=utf-8' })
+  const blob = new Blob([eventIcs(e, PUBLIC_ORIGIN)], { type: 'text/calendar;charset=utf-8' })
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${e.title.replace(/[^\w]+/g, '-').slice(0, 40) || 'event'}.ics`
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000)
 }

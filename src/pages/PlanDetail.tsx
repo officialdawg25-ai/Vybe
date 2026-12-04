@@ -26,6 +26,7 @@ import { dayOfWeek, downloadIcs, eventSocial, fullDate, setSaved, startTime, use
 import { formatPrice } from '../lib/format'
 import { playSound } from '../lib/sounds'
 import type { EventRow, PublicProfile } from '../lib/types'
+import { PUBLIC_ORIGIN } from '../lib/native'
 
 type Status = 'going' | 'maybe' | 'declined'
 type Vis = 'public' | 'friends' | 'private'
@@ -147,7 +148,7 @@ export default function PlanDetail() {
     if (error) toast(errMsg(error)); else ev.reload()
   }
   const share = async () => {
-    const url = `${window.location.origin}/app/plans/${e.id}`
+    const url = `${PUBLIC_ORIGIN}/app/plans/${e.id}`
     if (navigator.share) { try { await navigator.share({ url, title: e.title }) } catch { /* dismissed */ } } else { await navigator.clipboard.writeText(url); toast('Link copied') }
   }
   const del = async () => { if (confirm('Delete this plan permanently?')) { const { error } = await supabase.from('events').delete().eq('id', e.id); if (error) toast(errMsg(error)); else nav('/app/plans', { replace: true }) } }
