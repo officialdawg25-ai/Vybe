@@ -246,6 +246,24 @@ const UPDATES = [
       ['organisation industry roles', "exists (select 1 from information_schema.columns where table_name = 'organizations' and column_name = 'industry_roles')"],
       ['new notification types', "pg_get_constraintdef((select oid from pg_constraint where conname = 'notifications_type_check')) like '%opportunity_application%'"],
     ] },
+  { n: 47, file: '20261206000047_creator_plans_commissions.sql', title: 'Commercial model: creator plans and transparent commissions (admin-configurable, never above 10%)',
+    need: ["to_regclass('public.opportunities') is not null", 'apply migration 46 (supabase/manual/update-46) first.'],
+    checks: [
+      ['creator plans: Free on, Pro and Studio off until an admin prices them', "exists (select 1 from public.plans where id = 'creator_free' and active and price_cents = 0) and exists (select 1 from public.plans where id = 'creator_pro') and not exists (select 1 from public.plans where audience = 'creator' and id not like 'creator%')"],
+      ['every plan has a live rate for every product', "(select count(*) from public.commission_rates where retired_at is null) >= 12"],
+      ['no rate can exceed 10%', "not exists (select 1 from public.commission_rates where commission_bps > 1000) and pg_get_constraintdef((select oid from pg_constraint where conrelid = 'public.commission_rates'::regclass and contype = 'c' and pg_get_constraintdef(oid) like '%commission_bps%')) like '%1000%'"],
+      ['rates are versioned and immutable', "exists (select 1 from pg_trigger where tgname = 'commission_rate_immutable')"],
+      ['admin-only changes; public price list', "has_function_privilege('authenticated', 'public.admin_set_commission(text,text,integer,text,timestamp with time zone)', 'execute') and has_function_privilege('anon', 'public.commercial_terms()', 'execute') and not has_function_privilege('authenticated', 'public.commission_for(uuid,text,timestamp with time zone)', 'execute')"],
+    ] },
+  { n: 48, file: '20261206000048_music_releases_splits.sql', title: 'VYBE MUSIC: releases, tracks and royalty splits',
+    need: ["to_regclass('public.commission_rates') is not null", 'apply migration 47 (supabase/manual/update-47) first.'],
+    checks: [
+      ['releases, tracks and splits with row security', "(select count(*) from pg_class where relnamespace = 'public'::regnamespace and relrowsecurity and relname in ('music_releases', 'music_release_tracks', 'music_track_splits')) = 3"],
+      ['splits only through the functions', "not has_table_privilege('authenticated', 'public.music_track_splits', 'insert') and has_function_privilege('authenticated', 'public.music_set_splits(uuid,jsonb)', 'execute')"],
+      ['audio recorded only by the server', "not has_function_privilege('authenticated', 'public.music_set_audio(uuid,text,text,bigint,integer)', 'execute') and not has_column_privilege('authenticated', 'public.music_release_tracks', 'audio_key', 'update') and not has_column_privilege('authenticated', 'public.music_release_tracks', 'audio_key', 'select')"],
+      ['nothing readable signed out', "not has_table_privilege('anon', 'public.music_releases', 'select')"],
+      ['media read rule includes release artwork', "(select pg_get_expr(polqual, polrelid) from pg_policy where polname = 'media_select_visible') like '%music_releases%'"],
+    ] },
 ]
 
 for (const u of UPDATES) {

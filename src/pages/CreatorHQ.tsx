@@ -13,9 +13,11 @@ import {
 } from '../lib/creator'
 import { Empty, ErrorState, Field, Spinner, Tabs, errMsg, toast, useSigned } from '../ui'
 import { PortfolioThumb } from '../components/CreatorWork'
+import { CreatorMusic } from '../components/CreatorMusic'
+import { CreatorFees } from '../components/CreatorFees'
 
-type Tab = 'overview' | 'brand' | 'portfolio' | 'career'
-const TABS: { id: Tab; label: string }[] = [{ id: 'overview', label: 'Overview' }, { id: 'brand', label: 'Brand Studio' }, { id: 'portfolio', label: 'Portfolio' }, { id: 'career', label: 'Career' }]
+type Tab = 'overview' | 'brand' | 'portfolio' | 'music' | 'career' | 'fees'
+const TABS: { id: Tab; label: string }[] = [{ id: 'overview', label: 'Overview' }, { id: 'brand', label: 'Brand Studio' }, { id: 'portfolio', label: 'Portfolio' }, { id: 'music', label: 'Music' }, { id: 'career', label: 'Career' }, { id: 'fees', label: 'Plans & fees' }]
 
 /** Creator HQ: the creator side of a VYBE profile. Everything here is the person's own data; nothing is invented. */
 export default function CreatorHQ() {
@@ -33,7 +35,7 @@ export default function CreatorHQ() {
   return (
     <div className="stack hq" style={{ gap: 20 }}>
       <header className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
-        <div className="grow">
+        <div className="grow" style={{ minWidth: 'min(100%, 220px)' }}>
           <h1 className="t-title">Creator HQ</h1>
           <p className="t-support">{creator.data.headline || 'Your creator page, brand and career in one place.'}</p>
         </div>
@@ -44,7 +46,9 @@ export default function CreatorHQ() {
       {tab === 'overview' && <Overview c={creator.data} all={disciplines.data!} onSaved={creator.reload} />}
       {tab === 'brand' && <BrandStudio />}
       {tab === 'portfolio' && <Portfolio all={disciplines.data!} />}
+      {tab === 'music' && <CreatorMusic />}
       {tab === 'career' && <Career />}
+      {tab === 'fees' && <CreatorFees />}
     </div>
   )
 }

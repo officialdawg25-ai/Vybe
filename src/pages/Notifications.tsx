@@ -30,6 +30,9 @@ const TEXT: Record<string, string> = {
   opportunity_application: 'applied to your organisation’s opportunity',
   application_update: 'updated your application',
   credit_confirmed: 'confirmed your career credit',
+  split_invite: 'offered you a royalty split on a release',
+  split_response: 'responded to your royalty split',
+  release_published: 'published a release you’re credited on',
 }
 function href(n: N, actor?: PublicProfile | null) {
   if (n.type === 'security') return '/app/settings/chat-security'
@@ -38,6 +41,7 @@ function href(n: N, actor?: PublicProfile | null) {
   if (n.type === 'opportunity_application') return '/org'
   if (n.type === 'application_update') return '/app/industry?tab=applications'
   if (n.type === 'credit_confirmed') return '/app/hq?tab=career'
+  if (n.entity_type === 'music_release') return `/app/music/r/${n.entity_id}`
   if (n.entity_type === 'order') return `/app/orders/${n.entity_id}`
   if (n.type === 'payout_update') return '/app/earnings'
   if (n.type === 'org_member' || n.type === 'org_follow') return '/org'
