@@ -9,8 +9,8 @@ const SECRETS = { CLOUDFLARE_ACCOUNT_ID: 'acct', CLOUDFLARE_STREAM_API_TOKEN: 't
 const kp = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify'])
 const JWK = btoa(JSON.stringify(await crypto.subtle.exportKey('jwk', kp.privateKey)))
 
-type Row = { media_path: string; uid: string; owner: string; status: string; hls_url: string | null; checked_at: string }
-function world(o: { visible?: string[]; rows?: Row[]; env?: Record<string, string>; admin?: boolean; cf?: Record<string, unknown>; storedKey?: boolean } = {}) {
+type Row = { media_path: string; uid: string; owner: string; status: string; hls_url: string | null; mp4_ready?: boolean; checked_at: string; created_at?: string }
+function world(o: { visible?: string[]; rows?: Row[]; env?: Record<string, string>; admin?: boolean; cf?: Record<string, unknown>; storedKey?: boolean; recent?: number; cfPost?: (rest: string, body: any) => unknown } = {}) {
   const calls: { url: string; method: string; auth?: string; body?: any }[] = []
   const rows = [...(o.rows ?? [])]
   let stored = o.storedKey ? { key_id: 'kid-1', jwk: JWK } : null
@@ -25,11 +25,16 @@ function world(o: { visible?: string[]; rows?: Row[]; env?: Record<string, strin
       const asked = /path=in\.\((.*)\)$/.exec(url)![1].split(',').map(s => s.replace(/"/g, ''))
       return j(asked.filter(p => (o.visible ?? []).includes(p)).map(path => ({ path })))
     }
+    if (url.includes('/rest/v1/rpc/media_visible_many')) {
+      if (h.authorization !== 'Bearer good') return j({ message: 'must be the caller' }, 403)
+      return j((body.p_paths as string[]).filter(p => (o.visible ?? []).includes(p) || p.startsWith(`${ME}/`)))
+    }
     if (url.includes('/rest/v1/rpc/is_admin')) return j(Boolean(o.admin))
     if (url.includes('/rest/v1/rpc/stream_backfill_candidates')) return j([{ media_path: `${OTHER}/old.mp4`, owner: OTHER }])
     if (url.includes('/rest/v1/rpc/stream_orphans')) return j([{ media_path: `${OTHER}/gone.mp4`, uid: UID2 }])
     if (url.includes('/rest/v1/stream_videos')) {
       if (h.authorization !== 'Bearer svc') return j({}, 403)
+      if (method === 'GET' && h.prefer === 'count=exact') return new Response('[]', { status: 200, headers: { 'content-range': `*/${o.recent ?? 0}` } })
       if (method === 'GET') { const asked = /media_path=in\.\((.*)\)$/.exec(url)![1].split(',').map(s => s.replace(/"/g, '')); return j(rows.filter(r => asked.includes(r.media_path))) }
       if (method === 'POST') { rows.push({ ...body, hls_url: null, checked_at: new Date(NOW).toISOString() }); return new Response(null, { status: 201 }) }
       if (method === 'PATCH') { const p = /media_path=eq\.(.*)$/.exec(url)![1]; Object.assign(rows.find(r => r.media_path === p)!, body); return new Response(null, { status: 204 }) }
@@ -47,6 +52,7 @@ function world(o: { visible?: string[]; rows?: Row[]; env?: Record<string, strin
       if (rest === '/copy') return j({ success: true, result: { uid: UIDV } })
       if (rest === '/keys') return j({ success: true, result: { id: 'kid-new', jwk: JWK } })
       if (method === 'DELETE') return new Response(null, { status: 200 })
+      if (method === 'POST' && o.cfPost) { const out = o.cfPost(rest, body); if (out) return j(out) }
       return j(o.cf?.[rest.slice(1)] ?? { success: false }, o.cf?.[rest.slice(1)] ? 200 : 404)
     }
     return j({}, 404)
@@ -121,5 +127,55 @@ describe('stream-video function', () => {
     expect((await w.call({ action: 'cleanup' })).body.removed).toBe(1)
     expect(w.calls.some(c => c.method === 'DELETE' && c.url.endsWith(`/stream/${UID2}`))).toBe(true)
     expect(w.calls.some(c => c.method === 'DELETE' && c.url.includes('/storage/'))).toBe(false)
+  })
+
+  it('upload-url: a one-time Cloudflare upload URL for the caller; the path is theirs and nothing touches storage', async () => {
+    const w = world({ cfPost: rest => (rest === '/direct_upload' ? { success: true, result: { uid: UIDV, uploadURL: 'https://upload.cloudflarestream.com/once' } } : null) })
+    const r = await w.call({ action: 'upload-url', bytes: 10_000_000, seconds: 14.2 })
+    expect(r.body).toEqual({ uploadURL: 'https://upload.cloudflarestream.com/once', path: `${ME}/stream-${UIDV}` })
+    const d = w.calls.find(c => c.url.endsWith('/stream/direct_upload'))!
+    expect(d.body).toMatchObject({ maxDurationSeconds: 25, requireSignedURLs: true, creator: ME })
+    expect(Date.parse(d.body.expiry)).toBe(NOW + 30 * 60_000)
+    expect(w.rows).toEqual([expect.objectContaining({ media_path: `${ME}/stream-${UIDV}`, owner: ME, status: 'uploading' })])
+    expect(w.calls.some(c => c.url.includes('/storage/'))).toBe(false)
+    expect((await w.call({ action: 'upload-url', bytes: 60 * 1024 * 1024 })).status).toBe(413)
+    expect((await world({ recent: 30 }).call({ action: 'upload-url', bytes: 1000 })).status).toBe(429)
+  })
+  it('confirm: only the uploader, only once Stream has the file; sets the poster frame', async () => {
+    const path = `${ME}/stream-${UIDV}`
+    const pending = world({ rows: [row(path, { status: 'uploading', hls_url: null })], cf: { [UIDV]: { success: true, result: { status: { state: 'pendingupload' } } } } })
+    expect((await pending.call({ action: 'confirm', path })).status).toBe(409)
+    expect(pending.rows[0].status).toBe('uploading')
+    expect((await pending.call({ action: 'confirm', path: `${OTHER}/stream-${UIDV}` })).status).toBe(403)
+    const posted: any[] = []
+    const w = world({ rows: [row(path, { status: 'uploading', hls_url: null })], cf: { [UIDV]: { success: true, result: { status: { state: 'queued' }, playback: { hls: HLS } } } }, cfPost: (rest, b) => { posted.push([rest, b]); return { success: true } } })
+    const r = await w.call({ action: 'confirm', path, thumb_pct: 0.4 })
+    expect(r.body).toEqual({ path, status: 'queued' })
+    expect(w.rows[0]).toMatchObject({ status: 'queued', hls_url: HLS })
+    expect(posted).toEqual([[`/${UIDV}`, { thumbnailTimestampPct: 0.4 }]])
+  })
+  it('play: a direct upload still processing is reported as processing; a ready one gets HLS and a signed poster', async () => {
+    const p = `${OTHER}/stream-${UIDV}`, q = `${OTHER}/stream-${UID2}`
+    const w = world({ visible: [p, q], rows: [row(p), row(q, { uid: UID2, status: 'queued', hls_url: null })], storedKey: true })
+    const r = await w.call({ action: 'play', paths: [p, q] })
+    expect(r.body.processing).toEqual([q])
+    expect(r.body.videos[p].poster).toMatch(/^https:\/\/customer-abc\.cloudflarestream\.com\/[\w-]+\.[\w-]+\.[\w-]+\/thumbnails\/thumbnail\.jpg$/)
+    expect(r.body.until).toBe('2026-12-04T12:00:00.000Z')
+  })
+  it('sign: MP4 and poster URLs for stream paths the caller may see; MP4 asked for once ready, then served', async () => {
+    const p = `${OTHER}/stream-${UIDV}`, hidden = `${OTHER}/stream-${UID2}`
+    const posted: string[] = []
+    const w = world({ visible: [p, `${p}.jpg`], rows: [row(p, { mp4_ready: false, checked_at: new Date(NOW - 60_000).toISOString() }), row(hidden, { uid: UID2 })], storedKey: true,
+      cf: { [`${UIDV}/downloads`]: { success: true, result: {} } }, cfPost: rest => { posted.push(rest); return { success: true, result: {} } } })
+    const r = await w.call({ action: 'sign', paths: [p, `${p}.jpg`, hidden, `${OTHER}/x.mp4`] })
+    expect(r.body.processing).toEqual([p])
+    expect(r.body.urls[`${p}.jpg`]).toMatch(/\/thumbnails\/thumbnail\.jpg$/)
+    expect(Object.keys(r.body.urls)).toEqual([`${p}.jpg`])
+    expect(posted).toEqual([`/${UIDV}/downloads`])
+    const ready = world({ visible: [p], rows: [row(p, { mp4_ready: false, checked_at: new Date(NOW - 60_000).toISOString() })], storedKey: true, cf: { [`${UIDV}/downloads`]: { success: true, result: { default: { status: 'ready' } } } } })
+    const r2 = await ready.call({ action: 'sign', paths: [p] })
+    expect(r2.body.urls[p]).toMatch(/^https:\/\/customer-abc\.cloudflarestream\.com\/[\w-]+\.[\w-]+\.[\w-]+\/downloads\/default\.mp4$/)
+    expect(ready.rows[0].mp4_ready).toBe(true)
+    expect(ready.calls.find(c => c.url.includes('media_visible_many'))!.auth).toBe('Bearer good')
   })
 })

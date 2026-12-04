@@ -1,15 +1,19 @@
 import { useEffect, useReducer, useRef } from 'react'
 import { callFunction } from './functions'
+import { UploadError, backoff, queued, xhrRequest } from './upload'
 
 /**
- * Cloudflare Stream playback (migration 51, edge function stream-video). A post's video is still stored in Supabase; once
- * Stream has its own copy, the app plays that copy as adaptive HLS (the picture quality follows the connection) through a
- * signed URL. Anything else (no copy yet, Stream not configured, an error) plays the stored file exactly as before.
+ * Cloudflare Stream (migration 51, edge function stream-video).
+ *  * New post and reel videos go from the phone straight to Stream (`uploadToStream`); nothing is stored in Supabase
+ *    Storage for them. Their path is '<owner>/stream-<id>' and their poster '<owner>/stream-<id>.jpg'; lib/media signs
+ *    both through the function, so they work anywhere a stored file did.
+ *  * Players use adaptive HLS (the picture quality follows the connection) through a signed URL. Older videos stored in
+ *    Supabase play their Stream copy once it exists, and the stored file otherwise, exactly as before.
  *
  * Choices are fixed per player: a video that started from the stored file is never switched to HLS mid-play. Feeds and
  * Reels ask ahead (`primeStream`) so the answer is usually known before a video scrolls into view.
  */
-type Known = { hls: string | null; until: number }
+type Known = { hls: string | null; processing?: boolean; until: number }
 const known = new Map<string, Known>()
 const broken = new Set<string>()                 // HLS failed for this video in this session: play the stored file
 let queue = new Set<string>()
@@ -18,6 +22,7 @@ let scheduled = false
 let unavailable = false                          // Stream is not configured on the server
 const READY_FOR = 50 * 60_000                    // a signed URL is valid to the end of the next hour (at least 60 min)
 const NONE_FOR = 2 * 60_000                      // no copy yet: ask again a little later (it may be processing)
+const PROCESSING_FOR = 12_000                    // a fresh upload Stream is still processing: check again soon
 const BATCH = 40
 const ANSWER_MS = 2500                           // how long a player waits for the answer before using the stored file
 
@@ -41,10 +46,14 @@ async function flush() {
     try {
       // A network deadline, not a navigation workaround: past it the stored file plays (never a stuck video).
       const r = await Promise.race([
-        callFunction<{ videos: Record<string, { hls: string }> }>('stream-video', { action: 'play', paths: part }),
+        callFunction<{ videos: Record<string, { hls: string }>; processing?: string[] }>('stream-video', { action: 'play', paths: part }),
         new Promise<never>((_, no) => window.setTimeout(() => no(new Error('slow')), ANSWER_MS)),
       ])
-      for (const p of part) { const h = r.videos?.[p]?.hls ?? null; known.set(p, { hls: h, until: now() + (h ? READY_FOR : NONE_FOR) }) }
+      const busy = new Set(r.processing ?? [])
+      for (const p of part) {
+        const h = r.videos?.[p]?.hls ?? null
+        known.set(p, busy.has(p) ? { hls: null, processing: true, until: now() + PROCESSING_FOR } : { hls: h, until: now() + (h ? READY_FOR : NONE_FOR) })
+      }
     } catch (e) {
       if (/not set up/i.test(String((e as Error).message))) unavailable = true
       for (const p of part) known.set(p, { hls: null, until: now() + NONE_FOR })
@@ -68,23 +77,38 @@ export function hlsMode(): HlsMode {
   return (mode = document.createElement('video').canPlayType('application/vnd.apple.mpegurl') ? 'native' : null)
 }
 
+/** A video uploaded straight to Stream (or its poster, '….jpg'). */
+export const isStreamPath = (p?: string | null): p is string => Boolean(p && /^[0-9a-f-]{36}\/stream-[0-9a-f]{32}(\.jpg)?$/.test(p))
+
 /**
- * The HLS URL a player should use for `path`, or null for the stored file, fixed for this player once known.
+ * The HLS URL a player should use for `path`, or null for the file itself, fixed for this player once known.
  * `pending`: the answer is still on its way (at most ANSWER_MS); show the poster and mount the player after.
- * `fail()` switches this player to the stored file for good (and every later player in this session).
+ * `processing`: a fresh upload Stream has not finished preparing; show the poster with a note (re-checked every 12 s).
+ * `fail()` switches this player to the file itself for good (and every later player in this session): a stored file,
+ * or for a Stream upload its MP4 (signed through lib/media).
  */
-export function useStreamSource(path: string | null | undefined, wanted: boolean): { hls: string | null; pending: boolean; fail: () => void } {
+export function useStreamSource(path: string | null | undefined, wanted: boolean): { hls: string | null; pending: boolean; processing: boolean; fail: () => void } {
   const [, bump] = useReducer((n: number) => n + 1, 0)
   const lock = useRef<{ path: string; hls: string | null } | null>(null)
-  useEffect(() => { if (path && hlsMode()) primeStream([path]) }, [path])
+  const direct = isStreamPath(path)
+  useEffect(() => { if (path && (hlsMode() || direct)) primeStream([path]) }, [path, direct])
   useEffect(() => { subs.add(bump); return () => { subs.delete(bump) } }, [])
-  if (!path || !hlsMode() || unavailable) return { hls: null, pending: false, fail: () => {} }
+  const k0 = path ? known.get(path) : undefined
+  const busy = Boolean(wanted && k0?.processing && !lock.current)
+  // Still processing: ask again when the answer goes stale (the batch answer then re-renders this player).
+  useEffect(() => {
+    if (!busy || !path) return
+    const t = window.setTimeout(() => primeStream([path]), Math.max(500, (k0?.until ?? 0) - now()))
+    return () => window.clearTimeout(t)
+  }, [busy, path, k0?.until])
+  if (!path || unavailable || (!hlsMode() && !direct)) return { hls: null, pending: false, processing: false, fail: () => {} }
   if (lock.current?.path !== path) lock.current = null
   const k = fresh(path) ? known.get(path) : undefined           // an expired answer (old signed URL) is asked again
-  if (wanted && !lock.current && (k || broken.has(path))) lock.current = { path, hls: broken.has(path) ? null : k?.hls ?? null }
-  if (wanted && !lock.current) primeStream([path])
   const fail = () => { broken.add(path); lock.current = { path, hls: null }; bump() }
-  return { hls: wanted ? lock.current?.hls ?? null : null, pending: wanted && !lock.current, fail }
+  if (wanted && !lock.current && k?.processing && !broken.has(path)) return { hls: null, pending: false, processing: true, fail }
+  if (wanted && !lock.current && (k || broken.has(path))) lock.current = { path, hls: broken.has(path) || !hlsMode() ? null : k?.hls ?? null }
+  if (wanted && !lock.current) primeStream([path])
+  return { hls: wanted ? lock.current?.hls ?? null : null, pending: wanted && !lock.current, processing: false, fail }
 }
 
 /**
@@ -121,10 +145,47 @@ export function useHlsAttach(video: HTMLVideoElement | null, hls: string | null,
   }, [video, hls, small])
 }
 
-/** After publishing: ask Stream to copy the post's videos (server to server). Best effort; playback falls back meanwhile. */
+/** Older stored videos: ask Stream to copy them (server to server). Direct uploads are on Stream already. Best effort. */
 export async function ingestStream(paths: string[]) {
-  if (!paths.length || unavailable) return
-  try { await callFunction('stream-video', { action: 'ingest', paths }) } catch { /* the original file still plays */ }
+  const stored = paths.filter(p => !isStreamPath(p))
+  if (!stored.length || unavailable) return
+  try { await callFunction('stream-video', { action: 'ingest', paths: stored }) } catch { /* the original file still plays */ }
+}
+
+const MAX_UPLOAD_TRIES = 4
+
+/**
+ * Sends a video from this device straight to Cloudflare Stream: a one-time upload URL from the function, the file posted
+ * to Cloudflare (progress reported), then the function confirms Stream received it. Nothing goes through Supabase
+ * Storage. A dropped connection starts again with a fresh URL (a one-time URL cannot be resumed). Returns the video's path.
+ */
+export async function uploadToStream(file: File, t: { onProgress?: (sent: number, total: number) => void; signal?: AbortSignal; first?: boolean; seconds?: number } = {}): Promise<{ path: string; type: 'video' }> {
+  return queued(async () => {
+    for (let attempt = 0; ; attempt++) {
+      if (t.signal?.aborted) throw new UploadError('cancelled', 'Upload cancelled.')
+      try {
+        const u = await callFunction<{ uploadURL: string; path: string }>('stream-video', { action: 'upload-url', bytes: file.size, ...(t.seconds ? { seconds: t.seconds } : {}) })
+        const form = new FormData(); form.append('file', file, file.name || 'video')
+        const res = await xhrRequest({ method: 'POST', url: u.uploadURL, headers: {}, body: form as unknown as Blob, signal: t.signal, onProgress: sent => t.onProgress?.(Math.min(sent, file.size), file.size) })
+        if (res.status === 413) throw new UploadError('too_large', 'This video is larger than the upload limit.')
+        if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) throw new UploadError('rejected', 'Cloudflare did not accept this video. Try another file.')
+        if (res.status < 200 || res.status >= 300) throw new UploadError('server', 'The video service is busy. Retrying…')
+        await callFunction('stream-video', { action: 'confirm', path: u.path })
+        t.onProgress?.(file.size, file.size)
+        return { path: u.path, type: 'video' as const }
+      } catch (e) {
+        const err = e instanceof UploadError ? e : new UploadError(/not finished|busy|unavailable|fetch|network/i.test(String((e as Error).message)) ? 'server' : 'rejected', (e as Error).message)
+        if (!err.retryable || attempt + 1 >= MAX_UPLOAD_TRIES || t.signal?.aborted) throw err.kind === 'cancelled' || !t.signal?.aborted ? err : new UploadError('cancelled', 'Upload cancelled.')
+        await new Promise(res => setTimeout(res, backoff(attempt)))
+      }
+    }
+  }, t.first)
+}
+
+/** The poster frame of a Stream upload, as a share of its length (0–1). Best effort. */
+export async function setStreamPoster(path: string, pct: number) {
+  if (!isStreamPath(path) || !(pct >= 0 && pct <= 1)) return
+  try { await callFunction('stream-video', { action: 'confirm', path, thumb_pct: pct }) } catch { /* Stream's default frame */ }
 }
 
 /** Tests only. */

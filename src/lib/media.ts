@@ -1,4 +1,5 @@
 import { supabase } from './supabase'
+import { callFunction } from './functions'
 import { RESUMABLE_FROM, UploadError, fingerprint, queued, resumeStore, uploadObject } from './upload'
 
 /** Progress and cancellation for one upload. `first` lets a cover image jump the upload queue. */
@@ -68,8 +69,25 @@ const fresh = (path: string) => { const hit = cache.get(path); return hit && hit
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 const TTL = 3600
 
+/**
+ * Videos uploaded straight to Cloudflare Stream ('<owner>/stream-<id>', poster '….jpg') are not in storage: the
+ * stream-video function signs them (the MP4 and the poster), for files the member may see, by the same rule as storage.
+ * A video Stream is still preparing has no URL yet (null), and is asked again on the next read.
+ */
+const STREAM = /^[0-9a-f-]{36}\/stream-[0-9a-f]{32}(\.jpg)?$/
+async function signStream(paths: string[]): Promise<void> {
+  for (let i = 0; i < paths.length; i += 40) {
+    try {
+      const r = await callFunction<{ urls: Record<string, string>; until?: string }>('stream-video', { action: 'sign', paths: paths.slice(i, i + 40) })
+      const exp = Math.min(Date.now() + TTL * 1000, r.until ? Date.parse(r.until) : Infinity)
+      for (const [p, url] of Object.entries(r.urls ?? {})) cache.set(p, { url, exp })
+    } catch { /* not signed: shown as unavailable, asked again next time */ }
+  }
+}
+
 /** Signs one path, retrying transient failures (network, rate limits) so a hiccup never leaves a picture permanently blank. */
 async function sign(path: string): Promise<string | null> {
+  if (STREAM.test(path)) { await signStream([path]); return fresh(path) }
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const { data, error } = await supabase.storage.from('media').createSignedUrl(path, TTL)
@@ -102,7 +120,12 @@ export const signedExpiresIn = (path?: string | null) => { const hit = path ? ca
  * Any path the batch could not sign is retried on its own, so a partial failure never blanks a picture.
  */
 export async function primeSignedUrls(paths: (string | null | undefined)[]) {
-  const need = [...new Set(paths.filter((p): p is string => Boolean(p)))].filter(p => !fresh(p) && !inflight.has(p))
+  const all = [...new Set(paths.filter((p): p is string => Boolean(p)))].filter(p => !fresh(p) && !inflight.has(p))
+  const streamed = all.filter(p => STREAM.test(p)), need = all.filter(p => !STREAM.test(p))
+  if (streamed.length) {
+    const b = signStream(streamed)
+    for (const p of streamed) inflight.set(p, b.then(() => fresh(p)).finally(() => inflight.delete(p)))
+  }
   if (!need.length) return
   const batch = (async () => {
     const { data } = await supabase.storage.from('media').createSignedUrls(need, TTL)
@@ -174,6 +197,6 @@ export async function uploadSong(uid: string, file: File, t: Transfer = {}): Pro
 
 /** Removes objects this member uploaded but never used (a removed attachment, a discarded draft). Best effort. */
 export const discardUploads = (bucket: 'media' | 'attachments' | 'brand', paths: (string | null | undefined)[]) => {
-  const list = paths.filter((p): p is string => Boolean(p))
+  const list = paths.filter((p): p is string => Boolean(p) && !STREAM.test(p!))   // Stream uploads are swept by stream-video cleanup
   if (list.length) void supabase.storage.from(bucket).remove(list).then(() => {}, () => {})
 }

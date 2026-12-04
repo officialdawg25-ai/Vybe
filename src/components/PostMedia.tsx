@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { hlsMode, useHlsAttach, useStreamSource } from '../lib/stream'
+import { hlsMode, isStreamPath, useHlsAttach, useStreamSource } from '../lib/stream'
 import { Play, RotateCcw, Volume2, VolumeX } from 'lucide-react'
 import { useSigned, useSignedState } from '../ui'
 import { MediaViewer } from './MediaViewer'
@@ -114,7 +114,10 @@ function Slide({ item, first, many, active, onRatio, silent, onVideo, onOpen }: 
   // Adaptive HLS from Cloudflare Stream when its copy is ready (lib/stream); otherwise the stored file, as before.
   const stream = useStreamSource(item.type === 'video' ? item.path : null, near && auto)
   const hls = stream.hls
-  const signed = useSignedState(pick ? (hls ? null : pick.path) : shownPath(item, policy.originalPhotos))
+  // A video uploaded straight to Stream has no stored file: its MP4 is fetched only when it is about to play without HLS.
+  const direct = item.type === 'video' && isStreamPath(item.path)
+  const needFile = Boolean(pick) && !hls && (!direct || (near && auto && !stream.pending && !stream.processing))
+  const signed = useSignedState(pick ? (needFile ? pick.path : null) : shownPath(item, policy.originalPhotos))
   const url = hls ?? (!pick || signed.forPath === pick.path ? signed.url : null)
   const poster = useSigned(item.poster_path ?? null)
   const feedMuted = useFeedMuted()
@@ -142,17 +145,17 @@ function Slide({ item, first, many, active, onRatio, silent, onVideo, onOpen }: 
     const io = new IntersectionObserver(([e]) => { const vis = e.isIntersecting && e.intersectionRatio > 0.6; setOnScreen(vis); if (auto && vis && (!many || active)) { claim(v); void v.play().catch(() => {}) } else v.pause() }, { threshold: [0, 0.6] })
     io.observe(v); return () => io.disconnect()
   }, [url, many, active, auto, near, failed, rec.attempt, vidEl])     // vidEl: the player can mount after the Stream answer
-  if (!url) return <div className="igp-slide"><span className="skeleton igp-fill" aria-hidden /></div>
+  if (!url && !direct) return <div className="igp-slide"><span className="skeleton igp-fill" aria-hidden /></div>
   if (item.type !== 'video') return (
     <div className="igp-slide">
-      <img src={url} alt="" decoding="async" loading="lazy" draggable={false} onLoad={e => first && onRatio(e.currentTarget.naturalWidth / (e.currentTarget.naturalHeight || 1))} />
+      <img src={url ?? undefined} alt="" decoding="async" loading="lazy" draggable={false} onLoad={e => first && onRatio(e.currentTarget.naturalWidth / (e.currentTarget.naturalHeight || 1))} />
       <button className="sr-only" onClick={onOpen}>Open photo</button>
     </div>
   )
   const retry = () => { setBuffering(false); rec.retry() }
   return (
     <div className="igp-slide" ref={box}>
-      {near && auto && !failed && !stream.pending
+      {near && auto && !failed && !stream.pending && !stream.processing && url
         ? <>
             <video key={`${rec.attempt}:${hls ? 'hls' : pick?.path}`} ref={setVid} src={hls ? (hlsMode() === 'native' ? hls : undefined) : item.poster_path ? rec.src ?? url : `${rec.src ?? url}#t=${Math.max(0.1, from)}`} poster={poster ?? undefined} muted={isMuted} loop playsInline preload={auto ? 'metadata' : 'none'}
               onPlay={e => claim(e.currentTarget)}
@@ -166,6 +169,7 @@ function Slide({ item, first, many, active, onRatio, silent, onVideo, onOpen }: 
             {!silent && !item.muted && <button className="igp-vol" aria-label={isMuted ? 'Turn sound on' : 'Turn sound off'} aria-pressed={!isMuted} {...stop} onClick={e => { e.stopPropagation(); setFeedMuted(!feedMuted) }}>{isMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}</button>}
           </>
         : <div className="igp-poster" style={poster ? { backgroundImage: `url(${poster})` } : undefined}>
+            {stream.processing && <div className="igp-processing" role="status">Processing video…</div>}
             {failed
               ? <div className="igp-failed" role="alert"><span>{problemText(rec.problem)}</span><button className="btn" {...stop} onClick={e => { e.stopPropagation(); retry() }}><RotateCcw size={16} aria-hidden /> Retry</button></div>
               : !auto && <button className="igp-play" aria-label="Play video" {...stop} onClick={e => { e.stopPropagation(); setTapped(true) }}><Play size={26} fill="currentColor" /></button>}

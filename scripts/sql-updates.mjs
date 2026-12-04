@@ -282,12 +282,13 @@ const UPDATES = [
       ['stage money joins the payout balance', "exists (select 1 from information_schema.columns where table_name = 'ledger_entries' and column_name = 'stage_pass_id') and pg_get_functiondef('public.payout_balance(uuid)'::regprocedure) like '%stage_settled%'"],
       ['new notification types', "pg_get_constraintdef((select oid from pg_constraint where conname = 'notifications_type_check')) like '%stage_pass%'"],
     ] },
-  { n: 51, file: '20261209000051_stream_video.sql', title: 'Cloudflare Stream delivery for post and reel videos',
+  { n: 51, file: '20261209000051_stream_video.sql', title: 'Cloudflare Stream: direct video uploads and delivery',
     need: ["to_regclass('public.post_media') is not null", 'apply the earlier migrations first.'],
     checks: [
       ['Stream records and the signing key exist with row security', "(select count(*) from pg_class where relnamespace = 'public'::regnamespace and relrowsecurity and relname in ('stream_videos', 'stream_signing_key')) = 2"],
       ['app users cannot read or write them', "not has_table_privilege('authenticated', 'public.stream_videos', 'select') and not has_table_privilege('anon', 'public.stream_videos', 'select') and not has_table_privilege('authenticated', 'public.stream_signing_key', 'select') and not has_table_privilege('authenticated', 'public.stream_videos', 'insert')"],
       ['backfill and orphan lists are for the server only', "not has_function_privilege('authenticated', 'public.stream_backfill_candidates(integer)', 'execute') and not has_function_privilege('authenticated', 'public.stream_orphans(integer)', 'execute')"],
+      ['direct uploads count as uploaded once confirmed; visibility check for members only', "pg_get_functiondef('public.media_uploaded(text)'::regprocedure) like '%stream_videos%' and has_function_privilege('authenticated', 'public.media_visible_many(text[])', 'execute') and not has_function_privilege('anon', 'public.media_visible_many(text[])', 'execute') and not has_function_privilege('authenticated', 'public.media_uploaded(text)', 'execute')"],
     ] },
 ]
 

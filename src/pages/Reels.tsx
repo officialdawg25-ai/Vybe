@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { hlsMode, primeStream, useHlsAttach, useStreamSource } from '../lib/stream'
+import { hlsMode, isStreamPath, primeStream, useHlsAttach, useStreamSource } from '../lib/stream'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Bookmark, Camera, Flag, Heart, Link2, Maximize2, MessageCircle, Minimize2, MoreHorizontal, Music2, RotateCcw, Send, Trash2, Volume2, VolumeX, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
@@ -141,7 +141,9 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onChang
   // Adaptive HLS from Cloudflare Stream when its copy is ready (lib/stream); otherwise the stored file, as before.
   const stream = useStreamSource(media?.path, near)
   const hls = stream.hls
-  const signed = useSignedState(near && !hls ? pick?.path ?? null : null)
+  // A reel uploaded straight to Stream has no stored file: its MP4 is fetched only if it must play without HLS.
+  const direct = isStreamPath(media?.path)
+  const signed = useSignedState(near && !hls && (!direct || (!stream.pending && !stream.processing)) ? pick?.path ?? null : null)
   const src = hls ?? (signed.forPath === pick?.path ? signed.url : null)   // never the previous file under the new one's name
   const poster = useSigned(media?.poster_path ?? null)
   const v = useRef<HTMLVideoElement | null>(null)
@@ -302,6 +304,7 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onChang
             if (b) setPct(((el.currentTime - a) / (b - a)) * 100); setTime(el.currentTime)
           }} aria-label="Reel video" />
           : <div className="reel-video" style={poster ? { backgroundImage: `url(${poster})`, backgroundSize: 'cover', backgroundPosition: 'center', ...(edit.filter ? { filter: filterCss(edit.filter) } : {}) } : undefined} aria-hidden />}
+        {stream.processing && <div className="igp-processing" role="status">Processing video…</div>}
         {paused && !failed && <span className="reel-paused" aria-hidden>▶</span>}
         {rec.slow && active && !failed && <div className="reel-slow" role="status" onClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()}><span>Taking longer than usual…</span><button className="btn" onClick={retry}><RotateCcw size={16} aria-hidden /> Retry</button></div>}
         {buffering && active && !paused && !failed && <span className="reel-buffer" role="status" aria-label="Loading video" />}

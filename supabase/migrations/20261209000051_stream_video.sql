@@ -1,9 +1,11 @@
 -- Cloudflare Stream delivery for post and reel videos (media infrastructure, phases 1–4).
 --
--- Videos are still uploaded to the private `media` bucket exactly as before; that file stays the original and the
--- fallback. The stream-video edge function then asks Cloudflare Stream to copy it (server to server, so phones never
--- upload twice) and records the Stream video here. Playback uses adaptive HLS from Stream when the copy is ready, with
--- signed URLs (the Stream video requires them), and falls back to the original file otherwise.
+-- New post and reel videos go from the phone straight to Cloudflare Stream (a one-time direct upload URL from the
+-- stream-video edge function); nothing is stored in Supabase Storage for them. Their path in posts / post_media is
+-- '<owner>/stream-<stream id>', so every existing ownership rule still applies, and media_uploaded() accepts it once the
+-- function has confirmed the upload arrived. Videos uploaded before this keep their stored file and can be copied to
+-- Stream (server to server); for those, the stored file stays the original and the fallback. Playback is adaptive HLS
+-- with signed URLs (the Stream videos require them).
 --
 -- Nothing here is readable or writable by app users: only the edge function (service role) uses these tables, after
 -- checking with the caller's own row security that they may see the post the video belongs to.
@@ -12,8 +14,9 @@ create table if not exists public.stream_videos (
   media_path  text primary key check (char_length(media_path) between 3 and 300),
   uid         text not null unique check (uid ~ '^[0-9a-f]{32}$'),
   owner       uuid not null references auth.users (id) on delete cascade,
-  status      text not null default 'queued' check (status in ('queued', 'ready', 'error')),
+  status      text not null default 'queued' check (status in ('uploading', 'queued', 'ready', 'error')),
   hls_url     text check (hls_url is null or hls_url ~ '^https://[a-z0-9.-]+/'),
+  mp4_ready   boolean not null default false,       -- Stream's MP4 rendition exists (plain <video src> anywhere in the app)
   width       integer check (width is null or width between 1 and 10000),
   height      integer check (height is null or height between 1 and 10000),
   duration_s  numeric check (duration_s is null or duration_s >= 0),
@@ -24,6 +27,15 @@ create table if not exists public.stream_videos (
 );
 create index if not exists stream_videos_owner_idx on public.stream_videos (owner);
 create index if not exists stream_videos_queued_idx on public.stream_videos (checked_at) where status = 'queued';
+
+-- A direct upload counts as uploaded once the edge function has confirmed Stream received it (status queued or ready).
+create or replace function public.media_uploaded(p text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select p is null
+      or exists (select 1 from storage.objects o where o.bucket_id = 'media' and o.name = p)
+      or exists (select 1 from public.stream_videos s where s.media_path = p and s.status in ('queued', 'ready') and p like s.owner::text || '/stream-%');
+$$;
+revoke execute on function public.media_uploaded(text) from public, anon, authenticated;
 
 -- The key VYBE signs playback tokens with (created once through the Stream API by the edge function). Service only.
 create table if not exists public.stream_signing_key (
@@ -56,10 +68,46 @@ returns table (media_path text, uid text)
 language sql stable security definer set search_path = '' as $$
   select s.media_path, s.uid from public.stream_videos s
    where not exists (select 1 from public.post_media pm where pm.path = s.media_path)
+     and not exists (select 1 from public.posts p where p.media_path = s.media_path)
+     and not exists (select 1 from public.comments c where c.video_path = s.media_path)
+     and not exists (select 1 from public.profiles pr where pr.avatar_motion_path = s.media_path)
+     and not exists (select 1 from public.events e where e.hero_video_path = s.media_path)
+     and not exists (select 1 from public.memories m where m.media_path = s.media_path)
+     and not exists (select 1 from public.messages m where m.media_path = s.media_path)
+     and not exists (select 1 from public.media_assets a where a.path = s.media_path)
+     and not exists (select 1 from public.portfolio_items pi where pi.media_path = s.media_path)
      and s.created_at < now() - interval '1 day'
    limit least(greatest(coalesce(p_limit, 50), 1), 200);
 $$;
 revoke execute on function public.stream_orphans(integer) from public, anon, authenticated;
+
+-- Which of these files the CALLER may see. The same rule as the storage policy media_select_visible (migration 48),
+-- evaluated with the caller's own row security (security invoker), so a Stream video or its poster is visible exactly
+-- when the same file in storage would be. Keep the two in step when either changes.
+create or replace function public.media_visible_many(p_paths text[])
+returns setof text
+language sql stable security invoker set search_path = '' as $$
+  select x from unnest(p_paths[1:100]) x
+   where (storage.foldername(x))[1] = (select auth.uid())::text
+      or exists (select 1 from public.posts p where p.media_path = x or p.music_path = x)
+      or exists (select 1 from public.post_media pm where pm.path = x or pm.poster_path = x or pm.display_path = x)
+      or exists (select 1 from public.comments c where c.audio_path = x or c.video_path = x)
+      or exists (select 1 from public.profiles pr where pr.avatar_path = x or pr.cover_path = x or pr.avatar_motion_path = x)
+      or exists (select 1 from public.events e where e.cover_path = x or e.hero_video_path = x)
+      or exists (select 1 from public.event_lineup l where l.image_path = x)
+      or exists (select 1 from public.communities c where c.cover_path = x or c.avatar_path = x)
+      or exists (select 1 from public.memories m where m.media_path = x or m.music_path = x)
+      or exists (select 1 from public.memory_replies r where r.audio_path = x)
+      or exists (select 1 from public.messages m where m.media_path = x or m.audio_path = x)
+      or exists (select 1 from public.organizations o where o.avatar_path = x or o.cover_path = x)
+      or exists (select 1 from public.media_assets a where a.organization_id is not null and (a.path = x or a.thumb_path = x))
+      or exists (select 1 from public.event_evidence ev where ev.file_path = x)
+      or exists (select 1 from public.portfolio_items pi where pi.media_path = x)
+      or exists (select 1 from public.creator_brand_kits bk where bk.logo_path = x)
+      or exists (select 1 from public.music_releases mr where mr.artwork_path = x);
+$$;
+revoke execute on function public.media_visible_many(text[]) from public, anon;
+grant execute on function public.media_visible_many(text[]) to authenticated;
 
 -- The edge function's role (exists on Supabase; not in local test databases).
 do $$ begin

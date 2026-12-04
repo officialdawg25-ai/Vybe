@@ -4719,7 +4719,9 @@ describe('migration 51: Cloudflare Stream delivery records', () => {
       await fails(who, `update public.stream_videos set status = 'ready'`)
       await fails(who, `select * from public.stream_backfill_candidates(10)`)
       await fails(who, `select * from public.stream_orphans(10)`)
+      await fails(who, `select public.media_uploaded('x')`)
     }
+    await fails(null, `select * from public.media_visible_many(array['x'])`)          // signed-out visitors cannot ask
   })
 
   it('shape rules: one Stream video per file, real Stream ids, known states, https playback only', async () => {
@@ -4728,6 +4730,24 @@ describe('migration 51: Cloudflare Stream delivery records', () => {
     await expect(server(`update public.stream_videos set status = 'done'`)).rejects.toThrow()
     await expect(server(`update public.stream_videos set hls_url = 'http://insecure.example/x'`)).rejects.toThrow()
     await expect(server(`insert into public.stream_signing_key (id, key_id, jwk) values (false, 'kid-99999', 'x')`)).rejects.toThrow()
+  })
+
+  it('direct upload: a post may use a Stream path only once the function confirmed it arrived, and only its uploader', async () => {
+    const uid = 'aaaa5555aaaa5555aaaa5555aaaa5555', path = `${a}/stream-${uid}`
+    await server(`insert into public.stream_videos (media_path, uid, owner, status) values ($1, $2, $3, 'uploading')`, [path, uid, a])
+    const draft = (await as(a, `insert into public.posts (author, body, visibility) values (auth.uid(), 'reel', 'public') returning id`))[0].id
+    await fails(a, `insert into public.post_media (post_id, path, type, sort, poster_path) values ($1, $2, 'video', 0, $3)`, [draft, path, `${path}.jpg`])   // not arrived yet
+    await server(`update public.stream_videos set status = 'queued' where media_path = $1`, [path])
+    await as(a, `insert into public.post_media (post_id, path, type, sort, poster_path) values ($1, $2, 'video', 0, $3)`, [draft, path, `${path}.jpg`])
+    const other = (await as(b, `insert into public.posts (author, body, visibility) values (auth.uid(), 'mine?', 'public') returning id`))[0].id
+    await fails(b, `insert into public.post_media (post_id, path, type, sort) values ($1, $2, 'video', 0)`, [other, path])          // someone else's upload
+    await fails(b, `update public.posts set media_path = $2, media_type = 'video' where id = $1`, [other, path])
+    // Who may see it: the same rule as storage. Anyone may see a public post's video and poster; an unused upload only its owner.
+    const loose = `${a}/stream-bbbb5555bbbb5555bbbb5555bbbb5555`
+    expect((await as(b, `select * from public.media_visible_many($1)`, [[path, `${path}.jpg`, loose]])).map((r: any) => r.media_visible_many)).toEqual([path, `${path}.jpg`])
+    expect((await as(a, `select * from public.media_visible_many($1)`, [[path, loose]])).map((r: any) => r.media_visible_many)).toEqual([path, loose])
+    await server(`delete from public.posts where id = $1`, [draft])
+    await server(`delete from public.stream_videos where media_path = $1`, [path])
   })
 
   it('backfill lists post videos without a Stream copy; orphans are copies whose post is gone (after a day)', async () => {
@@ -4748,7 +4768,7 @@ describe('migration 51: packaged update', () => {
     await db.exec('reset role')
     const results = await db.exec(readFileSync(new URL('../../supabase/manual/update-51/run-me.sql', import.meta.url), 'utf8'))
     const rows = results[results.length - 1].rows as { item: string; ok: boolean }[]
-    expect(rows.length).toBe(3)
+    expect(rows.length).toBe(4)
     expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
   })
 })
