@@ -2,6 +2,8 @@ import { Link } from 'react-router-dom'
 import { BadgeCheck, ExternalLink, FileText, Image as ImageIcon, Link2, Video } from 'lucide-react'
 import { useAsync } from '../lib/hooks'
 import { FONT_STACK, OPEN_TO, getBrandKit, getCreator, type PortfolioItem, getCreatorDisciplines, listCredits, listDisciplines, listPortfolio } from '../lib/creator'
+import { publishedReleases, RELEASE_KINDS, type Release } from '../lib/music'
+import { Music2 } from 'lucide-react'
 import { Empty, ErrorState, Spinner, useSigned } from '../ui'
 
 /** Does this person have a creator page the viewer may see? (Row security answers; null = none or hidden.) */
@@ -10,13 +12,13 @@ export const useCreatorPage = (userId?: string) => useAsync(() => (userId ? getC
 /** The "Work" tab on a profile: brand header, disciplines, portfolio and credits, as the database lets the viewer see them. */
 export function CreatorWork({ userId, name, owner }: { userId: string; name: string; owner: boolean }) {
   const d = useAsync(async () => {
-    const [c, mine, all, kit, items, credits] = await Promise.all([getCreator(userId), getCreatorDisciplines(userId), listDisciplines(), getBrandKit(userId), listPortfolio(userId), listCredits(userId)])
-    return { c, mine, all, kit, items, credits }
+    const [c, mine, all, kit, items, credits, releases] = await Promise.all([getCreator(userId), getCreatorDisciplines(userId), listDisciplines(), getBrandKit(userId), listPortfolio(userId), listCredits(userId), publishedReleases(userId)])
+    return { c, mine, all, kit, items, credits, releases }
   }, [userId])
   const logo = useSigned(d.data?.kit?.logo_path)
   if (d.loading) return <Spinner />
   if (d.error) return <ErrorState message={d.error} onRetry={d.reload} />
-  const { c, mine, all, kit, items, credits } = d.data!
+  const { c, mine, all, kit, items, credits, releases } = d.data!
   if (!c) return <Empty title="No creator page">{owner ? <Link to="/app/hq">Set up Creator HQ</Link> : `${name} hasn’t shared a creator page with you.`}</Empty>
   const label = (s: string) => all.find(x => x.slug === s)?.label ?? s
   const [fg, bg] = [kit?.palette[0], kit?.palette[1]]
@@ -33,6 +35,12 @@ export function CreatorWork({ userId, name, owner }: { userId: string; name: str
       {c.open_to.length > 0 && <p className="t-meta">Open to {c.open_to.map(o => OPEN_TO.find(x => x[0] === o)?.[1].toLowerCase()).join(', ')}</p>}
       {owner && <Link className="btn" to="/app/hq">Manage in Creator HQ</Link>}
 
+      {releases.length > 0 && (
+        <section aria-labelledby="w-mu">
+          <h2 id="w-mu" className="t-section" style={{ marginBottom: 8 }}>Music</h2>
+          <ul className="hq-releases">{releases.map(r => <ReleaseCard key={r.id} r={r} />)}</ul>
+        </section>
+      )}
       <section aria-labelledby="w-pf">
         <h2 id="w-pf" className="t-section" style={{ marginBottom: 8 }}>Portfolio</h2>
         {items.length === 0 ? <p className="t-support">Nothing here yet.</p> : (
@@ -68,3 +76,16 @@ export function PortfolioThumb({ it }: { it: PortfolioItem }) {
   return <a className="hq-thumb hq-thumb-icon" href={it.url!} target="_blank" rel="noopener noreferrer nofollow" aria-label={`Open link: ${it.title}`}><Link2 aria-hidden /><span className="t-meta">{host}</span></a>
 }
 
+
+function ReleaseCard({ r }: { r: Release }) {
+  const art = useSigned(r.artwork_path)
+  return (
+    <li className="card hq-item">
+      <Link to={`/app/music/r/${r.id}`} className="stack" style={{ gap: 0 }}>
+        <div className="hq-rel-art">{art ? <img src={art} alt="" /> : <Music2 size={32} aria-hidden />}</div>
+        <div style={{ padding: 10 }}><span className="t-name clamp-1" style={{ display: 'block' }}>{r.title}</span>
+          <span className="t-meta">{RELEASE_KINDS.find(k => k[0] === r.kind)?.[1]}{r.release_date ? ` · ${new Date(r.release_date).getFullYear()}` : ''}</span></div>
+      </Link>
+    </li>
+  )
+}

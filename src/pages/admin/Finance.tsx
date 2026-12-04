@@ -5,8 +5,9 @@ import { useAsync } from '../../lib/hooks'
 import { callFunction } from '../../lib/functions'
 import { REFUND_LABEL, money, processRefund } from '../../lib/finance'
 import { Empty, ErrorState, Field, Sheet, Spinner, Tabs, errMsg, toast } from '../../ui'
+import { CreatorPlans } from './CreatorPlans'
 
-type Tab = 'overview' | 'refunds' | 'disputes' | 'payouts' | 'accounts' | 'settings'
+type Tab = 'overview' | 'refunds' | 'disputes' | 'payouts' | 'accounts' | 'settings' | 'creator'
 const rpc = async (fn: string, args: Record<string, unknown>) => { const { data, error } = await supabase.rpc(fn, args); if (error) throw new Error(error.message); return data }
 
 /** Finance console (administrators only; every function re-checks the role in the database). */
@@ -16,8 +17,8 @@ export default function AdminFinance() {
     <>
       <h1 className="t-title" style={{ marginBottom: 4 }}>Finance</h1>
       <p className="t-meta" style={{ marginBottom: 12 }}>Money movements are recorded in an append-only ledger. Every action here is written to the audit log.</p>
-      <Tabs value={tab} onChange={setTab} items={[{ id: 'overview', label: 'Overview' }, { id: 'refunds', label: 'Refunds' }, { id: 'disputes', label: 'Chargebacks' }, { id: 'payouts', label: 'Payouts' }, { id: 'accounts', label: 'Bank accounts' }, { id: 'settings', label: 'Fees & VAT' }]} />
-      {tab === 'overview' && <Overview />}{tab === 'refunds' && <Refunds />}{tab === 'disputes' && <Disputes />}{tab === 'payouts' && <Payouts />}{tab === 'accounts' && <Accounts />}{tab === 'settings' && <Settings />}
+      <Tabs value={tab} onChange={setTab} items={[{ id: 'overview', label: 'Overview' }, { id: 'refunds', label: 'Refunds' }, { id: 'disputes', label: 'Chargebacks' }, { id: 'payouts', label: 'Payouts' }, { id: 'accounts', label: 'Bank accounts' }, { id: 'settings', label: 'Fees & VAT' }, { id: 'creator', label: 'Creator plans' }]} />
+      {tab === 'overview' && <Overview />}{tab === 'refunds' && <Refunds />}{tab === 'disputes' && <Disputes />}{tab === 'payouts' && <Payouts />}{tab === 'accounts' && <Accounts />}{tab === 'settings' && <Settings />}{tab === 'creator' && <CreatorPlans />}
     </>
   )
 }

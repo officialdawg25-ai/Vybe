@@ -183,12 +183,12 @@ The new UI shows real data only, with empty states. It has no buttons for featur
 
 | # | Phase | Needs from the owner | State |
 |---|---|---|---|
-| 1 | Creator HQ foundation | Supabase token renewed | Built, waiting to go live (migration 45) |
-| 1b | Shared Android/iOS app | Signing secrets added; Apple Developer account for iPhones | Built: Android APK and iOS Simulator builds pass in CI |
-| 2 | VYBE INDUSTRY | Supabase token renewed | Built, waiting to go live (migration 46): directory, industry roles, opportunities, applications |
-| 3 | Commercial model: creator subscriptions and the published fee page | Decide prices and commission rates | Uses existing plans and fee policies |
-| 4 | Media on Cloudflare R2 and Stream | Cloudflare API token with R2 and Stream permissions, account ID | Blocked on credentials |
-| 5 | VYBE MUSIC | Phase 4 for audio files | Rights and splits can start before audio |
+| 1 | Creator HQ foundation | — | Live (migration 45) |
+| 1b | Shared Android/iOS app | Apple Developer account for iPhones | Android release-signed APK built in CI; iOS Simulator build passes |
+| 2 | VYBE INDUSTRY | — | Live (migration 46): directory, industry roles, opportunities, applications |
+| 3 | Commercial model: creator subscriptions and the published fee page | Set Pro/Studio prices in Admin → Finance → Creator plans | Built (migration 47): Free 10% / Pro 7.5% / Studio 5% on sales, bookings and stage tickets, tips 5%; hard 10% ceiling; versioned, audited, admin-editable. Paid-plan checkout not built |
+| 4 | Media on Cloudflare R2 and Stream | R2 secrets in Supabase (see supabase/functions/README.md); Stream token later | R2 audio built (`r2-media`, SigV4 tested against AWS's reference); not live until the secrets are set. Stream not started |
+| 5 | VYBE MUSIC | R2 secrets for audio | Built (migration 48): releases, tracks, ISRC/UPC, royalty splits that must total 100% and be accepted by every party, publish/unpublish, release page, profile Music section. Known gap: deleting a draft leaves its audio files in R2 |
 | 6 | VYBE CONNECT | Phase 3 rates | Uses existing payments and journal |
 | 7 | VYBE STAGE | Phases 3 and 6 | Uses existing LiveKit and tickets |
 | 8 | VYBE INTELLIGENCE | AI provider account, API key and a monthly spend cap | Blocked on credentials |

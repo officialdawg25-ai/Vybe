@@ -4279,3 +4279,140 @@ describe('migration 46: packaged update', () => {
     expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
   })
 })
+
+describe('migration 47: creator plans and commissions', () => {
+  let admin = '', cre = '', user = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  it('setup: apply 47', async () => {
+    await db.exec(migration('20261206000047_creator_plans_commissions.sql'))
+    admin = await mk('m47admin'); cre = await mk('m47cre'); user = await mk('m47user')
+    await server(`insert into public.staff (user_id, role) values ($1, 'admin')`, [admin])
+  })
+  it('launch rates are fair (5–10%) and the price list is public; unpriced plans are hidden', async () => {
+    const t = (await as(null, `select public.commercial_terms() t`))[0].t
+    expect(t.map((p: any) => p.id)).toEqual(['creator_free'])
+    expect(t[0].rates).toEqual({ music_sale: 1000, booking: 1000, stage_ticket: 1000, tip: 500 })
+    const all = (await as(admin, `select public.commercial_terms() t`))[0].t
+    expect(all.map((p: any) => [p.id, p.rates.music_sale])).toEqual([['creator_free', 1000], ['creator_pro', 750], ['creator_studio', 500]])
+    const r = (await server(`select min(commission_bps)::int lo, max(commission_bps)::int hi from public.commission_rates where retired_at is null`))[0]
+    expect(r).toEqual({ lo: 500, hi: 1000 })
+  })
+  it('my terms follow the active subscription; the client cannot compute or call the resolver', async () => {
+    expect((await as(cre, `select public.my_commercial_terms() t`))[0].t).toEqual({ plan: 'creator_free', rates: { music_sale: 1000, booking: 1000, stage_ticket: 1000, tip: 500 } })
+    await server(`insert into public.subscriptions (user_id, plan_id, status, provider, provider_ref, current_period_end) values ($1, 'creator_studio', 'active', 'test', 'sub-47', now() + interval '30 days')`, [cre])
+    expect((await as(cre, `select public.my_commercial_terms() t`))[0].t.rates.booking).toBe(500)
+    await server(`update public.subscriptions set current_period_end = now() - interval '1 day' where provider_ref = 'sub-47'`)
+    expect((await as(cre, `select public.my_commercial_terms() t`))[0].t.plan).toBe('creator_free')
+    await fails(cre, `select public.commission_for($1, 'booking')`, [cre])
+    await fails(cre, `insert into public.commission_rates (plan_id, product, commission_bps) values ('creator_free', 'tip', 0)`)
+  })
+  it('admins set prices and rates (never above 10%, with a note); history is kept; others cannot', async () => {
+    await fails(user, `select public.admin_set_commission('creator_free', 'booking', 800, 'cheaper')`)
+    await fails(admin, `select public.admin_set_commission('creator_free', 'booking', 1500, 'too much')`)
+    await fails(admin, `select public.admin_set_commission('creator_free', 'booking', 800, '  ')`)
+    await as(admin, `select public.admin_set_commission('creator_free', 'booking', 800, 'Fairer bookings')`)
+    expect((await as(user, `select public.commercial_terms() t`))[0].t[0].rates.booking).toBe(800)
+    expect((await server(`select count(*)::int n from public.commission_rates where plan_id = 'creator_free' and product = 'booking'`))[0].n).toBe(2)
+    await fails(admin, `update public.commission_rates set commission_bps = 100 where plan_id = 'creator_free' and product = 'tip'`)
+    await server(`alter table public.commission_rates disable trigger commission_rate_immutable`)   // the trigger is the second line of defence:
+    await expect(server(`update public.commission_rates set commission_bps = 2000 where plan_id = 'creator_free' and product = 'tip'`)).rejects.toThrow()   // the check holds even for the server
+    await server(`alter table public.commission_rates enable trigger commission_rate_immutable`)
+    await fails(admin, `select public.admin_set_plan('{"id":"creator_pro","active":true}'::jsonb)`)          // no price yet
+    await fails(admin, `select public.admin_set_plan('{"id":"creator_free","price_cents":4900}'::jsonb)`)
+    await as(admin, `select public.admin_set_plan('{"id":"creator_pro","price_cents":9900,"active":true}'::jsonb)`)
+    expect((await as(null, `select public.commercial_terms() t`))[0].t.map((p: any) => [p.id, p.price_cents])).toEqual([['creator_free', 0], ['creator_pro', 9900]])
+    await fails(user, `select public.admin_set_plan('{"id":"creator_pro","price_cents":1}'::jsonb)`)
+    expect((await server(`select count(*)::int n from public.audit_log where action in ('plan.updated', 'commission.set')`))[0].n).toBe(2)
+  })
+})
+
+describe('migration 48: VYBE MUSIC — releases, tracks, royalty splits', () => {
+  let owner = '', prod = '', fan = '', blocked = '', rel = '', t1 = '', t2 = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const splits = (s: [string, string, number][]) => JSON.stringify(s.map(([party, role, share_bps]) => ({ party, role, share_bps })))
+
+  it('setup: apply 48; an artist with Creator HQ, a producer, a fan and a blocked user', async () => {
+    await db.exec(migration('20261206000048_music_releases_splits.sql'))
+    owner = await mk('m48owner'); prod = await mk('m48prod'); fan = await mk('m48fan'); blocked = await mk('m48blocked')
+    await as(owner, `insert into public.creator_profiles (user_id) values (auth.uid())`)
+    await as(owner, `insert into public.blocks (blocker, blocked) values (auth.uid(), $1)`, [blocked])
+  })
+
+  it('releases need Creator HQ, own artwork; tracks belong to the owner; drafts are private', async () => {
+    await fails(fan, `insert into public.music_releases (kind, title) values ('single', 'Nope')`)
+    await fails(owner, `insert into public.music_releases (kind, title, artwork_path) values ('single', 'Art', $1)`, [`${fan}/${crypto.randomUUID()}.png`])
+    rel = (await as(owner, `insert into public.music_releases (kind, title, genre) values ('ep', 'Summer EP', 'Amapiano') returning id`))[0].id
+    t1 = (await as(owner, `insert into public.music_release_tracks (release_id, position, title, isrc) values ($1, 1, 'Intro', 'ZAABC2600001') returning id`, [rel]))[0].id
+    t2 = (await as(owner, `insert into public.music_release_tracks (release_id, position, title) values ($1, 2, 'Groove') returning id`, [rel]))[0].id
+    await fails(owner, `insert into public.music_release_tracks (release_id, position, title, isrc) values ($1, 3, 'Bad', 'bad-isrc')`, [rel])
+    await fails(fan, `insert into public.music_release_tracks (release_id, position, title) values ($1, 3, 'Sneaky')`, [rel])
+    await fails(owner, `update public.music_release_tracks set audio_key = 'music/x' where id = $1`, [t1])
+    await fails(owner, `select audio_key from public.music_release_tracks where id = $1`, [t1])
+    await as(owner, `select public.music_swap_tracks($1, $2)`, [t1, t2])
+    expect(await as(owner, `select title from public.music_release_tracks where release_id = $1 order by position`, [rel])).toEqual([{ title: 'Groove' }, { title: 'Intro' }])
+    await fails(fan, `select public.music_swap_tracks($1, $2)`, [t1, t2])
+    await as(owner, `select public.music_swap_tracks($1, $2)`, [t2, t1])
+    expect(await as(fan, `select 1 from public.music_releases where id = $1`, [rel])).toEqual([])
+  })
+
+  it('splits must total exactly 100%, only real unblocked people, only by the owner; the owner auto-accepts', async () => {
+    await fails(owner, `select public.music_set_splits($1, $2::jsonb)`, [t1, splits([[owner, 'primary_artist', 6000], [prod, 'producer', 3000]])])
+    await fails(owner, `select public.music_set_splits($1, $2::jsonb)`, [t1, splits([[owner, 'primary_artist', 6000], [prod, 'producer', 5000]])])
+    await fails(owner, `select public.music_set_splits($1, $2::jsonb)`, [t1, splits([[owner, 'primary_artist', 6000], [blocked, 'producer', 4000]])])
+    await fails(owner, `select public.music_set_splits($1, $2::jsonb)`, [t1, splits([[owner, 'primary_artist', 6000], [owner, 'producer', 4000]])])
+    await fails(prod, `select public.music_set_splits($1, $2::jsonb)`, [t1, splits([[prod, 'producer', 10000]])])
+    await as(owner, `select public.music_set_splits($1, $2::jsonb)`, [t1, splits([[owner, 'primary_artist', 6000], [prod, 'producer', 4000]])])
+    await as(owner, `select public.music_set_splits($1, $2::jsonb)`, [t2, splits([[owner, 'primary_artist', 10000]])])
+    expect(await as(owner, `select party, status from public.music_track_splits where track_id = $1 order by share_bps desc`, [t1])).toEqual([{ party: owner, status: 'accepted' }, { party: prod, status: 'pending' }])
+    expect((await as(prod, `select title from public.music_releases where id = $1`, [rel]))[0].title).toBe('Summer EP')   // collaborators see the draft
+    expect((await server(`select count(*)::int n from public.notifications where user_id = $1 and type = 'split_invite'`, [prod]))[0].n).toBe(1)
+  })
+
+  it('publishing needs audio, full splits and every acceptance; a decline blocks it', async () => {
+    await fails(owner, `select public.music_publish_release($1)`, [rel])                             // no audio yet
+    await fails(owner, `select public.music_set_audio($1, $2, 'audio/mpeg', 1000)`, [t1, `music/${owner}/${crypto.randomUUID()}.mp3`])   // only the server
+    await expect(server(`select public.music_set_audio($1, $2, 'audio/mpeg', 1000)`, [t1, `music/${fan}/${crypto.randomUUID()}.mp3`])).rejects.toThrow()   // key must be the owner's
+    expect((await as(owner, `select bool_or(has_audio) a from public.music_release_tracks where release_id = $1`, [rel]))[0].a).toBe(false)
+    for (const t of [t1, t2]) await server(`select public.music_set_audio($1, $2, 'audio/mpeg', 4000000, 180000)`, [t, `music/${owner}/${crypto.randomUUID()}.mp3`])
+    await fails(owner, `select public.music_publish_release($1)`, [rel])                             // producer hasn't accepted
+    await as(prod, `select public.music_respond_split($1, false)`, [t1])
+    await fails(owner, `select public.music_publish_release($1)`, [rel])
+    await fails(fan, `select public.music_respond_split($1, true)`, [t1])
+    await as(prod, `select public.music_respond_split($1, true)`, [t1])
+    await fails(fan, `select public.music_publish_release($1)`, [rel])
+    await as(owner, `select public.music_publish_release($1)`, [rel])
+    expect((await as(fan, `select status from public.music_releases where id = $1`, [rel]))[0].status).toBe('published')
+    expect((await as(fan, `select count(*)::int n from public.music_release_tracks where release_id = $1 and has_audio`, [rel]))[0].n).toBe(2)
+    expect(await as(blocked, `select 1 from public.music_releases where id = $1`, [rel])).toEqual([])
+    await fails(null, `select * from public.music_releases`)
+    const acc = (await as(fan, `select public.music_track_access($1) a`, [t1]))[0].a
+    expect(acc.can_play).toBe(true); expect(acc.can_upload).toBe(false)
+    expect((await as(blocked, `select public.music_track_access($1) a`, [t1]))[0].a.can_play).toBe(false)
+  })
+
+  it('published releases are locked until unpublished; splits cannot change while published', async () => {
+    await fails(owner, `update public.music_releases set title = 'Changed' where id = $1`, [rel])
+    await as(owner, `update public.music_releases set visibility = 'followers' where id = $1`, [rel])   // visibility may change
+    expect(await as(fan, `select 1 from public.music_releases where id = $1`, [rel])).toEqual([])
+    await fails(owner, `update public.music_release_tracks set title = 'X' where id = $1`, [t1])
+    await fails(owner, `select public.music_set_splits($1, $2::jsonb)`, [t2, splits([[owner, 'primary_artist', 10000]])])
+    await as(owner, `select public.music_unpublish_release($1)`, [rel])
+    await as(owner, `update public.music_releases set title = 'Summer EP (Deluxe)' where id = $1`, [rel])
+    await as(owner, `select public.music_set_splits($1, $2::jsonb)`, [t1, splits([[owner, 'primary_artist', 5000], [prod, 'producer', 5000]])])
+    expect((await as(owner, `select status from public.music_track_splits where track_id = $1 and party = $2`, [t1, prod]))[0].status).toBe('pending')   // re-asked
+  })
+})
+
+describe('migrations 47–48: packaged updates', () => {
+  it('update-47 and update-48 run again cleanly and every check row is true', async () => {
+    await db.exec('reset role')
+    for (const n of [47, 48]) {
+      const results = await db.exec(readFileSync(new URL(`../../supabase/manual/update-${n}/run-me.sql`, import.meta.url), 'utf8'))
+      const rows = results[results.length - 1].rows as { item: string; ok: boolean }[]
+      expect(rows.length).toBe(5)
+      expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
+    }
+  })
+})
