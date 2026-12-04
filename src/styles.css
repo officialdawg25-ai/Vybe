@@ -2864,3 +2864,8 @@ html:has(.door) .bottomnav-handle { display: none; }   /* the door screen keeps 
 .book-send { min-height: 48px; }
 .bk-st { font-weight: 600; }
 .bk-confirmed, .bk-completed { color: var(--ok); } .bk-disputed, .bk-cancelled, .bk-declined { color: var(--danger); } .bk-awaiting_payment, .bk-requested { color: var(--warn); }
+/* VYBE STAGE (migration 50) */
+.stage .st-when { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--brand); }
+.stage .st-when.st-live { color: var(--danger); }
+.stage .st-pass .t-name svg { vertical-align: -3px; margin-right: 4px; }
+.stage .st-enter, .stage .btn.primary { min-height: 48px; }

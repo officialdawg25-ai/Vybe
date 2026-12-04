@@ -234,7 +234,7 @@ function LiveStage({ s, host }: { s: Row; host: boolean }) {
       setPhase('live')
     } catch (e) {
       const message = errMsg(e)
-      setErr({ message, needsTicket: /ticket/i.test(message) }); setPhase('error')
+      setErr({ message, needsTicket: /ticket|pass/i.test(message) }); setPhase('error')
     }
   }, [s.id, s.host, host, pref, facing, refresh, enableMedia, send])
 
@@ -368,7 +368,7 @@ function LiveStage({ s, host }: { s: Row; host: boolean }) {
         {phase === 'idle' && !host && <div className="lv-msg"><p>You’re disconnected.</p><button className="btn" onClick={() => void connect()}>Reconnect</button></div>}
         {phase === 'error' && err && (
           <div className="lv-msg" role="alert"><p>{err.message}</p>
-            {err.needsTicket && s.event_id ? <Link className="btn primary" to={`/app/plans/${s.event_id}`}>Get tickets</Link> : <button className="btn" onClick={() => void connect()}>Try again</button>}</div>
+            {err.needsTicket && s.access === 'paid' ? <Link className="btn primary" to={`/app/stage/${s.id}`}>Get a pass</Link> : err.needsTicket && s.event_id ? <Link className="btn primary" to={`/app/plans/${s.event_id}`}>Get tickets</Link> : <button className="btn" onClick={() => void connect()}>Try again</button>}</div>
         )}
       </div>
 

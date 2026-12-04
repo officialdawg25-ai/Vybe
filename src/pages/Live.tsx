@@ -8,10 +8,10 @@ import { GoLiveSheet } from '../components/LiveNow'
 import { Radio } from 'lucide-react'
 import { Empty, ErrorState, Field, Sheet, Spinner, errMsg, toast } from '../ui'
 import { localTimeZone, zonedLocalToUtc } from '../lib/format'
-import { isMissingSchema } from '../lib/tickets'
+import { isMissingSchema, money } from '../lib/tickets'
 import type { PublicProfile } from '../lib/types'
 
-interface Stream { id: string; host: string; title: string; status: 'scheduled' | 'live' | 'ended' | 'cancelled'; visibility: 'public' | 'friends'; scheduled_for: string | null; access?: 'open' | 'ticket'; event_id?: string | null; viewers_peak?: number; profiles: PublicProfile }
+interface Stream { id: string; host: string; title: string; status: 'scheduled' | 'live' | 'ended' | 'cancelled'; visibility: 'public' | 'friends'; scheduled_for: string | null; access?: 'open' | 'ticket' | 'paid'; price_cents?: number | null; event_id?: string | null; viewers_peak?: number; profiles: PublicProfile }
 
 export default function Live() {
   const { uid } = useAuth()
@@ -20,7 +20,7 @@ export default function Live() {
   const [report, setReport] = useState<string | null>(null)
   useEffect(() => { document.title = 'Live · VYBE' }, [])
   const list = useAsync(async () => {
-    const cols = 'id,host,title,status,visibility,scheduled_for,access,event_id,viewers_peak,profiles:host(id,username,display_name,avatar_path)'
+    const cols = 'id,host,title,status,visibility,scheduled_for,access,price_cents,event_id,viewers_peak,profiles:host(id,username,display_name,avatar_path)'
     const q = (select: string) => supabase.from('live_streams').select(select).in('status', ['live', 'scheduled']).order('scheduled_for', { nullsFirst: true }).limit(50)
     let res = await q(cols)
     if (res.error && isMissingSchema(res.error)) res = await q('id,host,title,status,visibility,scheduled_for,profiles:host(id,username,display_name,avatar_path)')
@@ -43,13 +43,13 @@ export default function Live() {
     <div key={s.id} className="item">
       <div className="t-meta" style={{ color: s.status === 'live' ? 'var(--danger)' : 'var(--brand)', fontWeight: 600 }}>{s.status === 'live' ? `● Live now${s.viewers_peak ? ` · ${s.viewers_peak} peak` : ''}` : s.scheduled_for ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(s.scheduled_for)) : 'Ready when the host is'}</div>
       <div className="t-name">{s.title}</div>
-      <div className="t-meta">by <Link to={`/app/u/${s.profiles.username}`}>@{s.profiles.username}</Link>{s.visibility === 'friends' && ' · Friends only'}{s.access === 'ticket' && ' · Ticket holders'}</div>
+      <div className="t-meta">by <Link to={`/app/u/${s.profiles.username}`}>@{s.profiles.username}</Link>{s.visibility === 'friends' && ' · Friends only'}{s.access === 'ticket' && ' · Ticket holders'}{s.access === 'paid' && s.price_cents != null && ` · VYBE STAGE · Pass ${money(s.price_cents)}`}</div>
       <div className="row" style={{ marginTop: 6, flexWrap: 'wrap' }}>
         {s.host === uid ? <>
           <Link className="btn primary sm" to={`/app/live/${s.id}/host`}>{s.status === 'live' ? 'Back to your stream' : 'Go live'}</Link>
-          <button className="btn sm danger" onClick={() => cancel(s.id)}>Cancel</button>
+          {s.access === 'paid' ? <Link className="btn sm" to={`/app/stage/${s.id}`}>Sales</Link> : <button className="btn sm danger" onClick={() => cancel(s.id)}>Cancel</button>}
         </> : <>
-          {s.status === 'live' ? <Link className="btn primary sm" to={`/app/live/${s.id}`}>Watch</Link> : <Link className="btn sm" to={`/app/live/${s.id}`}>Open</Link>}
+          {s.access === 'paid' ? <Link className={`btn sm${s.status === 'live' ? ' primary' : ''}`} to={`/app/stage/${s.id}`}>{s.status === 'live' ? 'Watch with a pass' : 'Get a pass'}</Link> : s.status === 'live' ? <Link className="btn primary sm" to={`/app/live/${s.id}`}>Watch</Link> : <Link className="btn sm" to={`/app/live/${s.id}`}>Open</Link>}
           <button className="btn ghost sm" onClick={() => setReport(s.id)}>Report</button>
         </>}
       </div>
