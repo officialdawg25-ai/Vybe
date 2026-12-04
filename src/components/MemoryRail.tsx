@@ -1,3 +1,4 @@
+import { useArtwork } from '../lib/imgCache'
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { CalendarDays, ChevronLeft, Compass, Music2, Ticket } from 'lucide-react'
@@ -87,7 +88,7 @@ export function MemoryRail() {
 type Cover = { kind: 'photo' | 'video' | 'text'; media_path: string | null; text_body: string; bg: string } | null
 /** Artwork for a memory card: a photo, a video frame or a coloured text card. */
 function CoverArt({ c }: { c: Cover }) {
-  const url = useSigned(c?.kind === 'photo' ? c.media_path : null)
+  const { url } = useArtwork(c?.kind === 'photo' ? c.media_path : null)
   const vid = useSigned(c?.kind === 'video' ? c.media_path : null)
   return (
     <span className="mc-art" style={c?.kind === 'text' ? { background: MEMORY_BG[c.bg] ?? MEMORY_BG.violet } : url ? { backgroundImage: `url(${url})` } : undefined}>
@@ -99,7 +100,7 @@ function CoverArt({ c }: { c: Cover }) {
 
 /** "Share a memory" until you have a live memory of your own; then it shows it (tap to watch), with its own ring. */
 function ShareCard({ avatar, name, uid, latest, count }: { avatar?: string | null; name: string; uid: string | null; latest?: { kind: 'photo' | 'video' | 'text'; media_path: string | null; text_body: string; bg: string; seen: boolean }; count: number }) {
-  const url = useSigned(avatar)
+  const { url } = useArtwork(avatar)
   if (latest && uid) {
     return (
       <Link to={`/app/memories/${uid}`} className="mc mc-person mc-own" aria-label={`Your memory: ${count} live ${count === 1 ? 'memory' : 'memories'}`}>
@@ -151,7 +152,7 @@ function MusicCard() {
 
 function PlansCard({ city }: { city?: string }) {
   const next = useAsync(async () => { try { return (await discoverEvents({ limit: 1 }))?.[0] ?? null } catch { return null } }, [])
-  const cover = useSigned(next.data?.cover_path)
+  const { url: cover } = useArtwork(next.data?.cover_path)
   return (
     <Link to="/app/discover?mode=events" className="mc mc-near" aria-label="Plans near you">
       <span className="mc-fade on" style={cover ? { backgroundImage: `url(${cover})` } : undefined} aria-hidden />

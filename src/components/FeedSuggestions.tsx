@@ -10,7 +10,7 @@ import { MEMORY_BG, loadRail, type RailItem } from '../lib/social'
 import { supabase } from '../lib/supabase'
 import { useAsync } from '../lib/hooks'
 import { Avatar, useSigned } from '../ui'
-import { artStyle, useReadyImage } from '../lib/imgCache'
+import { artStyle, useArtwork } from '../lib/imgCache'
 import { FollowButton } from './discover/FollowButton'
 import { NameTick } from './VerifiedBadge'
 import type { Community, Post } from '../lib/types'
@@ -164,8 +164,7 @@ function ReelsRail({ hide }: Hide) {
 
 function ReelTile({ post }: { post: Post }) {
   const m = post.post_media?.[0]
-  const poster = useSigned(m?.poster_path ?? m?.display_path ?? null)
-  const ok = useReadyImage(poster)
+  const { url: poster, ok } = useArtwork(m?.poster_path ?? m?.display_path ?? null)
   const name = post.profiles.display_name || post.profiles.username
   return (
     <Link to={`/app/reels?start=${post.id}`} className="fsug-item" aria-label={`Reel by ${name}${post.body ? `: ${post.body.slice(0, 60)}` : ''}`}>
@@ -194,9 +193,8 @@ function MemoriesRail({ hide }: Hide) {
 
 function MemoryTile({ item }: { item: RailItem }) {
   const c = item.cover
-  const photo = useSigned(c?.kind === 'photo' ? c.media_path : null)
+  const { url: photo, ok } = useArtwork(c?.kind === 'photo' ? c.media_path : null)
   const vid = useSigned(c?.kind === 'video' ? c.media_path : null)
-  const ok = useReadyImage(photo)
   const name = item.author.display_name || item.author.username
   return (
     <Link to={`/app/memories/${item.author.id}`} className="fsug-item" aria-label={`${name}: ${item.count} ${item.count === 1 ? 'memory' : 'memories'}`}>
@@ -226,8 +224,7 @@ function PlansRail({ hide }: Hide) {
 }
 
 function PlanTile({ e }: { e: PlanItem }) {
-  const signed = useSigned(e.cover_path)
-  const ok = useReadyImage(signed)
+  const { url: signed, ok } = useArtwork(e.cover_path)
   const where = e.venue || e.city || e.location
   const by = e.org?.name ? `@${e.org.slug}` : e.host ? `@${e.host.username}` : null
   const social = e.reason && e.reason.code !== 'upcoming' ? reasonText(e.reason) : e.friends_going > 0 ? `${e.friends_going} ${e.friends_going === 1 ? 'friend' : 'friends'} going` : e.going > 0 ? `${e.going} going` : null
@@ -287,10 +284,8 @@ function CommunitiesRail({ hide }: Hide) {
 }
 
 function CommunityTile({ c }: { c: Community }) {
-  const signed = useSigned(c.cover_path)
-  const ok = useReadyImage(signed)
-  const pic = useSigned(c.avatar_path ?? null)
-  const picOk = useReadyImage(pic)
+  const { url: signed, ok } = useArtwork(c.cover_path)
+  const { url: pic, ok: picOk } = useArtwork(c.avatar_path ?? null)
   return (
     <Link to={`/app/communities/${c.id}`} className="fsug-item" aria-label={`${c.name}${c.topics?.length ? `, ${c.topics.slice(0, 2).join(' and ')}` : ''}`}>
       <span className="fsug-card">
@@ -316,8 +311,7 @@ function LiveRail({ hide }: Hide) {
 }
 
 function LiveTile({ l }: { l: LiveItem }) {
-  const signed = useSigned(l.event.cover_path)
-  const ok = useReadyImage(signed)
+  const { url: signed, ok } = useArtwork(l.event.cover_path)
   const when = l.scheduled_for ? shortDate(l.scheduled_for, l.event.timezone) : null
   const by = l.org || l.host
   return (

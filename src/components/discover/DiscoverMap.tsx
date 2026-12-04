@@ -1,10 +1,10 @@
+import { useArtwork } from '../../lib/imgCache'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Calendar, MapPin, Navigation, X } from 'lucide-react'
 import { loadGoogleMaps, mapsBrowserKey, type GMap, type GMarker, type GMaps } from '../../lib/maps'
 import { directionsUrl } from '../../lib/cities'
 import { shortDate, type DiscoverEvent } from '../../lib/discover'
-import { useSigned } from '../../ui'
 
 type Pt = DiscoverEvent & { lat: number; lng: number }
 
@@ -71,7 +71,7 @@ export function DiscoverMap({ rows, title, onClose }: { rows: DiscoverEvent[]; t
 const letter = (i: number) => (i < 26 ? String.fromCharCode(65 + i) : String(i + 1))
 
 function MapCard({ p, letter: l, on, onFocus }: { p: Pt; letter: string; on: boolean; onFocus: () => void }) {
-  const cover = useSigned(p.cover_path)
+  const { url: cover } = useArtwork(p.cover_path)
   const where = [p.venue, p.city].filter(Boolean).join(', ') || p.location || 'Location on the plan'
   return (
     <article className={`dmap-card${on ? ' on' : ''}`} onFocus={onFocus}>

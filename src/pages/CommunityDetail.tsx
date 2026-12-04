@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ChevronLeft, Settings2, Share2 } from 'lucide-react'
 import { CommunityManage } from '../components/CommunityManage'
-import { artStyle, useReadyImage } from '../lib/imgCache'
+import { artStyle, useArtwork } from '../lib/imgCache'
 import { useChromeless } from '../lib/chrome'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
@@ -11,7 +11,7 @@ import { fetchPosts } from '../lib/posts'
 import { Composer } from '../components/Composer'
 import { Feed } from '../components/Feed'
 import { ReportSheet } from '../components/Report'
-import { Avatar, Empty, ErrorState, Spinner, Tabs, errMsg, toast, useSigned } from '../ui'
+import { Avatar, Empty, ErrorState, Spinner, Tabs, errMsg, toast } from '../ui'
 import { formatEventTime } from '../lib/format'
 import { isMissingSchema } from '../lib/tickets'
 import type { Community, EventRow, Post, PublicProfile } from '../lib/types'
@@ -44,8 +44,7 @@ export default function CommunityDetail() {
     return (data ?? []) as unknown as Member[]
   }, [id])
   useEffect(() => { document.title = c.data ? `${c.data.name} · VYBE` : 'Community · VYBE' }, [c.data])
-  const coverSigned = useSigned(c.data?.cover_path), picSigned = useSigned(c.data?.avatar_path ?? null)
-  const coverOk = useReadyImage(coverSigned), picOk = useReadyImage(picSigned)
+  const { url: coverSigned, ok: coverOk } = useArtwork(c.data?.cover_path), { url: picSigned, ok: picOk } = useArtwork(c.data?.avatar_path ?? null)
 
   if (c.loading) return <Spinner />
   if (c.error) return <ErrorState message={c.error} onRetry={c.reload} />

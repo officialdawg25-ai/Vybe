@@ -16,6 +16,7 @@ import { record } from '../lib/metrics'
 import { fmtMs, filterCss, readReelEdit, songUrl, type StudioSong } from '../lib/studio'
 import { useVideoSong } from '../lib/syncAudio'
 import { problemText, useVideoRecovery } from '../lib/mediaRecovery'
+import { reelFit } from '../lib/reelFit'
 import { markCopyBroken, noteStall, pickContext, pickVideoPath, setVideoQuality, useBrokenVersion, useStalledLow, useVideoQuality } from '../lib/videoQuality'
 import { brandUrl } from '../lib/social'
 import { ReportSheet } from '../components/Report'
@@ -145,6 +146,17 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onChang
   const [paused, setPaused] = useState(false)
   const [buffering, setBuffering] = useState(false)
   const [height, setHeight] = useState(0)                             // the one rendition there is (no adaptive streams yet)
+  // Framing: a vertical video close to the screen's shape fills it edge to edge (trimming at most a sliver); anything else
+  // (landscape, square, a very different shape) is shown whole on black. Never stretched.
+  const [dims, setDims] = useState<[number, number]>([0, 0])
+  const [fit, setFit] = useState<'cover' | 'contain'>('cover')
+  useEffect(() => {
+    const el = vidEl; if (!el) return
+    const measure = () => setFit(reelFit(dims[0], dims[1], el.clientWidth, el.clientHeight))
+    measure()
+    const ro = new ResizeObserver(measure); ro.observe(el)                // rotation, window resize
+    return () => ro.disconnect()
+  }, [vidEl, dims])
   const [full, setFull] = useState(false)
   const resumed = useRef(false)
   const [burst, setBurst] = useState(0)
@@ -263,12 +275,13 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onChang
   return (
     <article ref={art} className="reel" aria-label={`Reel by ${author.display_name || author.username}`}>
       <div className="reel-stage" onClick={tap} onPointerDown={press} onPointerUp={release} onPointerCancel={release} onPointerLeave={release} onContextMenu={e => e.preventDefault()}>
-        {src && !failed ? <video key={`${rec.attempt}:${pick?.path}`} ref={setVideo} className="reel-video" src={rec.src ?? src} poster={poster ?? undefined} muted={muted || hasSong && edit.ov === 0} loop={!prefs.autoNext} onEnded={() => { if (active) onEnded() }} playsInline preload={active ? 'auto' : 'metadata'}
+        {src && !failed ? <video key={`${rec.attempt}:${pick?.path}`} ref={setVideo} className={`reel-video${fit === 'contain' ? ' whole' : ''}`} src={rec.src ?? src} poster={poster ?? undefined} muted={muted || hasSong && edit.ov === 0} loop={!prefs.autoNext} onEnded={() => { if (active) onEnded() }} playsInline preload={active ? 'auto' : 'metadata'}
           onPlaying={() => { setBuffering(false); rec.onPlaying(); onPlaying() }} onWaiting={onWaiting} onPause={() => setBuffering(false)} onCanPlay={() => setBuffering(false)}
           onError={() => { setBuffering(false); if (pick?.small && media?.display_path) { switchFrom.current = time; markCopyBroken(media.display_path) } else rec.onError() }}
           style={edit.filter ? { filter: filterCss(edit.filter) } : undefined}
           onLoadedMetadata={e => {
             const el = e.currentTarget; setDur(el.duration || 0); setHeight(Math.min(el.videoWidth, el.videoHeight)); el.playbackRate = speed
+            setDims([el.videoWidth, el.videoHeight])
             if (switchFrom.current > 0) { el.currentTime = Math.min(switchFrom.current, (el.duration || switchFrom.current) - 0.1); switchFrom.current = 0 }
             else if (rec.resumeAt > 0) el.currentTime = Math.min(rec.resumeAt, (el.duration || rec.resumeAt) - 0.1)       // reloaded after an error
             else if (startAt > 0 && !resumed.current) { resumed.current = true; el.currentTime = Math.min(startAt, (el.duration || startAt) - 0.1) }

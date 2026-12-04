@@ -1479,6 +1479,7 @@ html.wizard-open .bottomnav { display: none; }
 .reel { position: relative; height: 100%; scroll-snap-align: start; scroll-snap-stop: always; overflow: hidden; }
 .reel-stage { position: absolute; inset: 0; display: grid; place-items: center; cursor: pointer; }
 .reel-video { width: 100%; height: 100%; object-fit: cover; background: #111; }
+.reel-video.whole { object-fit: contain; background: #000; }
 .reel-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, transparent 55%, rgba(0,0,0,.7) 100%); }
 .reel-paused { position: absolute; font-size: 3.5rem; color: rgba(255,255,255,.85); text-shadow: 0 2px 16px rgba(0,0,0,.5); pointer-events: none; }
 .reel-burst { position: absolute; font-size: 5.5rem; animation: reel-burst .8s ease-out forwards; pointer-events: none; }

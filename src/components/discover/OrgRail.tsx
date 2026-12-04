@@ -1,9 +1,9 @@
+import { useArtwork } from '../../lib/imgCache'
 import { Link } from 'react-router-dom'
 import { BadgeCheck } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { discoverOrgs, ORG_KIND_LABEL, type OrgCard } from '../../lib/discover'
 import { useAsync } from '../../lib/hooks'
-import { useSigned } from '../../ui'
 import { FollowButton } from './FollowButton'
 
 type WithArt = OrgCard & { cover_path?: string | null; location?: string | null }
@@ -31,8 +31,8 @@ export function OrgRail({ title, kinds, seeAll }: { title: string; kinds: string
 }
 
 export function OrgTile({ o }: { o: WithArt }) {
-  const cover = useSigned(o.cover_path ?? null)
-  const logo = useSigned(o.avatar_path)
+  const { url: cover } = useArtwork(o.cover_path ?? null)
+  const { url: logo } = useArtwork(o.avatar_path)
   const art = cover ?? logo
   return (
     <article className="org-tile">
