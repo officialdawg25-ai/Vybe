@@ -4696,3 +4696,60 @@ describe('migration 50: packaged update', () => {
   })
 })
 
+describe('migration 51: Cloudflare Stream delivery records', () => {
+  let a = '', b = '', post = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+
+  it('setup: apply 51; an author with a video post and a photo post', async () => {
+    await db.exec(migration('20261209000051_stream_video.sql'))
+    a = await mk('m51a'); b = await mk('m51b')
+    for (const [u, f] of [[a, 'clip.mp4'], [a, 'pic.webp'], [b, 'old.mp4']]) await server(`insert into storage.objects (bucket_id, name) values ('media', $1)`, [`${u}/${f}`])   // the files were uploaded
+    post = (await as(a, `insert into public.posts (author, body, visibility) values (auth.uid(), 'clip', 'public') returning id`))[0].id
+    await as(a, `insert into public.post_media (post_id, path, type, sort) values ($1, $2, 'video', 0), ($1, $3, 'image', 1)`, [post, `${a}/clip.mp4`, `${a}/pic.webp`])
+  })
+
+  it('app users can neither read nor write Stream records or the signing key', async () => {
+    await server(`insert into public.stream_videos (media_path, uid, owner) values ($1, $2, $3)`, [`${a}/clip.mp4`, '0123456789abcdef0123456789abcdef', a])
+    await server(`insert into public.stream_signing_key (key_id, jwk) values ('kid-12345', 'secret')`)
+    for (const who of [a, b]) {
+      await fails(who, `select * from public.stream_videos`)
+      await fails(who, `select * from public.stream_signing_key`)
+      await fails(who, `insert into public.stream_videos (media_path, uid, owner) values ('x/y.mp4', 'fedcba9876543210fedcba9876543210', auth.uid())`)
+      await fails(who, `update public.stream_videos set status = 'ready'`)
+      await fails(who, `select * from public.stream_backfill_candidates(10)`)
+      await fails(who, `select * from public.stream_orphans(10)`)
+    }
+  })
+
+  it('shape rules: one Stream video per file, real Stream ids, known states, https playback only', async () => {
+    await expect(server(`insert into public.stream_videos (media_path, uid, owner) values ('x/other.mp4', '0123456789abcdef0123456789abcdef', $1)`, [a])).rejects.toThrow()
+    await expect(server(`insert into public.stream_videos (media_path, uid, owner) values ('x/bad.mp4', 'not-a-uid', $1)`, [a])).rejects.toThrow()
+    await expect(server(`update public.stream_videos set status = 'done'`)).rejects.toThrow()
+    await expect(server(`update public.stream_videos set hls_url = 'http://insecure.example/x'`)).rejects.toThrow()
+    await expect(server(`insert into public.stream_signing_key (id, key_id, jwk) values (false, 'kid-99999', 'x')`)).rejects.toThrow()
+  })
+
+  it('backfill lists post videos without a Stream copy; orphans are copies whose post is gone (after a day)', async () => {
+    const p2 = (await as(b, `insert into public.posts (author, body, visibility) values (auth.uid(), 'old', 'public') returning id`))[0].id
+    await as(b, `insert into public.post_media (post_id, path, type, sort) values ($1, $2, 'video', 0)`, [p2, `${b}/old.mp4`])
+    const mine = (await server(`select media_path, owner from public.stream_backfill_candidates(100)`)).filter((r: any) => r.owner === a || r.owner === b)   // earlier suites' videos are here too
+    expect(mine).toEqual([{ media_path: `${b}/old.mp4`, owner: b }])                    // the video with a Stream copy and the photo are not listed
+    expect(await server(`select * from public.stream_orphans(10)`)).toEqual([])
+    await server(`delete from public.posts where id = $1`, [post])
+    expect(await server(`select * from public.stream_orphans(10)`)).toEqual([])                 // less than a day old: kept
+    await server(`update public.stream_videos set created_at = now() - interval '2 days'`)
+    expect(await server(`select media_path from public.stream_orphans(10)`)).toEqual([{ media_path: `${a}/clip.mp4` }])
+  })
+})
+
+describe('migration 51: packaged update', () => {
+  it('update-51 runs again cleanly and every check row is true', async () => {
+    await db.exec('reset role')
+    const results = await db.exec(readFileSync(new URL('../../supabase/manual/update-51/run-me.sql', import.meta.url), 'utf8'))
+    const rows = results[results.length - 1].rows as { item: string; ok: boolean }[]
+    expect(rows.length).toBe(3)
+    expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
+  })
+})
+

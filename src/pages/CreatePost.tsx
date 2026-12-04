@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { ingestStream } from '../lib/stream'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Camera, ChevronDown, Globe, ImagePlus, MapPin, Music2, Pencil, Plus, Smile, UserPlus, Users, Video, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
@@ -257,6 +258,8 @@ export default function CreatePost() {
         if (uploaded.length && !currentPolicy().lowEnd) {
           void list.reduce((p, x, i) => (x.type === 'video' ? p.then(() => attachSmallCopy(me, x.file, postId, i)).then(() => {}, () => {}) : p), Promise.resolve())
         }
+        // Videos also get an adaptive Stream copy, made by Cloudflare from the stored file (server to server). Best effort.
+        void ingestStream(uploaded.filter(u => u.type === 'video').map(u => u.path))
         // Published photos and videos also go into the member's library, where the server checks each one. Best effort.
         list.forEach((x, i) => { void registerAsset({ path: uploaded[i].path, kind: x.type, mime: x.file.type, bytes: x.file.size, thumb: still[i].thumb, thumb_path: still[i].path, title: x.file.name.replace(/\.[^.]+$/, '') }).catch(() => {}) })
         if (tagged.length) { const t = await supabase.from('post_tags').insert(tagged.map(p => ({ post_id: postId, user_id: p.id }))); if (t.error) toast('Posted, but the tags could not be saved.') }

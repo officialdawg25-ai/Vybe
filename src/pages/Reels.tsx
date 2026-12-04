@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { hlsMode, primeStream, useHlsAttach, useStreamSource } from '../lib/stream'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Bookmark, Camera, Flag, Heart, Link2, Maximize2, MessageCircle, Minimize2, MoreHorizontal, Music2, RotateCcw, Send, Trash2, Volume2, VolumeX, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
@@ -75,6 +76,7 @@ export default function Reels() {
       if (cursor) { setMore(false); toast('Couldn’t load more reels. Pull back to the top to try again.') } else { setErr(errMsg(e)); setState('error') }
     } finally { loading.current = false }
   }, [uid, feed, start])
+  useEffect(() => { primeStream(items.map(p => videoOf(p)?.path)) }, [items])     // which reels have an adaptive Stream copy
   useEffect(() => { setItems([]); setActive(0); setMore(true); setState('loading'); list.current?.scrollTo({ top: 0 }); void load() }, [load])
   // Fetch the next page while two reels are still left.
   useEffect(() => { if (more && items.length && active >= items.length - 2) void load(cursorOf(items.at(-1)!)) }, [active, items, more, load])
@@ -136,11 +138,15 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onChang
   const reelPolicy = usePolicy()
   const quality = useVideoQuality(), stalledLow = useStalledLow(); useBrokenVersion()
   const pick = media ? pickVideoPath(media, quality, pickContext(reelPolicy, stalledLow)) : null
-  const signed = useSignedState(near ? pick?.path ?? null : null)
-  const src = signed.forPath === pick?.path ? signed.url : null           // never the previous file under the new one's name
+  // Adaptive HLS from Cloudflare Stream when its copy is ready (lib/stream); otherwise the stored file, as before.
+  const stream = useStreamSource(media?.path, near)
+  const hls = stream.hls
+  const signed = useSignedState(near && !hls ? pick?.path ?? null : null)
+  const src = hls ?? (signed.forPath === pick?.path ? signed.url : null)   // never the previous file under the new one's name
   const poster = useSigned(media?.poster_path ?? null)
   const v = useRef<HTMLVideoElement | null>(null)
   const [vidEl, setVidEl] = useState<HTMLVideoElement | null>(null)
+  useHlsAttach(vidEl, hls, Boolean(pick?.small), stream.fail)
   const setVideo = useCallback((el: HTMLVideoElement | null) => { v.current = el; setVidEl(el) }, [])
   const art = useRef<HTMLElement>(null)
   const [paused, setPaused] = useState(false)
@@ -201,7 +207,7 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onChang
   useEffect(() => {
     const el = v.current; if (!el) return
     if (active && !paused) void el.play().catch(() => {}); else el.pause()
-  }, [active, paused, src, failed, rec.attempt])
+  }, [active, paused, src, failed, rec.attempt, vidEl])     // vidEl: the player can mount after the Stream answer
   // Leaving the tab pauses everything (lib/syncAudio); coming back resumes the reel on screen unless it was paused by hand.
   useEffect(() => {
     if (!active) return
@@ -275,9 +281,9 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onChang
   return (
     <article ref={art} className="reel" aria-label={`Reel by ${author.display_name || author.username}`}>
       <div className="reel-stage" onClick={tap} onPointerDown={press} onPointerUp={release} onPointerCancel={release} onPointerLeave={release} onContextMenu={e => e.preventDefault()}>
-        {src && !failed ? <video key={`${rec.attempt}:${pick?.path}`} ref={setVideo} className={`reel-video${fit === 'contain' ? ' whole' : ''}`} src={rec.src ?? src} poster={poster ?? undefined} muted={muted || hasSong && edit.ov === 0} loop={!prefs.autoNext} onEnded={() => { if (active) onEnded() }} playsInline preload={active ? 'auto' : 'metadata'}
+        {src && !failed && !stream.pending ? <video key={`${rec.attempt}:${hls ? 'hls' : pick?.path}`} ref={setVideo} className={`reel-video${fit === 'contain' ? ' whole' : ''}`} src={hls ? (hlsMode() === 'native' ? hls : undefined) : rec.src ?? src} poster={poster ?? undefined} muted={muted || hasSong && edit.ov === 0} loop={!prefs.autoNext} onEnded={() => { if (active) onEnded() }} playsInline preload={active ? 'auto' : 'metadata'}
           onPlaying={() => { setBuffering(false); rec.onPlaying(); onPlaying() }} onWaiting={onWaiting} onPause={() => setBuffering(false)} onCanPlay={() => setBuffering(false)}
-          onError={() => { setBuffering(false); if (pick?.small && media?.display_path) { switchFrom.current = time; markCopyBroken(media.display_path) } else rec.onError() }}
+          onError={() => { setBuffering(false); if (hls) stream.fail(); else if (pick?.small && media?.display_path) { switchFrom.current = time; markCopyBroken(media.display_path) } else rec.onError() }}
           style={edit.filter ? { filter: filterCss(edit.filter) } : undefined}
           onLoadedMetadata={e => {
             const el = e.currentTarget; setDur(el.duration || 0); setHeight(Math.min(el.videoWidth, el.videoHeight)); el.playbackRate = speed

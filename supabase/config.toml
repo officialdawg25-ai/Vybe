@@ -28,3 +28,5 @@ verify_jwt = false
 verify_jwt = false
 [functions.r2-media]
 verify_jwt = true
+[functions.stream-video]
+verify_jwt = true

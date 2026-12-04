@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { ingestStream } from '../lib/stream'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { ArrowLeft, Film, Gauge, Globe, ImageIcon, Music2, Scissors, Sparkles, Users, Volume2 } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
@@ -124,6 +125,7 @@ export default function ReelCreate() {
         savedId = ins.data.id as string
         // The smaller copy for slow connections, made after publishing (lib/videoCopy); never blocks the reel.
         if (!currentPolicy().lowEnd) void attachSmallCopy(me, f, savedId, 0)
+        void ingestStream([r.path])                         // adaptive Stream copy, made server to server (lib/stream)
         void registerAsset({ path: r.path, kind: 'video', mime: f.type, bytes: f.size, thumb: thumbUsed, thumb_path: stillPath, title: text.slice(0, 120) || 'Reel' }).catch(() => {})
         if (alsoMemory) await createMemory(me, { kind: 'video', reuse_path: r.path, text, visibility: vis, filter: fx, song: picked ? { track_id: picked.track_id, title: picked.title, artist: picked.artist, start_ms: picked.start_ms } : null }).catch(e => toast(`Reel shared; the memory was not: ${errMsg(e)}`))
         playSound('share')

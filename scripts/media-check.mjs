@@ -551,6 +551,37 @@ for (const [pid, n] of [[TALL, 1], [WIDE, 1], [GALLERY, 3]]) {
   await t.ctx.close()
 }
 
+// ---------------------------------------------------------------- 4e. Cloudflare Stream: adaptive HLS when the copy is ready; the stored file otherwise
+// Playwright's Chromium has no H.264, so the device check for H.264 is answered yes and the fixture stream is VP9 in fMP4:
+// the code path (hls.js through Media Source) is the one phones use.
+{
+  const SP = id(30)
+  const HLS = 'https://customer-test.cloudflarestream.com/TOKEN.abc.def/manifest/video.m3u8'
+  const serveHls = async ctx => ctx.route('https://customer-test.cloudflarestream.com/**', async route => {
+    const name = route.request().url().split('/').pop().split('?')[0], file = name === 'video.m3u8' ? 'video.m3u8' : name
+    const type = name.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp4'
+    try { return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'content-type': type }, body: readFileSync(`${process.env.MEDIA_DIR}/hls/${file}`) }) } catch { return route.fulfill({ status: 404, body: 'missing' }) }
+  })
+  const avc = () => { const o = MediaSource.isTypeSupported.bind(MediaSource); MediaSource.isTypeSupported = t => /avc1/.test(t) || o(t) }
+  const p = post(SP, { media: [{ path: `${AUTHOR}/clip.webm`, type: 'video' }], reel: true })
+  const scenarios = [
+    ['ready copy: plays the adaptive stream', { 'stream-video': b => [{ videos: Object.fromEntries((b.paths ?? []).map(x => [x, { hls: HLS }])) }] }, true, 'hls'],
+    ['broken stream: falls back to the stored file and plays', { 'stream-video': b => [{ videos: Object.fromEntries((b.paths ?? []).map(x => [x, { hls: HLS.replace('video.m3u8', 'missing.m3u8') }])) }] }, true, 'file'],
+    ['Stream not configured: the stored file plays', { 'stream-video': () => [{ error: 'Video streaming is not set up yet.', configured: false }, 503] }, true, 'file'],
+  ]
+  for (const [name, fn, withAvc, want] of scenarios) {
+    const t = await open(b, `/app/reels?start=${SP}`, { posts: [p], files, fn, init: withAvc ? avc : undefined })
+    await serveHls(t.ctx)
+    await t.page.waitForFunction(() => { const v = document.querySelector('.reel video'); return v && v.currentTime > 0.5 }, null, { timeout: 20000 }).catch(() => {})
+    const r = await t.page.evaluate(() => { const v = document.querySelector('.reel video'); return v ? { src: v.currentSrc.startsWith('blob:') ? 'blob: (Media Source)' : v.currentSrc.split('?')[0].split('/').slice(-2).join('/'), t: +v.currentTime.toFixed(2), w: v.videoWidth } : null })
+    const asked = (t.seen.fn ?? []).filter(x => x.name === 'stream-video').map(x => x.body.action)
+    const ok = r && r.t >= 0.5 && (want === 'hls' ? r.src.startsWith('blob:') : /clip\.webm$/.test(r.src))
+    check(`stream: ${name}`, ok, { ...r, asked })
+    check(`stream: no page errors (${want})`, t.errors.length === 0, t.errors.join(' | '))
+    await t.ctx.close()
+  }
+}
+
 // ---------------------------------------------------------------- 5. startup timing (first frame), cold and warm, local server
 {
   const t = await open(b, `/app/reels?start=${PLAIN}`, { posts, files })

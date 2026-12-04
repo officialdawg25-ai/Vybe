@@ -94,8 +94,15 @@ R2 holds the bytes; nothing private becomes public; no second storage or identit
    `posts/{post_id}/…` layout is not used because a file is uploaded before its post exists and can be shared by records.
 4. **Uploads.** New uploads get a presigned PUT (single part up to 50 MB; multipart for larger video) from `r2-media`, after
    the server checks type, size and quota. The client still re-encodes images first. Secrets stay in function secrets.
-5. **Video.** Cloudflare Stream direct creator uploads and HLS playback would replace the single MP4/WebM plus smaller copy,
-   giving adaptive bitrate. The token is now configured; this is the next build (new reels first, existing videos untouched).
+5. **Video: BUILT (migration 51, function `stream-video`).** Videos still upload to the private `media` bucket (the original and
+   the fallback). After publishing, the app asks `stream-video` to have Stream copy each video server to server from a
+   1-hour signed storage link, so phones upload once. Stream videos require signed URLs; playback tokens are RS256 JWTs signed
+   with VYBE's own Stream signing key (created once through the API, kept in a service-only table), valid to the end of the
+   next hour, so a video's URL is the same for everyone for an hour (cacheable). Visibility is checked with the viewer's own
+   row security on `post_media` before any URL is signed. Players use hls.js (or native HLS) with adaptive bitrate; Data saver
+   caps it at 480p. No ready copy, Stream not configured, a slow answer (2.5 s) or any playback error: the stored file plays,
+   exactly as before. Admin → Performance → Video streaming copies existing videos in batches and removes copies whose post was
+   deleted. Nothing is ever deleted from Supabase Storage.
 6. **Migration (Phase 4).** An idempotent admin job copies objects Supabase → R2 in batches, verifies size and SHA-256, writes
    the `media_objects` row, and never deletes. Rollback is deleting rows. Deleting Supabase originals is a separate step that
    needs explicit production approval after verification.
