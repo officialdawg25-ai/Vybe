@@ -1,5 +1,5 @@
-// Renders the Android launcher icons and splash screens from public/brand/vybe-mark.svg (run after changing the mark):
-//   CHROMIUM_PATH=... node scripts/android-icons.mjs
+// Renders the Android and iOS app icons and splash screens from public/brand/vybe-mark.svg (run after changing the mark):
+//   CHROMIUM_PATH=... node scripts/app-icons.mjs
 import { chromium } from 'playwright'
 import { readFileSync, readdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
@@ -26,4 +26,8 @@ for (const dir of readdirSync(res).filter(x => x.startsWith('drawable'))) {
     await render(`${res}/${dir}/${f}`, out[0], out[1], { bg: '#ffffff', mark: 0.28 })
   }
 }
+// iOS: one 1024px app icon (no transparency) and the 2732px launch image.
+const ios = 'ios/App/App/Assets.xcassets'
+await render(`${ios}/AppIcon.appiconset/AppIcon-512@2x.png`, 1024, 1024, { bg: '#ffffff', mark: 0.6 })
+for (const f of ['splash-2732x2732.png', 'splash-2732x2732-1.png', 'splash-2732x2732-2.png']) await render(`${ios}/Splash.imageset/${f}`, 2732, 2732, { bg: '#ffffff', mark: 0.18 })
 await b.close()
