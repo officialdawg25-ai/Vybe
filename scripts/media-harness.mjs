@@ -83,6 +83,7 @@ export async function open(browser, url, w = {}) {
       if (m) { const a = Number(m[1]), b = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1; return route.fulfill({ status: 206, headers: { ...h, 'content-type': type, 'accept-ranges': 'bytes', 'content-range': `bytes ${a}-${b}/${size}`, 'content-length': String(b - a + 1) }, body: buf.subarray(a, b + 1) }) }
       return route.fulfill({ status: 200, headers: { ...h, 'content-type': type, 'accept-ranges': 'bytes', 'content-length': String(size) }, body: buf })
     }
+    if (p.startsWith('/functions/v1/')) { const name = p.slice('/functions/v1/'.length); (seen.fn ??= []).push({ name, body: body() }); if (w.fn?.[name]) { const [b, status] = w.fn[name](body()); return json(b, status ?? 200) } return json({ error: 'not mocked' }, 404) }
     if (p.startsWith('/rest/v1/rpc/')) {
       const fn = p.slice('/rest/v1/rpc/'.length); seen.rpc.push({ fn, args: body() })
       if (fn === 'my_profile') return json(me)

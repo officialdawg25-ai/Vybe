@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { isStreamPath, uploadToStream } from '../lib/stream'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Camera, ChevronDown, Globe, ImagePlus, MapPin, Music2, Pencil, Plus, Smile, UserPlus, Users, Video, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
 import { Avatar, Sheet, errMsg, toast } from '../ui'
 import { supabase } from '../lib/supabase'
-import { discardUploads, fileSize, titleFromFile, uploadMedia, uploadSong, validateMedia } from '../lib/media'
+import { discardUploads, fileSize, titleFromFile, uploadMedia, uploadSong, validateMedia, type Transfer } from '../lib/media'
 import { isMissingSchema } from '../lib/tickets'
 import { makeThumb, registerAsset, uploadStill, uploadThumb, type Thumb } from '../lib/library'
 import { resumeStore } from '../lib/upload'
@@ -19,8 +20,6 @@ import { fmtMs } from '../lib/studio'
 import { publish } from '../lib/publisher'
 import { publishProblem } from '../lib/postRules'
 import type { PublicProfile } from '../lib/types'
-import { attachSmallCopy } from '../lib/videoCopyAttach'
-import { currentPolicy } from '../lib/dataMode'
 
 type View = 'main' | 'feeling' | 'tag' | 'place' | 'music' | 'edit'
 /**
@@ -30,6 +29,10 @@ type View = 'main' | 'feeling' | 'tag' | 'place' | 'music' | 'edit'
 interface Att { id: string; file: File; url: string; type: 'image' | 'video'; status: 'uploading' | 'done' | 'failed'; sent: number; path?: string; error?: string; edit?: VideoEdit | null; duration?: number | null }
 type Still = { thumb: Thumb | null; path: string | null; display: string | null }
 /** The upload, and what the device makes from it alongside: a still (a video's poster, the library thumbnail) and, for a big photo, the smaller copy feeds show. */
+/** Photos go to storage; videos go straight to Cloudflare Stream (lib/stream). */
+const send = (uid: string, a: { file: File; type: 'image' | 'video' }, t: Transfer): Promise<{ path: string; type: 'image' | 'video' }> =>
+  a.type === 'video' ? uploadToStream(a.file, t) : uploadMedia(uid, a.file, t)
+
 type Job = { promise: Promise<{ path: string; type: 'image' | 'video' }>; ctrl: AbortController; still: Promise<Still> }
 const MAX_FILES = 10
 const DRAFT = 'vybe:draft-post'
@@ -88,10 +91,11 @@ export default function CreatePost() {
   const startUpload = (a: Att, first = false) => {
     if (!uid) return
     const ctrl = new AbortController()
-    const promise = uploadMedia(uid, a.file, { signal: ctrl.signal, first, onProgress: sent => { sentBy.current.set(a.id, sent); patch(a.id, { sent }) } })
+    const promise = send(uid, a, { signal: ctrl.signal, first, onProgress: sent => { sentBy.current.set(a.id, sent); patch(a.id, { sent }) } })
     // Never blocks or fails the post: without a still, a video simply has no poster.
     // Nor does the display copy: without it, feeds show the original.
-    const still: Promise<Still> = makeThumb(a.file, { display: a.type === 'image' })
+    // Videos go straight to Cloudflare Stream, which makes their poster: nothing of theirs is stored in Supabase.
+    const still: Promise<Still> = a.type === 'video' ? Promise.resolve({ thumb: null, path: null, display: null }) : makeThumb(a.file, { display: true })
       .then(async thumb => {
         const [path, display] = await Promise.all([thumb ? uploadThumb(uid, thumb, ctrl.signal).catch(() => null) : null, thumb?.display ? uploadStill(uid, thumb.display, ctrl.signal).catch(() => null) : null])
         return { thumb, path, display }
@@ -203,7 +207,7 @@ export default function CreatePost() {
           const j = jobsNow.get(x.id)
           try { return await j!.promise } catch {
             const ctrl = new AbortController()
-            const again = uploadMedia(me, x.file, { signal: ctrl.signal, onProgress: v => sent.set(x.id, v) })
+            const again = send(me, x, { signal: ctrl.signal, onProgress: v => sent.set(x.id, v) })
             if (j) j.promise = again
             return again
           }
@@ -218,7 +222,7 @@ export default function CreatePost() {
           uploadedPaths.push(musicPath)
         }
         const still = await Promise.all(list.map(x => jobsNow.get(x.id)?.still ?? Promise.resolve({ thumb: null, path: null, display: null } as Still)))
-        const uploaded = results.map((r, i) => ({ path: r.path, type: list[i].type, poster: list[i].type === 'video' ? still[i].path : null, display: list[i].type === 'image' ? still[i].display : null, edit: list[i].type === 'video' ? editColumns(list[i].edit, list[i].duration) : {} }))
+        const uploaded = results.map((r, i) => ({ path: r.path, type: list[i].type, poster: list[i].type === 'video' ? (isStreamPath(r.path) ? `${r.path}.jpg` : still[i].path) : null, display: list[i].type === 'image' ? still[i].display : null, edit: list[i].type === 'video' ? editColumns(list[i].edit, list[i].duration) : {} }))
         report(0.97)
         const row = {
           author: me, body: text, media_path: uploaded[0]?.path ?? null, media_type: uploaded[0]?.type ?? null, ...where, ...extrasBase, ...controls,
@@ -252,13 +256,9 @@ export default function CreatePost() {
           if (m.error && !(isMissingSchema(m.error) && uploaded.length === 1)) { if (!reused) await supabase.from('posts').delete().eq('id', postId); throw m.error }
         }
         savedId = postId
-        // After publishing, this device makes a smaller copy of each video (at most 480p) for viewers on slow connections
-        // or Data saver (lib/videoCopy). One at a time, never blocking or failing the post; skipped on low-end devices.
-        if (uploaded.length && !currentPolicy().lowEnd) {
-          void list.reduce((p, x, i) => (x.type === 'video' ? p.then(() => attachSmallCopy(me, x.file, postId, i)).then(() => {}, () => {}) : p), Promise.resolve())
-        }
-        // Published photos and videos also go into the member's library, where the server checks each one. Best effort.
-        list.forEach((x, i) => { void registerAsset({ path: uploaded[i].path, kind: x.type, mime: x.file.type, bytes: x.file.size, thumb: still[i].thumb, thumb_path: still[i].path, title: x.file.name.replace(/\.[^.]+$/, '') }).catch(() => {}) })
+        // Videos are on Cloudflare Stream, which serves every size itself (adaptive): no smaller copy is made or stored.
+        // Published photos also go into the member's library, where the server checks each one. Best effort.
+        list.forEach((x, i) => { if (x.type === 'video') return; void registerAsset({ path: uploaded[i].path, kind: x.type, mime: x.file.type, bytes: x.file.size, thumb: still[i].thumb, thumb_path: still[i].path, title: x.file.name.replace(/\.[^.]+$/, '') }).catch(() => {}) })
         if (tagged.length) { const t = await supabase.from('post_tags').insert(tagged.map(p => ({ post_id: postId, user_id: p.id }))); if (t.error) toast('Posted, but the tags could not be saved.') }
         playSound('send')
         // The authoritative record (with author, counts and gallery), so the feed can show it at once without reloading.

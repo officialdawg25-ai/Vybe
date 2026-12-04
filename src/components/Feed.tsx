@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { primeStream } from '../lib/stream'
 import type { Post } from '../lib/types'
 import { PAGE, cursorOf } from '../lib/posts'
 import { primeSignedUrls } from '../lib/media'
@@ -70,6 +71,7 @@ export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, a
       // One batched signing call for the page's pictures, started now but not waited for: the posts (text, names,
       // layout) render straight away and each picture picks up its signed address as soon as the batch answers.
       void primeSignedUrls(pagePaths(fresh))
+      primeStream(videoPaths(fresh))
       const recheck = olderThanPage(fresh, had, PAGE)
       const visible = recheck.length ? await stillVisible(recheck) : new Set<string>()
       if (id !== gen.current) return
@@ -100,6 +102,7 @@ export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, a
     try {
       const p = await load(cursorOf(cur[cur.length - 1]))
       void primeSignedUrls(pagePaths(p))
+      primeStream(videoPaths(p))
       if (id !== gen.current) return
       setPosts(c => appendPage(c, p))
       setDone(p.length < PAGE)
@@ -147,3 +150,6 @@ export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, a
     </div>
   )
 }
+
+/** Videos on a page of posts (asked about together: which have an adaptive Stream copy). */
+const videoPaths = (posts: { post_media?: { path: string; type: string }[] | null }[]) => posts.flatMap(p => (p.post_media ?? []).filter(m => m.type === 'video').map(m => m.path))

@@ -2414,6 +2414,7 @@ button.reel-music { max-width: 100%; padding: 0; border: 0; background: none; co
 .igp-expand { position: absolute; right: 12px; top: 12px; width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(20,20,28,.72); color: #fff; cursor: pointer; }
 .igp-media.many .igp-expand { top: 44px; }
 .igp-failed { display: grid; gap: 10px; justify-items: center; padding: var(--s5); color: #fff; text-align: center; font-weight: 600; }
+.igp-processing { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); padding: 6px 12px; border-radius: 999px; background: rgba(0, 0, 0, .62); color: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; pointer-events: none; }
 .igp-vol:focus-visible, .igp-expand:focus-visible, .igp-play:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
 
 /* Photo viewer */

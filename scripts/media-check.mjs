@@ -4,7 +4,7 @@
 // Fixtures: portrait.webm (8 s, with sound), song.webm (40 s), poster.jpg, portrait/landscape/square/tall.jpg.
 // Chromium in Playwright has no H.264/AAC, so fixtures are WebM (VP9/Opus); the logic under test is codec-independent.
 import { readFileSync, writeFileSync } from 'node:fs'
-import { launch, open, post, AUTHOR, FILES } from './media-harness.mjs'
+import { launch, open, post, AUTHOR, FILES, ME } from './media-harness.mjs'
 
 const V = { path: `${AUTHOR}/clip.webm`, type: 'video', poster_path: `${AUTHOR}/poster.jpg` }
 const BROKEN = { path: `${AUTHOR}/broken.webm`, type: 'video', poster_path: null }
@@ -549,6 +549,111 @@ for (const [pid, n] of [[TALL, 1], [WIDE, 1], [GALLERY, 3]]) {
     check('covers: the placeholder initial is gone once the picture shows', await t.page.locator('.cm-art .poster-initial').count() === 0)
   } else check('covers: a cover whose first load fails is re-signed and shown', false, 'communities list did not render in the mock')
   await t.ctx.close()
+}
+
+// ---------------------------------------------------------------- 4e. Cloudflare Stream: adaptive HLS when the copy is ready; the stored file otherwise
+// Playwright's Chromium has no H.264, so the device check for H.264 is answered yes and the fixture stream is VP9 in fMP4:
+// the code path (hls.js through Media Source) is the one phones use.
+{
+  const SP = id(30)
+  const HLS = 'https://customer-test.cloudflarestream.com/TOKEN.abc.def/manifest/video.m3u8'
+  const serveHls = async ctx => ctx.route('https://customer-test.cloudflarestream.com/**', async route => {
+    const name = route.request().url().split('/').pop().split('?')[0], file = name === 'video.m3u8' ? 'video.m3u8' : name
+    const type = name.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp4'
+    try { return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'content-type': type }, body: readFileSync(`${process.env.MEDIA_DIR}/hls/${file}`) }) } catch { return route.fulfill({ status: 404, body: 'missing' }) }
+  })
+  const avc = () => { const o = MediaSource.isTypeSupported.bind(MediaSource); MediaSource.isTypeSupported = t => /avc1/.test(t) || o(t) }
+  const p = post(SP, { media: [{ path: `${AUTHOR}/clip.webm`, type: 'video' }], reel: true })
+  const scenarios = [
+    ['ready copy: plays the adaptive stream', { 'stream-video': b => [{ videos: Object.fromEntries((b.paths ?? []).map(x => [x, { hls: HLS }])) }] }, true, 'hls'],
+    ['broken stream: falls back to the stored file and plays', { 'stream-video': b => [{ videos: Object.fromEntries((b.paths ?? []).map(x => [x, { hls: HLS.replace('video.m3u8', 'missing.m3u8') }])) }] }, true, 'file'],
+    ['Stream not configured: the stored file plays', { 'stream-video': () => [{ error: 'Video streaming is not set up yet.', configured: false }, 503] }, true, 'file'],
+  ]
+  for (const [name, fn, withAvc, want] of scenarios) {
+    const t = await open(b, `/app/reels?start=${SP}`, { posts: [p], files, fn, init: withAvc ? avc : undefined })
+    await serveHls(t.ctx)
+    await t.page.waitForFunction(() => { const v = document.querySelector('.reel video'); return v && v.currentTime > 0.5 }, null, { timeout: 20000 }).catch(() => {})
+    const r = await t.page.evaluate(() => { const v = document.querySelector('.reel video'); return v ? { src: v.currentSrc.startsWith('blob:') ? 'blob: (Media Source)' : v.currentSrc.split('?')[0].split('/').slice(-2).join('/'), t: +v.currentTime.toFixed(2), w: v.videoWidth } : null })
+    const asked = (t.seen.fn ?? []).filter(x => x.name === 'stream-video').map(x => x.body.action)
+    const ok = r && r.t >= 0.5 && (want === 'hls' ? r.src.startsWith('blob:') : /clip\.webm$/.test(r.src))
+    check(`stream: ${name}`, ok, { ...r, asked })
+    check(`stream: no page errors (${want})`, t.errors.length === 0, t.errors.join(' | '))
+    await t.ctx.close()
+  }
+}
+
+// ---------------------------------------------------------------- 4f. Videos uploaded straight to Cloudflare Stream (no stored file)
+{
+  const SID = '5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d', DIRECT = `${AUTHOR}/stream-${SID}`, SP = id(31)
+  const HOST = 'https://customer-test.cloudflarestream.com'
+  const HLS = `${HOST}/TOKEN.abc.def/manifest/video.m3u8`
+  const serve = async ctx => ctx.route(`${HOST}/**`, async route => {
+    const u = route.request().url(), name = u.split('/').pop().split('?')[0]
+    if (name === 'default.mp4') return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'content-type': 'video/webm' }, body: readFileSync(`${process.env.MEDIA_DIR}/portrait.webm`) })
+    if (name === 'thumbnail.jpg') return route.fulfill({ status: 200, headers: { 'content-type': 'image/jpeg' }, body: readFileSync(`${process.env.MEDIA_DIR}/poster.jpg`) })
+    const type = name.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp4'
+    try { return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'content-type': type }, body: readFileSync(`${process.env.MEDIA_DIR}/hls/${name}`) }) } catch { return route.fulfill({ status: 404, body: 'missing' }) }
+  })
+  const avc = () => { const o = MediaSource.isTypeSupported.bind(MediaSource); MediaSource.isTypeSupported = t => /avc1/.test(t) || o(t) }
+  const p = post(SP, { media: [{ path: DIRECT, type: 'video', poster_path: `${DIRECT}.jpg` }], reel: true })
+  const vid = () => document.querySelector('.reel video')
+
+  // a) Still processing: the poster area says so; once Stream is ready (re-checked by the app) the adaptive stream plays.
+  {
+    let plays = 0
+    const fn = { 'stream-video': b => b.action === 'play' ? [++plays < 2 ? { videos: {}, processing: b.paths } : { videos: Object.fromEntries(b.paths.map(x => [x, { hls: HLS }])), processing: [] }] : [{ urls: {}, processing: b.paths }] }
+    const t = await open(b, `/app/reels?start=${SP}`, { posts: [p], files, fn, init: avc })
+    await serve(t.ctx)
+    const shown = await t.page.getByText('Processing video…').first().waitFor({ timeout: 15000 }).then(() => true, () => false)
+    const noFile = await t.page.evaluate(() => !document.querySelector('.reel video'))
+    check('stream direct: a video Stream is still preparing shows “Processing video…” and no broken player', shown && noFile)
+    await t.page.waitForFunction(v => { const e = eval(v)(); return e && e.currentTime > 0.5 }, vid.toString(), { timeout: 30000 }).catch(() => {})
+    const r = await t.page.evaluate(() => { const v = document.querySelector('.reel video'); return v ? { src: v.currentSrc.startsWith('blob:') ? 'blob:' : v.currentSrc, t: +v.currentTime.toFixed(2) } : null })
+    const storage = t.seen.media.filter(x => x.key.includes('stream-'))
+    check('stream direct: once ready, it plays the adaptive stream (no storage request for it)', r?.src === 'blob:' && r.t >= 0.5 && storage.length === 0, { ...r, plays, storage: storage.length })
+    check('stream direct: no page errors (processing → hls)', t.errors.length === 0, t.errors.join(' | '))
+    await t.ctx.close()
+  }
+  // b) HLS breaks: the player falls back to Stream's MP4, signed through the function (never Supabase storage).
+  {
+    const fn = { 'stream-video': b => b.action === 'play' ? [{ videos: Object.fromEntries(b.paths.map(x => [x, { hls: HLS.replace('video.m3u8', 'missing.m3u8') }])), processing: [] }]
+      : [{ urls: Object.fromEntries((b.paths ?? []).map(x => [x, `${HOST}/TOKEN.abc.def/${x.endsWith('.jpg') ? 'thumbnails/thumbnail.jpg' : 'downloads/default.mp4'}`])), processing: [] }] }
+    const t = await open(b, `/app/reels?start=${SP}`, { posts: [p], files, fn, init: avc })
+    await serve(t.ctx)
+    await t.page.waitForFunction(() => { const v = document.querySelector('.reel video'); return v && v.currentTime > 0.5 && !v.currentSrc.startsWith('blob:') }, null, { timeout: 25000 }).catch(() => {})
+    const r = await t.page.evaluate(() => { const v = document.querySelector('.reel video'); return v ? { src: v.currentSrc.split('/').slice(-2).join('/'), t: +v.currentTime.toFixed(2) } : null })
+    const asked = (t.seen.fn ?? []).filter(x => x.name === 'stream-video').map(x => x.body.action)
+    check('stream direct: broken stream falls back to Stream’s MP4 and plays', r?.src === 'downloads/default.mp4' && r.t >= 0.5 && asked.includes('sign'), { ...r, asked })
+    check('stream direct: no page errors (mp4)', t.errors.length === 0, t.errors.join(' | '))
+    await t.ctx.close()
+  }
+  // c) The composer sends a video to Cloudflare: upload URL from the function, the file to Cloudflare, confirm; the post
+  //    uses the Stream path and its poster. Nothing is uploaded to Supabase Storage.
+  {
+    const UP = 'https://upload.cloudflarestream.com/once-xyz', MINE = `${ME}/stream-${SID}`
+    const fn = { 'stream-video': b => b.action === 'upload-url' ? [{ uploadURL: UP, path: MINE }] : b.action === 'confirm' ? [{ path: MINE, status: 'queued' }] : [{ videos: {}, processing: b.paths ?? [] }] }
+    const t = await open(b, '/app/create', { posts, files, fn })
+    const sent = [], stored = []
+    await t.ctx.route(UP, async route => { const req = route.request(); sent.push({ method: req.method(), bytes: (req.postDataBuffer() ?? Buffer.alloc(0)).length, multipart: /multipart\/form-data/.test(req.headers()['content-type'] ?? '') }); return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: '' }) })
+    const gallery = []
+    t.page.on('request', r => { if (r.url().includes('/rest/v1/post_media') && r.method() === 'POST') { try { gallery.push(...[].concat(JSON.parse(r.postData() ?? 'null') ?? [])) } catch { /* not JSON */ } } })
+    t.page.on('request', r => { if (/\/storage\/v1\/(object|upload)\//.test(r.url()) && !/\/sign\//.test(r.url()) && r.method() !== 'GET') stored.push(r.url()) })
+    const box = t.page.getByLabel("What's on your mind?")
+    await box.waitFor({ timeout: 15000 })
+    await t.page.locator('input[type=file][accept*="video"]').first().setInputFiles(`${process.env.MEDIA_DIR}/portrait.webm`)
+    await t.page.waitForFunction(() => !document.querySelector('[aria-label*="Uploading"], .cp-att-progress'), null, { timeout: 15000 }).catch(() => {})
+    for (let i = 0; i < 30 && !sent.length; i++) await t.page.waitForTimeout(200)
+    await t.page.waitForTimeout(500)
+    await t.page.getByRole('button', { name: 'Post video', exact: true }).click({ timeout: 10000 }).catch(() => {})    // a video opens the editor
+    await t.page.waitForTimeout(2500)
+    const asked = (t.seen.fn ?? []).filter(x => x.name === 'stream-video').map(x => x.body.action)
+    const row = t.seen.inserts.find(x => !x.table && x.media_path)
+    check('stream direct: the composer uploads the video to Cloudflare (one multipart POST) and confirms it', sent.length === 1 && sent[0].multipart && asked.includes('upload-url') && asked.indexOf('confirm') > asked.indexOf('upload-url'), { sent, asked })
+    check('stream direct: the post uses the Stream path and Stream poster', row?.media_path === MINE && gallery.some(g => g.path === MINE && g.poster_path === `${MINE}.jpg`), { media_path: row?.media_path, gallery: gallery.map(g => ({ path: g.path, poster: g.poster_path })) })
+    check('stream direct: nothing is uploaded to Supabase Storage', stored.length === 0, stored)
+    check('stream direct: no page errors (composer)', t.errors.length === 0, t.errors.join(' | '))
+    await t.ctx.close()
+  }
 }
 
 // ---------------------------------------------------------------- 5. startup timing (first frame), cold and warm, local server

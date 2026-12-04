@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useAsync } from '../../lib/hooks'
 import { isMissingSchema } from '../../lib/tickets'
-import { ErrorState, Spinner, Tabs } from '../../ui'
+import { ErrorState, Spinner, Tabs, errMsg } from '../../ui'
+import { callFunction } from '../../lib/functions'
 
 interface Row { name: string; route: string; mode: string; n: number; p50: number; p75: number; p95: number }
 type Days = '1' | '7' | '30'
@@ -37,6 +38,7 @@ export default function AdminPerformance() {
   const order = Object.keys(LABELS).filter(k => groups.has(k))
   return (
     <div className="stack">
+      <StreamPanel />
       <Tabs value={days} onChange={setDays} items={[{ id: '1', label: '24 hours' }, { id: '7', label: '7 days' }, { id: '30', label: '30 days' }]} />
       {rows.loading && !rows.data ? <Spinner />
         : rows.error ? <ErrorState message={rows.error} onRetry={rows.reload} />
@@ -61,3 +63,35 @@ export default function AdminPerformance() {
     </div>
   )
 }
+
+/**
+ * Cloudflare Stream (migration 51): copy existing post and reel videos to Stream in batches, so they play as adaptive HLS.
+ * Copies only; the stored originals are never touched. New videos are copied automatically when they are published.
+ * "Remove orphans" deletes Stream copies whose post was deleted (more than a day ago).
+ */
+function StreamPanel() {
+  const [busy, setBusy] = useState(false)
+  const [log, setLog] = useState<string[]>([])
+  const say = (m: string) => setLog(l => [m, ...l].slice(0, 8))
+  const run = async (action: 'backfill' | 'cleanup') => {
+    setBusy(true)
+    try {
+      if (action === 'cleanup') { const r = await callFunction<{ removed: number }>('stream-video', { action, limit: 50 }); say(`Removed ${r.removed} orphaned Stream ${r.removed === 1 ? 'copy' : 'copies'}.`); return }
+      const r = await callFunction<{ videos: Record<string, string>; more: boolean }>('stream-video', { action, limit: 20 })
+      const vals = Object.values(r.videos), ok = vals.filter(v => v === 'queued').length, bad = vals.length - ok
+      say(vals.length ? `Sent ${ok} ${ok === 1 ? 'video' : 'videos'} to Stream${bad ? `; ${bad} could not be sent (${[...new Set(vals.filter(v => v !== 'queued'))].join('; ')})` : ''}.${r.more ? ' More remain: run again.' : ' All videos have been sent.'}` : 'Every video already has a Stream copy.')
+    } catch (e) { say(errMsg(e)) } finally { setBusy(false) }
+  }
+  return (
+    <section className="card stack" style={{ gap: 8 }} aria-labelledby="ap-stream">
+      <h2 id="ap-stream" className="t-section">Video streaming (Cloudflare Stream)</h2>
+      <p className="t-support">New videos get an adaptive Stream copy when they are published. Existing videos are copied in batches of 20; the stored originals are never changed or deleted. A video plays from Stream once Cloudflare has finished processing it, and from the stored file until then.</p>
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <button className="btn primary" disabled={busy} onClick={() => run('backfill')}>Copy existing videos</button>
+        <button className="btn" disabled={busy} onClick={() => run('cleanup')}>Remove orphaned copies</button>
+      </div>
+      {log.length > 0 && <ul className="t-meta" role="status" style={{ margin: 0, paddingLeft: 18 }}>{log.map((m, i) => <li key={i}>{m}</li>)}</ul>}
+    </section>
+  )
+}
+

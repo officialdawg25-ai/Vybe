@@ -94,8 +94,31 @@ R2 holds the bytes; nothing private becomes public; no second storage or identit
    `posts/{post_id}/…` layout is not used because a file is uploaded before its post exists and can be shared by records.
 4. **Uploads.** New uploads get a presigned PUT (single part up to 50 MB; multipart for larger video) from `r2-media`, after
    the server checks type, size and quota. The client still re-encodes images first. Secrets stay in function secrets.
-5. **Video.** Cloudflare Stream direct creator uploads and HLS playback would replace the single MP4/WebM plus smaller copy,
-   giving adaptive bitrate. The token is now configured; this is the next build (new reels first, existing videos untouched).
+5. **Video: BUILT (migration 51, function `stream-video`). New post and reel videos never touch Supabase Storage.**
+   * Upload: the app asks `stream-video` for a one-time Cloudflare upload URL (`upload-url`; size and an hourly limit checked
+     on the server, the Cloudflare token never leaves the server), the phone posts the file straight to Cloudflare, and
+     `confirm` checks with Stream that the file really arrived. Only then does the database accept the path
+     `<owner>/stream-<stream id>` in a post (`media_uploaded()`), and only for its uploader. A dropped connection starts
+     again with a fresh URL. The poster is Stream's own thumbnail (`….jpg`); for reels, the frame the member picked.
+     No poster, smaller copy or still is uploaded to Supabase for these videos.
+   * Playback: adaptive HLS (hls.js, or native HLS on Apple devices) with signed URLs; Data saver caps it at 480p. Stream
+     requires signed URLs for these videos; tokens are RS256 JWTs signed with VYBE's own Stream signing key (created once
+     through the API, kept in a service-only table), valid to the end of the next hour, so a video's URL is the same for
+     everyone for an hour (cacheable). While Stream is still preparing a fresh upload, the post shows "Processing video…"
+     and checks again every 12 s. If HLS fails, the player uses Stream's MP4 rendition.
+   * Everywhere else a stored file used to be signed (memories made from a reel, posters, any `<video src>`), `lib/media`
+     signs stream paths through `stream-video sign`, which returns the MP4 or poster.
+   * Visibility: before any URL is signed, `media_visible_many()` checks each path **with the viewer's own row
+     security**, using the same rule as the storage policy `media_select_visible`, so a Stream video is visible exactly
+     when the same file in storage would be.
+   * Older videos already in Supabase Storage keep playing from there, and are moved onto Stream copies by Admin →
+     Performance → Video streaming (server to server). Their stored originals are **not** deleted (separate approval).
+   * Clean-up: Stream uploads that never ended up in a post (abandoned drafts) and copies whose post was deleted are removed
+     by "Remove orphaned copies" after a day.
+   * Not yet on Stream (they still upload to Supabase Storage as before): chat videos and video notes, comment videos,
+     memories recorded directly (not from a reel), the motion avatar, portfolio items and media-library uploads. Posted
+     videos are no longer added to the member's media library, because the library's server check reads files from
+     storage; the library still holds photos. These are the next step.
 6. **Migration (Phase 4).** An idempotent admin job copies objects Supabase → R2 in batches, verifies size and SHA-256, writes
    the `media_objects` row, and never deletes. Rollback is deleting rows. Deleting Supabase originals is a separate step that
    needs explicit production approval after verification.

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { hlsMode, isStreamPath, useHlsAttach, useStreamSource } from '../lib/stream'
 import { Play, RotateCcw, Volume2, VolumeX } from 'lucide-react'
 import { useSigned, useSignedState } from '../ui'
 import { MediaViewer } from './MediaViewer'
@@ -107,8 +108,17 @@ function Slide({ item, first, many, active, onRatio, silent, onVideo, onOpen }: 
   // Photos: the phone-sized copy unless High quality. Videos: the original or its smaller copy (lib/videoQuality).
   const quality = useVideoQuality(), stalledLow = useStalledLow(); useBrokenVersion()
   const pick = item.type === 'video' ? pickVideoPath(item, quality, pickContext(policy, stalledLow)) : null
-  const signed = useSignedState(pick ? pick.path : shownPath(item, policy.originalPhotos))
-  const url = !pick || signed.forPath === pick.path ? signed.url : null
+  const [near, setNear] = useState(true)
+  const [tapped, setTapped] = useState(false)
+  const auto = policy.autoplayFeedVideo || tapped
+  // Adaptive HLS from Cloudflare Stream when its copy is ready (lib/stream); otherwise the stored file, as before.
+  const stream = useStreamSource(item.type === 'video' ? item.path : null, near && auto)
+  const hls = stream.hls
+  // A video uploaded straight to Stream has no stored file: its MP4 is fetched only when it is about to play without HLS.
+  const direct = item.type === 'video' && isStreamPath(item.path)
+  const needFile = Boolean(pick) && !hls && (!direct || (near && auto && !stream.pending && !stream.processing))
+  const signed = useSignedState(pick ? (needFile ? pick.path : null) : shownPath(item, policy.originalPhotos))
+  const url = hls ?? (!pick || signed.forPath === pick.path ? signed.url : null)
   const poster = useSigned(item.poster_path ?? null)
   const feedMuted = useFeedMuted()
   const isMuted = silent || feedMuted || Boolean(item.muted)
@@ -117,15 +127,14 @@ function Slide({ item, first, many, active, onRatio, silent, onVideo, onOpen }: 
   const vid = useRef<HTMLVideoElement | null>(null)
   const bar = useRef<HTMLSpanElement>(null)
   const box = useRef<HTMLDivElement>(null)
-  const [near, setNear] = useState(true)
-  const [tapped, setTapped] = useState(false)
   const [buffering, setBuffering] = useState(false)
-  const auto = policy.autoplayFeedVideo || tapped
   const [onScreen, setOnScreen] = useState(false)
   const rec = useVideoRecovery(signed.refresh, { wanted: item.type === 'video' && auto && onScreen && (!many || active), src: url, file: pick?.path })
   const failed = rec.problem !== null
   const report = useRef(onVideo); report.current = onVideo
-  const setVid = useCallback((v: HTMLVideoElement | null) => { vid.current = v; report.current(v) }, [])   // stable, or React would re-attach it every render
+  const [vidEl, setVidEl] = useState<HTMLVideoElement | null>(null)
+  const setVid = useCallback((v: HTMLVideoElement | null) => { vid.current = v; setVidEl(v); report.current(v) }, [])   // stable, or React would re-attach it every render
+  useHlsAttach(vidEl, hls, Boolean(pick?.small), stream.fail)
   useEffect(() => {
     const el = box.current; if (!el || item.type !== 'video' || typeof IntersectionObserver === 'undefined') return
     const io = new IntersectionObserver(([e]) => setNear(e.isIntersecting), { rootMargin: '200% 0px' })
@@ -135,23 +144,23 @@ function Slide({ item, first, many, active, onRatio, silent, onVideo, onOpen }: 
     const v = vid.current; if (!v || typeof IntersectionObserver === 'undefined') return
     const io = new IntersectionObserver(([e]) => { const vis = e.isIntersecting && e.intersectionRatio > 0.6; setOnScreen(vis); if (auto && vis && (!many || active)) { claim(v); void v.play().catch(() => {}) } else v.pause() }, { threshold: [0, 0.6] })
     io.observe(v); return () => io.disconnect()
-  }, [url, many, active, auto, near, failed, rec.attempt])
-  if (!url) return <div className="igp-slide"><span className="skeleton igp-fill" aria-hidden /></div>
+  }, [url, many, active, auto, near, failed, rec.attempt, vidEl])     // vidEl: the player can mount after the Stream answer
+  if (!url && !direct) return <div className="igp-slide"><span className="skeleton igp-fill" aria-hidden /></div>
   if (item.type !== 'video') return (
     <div className="igp-slide">
-      <img src={url} alt="" decoding="async" loading="lazy" draggable={false} onLoad={e => first && onRatio(e.currentTarget.naturalWidth / (e.currentTarget.naturalHeight || 1))} />
+      <img src={url ?? undefined} alt="" decoding="async" loading="lazy" draggable={false} onLoad={e => first && onRatio(e.currentTarget.naturalWidth / (e.currentTarget.naturalHeight || 1))} />
       <button className="sr-only" onClick={onOpen}>Open photo</button>
     </div>
   )
   const retry = () => { setBuffering(false); rec.retry() }
   return (
     <div className="igp-slide" ref={box}>
-      {near && auto && !failed
+      {near && auto && !failed && !stream.pending && !stream.processing && url
         ? <>
-            <video key={`${rec.attempt}:${pick?.path}`} ref={setVid} src={item.poster_path ? rec.src ?? url : `${rec.src ?? url}#t=${Math.max(0.1, from)}`} poster={poster ?? undefined} muted={isMuted} loop playsInline preload={auto ? 'metadata' : 'none'}
+            <video key={`${rec.attempt}:${hls ? 'hls' : pick?.path}`} ref={setVid} src={hls ? (hlsMode() === 'native' ? hls : undefined) : item.poster_path ? rec.src ?? url : `${rec.src ?? url}#t=${Math.max(0.1, from)}`} poster={poster ?? undefined} muted={isMuted} loop playsInline preload={auto ? 'metadata' : 'none'}
               onPlay={e => claim(e.currentTarget)}
               onWaiting={e => { setBuffering(true); if (e.currentTarget.currentTime > 0) noteStall() }} onPlaying={() => { setBuffering(false); rec.onPlaying() }} onPause={() => setBuffering(false)} onCanPlay={() => setBuffering(false)}
-              onError={() => { setBuffering(false); if (pick?.small && item.display_path) markCopyBroken(item.display_path); else rec.onError() }}
+              onError={() => { setBuffering(false); if (hls) stream.fail(); else if (pick?.small && item.display_path) markCopyBroken(item.display_path); else rec.onError() }}
               onTimeUpdate={e => { const v = e.currentTarget; if (to != null && v.currentTime >= to) { v.currentTime = from; if (v.paused) void v.play().catch(() => {}) } rec.mark(v.currentTime); const span = (to ?? v.duration) - from; if (bar.current && span > 0) bar.current.style.transform = `scaleX(${Math.min(1, Math.max(0, (v.currentTime - from) / span))})` }}
               onLoadedMetadata={e => { const v = e.currentTarget, r = v.videoWidth / (v.videoHeight || 1); if (first) onRatio(r); if (rec.resumeAt > 0) v.currentTime = rec.resumeAt; else if (from > 0) v.currentTime = from }} />
             <span className="igp-progress" aria-hidden><span ref={bar} /></span>
@@ -160,6 +169,7 @@ function Slide({ item, first, many, active, onRatio, silent, onVideo, onOpen }: 
             {!silent && !item.muted && <button className="igp-vol" aria-label={isMuted ? 'Turn sound on' : 'Turn sound off'} aria-pressed={!isMuted} {...stop} onClick={e => { e.stopPropagation(); setFeedMuted(!feedMuted) }}>{isMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}</button>}
           </>
         : <div className="igp-poster" style={poster ? { backgroundImage: `url(${poster})` } : undefined}>
+            {stream.processing && <div className="igp-processing" role="status">Processing video…</div>}
             {failed
               ? <div className="igp-failed" role="alert"><span>{problemText(rec.problem)}</span><button className="btn" {...stop} onClick={e => { e.stopPropagation(); retry() }}><RotateCcw size={16} aria-hidden /> Retry</button></div>
               : !auto && <button className="igp-play" aria-label="Play video" {...stop} onClick={e => { e.stopPropagation(); setTapped(true) }}><Play size={26} fill="currentColor" /></button>}
