@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Monitor, Moon, Sun } from 'lucide-react'
 import { cachedUrl, invalidateSigned, signedExpiresIn, signedUrl } from '../lib/media'
 import { useTheme, type ThemePref } from '../lib/theme'
@@ -90,7 +90,8 @@ export function useSignedState(path?: string | null) {
     window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake)
     return () => { live = false; window.clearTimeout(timer); window.removeEventListener('online', wake); document.removeEventListener('visibilitychange', wake) }
   }, [path, nonce])
-  return { url, forPath: signed.path, refresh: () => { invalidateSigned(path); setNonce(n => n + 1) } }
+  const refresh = useCallback(() => { invalidateSigned(path); setNonce(n => n + 1) }, [path])
+  return { url, forPath: signed.path, refresh }
 }
 
 export const useSigned = (path?: string | null) => useSignedState(path).url

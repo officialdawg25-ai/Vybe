@@ -478,6 +478,79 @@ for (const [pid, n] of [[TALL, 1], [WIDE, 1], [GALLERY, 3]]) {
   await t.ctx.close()
 }
 
+// ---------------------------------------------------------------- 4b. photo viewer and Back: browser Back, Android Back (history.back) and × all close it,
+// the page underneath stays where it was, and no history entry is left behind
+{
+  const feed = [...Array.from({ length: 6 }, (_, i) => post(`${String(400 + i).padStart(8, '0')}-0000-4000-8000-000000000001`, { body: `Post number ${i} with some words`, created_at: new Date(Date.now() - i * 1000).toISOString() })),
+    post(GALLERY, { media: [{ path: `${AUTHOR}/portrait.jpg`, type: 'image' }, { path: `${AUTHOR}/landscape.jpg`, type: 'image' }], created_at: new Date(Date.now() - 10000).toISOString() })]
+  const t = await open(b, '/app', { posts: feed, files })
+  const photo = t.page.locator('.igp-slide img').first()
+  await photo.waitFor({ timeout: 20000 }).catch(() => {})
+  if (await photo.count()) {
+    await photo.scrollIntoViewIfNeeded(); await t.page.waitForTimeout(800)
+    const where = () => t.page.evaluate(() => ({ y: Math.round(window.scrollY), url: location.pathname + location.search, len: history.length }))
+    const dlg = t.page.locator('.pv[role="dialog"]')
+    const openIt = async () => { const bb = await photo.boundingBox(); await t.page.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2); await dlg.waitFor({ timeout: 4000 }).catch(() => {}) }
+    const w0 = await where()
+    // browser Back
+    await openIt()
+    check('viewer: opens from a feed photo', await dlg.count() === 1)
+    await t.page.goBack(); await t.page.waitForTimeout(600)
+    const w1 = await where()
+    check('viewer: browser Back closes the viewer only (same page, same scroll)', await dlg.count() === 0 && w1.url === w0.url && Math.abs(w1.y - w0.y) < 5, { before: w0, after: w1 })
+    // Android hardware Back: lib/native calls history.back()
+    await openIt()
+    await t.page.evaluate(() => history.back()); await t.page.waitForTimeout(600)
+    const w2 = await where()
+    check('viewer: Android Back (history.back) closes the viewer only', await dlg.count() === 0 && w2.url === w0.url && Math.abs(w2.y - w0.y) < 5, { after: w2 })
+    // × then Back: × must take its history entry with it, so the next Back leaves the page as usual instead of doing nothing
+    await openIt()
+    await t.page.locator('.pv-close').click(); await t.page.waitForTimeout(600)
+    const w3 = await where()
+    check('viewer: × closes it and returns to the same place', await dlg.count() === 0 && w3.url === w0.url && Math.abs(w3.y - w0.y) < 5, { after: w3 })
+    const st = await t.page.evaluate(() => JSON.stringify(history.state))
+    check('viewer: no leftover history entry after closing', !/__vybeLayer/.test(st), st)
+    // Escape and a second open/close cycle, then the viewer can still be opened (no stuck state)
+    await openIt(); await t.page.keyboard.press('Escape'); await t.page.waitForTimeout(500)
+    await openIt()
+    check('viewer: Escape closes it and it opens again afterwards', await dlg.count() === 1)
+    await t.page.goBack(); await t.page.waitForTimeout(500)
+    check('no page errors (viewer)', t.errors.length === 0, t.errors.join(' | '))
+  } else check('viewer: opens from a feed photo', false, 'Home feed did not render the photo post in the mock')
+  await t.ctx.close()
+}
+
+// ---------------------------------------------------------------- 4c. Reels framing: a 9:16 video fills the screen, a landscape one is shown whole (never stretched)
+{
+  const TALLR = id(20), WIDER = id(21)
+  const reels = [post(TALLR, { media: [{ path: `${AUTHOR}/clip.webm`, type: 'video' }], reel: true }), post(WIDER, { media: [{ path: `${AUTHOR}/wide.webm`, type: 'video' }], reel: true })]
+  for (const [pid, want] of [[TALLR, 'cover'], [WIDER, 'contain']]) {
+    const t = await open(b, `/app/reels?start=${pid}`, { posts: reels, files })
+    await t.page.waitForFunction(() => { const v = document.querySelector('.reel video'); return v && v.videoWidth > 0 }, null, { timeout: 15000 }).catch(() => {})
+    await t.page.waitForTimeout(300)
+    const r = await t.page.$eval('.reel video', v => { const b = v.getBoundingClientRect(); return { fit: getComputedStyle(v).objectFit, vw: v.videoWidth, vh: v.videoHeight, box: `${Math.round(b.width)}x${Math.round(b.height)}` } }).catch(e => String(e))
+    check(`reels: ${want === 'cover' ? '9:16 fills the screen' : 'landscape is shown whole on black'}`, r.fit === want, r)
+    await t.ctx.close()
+  }
+}
+
+// ---------------------------------------------------------------- 4d. covers: a picture that fails once is re-signed and shown; a loaded cover is never replaced by its placeholder
+{
+  const CID = 'cccccccc-0000-4000-8000-000000000001'
+  const com = { id: CID, slug: 'jazz', name: 'Jazz Club', description: 'Live jazz', visibility: 'public', cover_path: `${AUTHOR}/landscape.jpg`, avatar_path: `${AUTHOR}/square.jpg`, created_by: AUTHOR, created_at: new Date().toISOString(), members: [{ count: 4 }], organization_id: null, category: null, city: null }
+  const t = await open(b, '/app/communities', { posts: [], files, failOnce: [`${AUTHOR}/landscape.jpg`], tables: { communities: [com] } })
+  const art = t.page.locator('.cm-art').first()
+  await art.waitFor({ timeout: 15000 }).catch(() => {})
+  if (await art.count()) {
+    await t.page.waitForFunction(() => /url\(/.test(document.querySelector('.cm-art')?.style.backgroundImage ?? ''), null, { timeout: 12000 }).catch(() => {})
+    const bg = await art.evaluate(e => e.style.backgroundImage)
+    const tries = t.seen.media.filter(x => x.key === `${AUTHOR}/landscape.jpg`).length
+    check('covers: a cover whose first load fails is re-signed and shown', /url\(/.test(bg) && tries >= 2, { tries })
+    check('covers: the placeholder initial is gone once the picture shows', await t.page.locator('.cm-art .poster-initial').count() === 0)
+  } else check('covers: a cover whose first load fails is re-signed and shown', false, 'communities list did not render in the mock')
+  await t.ctx.close()
+}
+
 // ---------------------------------------------------------------- 5. startup timing (first frame), cold and warm, local server
 {
   const t = await open(b, `/app/reels?start=${PLAIN}`, { posts, files })

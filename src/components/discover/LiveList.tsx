@@ -1,9 +1,10 @@
+import { useArtwork } from '../../lib/imgCache'
 import { Link } from 'react-router-dom'
 import { Radio, Ticket } from 'lucide-react'
 import { discoverLive, type LiveItem } from '../../lib/discover'
 import { formatEventTime } from '../../lib/format'
 import { useAsync } from '../../lib/hooks'
-import { Empty, ErrorState, Spinner, useSigned } from '../../ui'
+import { Empty, ErrorState, Spinner } from '../../ui'
 
 /** Event-related broadcasts only. A scheduled stream shows its start time and is never labelled LIVE until it actually starts. */
 export function LiveList() {
@@ -16,7 +17,7 @@ export function LiveList() {
 }
 
 function LiveRow({ s }: { s: LiveItem }) {
-  const cover = useSigned(s.event.cover_path)
+  const { url: cover } = useArtwork(s.event.cover_path)
   const live = s.status === 'live'
   return (
     <li className="live-row">

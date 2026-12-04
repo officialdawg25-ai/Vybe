@@ -1,3 +1,4 @@
+import { useArtwork } from '../lib/imgCache'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, Flame, Pause, Play, Volume2, VolumeX } from 'lucide-react'
@@ -6,7 +7,6 @@ import { money } from '../lib/tickets'
 import { playSound } from '../lib/sounds'
 import { HOUSE, promoUrl, safeLink, slideLabel, track, useBillboard, useBillboardSound, useInView, useReducedMotion, type BillboardItem, type Placement, type PromoSlide, type TrendingEvent } from '../lib/promos'
 import type { Place } from '../lib/location'
-import { useSigned } from '../ui'
 
 /**
  * The Home billboard: the screen between the header and the composer. Trending plans near you, interleaved with slides
@@ -108,7 +108,7 @@ function Billboard({ place, placement, label }: { place: Place; placement: Place
 }
 
 function TrendingSlide({ e, city }: { e: TrendingEvent; city: string }) {
-  const cover = useSigned(e.cover_path)
+  const { url: cover } = useArtwork(e.cover_path)
   const where = [e.venue, e.city].filter(Boolean).join(', ')
   return (
     <Link to={`/app/plans/${e.id}`} className="bb-slide bb-trend" style={cover ? { backgroundImage: `url(${cover})` } : undefined}>

@@ -2,21 +2,24 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { useSigned } from '../ui'
+import { useBackClose } from '../lib/backClose'
 
 /**
  * Full-screen photo viewer: the whole photo at its own proportions (never cropped), from the original upload. Pinch or
  * double-tap to zoom, drag to look around while zoomed, swipe (or arrow keys) between photos, Escape / × / a swipe down to
- * close. Opened by a single tap on a photo in a post.
+ * close. Opened by a single tap on a photo in a post. Back (browser, Android button or gesture) closes it and returns to the
+ * same place in the page (lib/backClose).
  */
 export function MediaViewer({ paths, start, onClose }: { paths: string[]; start: number; onClose: () => void }) {
   const [i, setI] = useState(Math.min(Math.max(0, start), paths.length - 1))
   const close = useRef<HTMLButtonElement>(null)
+  const dismiss = useBackClose(onClose)
   const go = (d: number) => setI(k => Math.min(paths.length - 1, Math.max(0, k + d)))
   useEffect(() => {
     const back = document.activeElement as HTMLElement | null
     close.current?.focus()
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.stopPropagation(); onClose() }
+      if (e.key === 'Escape') { e.stopPropagation(); dismiss() }
       else if (e.key === 'ArrowRight') go(1)
       else if (e.key === 'ArrowLeft') go(-1)
     }
@@ -26,9 +29,11 @@ export function MediaViewer({ paths, start, onClose }: { paths: string[]; start:
     return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = overflow; back?.focus?.() }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   return createPortal(
-    <div className="pv" role="dialog" aria-modal="true" aria-label={paths.length > 1 ? `Photo ${i + 1} of ${paths.length}` : 'Photo'}>
-      <Zoomable key={paths[i]} path={paths[i]} onSwipe={d => (d === 0 ? onClose() : go(d))} />
-      <button ref={close} className="pv-close" aria-label="Close" onClick={onClose}><X size={22} /></button>
+    // A portal still bubbles React events to the post that opened it: without stopping them, a tap on × reached the post's
+    // tap handler, which opened the viewer again a moment later (the "can't close the photo" trap).
+    <div className="pv" onPointerDown={halt} onPointerUp={halt} onClick={halt} role="dialog" aria-modal="true" aria-label={paths.length > 1 ? `Photo ${i + 1} of ${paths.length}` : 'Photo'}>
+      <Zoomable key={paths[i]} path={paths[i]} onSwipe={d => (d === 0 ? dismiss() : go(d))} />
+      <button ref={close} className="pv-close" aria-label="Close" onClick={dismiss}><X size={22} /></button>
       {paths.length > 1 && <>
         <span className="pv-count" aria-hidden>{i + 1}/{paths.length}</span>
         {i > 0 && <button className="pv-nav prev" aria-label="Previous photo" onClick={() => go(-1)}><ChevronLeft size={24} /></button>}
@@ -38,6 +43,8 @@ export function MediaViewer({ paths, start, onClose }: { paths: string[]; start:
     document.body,
   )
 }
+
+const halt = (e: React.SyntheticEvent) => e.stopPropagation()
 
 /** One photo with pinch / double-tap zoom and panning. `onSwipe(±1)` changes photo, `onSwipe(0)` is a swipe down (close). */
 function Zoomable({ path, onSwipe }: { path: string; onSwipe: (d: -1 | 0 | 1) => void }) {

@@ -7,9 +7,9 @@ import { supabase } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync, useSubmit } from '../lib/hooks'
 import { INTERESTS } from '../lib/friends'
-import { artStyle, useReadyImage } from '../lib/imgCache'
+import { artStyle, useArtwork } from '../lib/imgCache'
 import { CategoryRail, type Tile } from '../components/discover/CategoryRail'
-import { Empty, ErrorState, Field, Spinner, errMsg, useSigned } from '../ui'
+import { Empty, ErrorState, Field, Spinner, errMsg } from '../ui'
 import type { Community } from '../lib/types'
 
 export default function Communities() {
@@ -80,10 +80,8 @@ export default function Communities() {
 
 /** A community as a card: its cover with its picture on the corner; the name, privacy, members and topics written underneath. */
 export function CommunityTile({ c, state, members }: { c: Community; state?: string; members?: number }) {
-  const cover = useSigned(c.cover_path)
-  const coverOk = useReadyImage(cover)
-  const pic = useSigned(c.avatar_path ?? null)
-  const picOk = useReadyImage(pic)
+  const { url: cover, ok: coverOk } = useArtwork(c.cover_path)
+  const { url: pic, ok: picOk } = useArtwork(c.avatar_path ?? null)
   const kicker = [c.visibility === 'private' ? 'Private' : 'Public', state === 'active' ? 'Joined' : state === 'pending' ? 'Request pending' : null].filter(Boolean).join(' · ')
   return (
     <Link to={`/app/communities/${c.id}`} className="poster cm-tile" aria-label={`${c.name}, ${kicker}`}>
