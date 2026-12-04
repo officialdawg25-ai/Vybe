@@ -164,18 +164,35 @@ Frontend for Phase 1:
 
 The new UI shows real data only, with empty states. It has no buttons for features that are not built yet.
 
-## 6. Phase sequence
+## 6. Product decisions (owner, 2026-12-04) and build order
 
-| # | Phase | Depends on | Notes |
+| Decision | Direction | How it maps onto what exists |
+|---|---|---|
+| Central product | Creator HQ | Migration 45: one identity on `profiles`, disciplines, brand kit, portfolio, credits |
+| Public ecosystem | VYBE Discover | Existing Discover stays; creators and releases become new Discover sources |
+| Music ecosystem | VYBE MUSIC | Creator-owned releases and tracks, split sheets in basis points that must total 10000, collaborators accept their share; audio on R2 |
+| Signature experience | VYBE STAGE | Existing `live_streams` + LiveKit; ticketed and paid stages sold as `orders`, admission through the existing ticket rules |
+| Commercial engine | VYBE CONNECT | Availability, quote and booking; payment is an `orders` row through PayFast/Ozow, posted to the existing journal; funds are released only after a verified provider notification and completion |
+| Intelligence layer | VYBE INTELLIGENCE | Edge-function-only model calls with per-user quotas and spend caps; no keys in the app |
+| Industry network | VYBE INDUSTRY | Directory over creator pages, organisation industry roles, opportunities and applications |
+| Backend | Existing Supabase | Project `ukgtcungmisthtmknxni`; no second database, auth or ledger |
+| Media | Cloudflare R2 and Stream | New uploads move to R2 (files) and Stream (video), signed from edge functions; Supabase Storage keeps existing objects |
+| Interactive live | LiveKit | Unchanged; token grants stay server-side |
+| Mobile | Shared Android/iOS | Capacitor wrapper of the one responsive web app (`android/`, `ios/`), built in GitHub Actions |
+| Commercial model | Subscriptions + transparent commissions | Existing `plans`/`subscriptions` and versioned `fee_policies`; every price screen shows the fee policy by name and the split, computed on the server |
+
+| # | Phase | Needs from the owner | State |
 |---|---|---|---|
-| 1 | Creator HQ foundation (above) | none | Built: migration 45, `/app/hq`, profile Work tab, org Credits tab |
-| 2 | Creator wallet view | 1 + existing journal | A read-only RPC over `organizer_payable` for `payee_user`. No new ledger. |
-| 3 | Connect (bookings) | 1, 2 | Availability, quote and booking, with payment as an `orders` kind `booking` through PayFast/Ozow. Funds are released only on a verified ITN plus completion. |
-| 4 | Music rights and splits | 1 | Creator-owned releases and split sheets. Splits must total 10000 bps, enforced in the DB. |
-| 5 | Stage | 1, 3 | Ticketed live, reusing `live_streams` and tickets |
-| 6 | Fanbase / Industry | 1 | Fan tiers on `subscriptions`, and an industry directory over creator profiles |
-| 7 | Intelligence | key and budget decision | Edge-function-only provider calls with per-user quotas |
-| 8 | Growth Index | 1–6 data | Computed server-side, with the method published |
+| 1 | Creator HQ foundation | Supabase token renewed | Built, waiting to go live (migration 45) |
+| 1b | Shared Android/iOS app | Signing secrets added; Apple Developer account for iPhones | Android APK and iOS Simulator builds in CI |
+| 2 | VYBE INDUSTRY | none | Next: no outside service needed |
+| 3 | Commercial model: creator subscriptions and the published fee page | Decide prices and commission rates | Uses existing plans and fee policies |
+| 4 | Media on Cloudflare R2 and Stream | Cloudflare API token with R2 and Stream permissions, account ID | Blocked on credentials |
+| 5 | VYBE MUSIC | Phase 4 for audio files | Rights and splits can start before audio |
+| 6 | VYBE CONNECT | Phase 3 rates | Uses existing payments and journal |
+| 7 | VYBE STAGE | Phases 3 and 6 | Uses existing LiveKit and tickets |
+| 8 | VYBE INTELLIGENCE | AI provider account, API key and a monthly spend cap | Blocked on credentials |
+| 9 | Growth Index | Data from phases 1–7 | Later |
 
 ## 7. Blockers and decisions needed
 

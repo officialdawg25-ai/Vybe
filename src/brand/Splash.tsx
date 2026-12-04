@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { BOUNDS, LETTERS, TAGLINE } from './Logo'
-import { LOGIN_EVENT, SPLASH_MS, markSplashSeen, readSplashInput, setSignedInHint, splashMode, type SplashMode } from './splash'
+import { LOGIN_EVENT, SPLASH_MS, markSplashSeen, readSplashInput, setSignedInHint, splashMode, type SplashMode } from './splashRules'
 
 /** Distance (in wordmark units) the lone V starts from the right of its final position: it begins centred. */
 const V_FROM = BOUNDS.x + BOUNDS.w / 2 - LETTERS[0].w / 2 - LETTERS[0].x
