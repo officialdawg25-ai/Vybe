@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Ban, Camera, ChevronLeft, Clapperboard, Ellipsis, Heart, Images, LayoutGrid, Link2, MessageCircle, Pencil, Play, Settings2, Share2, SquarePlus, UserRound, UserSquare } from 'lucide-react'
+import { Ban, Briefcase, Camera, ChevronLeft, Clapperboard, Ellipsis, Heart, Images, LayoutGrid, Link2, MessageCircle, Pencil, Play, Settings2, Share2, SquarePlus, UserRound, UserSquare } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync } from '../lib/hooks'
@@ -17,10 +17,11 @@ import { ConnectionsSheet } from '../components/ConnectionsSheet'
 import { ImageCropper } from '../components/ImageCropper'
 import { DetailsCard } from '../components/ProfileDetails'
 import { VerifiedBadge } from '../components/VerifiedBadge'
+import { CreatorWork, useCreatorPage } from '../components/CreatorWork'
 import { Avatar, Empty, ErrorState, Sheet, Spinner, errMsg, toast, useSigned } from '../ui'
 import type { Profile } from '../lib/types'
 
-type Tab = 'posts' | 'shots' | 'tagged' | 'about'
+type Tab = 'posts' | 'shots' | 'tagged' | 'about' | 'work'
 const COLS = 'id,username,display_name,bio,avatar_path,location,interests,dm_policy'
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -36,7 +37,7 @@ export default function ProfilePage() {
   const [people, setPeople] = useState<'followers' | 'following' | null>(null)
   const gridTop = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = useState(false)
-  const [tab, setTab] = useState<Tab>('posts')
+  const [tab, setTab] = useState<Tab>(() => (params.get('tab') === 'work' ? 'work' : 'posts'))
   const [crop, setCrop] = useState<{ file: File; kind: 'avatar' | 'cover' } | null>(null)
   const avatarIn = useRef<HTMLInputElement>(null), coverIn = useRef<HTMLInputElement>(null)
   const viewAs = params.get('as') === 'public' ? 'public' : params.get('as') === 'friend' ? 'friend' : null
@@ -53,6 +54,7 @@ export default function ProfilePage() {
   const rel = useAsync(async () => (await loadRelations(uid!)).get(p?.id ?? ''), [uid, p?.id])
   const stats = useAsync(() => (p ? profileStats(p.id) : Promise.resolve(null)), [p?.id])
   const details = useAsync(() => (p ? getProfileDetails(p.id, p.id === uid ? viewAs : null) : Promise.resolve(null)), [p?.id, viewAs])
+  const creatorPage = useCreatorPage(p?.id)
   const fby = useAsync(async () => {
     if (!p || p.id === uid) return null
     const { data, error } = await supabase.rpc('profile_followed_by', { p_user: p.id })
@@ -179,7 +181,7 @@ export default function ProfilePage() {
       )}
 
       <div className="igtabs pf-tabs" role="tablist" aria-label="Profile sections">
-        {([['posts', LayoutGrid, 'Posts'], ['shots', Clapperboard, 'Shots'], ['tagged', UserSquare, 'Tagged'], ['about', UserRound, 'About']] as const).map(([k, Ico, label]) => (
+        {([['posts', LayoutGrid, 'Posts'], ['shots', Clapperboard, 'Shots'], ['tagged', UserSquare, 'Tagged'], ...(creatorPage.data ? [['work', Briefcase, 'Work'] as const] : []), ['about', UserRound, 'About']] as const).map(([k, Ico, label]) => (
           <button key={k} role="tab" aria-selected={tab === k} aria-label={label} title={label} className={`igtab pf-tab${tab === k ? ' on' : ''}`} onClick={() => setTab(k)}><Ico size={22} /><span>{label}</span></button>
         ))}
       </div>
@@ -191,7 +193,8 @@ export default function ProfilePage() {
           {owner && <Link className="btn" to="/app/profile/edit">Edit details</Link>}
         </div>
       )}
-      {tab !== 'about' && <Grid authorId={p.id} kind={tab} publicOnly={Boolean(preview && viewAs === 'public')} owner={owner} name={name} />}
+      {tab === 'work' && <CreatorWork userId={p.id} name={name} owner={owner} />}
+      {tab !== 'about' && tab !== 'work' && <Grid authorId={p.id} kind={tab} publicOnly={Boolean(preview && viewAs === 'public')} owner={owner} name={name} />}
 
       {menu && (
         <Sheet title={name} onClose={() => setMenu(false)}>

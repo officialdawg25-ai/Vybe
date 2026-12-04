@@ -3,6 +3,7 @@ import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync, useSubmit } from '../lib/hooks'
+import { OrgCredits } from '../components/OrgCredits'
 import { Empty, ErrorState, Field, Spinner, Tabs, errMsg, toast } from '../ui'
 import { PlanForm } from '../components/PlanForm'
 import { formatEventTime } from '../lib/format'
@@ -39,8 +40,8 @@ export function OrgDashboard() {
   const { slug } = useParams()
   const { uid } = useAuth()
   const [params, setParams] = useSearchParams()
-  type Tab = 'overview' | 'events' | 'posts' | 'communities' | 'media' | 'checkin' | 'campaigns' | 'finance' | 'members' | 'settings'
-  const tab = (['overview', 'events', 'posts', 'communities', 'media', 'checkin', 'campaigns', 'finance', 'members', 'settings'].includes(params.get('tab') ?? '') ? params.get('tab') : 'overview') as Tab
+  type Tab = 'overview' | 'events' | 'posts' | 'communities' | 'media' | 'checkin' | 'campaigns' | 'finance' | 'credits' | 'members' | 'settings'
+  const tab = (['overview', 'events', 'posts', 'communities', 'media', 'checkin', 'campaigns', 'finance', 'credits', 'members', 'settings'].includes(params.get('tab') ?? '') ? params.get('tab') : 'overview') as Tab
   const org = useAsync(async () => {
     // Cover, website, links and location arrive with migration 19; until then the portal works with the original columns.
     let identity = true
@@ -68,7 +69,7 @@ export function OrgDashboard() {
       </div>
       {o.description && <p className="t-support" style={{ marginBottom: 12 }}>{o.description}</p>}
       <Tabs value={tab} onChange={t => setParams({ tab: t }, { replace: true })}
-        items={[{ id: 'overview', label: 'Overview' }, { id: 'events', label: 'Events' }, { id: 'posts', label: 'Page posts' }, { id: 'communities', label: 'Communities' }, { id: 'media', label: 'Media' }, { id: 'checkin', label: 'Check-in' }, ...(manage ? [{ id: 'campaigns' as const, label: 'Campaigns' }, { id: 'finance' as const, label: 'Finance' }] : []), { id: 'members', label: 'Members' }, ...(manage ? [{ id: 'settings' as const, label: 'Settings' }] : [])]} />
+        items={[{ id: 'overview', label: 'Overview' }, { id: 'events', label: 'Events' }, { id: 'posts', label: 'Page posts' }, { id: 'communities', label: 'Communities' }, { id: 'media', label: 'Media' }, { id: 'checkin', label: 'Check-in' }, ...(manage ? [{ id: 'campaigns' as const, label: 'Campaigns' }, { id: 'finance' as const, label: 'Finance' }, { id: 'credits' as const, label: 'Credits' }] : []), { id: 'members', label: 'Members' }, ...(manage ? [{ id: 'settings' as const, label: 'Settings' }] : [])]} />
       {tab === 'overview' && <OrgOverview orgId={o.id} slug={o.slug} />}
       {tab === 'events' && <OrgEvents org={o} />}
       {tab === 'posts' && <OrgPosts org={o} />}
@@ -77,6 +78,7 @@ export function OrgDashboard() {
       {tab === 'checkin' && <OrgCheckIn org={o} />}
       {tab === 'campaigns' && manage && <OrgCampaigns orgId={o.id} orgName={o.name} />}
       {tab === 'finance' && manage && <><FinancePanel orgId={o.id} /><h2 className="t-section" style={{ margin: '24px 0 8px' }}>Refund requests</h2><RefundQueue orgId={o.id} /></>}
+      {tab === 'credits' && manage && <OrgCredits orgId={o.id} />}
       {tab === 'members' && <>
         <OrgMembers org={o} manage={manage} owner={role === 'owner'} />
         <div style={{ marginTop: 24 }}><OrgNotifPrefs orgId={o.id} role={role} /></div>

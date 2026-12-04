@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Bell, ChevronDown, ChevronUp, Clapperboard, UserPlus, Wallet, Ticket, CalendarDays, Compass, Home, LogOut, MessageCircle, Radio, Search, Settings, Shield, Building2, Users, UsersRound } from 'lucide-react'
+import { Bell, ChevronDown, ChevronUp, Clapperboard, UserPlus, Wallet, Sparkles, Ticket, CalendarDays, Compass, Home, LogOut, MessageCircle, Radio, Search, Settings, Shield, Building2, Users, UsersRound } from 'lucide-react'
 import { useAuth } from './auth/AuthProvider'
 import { configProblem, configured, supabase } from './lib/supabase'
 import { signOutThisTab } from './lib/session'
@@ -105,6 +105,7 @@ function AccountMenu({ mine }: { mine: string }) {
       </Link>
       <div className="pop-sep" role="separator" />
       <Link to="/app/tickets" role="menuitem" className="pop-item"><Ticket size={20} aria-hidden /> My tickets</Link>
+      <Link to="/app/hq" role="menuitem" className="pop-item"><Sparkles size={20} aria-hidden /> Creator HQ</Link>
       <Link to="/app/earnings" role="menuitem" className="pop-item"><Wallet size={20} aria-hidden /> Earnings</Link>
       <Link to="/app/live" role="menuitem" className="pop-item"><Radio size={20} aria-hidden /> Live</Link>
       <Link to="/org" role="menuitem" className="pop-item"><Building2 size={20} aria-hidden /> Organization portal</Link>

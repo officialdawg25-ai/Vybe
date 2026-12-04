@@ -138,7 +138,7 @@ Label: **VERIFIED absent**
 4. **Reuse media.** Portfolio items reference `media_assets`, posts or external links. There is no new upload pipeline.
 5. **RLS on every new table.** Writes go through owner checks or security-definer RPCs. Visibility follows the `profile_details.visibility` pattern.
 
-## 5. Phase 1 database change plan: Creator HQ foundation (PROPOSED)
+## 5. Phase 1 database change plan: Creator HQ foundation (BUILT: migration 45)
 
 The plan is additive only: new tables, no changes or drops to existing columns.
 
@@ -168,7 +168,7 @@ The new UI shows real data only, with empty states. It has no buttons for featur
 
 | # | Phase | Depends on | Notes |
 |---|---|---|---|
-| 1 | Creator HQ foundation (above) | none | Ready to build once approved |
+| 1 | Creator HQ foundation (above) | none | Built: migration 45, `/app/hq`, profile Work tab, org Credits tab |
 | 2 | Creator wallet view | 1 + existing journal | A read-only RPC over `organizer_payable` for `payee_user`. No new ledger. |
 | 3 | Connect (bookings) | 1, 2 | Availability, quote and booking, with payment as an `orders` kind `booking` through PayFast/Ozow. Funds are released only on a verified ITN plus completion. |
 | 4 | Music rights and splits | 1 | Creator-owned releases and split sheets. Splits must total 10000 bps, enforced in the DB. |
@@ -182,6 +182,6 @@ The new UI shows real data only, with empty states. It has no buttons for featur
 | Item | Label |
 |---|---|
 | Supabase MCP and Cloudflare MCP need re-authentication to re-verify live state from this session. Workflow-based migration still works. | BLOCKED |
-| `cywttshtpktsynfopznj`: confirm it is not meant to replace `ukgtcungmisthtmknxni`. | Decision |
+| `cywttshtpktsynfopznj` is not production; `ukgtcungmisthtmknxni` stays canonical (confirmed by the owner, 2026-12-04). | Resolved |
 | AI provider and spend limit for Phase 7. | Decision |
-| Phase 1 production migration needs your approval. It is additive only. | Decision |
+| Phase 1 production migration approved by the owner on 2026-12-04. | Resolved |
