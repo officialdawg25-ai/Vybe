@@ -56,5 +56,7 @@ jobs:
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           gh release delete android-latest --yes --cleanup-tag 2>/dev/null || true
-          gh release create android-latest out/*.apk --prerelease --target "$GITHUB_SHA" --title "VYBE Android $VYBE_VERSION_NAME" \
+          # Also as vybe.apk: the download page links to that fixed name, so it always gets the newest build.
+          cp out/*.apk "$RUNNER_TEMP/vybe.apk"
+          gh release create android-latest out/*.apk "$RUNNER_TEMP/vybe.apk" --prerelease --target "$GITHUB_SHA" --title "VYBE Android $VYBE_VERSION_NAME" \
             --notes "Latest Android build from main ($GITHUB_SHA). Open this page on your phone, download the APK and allow installs from your browser. $([ "$HAS_KEY" = true ] && echo 'Release-signed.' || echo 'Debug-signed: uninstall the previous build before installing this one.')"

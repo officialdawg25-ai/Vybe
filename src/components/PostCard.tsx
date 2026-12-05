@@ -70,8 +70,10 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden }: { post: Po
     return () => { window.clearTimeout(t); io.disconnect() }
   }, [ad?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const onClock = useCallback((v: HTMLVideoElement | null) => setFeedClock(post.id, v), [post.id])
-  // A video opens full screen in Reels at the moment it had reached; Back returns here.
-  const openVideo = useCallback((_: number, t: number) => navigate(`/app/reels?start=${post.id}${t > 0.5 ? `&t=${t.toFixed(1)}` : ''}`), [navigate, post.id])
+  // A video opens full screen at the moment it had reached: a feed post's video in the post-video player (only feed videos
+  // follow it), a reel in Reels (only reels follow it). Back returns here.
+  const isReel = Boolean((post as { is_reel?: boolean }).is_reel)
+  const openVideo = useCallback((_: number, t: number) => navigate(`/app/${isReel ? 'reels' : 'videos'}?start=${post.id}${t > 0.5 ? `&t=${t.toFixed(1)}` : ''}`), [navigate, post.id, isReel])
   const liked = post.mine_reaction.length > 0
   const saved = post.mine_save.length > 0
   const mine = post.author === uid

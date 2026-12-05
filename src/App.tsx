@@ -33,6 +33,7 @@ const Book = lazy(() => import('./pages/Book'))
 const Bookings = lazy(() => import('./pages/Bookings'))
 const BookingPage = lazy(() => import('./pages/BookingPage'))
 const Stage = lazy(() => import('./pages/Stage'))
+const StageLive = lazy(() => import('./pages/StageLive'))
 const Receipt = lazy(() => import('./pages/Receipt'))
 const AdminFinance = lazy(() => import('./pages/admin/Finance'))
 const MyTickets = lazy(() => import('./pages/MyTickets'))
@@ -74,6 +75,7 @@ const Boost = lazy(() => import('./pages/Boost'))
 const BoostPost = lazy(() => import('./pages/BoostPost'))
 const People = lazy(() => import('./pages/People'))
 const Privacy = lazy(() => import('./pages/Privacy'))
+const Download = lazy(() => import('./pages/Download'))
 
 const AdminDiscover = lazy(() => import('./pages/admin/Discover'))
 const OrgPage = lazy(() => import('./pages/OrgPage'))
@@ -161,6 +163,7 @@ export function App() {
         <Route path="/signin" element={<AuthPages mode="signin" />} />
         <Route path="/signup" element={<AuthPages mode="signup" />} />
         <Route path="/privacy" element={<Privacy />} />
+        <Route path="/download" element={<Download />} />
         <Route path="/forgot" element={<AuthPages mode="forgot" />} />
         <Route path="/reset" element={<AuthPages mode="reset" />} />
         {/* Full-screen experiences render outside the app shell (no header or tab bar). */}
@@ -184,6 +187,7 @@ export function App() {
           <Route path="book/:username" element={<Book />} />
           <Route path="bookings" element={<Bookings />} />
           <Route path="bookings/:id" element={<BookingPage />} />
+          <Route path="stage" element={<StageLive />} />
           <Route path="stage/:id" element={<Stage />} />
           <Route path="profile/edit" element={<EditProfile />} />
           <Route path="profile/settings" element={<ProfileSettings />} />
@@ -213,7 +217,8 @@ export function App() {
           <Route path="scan/:eventId" element={<Scan />} />
           <Route path="scans/:eventId" element={<ScanInvestigation />} />
           <Route path="media" element={<MediaPage />} />
-          <Route path="reels" element={<Reels />} />
+          <Route path="reels" element={<Reels key="reels" />} />
+          <Route path="videos" element={<Reels key="videos" mode="videos" />} />
           <Route path="orders/:id" element={<OrderPage />} />
           <Route path="orders/:id/receipt" element={<Receipt />} />
           <Route path="earnings" element={<Earnings />} />

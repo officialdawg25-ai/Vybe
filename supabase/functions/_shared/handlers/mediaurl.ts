@@ -1,31 +1,53 @@
-// media-url: where VYBE's media is served from, and new pictures going straight to Cloudflare R2 (migration 52).
+// media-url: where VYBE's media is served from, and new pictures, sounds and chat files going straight to Cloudflare R2
+// (migrations 52 and 53).
 // The browser never holds an R2 or Cloudflare credential. Actions (POST, signed in):
 //   sign        {paths}         for each file the caller may see (media_visible_many, with THEIR row security): a URL.
 //                               A picture copied or uploaded to R2 → a signed R2 URL; a video on Stream (uploaded there,
 //                               or a stored video with a ready copy) → Stream's MP4 (or its poster for '….jpg'); anything
 //                               else → a Supabase Storage signed URL, as before. R2 and Stream URLs are signed for the hour
 //                               (valid to the end of the next one), so everyone gets the same URL and caches can reuse it.
-//   upload-url  {bytes, type}   a 15-minute PUT URL for a new picture: '<caller>/r2-<id>.<ext>' (key 'media/<path>').
-//   confirm     {path}          after the PUT: the real size and first bytes are read from R2 (it must be the picture type
-//                               it claims); only then is it recorded, and posts and profiles may use the path. A file
-//                               that fails is deleted from R2.
+//   upload-url  {bytes, type, kind?, name?}   a 15-minute PUT URL for a new file: '<caller>/r2-<id>.<ext>'. kind 'image'
+//                               (default) or 'audio' (voice notes, songs): key 'media/<path>'; kind 'file' (a chat file, plain
+//                               or encrypted): key 'attachments/<path>'.
+//   confirm     {path, kind?}   after the PUT: the real size and first bytes are read from R2 (a picture or sound must be the
+//                               type it claims); only then is it recorded, and the app may use the path. A file that fails
+//                               is deleted from R2.
+//   file        {path, name?}   a chat file the caller may open (attachment_visible, as THEM): a 10-minute download link
+//                               (from R2, or from Supabase Storage if it has not been copied yet), saved under its name.
 //   discard     {paths}         the caller's own direct uploads that nothing uses: removed from R2 / Stream at once.
-//   progress / copy-pictures / copy-videos / cleanup   admins: how much is still served from Supabase Storage; copy
-//                               pictures to R2 (size and SHA-256 checked) and videos to Stream in batches; remove abandoned
-//                               direct uploads. Nothing is ever deleted from Supabase Storage.
+//   progress / copy-pictures / copy-videos / cleanup / auto   admins: how much is still served from Supabase Storage;
+//                               copy pictures, sounds and chat files to R2 (size checked, SHA-256 recorded; big files in
+//                               parts) and videos to Stream in batches; remove abandoned direct uploads; turn automatic
+//                               copying on or off. Nothing is ever deleted from Supabase Storage.
+// media-move (handleMediaMove): the automatic copying itself, called by the database every 5 minutes while it is on, with
+// the worker key only the database holds.
 // Secrets: CLOUDFLARE_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET; for videos CLOUDFLARE_STREAM_API_TOKEN.
 import { json, need, preflight, service, asUser, whoami, type Deps } from '../http.ts'
 import { presign } from '../sigv4.ts'
 import { md5 } from '../md5.ts'
 import { sniff } from './media.ts'
 import { STREAM_PATH, signToken, streamKit, type StreamRow } from './stream.ts'
+import { sniffAudio } from './r2media.ts'
 
 const R2_SECRETS = ['CLOUDFLARE_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET']
 const PATH = /^[0-9a-f-]{36}\/[A-Za-z0-9._-]{1,200}$/
-export const R2_PATH = /^([0-9a-f-]{36})\/r2-[0-9a-f-]{36}\.(jpg|png|webp|gif)$/
+export const R2_PATH = /^([0-9a-f-]{36})\/r2-[0-9a-f-]{36}\.([a-z0-9]{1,8})$/
 const VIDEO_EXT = /\.(mp4|mov|webm|m4v)$/i
 export const IMAGE: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' }
 export const MAX_IMAGE_BYTES = 25 * 1024 * 1024
+/** Voice notes and songs (the app's own limit for songs is 50 MB). */
+export const AUDIO_TYPES: Record<string, string> = { 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/ogg': 'ogg', 'audio/opus': 'opus', 'audio/flac': 'flac', 'audio/webm': 'weba' }
+export const MAX_SOUND_BYTES = 50 * 1024 * 1024
+/** Chat files: the same limit and the same refused program types as the attachments bucket. */
+export const MAX_FILE_BYTES = 200 * 1024 * 1024
+const BLOCKED_EXT = /^(exe|msi|bat|cmd|com|scr|pif|js|jse|vbs|vbe|wsf|ps1|apk|jar|sh|dll|app|dmg|lnk|hta|reg|iso)$/i
+const MIME = /^[a-z]+\/[A-Za-z0-9.+-]{1,100}$/
+/** Copies bigger than this go to R2 in 16 MB parts, read from storage piece by piece (the function never holds it all). */
+const PART = 16 * 1024 * 1024
+type Kind = 'image' | 'audio' | 'file'
+const kindOf = (k: unknown): Kind => (k === 'audio' || k === 'file' ? k : 'image')
+const keyOf = (bucket: string, path: string) => `${bucket === 'attachments' ? 'attachments' : 'media'}/${path}`
+const ebml = (b: Uint8Array) => b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3
 const MAX_PATHS = 100
 const STORED_TTL = 3600
 
@@ -39,6 +61,145 @@ export function corsRule(origins: string[]): string {
 }
 let corsChecked = false                                   // once per function instance
 
+/** R2 helpers shared by the app-facing actions and the automatic copying. */
+function r2Kit(deps: Deps, nowMs: number) {
+  const env = deps.env
+  const host = `${env.CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com`
+  const url = (method: 'GET' | 'PUT' | 'HEAD' | 'DELETE' | 'POST', key: string, expires: number, o: { now?: number; headers?: Record<string, string>; query?: Record<string, string>; bucketOnly?: boolean } = {}) =>
+    presign({ method, host, path: o.bucketOnly ? `/${env.R2_BUCKET}` : `/${env.R2_BUCKET}/${key}`, accessKeyId: env.R2_ACCESS_KEY_ID!, secretAccessKey: env.R2_SECRET_ACCESS_KEY!, expires, now: new Date(o.now ?? nowMs), headers: o.headers, query: o.query })
+
+  /** Make sure browsers may PUT to the bucket from the app (adds VYBE's rule to the bucket's CORS rules once). */
+  const ensureCors = async () => {
+    if (corsChecked) return
+    const origins = [...new Set([env.APP_ORIGIN, 'https://vybe.officialdawg25.workers.dev'].filter((o): o is string => Boolean(o && /^https:\/\/[a-z0-9.-]+$/.test(o))))]
+    const g = await deps.fetch(await url('GET', '', 60, { query: { cors: '' }, bucketOnly: true })).catch(() => null)
+    if (!g) return
+    const xml = g.ok ? await g.text() : ''
+    if (g.ok && origins.every(o => xml.includes(o)) && xml.includes('PUT')) { corsChecked = true; return }
+    if (!g.ok && g.status !== 404) return                       // no permission to read the rules: leave them alone
+    const next = g.ok && xml.includes('</CORSConfiguration>') ? xml.replace('</CORSConfiguration>', `${corsRule(origins)}</CORSConfiguration>`)
+      : `<?xml version="1.0" encoding="UTF-8"?><CORSConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${corsRule(origins)}</CORSConfiguration>`
+    const contentMd5 = b64FromHex(md5(next))
+    const p = await deps.fetch(await url('PUT', '', 60, { query: { cors: '' }, bucketOnly: true, headers: { 'content-md5': contentMd5, 'content-type': 'application/xml' } }),
+      { method: 'PUT', headers: { 'content-md5': contentMd5, 'content-type': 'application/xml' }, body: next }).catch(() => null)
+    if (p?.ok) corsChecked = true
+  }
+  return { url, ensureCors }
+}
+
+/**
+ * Copies the next stored pictures, sounds and chat files to R2 under the same path (key 'media/…' or 'attachments/…'),
+ * checks the size that arrived, and records each copy (with its SHA-256 when the file is copied in one piece). Nothing is
+ * deleted from Supabase Storage. A file that cannot be served (not what it claims) is set aside for the admin page.
+ */
+async function copyToR2(deps: Deps, nowMs: number, limit: number): Promise<{ out: Record<string, string>; more: boolean }> {
+  const svc = service(deps)
+  const { url, ensureCors } = r2Kit(deps, nowMs)
+  await ensureCors()
+  const c = await svc.rpc('r2_copy_candidates', { p_limit: limit })
+  if (!c.ok) throw new Error('Could not list files to copy.')
+  const list = (await c.json()) as { bucket: string; path: string; owner: string; content_type: string; bytes: number }[]
+  const out: Record<string, string> = {}
+  for (const f of list) {
+    const bucket = f.bucket === 'attachments' ? 'attachments' : 'media'
+    const src = `/storage/v1/object/authenticated/${bucket}/${f.path.split('/').map(encodeURIComponent).join('/')}`
+    const key = keyOf(bucket, f.path)
+    try {
+      let size = 0, sha: string | null = null, type = f.content_type
+      if (f.bytes > PART) {
+        // Big file: in 16 MB parts (multipart upload), each read from storage with a range request.
+        const head = await svc.rest(src, { headers: { range: 'bytes=0-63' } })
+        if (!head.ok && head.status !== 206) { await failed(svc, f.path, `Could not read the stored file (${head.status}).`); out[f.path] = 'unreadable'; continue }
+        const total = Number((head.headers.get('content-range') ?? '').split('/')[1]) || f.bytes
+        const startU = await deps.fetch(await url('POST', key, 300, { query: { uploads: '' }, headers: { 'content-type': type } }), { method: 'POST', headers: { 'content-type': type } })
+        const uploadId = startU.ok ? /<UploadId>([^<]+)<\/UploadId>/.exec(await startU.text())?.[1] : null
+        if (!uploadId) { out[f.path] = `R2 refused the copy (${startU.status})`; continue }
+        const parts: string[] = []
+        let ok = true
+        for (let at = 0, n = 1; at < total; at += PART, n++) {
+          const piece = await svc.rest(src, { headers: { range: `bytes=${at}-${Math.min(at + PART, total) - 1}` } })
+          if (!piece.ok) { ok = false; break }
+          const data = await piece.arrayBuffer()
+          const put = await deps.fetch(await url('PUT', key, 300, { query: { partNumber: String(n), uploadId } }), { method: 'PUT', body: data })
+          const etag = put.headers.get('etag')
+          if (!put.ok || !etag) { ok = false; break }
+          parts.push(`<Part><PartNumber>${n}</PartNumber><ETag>${etag}</ETag></Part>`)
+        }
+        if (!ok) { await deps.fetch(await url('DELETE', key, 60, { query: { uploadId } }), { method: 'DELETE' }).catch(() => null); out[f.path] = 'copy interrupted; tried again next run'; continue }
+        const done = await deps.fetch(await url('POST', key, 300, { query: { uploadId } }), { method: 'POST', body: `<CompleteMultipartUpload>${parts.join('')}</CompleteMultipartUpload>` })
+        if (!done.ok) { out[f.path] = `R2 refused the copy (${done.status})`; continue }
+        size = total
+      } else {
+        const got = await svc.rest(src)
+        if (!got.ok) { await failed(svc, f.path, `Could not read the stored file (${got.status}).`); out[f.path] = 'unreadable'; continue }
+        const data = await got.arrayBuffer()
+        const first = new Uint8Array(data.slice(0, 64))
+        if (bucket === 'media') {
+          const pic = sniff(first)
+          if (pic?.kind === 'image') type = pic.mime
+          else if (sniffAudio(first) || ebml(first)) { if (!/^audio\//.test(type)) type = 'audio/mpeg' }
+          else { await failed(svc, f.path, 'The stored file is not a picture or sound VYBE can serve.'); out[f.path] = 'not a picture or sound'; continue }
+        } else if (!MIME.test(type)) type = 'application/octet-stream'
+        sha = hex(await crypto.subtle.digest('SHA-256', data))
+        const put = await deps.fetch(await url('PUT', key, 300, { headers: { 'content-type': type } }), { method: 'PUT', headers: { 'content-type': type }, body: data })
+        if (!put.ok) { out[f.path] = `R2 refused the copy (${put.status})`; continue }               // retried on the next run
+        size = data.byteLength
+      }
+      const check = await deps.fetch(await url('HEAD', key, 60), { method: 'HEAD' })
+      if (!check.ok || Number(check.headers.get('content-length')) !== size) { out[f.path] = 'size did not match after copying'; continue }
+      const ins = await svc.rest('/rest/v1/media_objects', { method: 'POST', headers: { prefer: 'resolution=ignore-duplicates' }, body: JSON.stringify({ path: f.path, owner: f.owner, bytes: size, content_type: type, sha256: sha, source: 'copy', bucket }) })
+      out[f.path] = ins.ok ? 'copied' : 'copied, not recorded'
+    } catch (e) { out[f.path] = `error: ${String((e as Error)?.message ?? e).slice(0, 120)}` }
+  }
+  return { out, more: list.length === limit }
+}
+
+const failed = (svc: ReturnType<typeof service>, path: string, error: string, target: 'r2' | 'stream' = 'r2') =>
+  svc.rest('/rest/v1/media_copy_failures', { method: 'POST', headers: { prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ path, target, error: error.slice(0, 500) }) })
+
+/** Sends the next stored videos the app uses to Stream, server to server. */
+async function copyToStream(deps: Deps, nowMs: number, limit: number): Promise<{ out: Record<string, string>; more: boolean }> {
+  const svc = service(deps)
+  const kit = streamKit(deps, nowMs)
+  const c = await svc.rpc('stream_backfill_candidates', { p_limit: limit })
+  if (!c.ok) throw new Error('Could not list videos.')
+  const list = (await c.json()) as { media_path: string; owner: string }[]
+  const out: Record<string, string> = {}
+  for (const v of list) {
+    const r = await kit.ingestOne(v.media_path, v.owner)
+    if (r.uid) out[v.media_path] = 'queued'
+    else { out[v.media_path] = r.error!; if (/missing|refused|not supported|invalid/i.test(r.error!)) await failed(svc, v.media_path, r.error!, 'stream') }
+  }
+  return { out, more: list.length === limit }
+}
+
+/**
+ * media-move: one round of automatic copying, called by the database (pg_cron) every 5 minutes while an admin has it on.
+ * The caller must present the worker key only the database holds; the switch being off refuses it too.
+ */
+export async function handleMediaMove(req: Request, deps: Deps): Promise<Response> {
+  if (req.method !== 'POST') return json({ error: 'POST only' }, 405)
+  const key = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
+  if (key.length < 32) return json({ error: 'forbidden' }, 401)
+  const svc = service(deps)
+  const ok = await svc.rpc('media_worker_ok', { p_key: key })
+  if (!ok.ok || (await ok.json()) !== true) return json({ error: 'forbidden' }, 401)
+  const nowMs = deps.now ? deps.now() : Date.now()
+  const env = deps.env
+  const parts: string[] = []
+  let files: Record<string, string> = {}, videos: Record<string, string> = {}
+  if (need(env, ...R2_SECRETS).length === 0) {
+    try { files = (await copyToR2(deps, nowMs, 15)).out } catch (e) { parts.push(String((e as Error).message)) }
+  } else parts.push('R2 is not set up')
+  if (env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_STREAM_API_TOKEN) {
+    try { videos = (await copyToStream(deps, nowMs, 5)).out } catch (e) { parts.push(String((e as Error).message)) }
+  } else parts.push('Stream is not set up')
+  const count = (m: Record<string, string>, w: string) => Object.values(m).filter(x => x === w).length
+  const summary = [`${count(files, 'copied')} files copied`, `${count(videos, 'queued')} videos sent`, ...parts].join(' · ')
+  await svc.rpc('media_auto_ran', { p_result: summary })
+  return json({ files, videos, summary })
+}
+
 export async function handleMediaUrl(req: Request, deps: Deps): Promise<Response> {
   const pre = preflight(req); if (pre) return pre
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405)
@@ -47,12 +208,10 @@ export async function handleMediaUrl(req: Request, deps: Deps): Promise<Response
   const env = deps.env
   const r2 = need(env, ...R2_SECRETS).length === 0
   const streamOn = Boolean(env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_STREAM_API_TOKEN)
-  const body = (await req.json().catch(() => ({}))) as { action?: string; paths?: unknown; path?: unknown; bytes?: number; type?: string; limit?: number }
+  const body = (await req.json().catch(() => ({}))) as { action?: string; paths?: unknown; path?: unknown; bytes?: number; type?: string; limit?: number; kind?: string; name?: string; on?: boolean }
   const nowMs = deps.now ? deps.now() : Date.now()
   const svc = service(deps)
-  const host = `${env.CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com`
-  const r2url = (method: 'GET' | 'PUT' | 'HEAD' | 'DELETE', key: string, expires: number, o: { now?: number; headers?: Record<string, string>; query?: Record<string, string>; bucketOnly?: boolean } = {}) =>
-    presign({ method, host, path: o.bucketOnly ? `/${env.R2_BUCKET}` : `/${env.R2_BUCKET}/${key}`, accessKeyId: env.R2_ACCESS_KEY_ID!, secretAccessKey: env.R2_SECRET_ACCESS_KEY!, expires, now: new Date(o.now ?? nowMs), headers: o.headers, query: o.query })
+  const { url: r2url, ensureCors } = r2Kit(deps, nowMs)
   const hour = Math.floor(nowMs / 3_600_000) * 3_600_000
   const isAdmin = async () => { const r = await asUser(deps, me.token).rpc('is_admin', {}); return r.ok && (await r.json()) === true }
 
@@ -83,10 +242,10 @@ export async function handleMediaUrl(req: Request, deps: Deps): Promise<Response
       }
     } else for (const p of videoish) if (STREAM_PATH.test(p)) left.delete(p)
 
-    // Pictures in R2.
+    // Pictures and sounds in R2.
     const rest = [...left]
     if (rest.length && r2) {
-      const m = await svc.rest(`/rest/v1/media_objects?select=path&path=${encodeURIComponent(inList(rest))}`)
+      const m = await svc.rest(`/rest/v1/media_objects?select=path&bucket=eq.media&path=${encodeURIComponent(inList(rest))}`)
       const inR2 = m.ok ? ((await m.json()) as { path: string }[]).map(x => x.path) : []
       for (const p of inR2) { urls[p] = await r2url('GET', `media/${p}`, 7200, { now: hour }); expires[p] = hour + 2 * 3_600_000; left.delete(p) }
     }
@@ -105,6 +264,27 @@ export async function handleMediaUrl(req: Request, deps: Deps): Promise<Response
     return json({ urls, expires, processing, missing })
   }
 
+  if (body.action === 'file') {
+    // A chat file: the same rule as the attachments bucket (the sender, or a member of the conversation it was sent in).
+    const path = typeof body.path === 'string' && PATH.test(body.path) ? body.path : ''
+    if (!path) return json({ error: 'Not found' }, 404)
+    const v = await asUser(deps, me.token).rpc('attachment_visible', { p: path })
+    if (!v.ok || (await v.json()) !== true) return json({ error: 'Not found' }, 404)
+    const name = typeof body.name === 'string' ? body.name.replace(/["\\\r\n]/g, '').slice(0, 200) : ''
+    if (r2) {
+      const m = await svc.rest(`/rest/v1/media_objects?select=path&bucket=eq.attachments&path=eq.${encodeURIComponent(path)}`)
+      if (m.ok && ((await m.json()) as unknown[]).length) {
+        const query = name ? { 'response-content-disposition': `attachment; filename="${name.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}` } : undefined
+        return json({ url: await r2url('GET', `attachments/${path}`, 600, { query }) })
+      }
+    }
+    if (R2_PATH.test(path)) return json({ error: 'Not found' }, 404)
+    const s = await svc.rest(`/storage/v1/object/sign/attachments/${path.split('/').map(encodeURIComponent).join('/')}`, { method: 'POST', body: JSON.stringify({ expiresIn: 600 }) })
+    if (!s.ok) return json({ error: 'Not found' }, 404)
+    const u = ((await s.json()) as { signedURL?: string }).signedURL
+    return u ? json({ url: `${env.SUPABASE_URL}/storage/v1${u}${name ? `&download=${encodeURIComponent(name)}` : ''}` }) : json({ error: 'Not found' }, 404)
+  }
+
   if (body.action === 'discard') {
     // The member's own direct uploads that nothing uses (a picture picked and then replaced, a draft left unsaved): removed
     // from R2 or Stream at once rather than waiting for the daily sweep. Stored files go through storage as before.
@@ -115,7 +295,9 @@ export async function handleMediaUrl(req: Request, deps: Deps): Promise<Response
       if (!u.ok || (await u.json()) !== false) continue
       if (R2_PATH.test(p)) {
         if (!r2) continue
-        const d = await deps.fetch(await r2url('DELETE', `media/${p}`, 60), { method: 'DELETE' })
+        const rec = await svc.rest(`/rest/v1/media_objects?select=bucket&path=eq.${encodeURIComponent(p)}`)
+        const bucket = rec.ok ? ((await rec.json()) as { bucket?: string }[])[0]?.bucket : undefined
+        const d = await deps.fetch(await r2url('DELETE', keyOf(bucket ?? 'media', p), 60), { method: 'DELETE' })
         if (d.ok || d.status === 404) { await svc.rest(`/rest/v1/media_objects?path=eq.${encodeURIComponent(p)}`, { method: 'DELETE' }); removed++ }
       } else if (streamOn) {
         const kit = streamKit(deps, nowMs)
@@ -130,112 +312,101 @@ export async function handleMediaUrl(req: Request, deps: Deps): Promise<Response
 
   if (!r2) return json({ error: 'Picture storage is not set up yet.', configured: false }, 503)
 
-  /** Make sure browsers may PUT to the bucket from the app (adds VYBE's rule to the bucket's CORS rules once). */
-  const ensureCors = async () => {
-    if (corsChecked) return
-    const origins = [...new Set([env.APP_ORIGIN, 'https://vybe.officialdawg25.workers.dev'].filter((o): o is string => Boolean(o && /^https:\/\/[a-z0-9.-]+$/.test(o))))]
-    const g = await deps.fetch(await r2url('GET', '', 60, { query: { cors: '' }, bucketOnly: true })).catch(() => null)
-    if (!g) return
-    const xml = g.ok ? await g.text() : ''
-    if (g.ok && origins.every(o => xml.includes(o)) && xml.includes('PUT')) { corsChecked = true; return }
-    if (!g.ok && g.status !== 404) return                       // no permission to read the rules: leave them alone
-    const next = g.ok && xml.includes('</CORSConfiguration>') ? xml.replace('</CORSConfiguration>', `${corsRule(origins)}</CORSConfiguration>`)
-      : `<?xml version="1.0" encoding="UTF-8"?><CORSConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${corsRule(origins)}</CORSConfiguration>`
-    const contentMd5 = b64FromHex(md5(next))
-    const p = await deps.fetch(await r2url('PUT', '', 60, { query: { cors: '' }, bucketOnly: true, headers: { 'content-md5': contentMd5, 'content-type': 'application/xml' } }),
-      { method: 'PUT', headers: { 'content-md5': contentMd5, 'content-type': 'application/xml' }, body: next }).catch(() => null)
-    if (p?.ok) corsChecked = true
-  }
-
   if (body.action === 'upload-url') {
-    const ext = IMAGE[String(body.type)]
+    const kind = kindOf(body.kind)
     const bytes = Number(body.bytes)
-    if (!ext) return json({ error: 'Use a JPG, PNG, WebP or GIF picture.' }, 400)
-    if (!Number.isFinite(bytes) || bytes <= 0) return json({ error: 'Choose a picture first.' }, 400)
-    if (bytes > MAX_IMAGE_BYTES) return json({ error: 'Images must be 25 MB or smaller.' }, 413)
+    const type = String(body.type ?? '')
+    let ext: string | undefined, max: number, ctype = type
+    if (kind === 'image') {
+      ext = IMAGE[type]; max = MAX_IMAGE_BYTES
+      if (!ext) return json({ error: 'Use a JPG, PNG, WebP or GIF picture.' }, 400)
+    } else if (kind === 'audio') {
+      ext = AUDIO_TYPES[type]; max = MAX_SOUND_BYTES
+      if (!ext) return json({ error: 'Use an MP3, M4A, AAC, WAV, OGG, OPUS, FLAC or WebM sound.' }, 400)
+    } else {
+      ext = (String(body.name ?? '').match(/\.([A-Za-z0-9]{1,8})$/)?.[1] ?? 'bin').toLowerCase(); max = MAX_FILE_BYTES
+      if (BLOCKED_EXT.test(ext)) return json({ error: 'For safety, programs and scripts cannot be sent in chat.' }, 400)
+      if (!MIME.test(ctype)) ctype = 'application/octet-stream'
+    }
+    if (!Number.isFinite(bytes) || bytes <= 0) return json({ error: 'Choose a file first.' }, 400)
+    if (bytes > max) return json({ error: kind === 'image' ? 'Images must be 25 MB or smaller.' : kind === 'audio' ? 'Sounds must be 50 MB or smaller.' : 'Files must be 200 MB or smaller.' }, 413)
     await ensureCors()
     const path = `${me.id}/r2-${crypto.randomUUID()}.${ext}`
-    return json({ url: await r2url('PUT', `media/${path}`, 900, { headers: { 'content-type': String(body.type) } }), path, headers: { 'content-type': String(body.type) } })
+    return json({ url: await r2url('PUT', keyOf(kind === 'file' ? 'attachments' : 'media', path), 900, { headers: { 'content-type': ctype } }), path, headers: { 'content-type': ctype } })
   }
 
   if (body.action === 'confirm') {
+    const kind = kindOf(body.kind)
     const path = typeof body.path === 'string' ? body.path : ''
     const m = R2_PATH.exec(path)
     if (!m || m[1] !== me.id) return json({ error: 'Not your upload.' }, 403)
     const have = await svc.rest(`/rest/v1/media_objects?select=path&path=eq.${encodeURIComponent(path)}`)
     if (have.ok && ((await have.json()) as unknown[]).length) return json({ path })
-    const key = `media/${path}`
+    const bucket = kind === 'file' ? 'attachments' : 'media'
+    const key = keyOf(bucket, path)
     const head = await deps.fetch(await r2url('GET', key, 60), { headers: { range: 'bytes=0-63' } })
     if (head.status === 404) return json({ error: 'The upload did not arrive. Try again.' }, 409)
-    if (!head.ok) return json({ error: 'Picture storage is unavailable. Try again shortly.' }, 503)
+    if (!head.ok) return json({ error: 'File storage is unavailable. Try again shortly.' }, 503)
     const first = new Uint8Array(await head.arrayBuffer()).slice(0, 64)
     const total = Number((head.headers.get('content-range') ?? '').split('/')[1]) || Number(head.headers.get('content-length')) || 0
     const reject = async (error: string) => { await deps.fetch(await r2url('DELETE', key, 60), { method: 'DELETE' }).catch(() => null); return json({ error }, 400) }
-    const found = sniff(first)
     const ext = m[2]
-    if (!found || found.kind !== 'image' || IMAGE[found.mime] !== ext) return reject('This file is not the picture type it claims to be.')
-    if (!total || total > MAX_IMAGE_BYTES) return reject('Images must be 25 MB or smaller.')
-    const ins = await svc.rest('/rest/v1/media_objects', { method: 'POST', headers: { prefer: 'resolution=ignore-duplicates' }, body: JSON.stringify({ path, owner: me.id, bytes: total, content_type: found.mime, source: 'upload' }) })
-    if (!ins.ok) return json({ error: 'Could not record the picture. Try again.' }, 500)
+    let ctype: string
+    if (kind === 'image') {
+      const found = sniff(first)
+      if (!found || found.kind !== 'image' || IMAGE[found.mime] !== ext) return reject('This file is not the picture type it claims to be.')
+      if (!total || total > MAX_IMAGE_BYTES) return reject('Images must be 25 MB or smaller.')
+      ctype = found.mime
+    } else if (kind === 'audio') {
+      const t = Object.entries(AUDIO_TYPES).find(([, e]) => e === ext)?.[0]
+      const stored = head.headers.get('content-type') ?? ''
+      if (!t || !(sniffAudio(first) || ebml(first))) return reject('This file is not a sound VYBE can play.')
+      if (!total || total > MAX_SOUND_BYTES) return reject('Sounds must be 50 MB or smaller.')
+      ctype = AUDIO_TYPES[stored] === ext ? stored : t
+    } else {
+      if (BLOCKED_EXT.test(ext)) return reject('For safety, programs and scripts cannot be sent in chat.')
+      if (!total || total > MAX_FILE_BYTES) return reject('Files must be 200 MB or smaller.')
+      const stored = head.headers.get('content-type') ?? ''
+      ctype = MIME.test(stored) ? stored : 'application/octet-stream'
+    }
+    const ins = await svc.rest('/rest/v1/media_objects', { method: 'POST', headers: { prefer: 'resolution=ignore-duplicates' }, body: JSON.stringify({ path, owner: me.id, bytes: total, content_type: ctype, source: 'upload', bucket }) })
+    if (!ins.ok) return json({ error: 'Could not record the file. Try again.' }, 500)
     return json({ path })
   }
 
-  if (!['progress', 'copy-pictures', 'copy-videos', 'cleanup'].includes(String(body.action))) return json({ error: 'Unknown action' }, 400)
+  if (!['progress', 'copy-pictures', 'copy-videos', 'cleanup', 'auto'].includes(String(body.action))) return json({ error: 'Unknown action' }, 400)
   if (!(await isAdmin())) return json({ error: 'Admins only' }, 403)
   const limit = Math.min(Math.max(Number(body.limit) || 10, 1), 25)
-  const failed = (path: string, target: 'r2' | 'stream', error: string) =>
-    svc.rest('/rest/v1/media_copy_failures', { method: 'POST', headers: { prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ path, target, error: error.slice(0, 500) }) })
 
   if (body.action === 'progress') {
-    const r = await svc.rpc('media_move_progress', {})
-    return r.ok ? json({ progress: await r.json(), pictures: r2, videos: streamOn }) : json({ error: 'Could not read progress.' }, 500)
+    const [r, a] = await Promise.all([svc.rpc('media_move_progress', {}), svc.rpc('media_auto_state', {})])
+    if (!r.ok) return json({ error: 'Could not read progress.' }, 500)
+    const auto = a.ok ? ((await a.json()) as { enabled: boolean; changed_at: string | null; last_run_at: string | null; last_result: string | null }[])[0] ?? null : null
+    return json({ progress: await r.json(), pictures: r2, videos: streamOn, auto })
+  }
+
+  if (body.action === 'auto') {
+    // The function's own address for the database to call (this project's Supabase URL), only ever set by an admin here.
+    const worker = env.SUPABASE_URL && /^https:\/\/[a-z0-9.-]+$/.test(env.SUPABASE_URL) ? `${env.SUPABASE_URL}/functions/v1/media-move` : null
+    const r = await svc.rpc('media_auto_set', { p_on: body.on === true, p_by: me.id, p_url: worker })
+    return r.ok ? json({ enabled: body.on === true }) : json({ error: 'Could not change automatic copying.' }, 500)
   }
 
   if (body.action === 'copy-pictures') {
-    await ensureCors()
-    const c = await svc.rpc('r2_copy_candidates', { p_limit: limit })
-    if (!c.ok) return json({ error: 'Could not list pictures.' }, 500)
-    const list = (await c.json()) as { path: string; owner: string; content_type: string }[]
-    const out: Record<string, string> = {}
-    for (const f of list) {
-      const src = await svc.rest(`/storage/v1/object/authenticated/media/${f.path.split('/').map(encodeURIComponent).join('/')}`)
-      if (!src.ok) { await failed(f.path, 'r2', `Could not read the stored file (${src.status}).`); out[f.path] = 'unreadable'; continue }
-      const data = await src.arrayBuffer()
-      const kind = sniff(new Uint8Array(data.slice(0, 64)))
-      if (!kind || kind.kind !== 'image') { await failed(f.path, 'r2', 'The stored file is not a picture VYBE can serve.'); out[f.path] = 'not a picture'; continue }
-      const sha = hex(await crypto.subtle.digest('SHA-256', data))
-      const key = `media/${f.path}`
-      const put = await deps.fetch(await r2url('PUT', key, 300, { headers: { 'content-type': kind.mime } }), { method: 'PUT', headers: { 'content-type': kind.mime }, body: data })
-      if (!put.ok) { out[f.path] = `R2 refused the copy (${put.status})`; continue }               // retried on the next run
-      const check = await deps.fetch(await r2url('HEAD', key, 60), { method: 'HEAD' })
-      if (!check.ok || Number(check.headers.get('content-length')) !== data.byteLength) { out[f.path] = 'size did not match after copying'; continue }
-      const ins = await svc.rest('/rest/v1/media_objects', { method: 'POST', headers: { prefer: 'resolution=ignore-duplicates' }, body: JSON.stringify({ path: f.path, owner: f.owner, bytes: data.byteLength, content_type: kind.mime, sha256: sha, source: 'copy' }) })
-      out[f.path] = ins.ok ? 'copied' : 'copied, not recorded'
-    }
-    return json({ pictures: out, more: list.length === limit })
+    try { const r = await copyToR2(deps, nowMs, limit); return json({ pictures: r.out, more: r.more }) } catch (e) { return json({ error: (e as Error).message }, 500) }
   }
 
   if (body.action === 'copy-videos') {
     if (!streamOn) return json({ error: 'Video streaming is not set up yet.' }, 503)
-    const kit = streamKit(deps, nowMs)
-    const c = await svc.rpc('stream_backfill_candidates', { p_limit: limit })
-    if (!c.ok) return json({ error: 'Could not list videos.' }, 500)
-    const list = (await c.json()) as { media_path: string; owner: string }[]
-    const out: Record<string, string> = {}
-    for (const v of list) {
-      const r = await kit.ingestOne(v.media_path, v.owner)
-      if (r.uid) out[v.media_path] = 'queued'
-      else { out[v.media_path] = r.error!; if (/missing|refused|not supported|invalid/i.test(r.error!)) await failed(v.media_path, 'stream', r.error!) }
-    }
-    return json({ videos: out, more: list.length === limit })
+    try { const r = await copyToStream(deps, nowMs, limit); return json({ videos: r.out, more: r.more }) } catch (e) { return json({ error: (e as Error).message }, 500) }
   }
 
   // cleanup: direct uploads that were never used (after a day). Copies of stored files are kept.
   const o = await svc.rpc('r2_orphans', { p_limit: limit * 4 })
   if (!o.ok) return json({ error: 'Could not list unused uploads.' }, 500)
   let removed = 0
-  for (const { path } of (await o.json()) as { path: string }[]) {
-    const d = await deps.fetch(await r2url('DELETE', `media/${path}`, 60), { method: 'DELETE' })
+  for (const { path, bucket } of (await o.json()) as { path: string; bucket?: string }[]) {
+    const d = await deps.fetch(await r2url('DELETE', keyOf(bucket ?? 'media', path), 60), { method: 'DELETE' })
     if (d.ok || d.status === 404) { await svc.rest(`/rest/v1/media_objects?path=eq.${encodeURIComponent(path)}`, { method: 'DELETE' }); removed++ }
   }
   return json({ removed })

@@ -25,7 +25,7 @@ type Net = 'excellent' | 'good' | 'poor' | 'lost' | 'unknown'
 const MAX_GUESTS = 3
 const TOPIC = 'vybe-live'
 
-interface Row { id: string; host: string; title: string; status: string; access: string; event_id: string | null; started_at: string | null; profiles: { username: string; display_name: string; avatar_path?: string | null } }
+export interface LiveRow { id: string; host: string; title: string; status: string; access: string; event_id: string | null; started_at: string | null; profiles: { username: string; display_name: string; avatar_path?: string | null } }
 interface Chat { id: number; from: string; name: string; text: string }
 interface TileInfo { id: string; name: string; local: boolean; isHost: boolean; video: Track | null; micOn: boolean }
 interface Poll { id: string; q: string; o: string[]; c: number[]; open: boolean }
@@ -39,7 +39,7 @@ export default function LiveRoom({ host }: { host?: boolean }) {
     let r = await supabase.from('live_streams').select('id,host,title,status,access,event_id,started_at,profiles:host(username,display_name,avatar_path)').eq('id', id!).maybeSingle()
     if (r.error) r = await supabase.from('live_streams').select('id,host,title,status,access,event_id,profiles:host(username,display_name,avatar_path)').eq('id', id!).maybeSingle()
     if (r.error) throw r.error
-    return r.data ? ({ started_at: null, ...(r.data as object) } as unknown as Row) : null
+    return r.data ? ({ started_at: null, ...(r.data as object) } as unknown as LiveRow) : null
   }, [id])
   useEffect(() => { document.title = `${stream.data?.title ?? 'Live'} · VYBE` }, [stream.data])
 
@@ -61,7 +61,7 @@ const fmtClock = (ms: number) => { const t = Math.max(0, Math.floor(ms / 1000)),
  * Text comments only (no voice or video notes on a live), emoji reactions, the host's pinned comment, live polls, and a clean
  * view that hides everything but the video (tap the video; double-tap sends a heart).
  */
-function LiveStage({ s, host }: { s: Row; host: boolean }) {
+export function LiveStage({ s, host, onClose }: { s: LiveRow; host: boolean; onClose?: () => void }) {
   const { uid } = useAuth()
   useChromeless()
   const nav = useNavigate()
@@ -335,7 +335,7 @@ function LiveStage({ s, host }: { s: Row; host: boolean }) {
         </div>
         <span className={`lv-pill${isLive ? ' on' : ''}`} role="status">{isLive ? <><i aria-hidden /> LIVE{elapsed ? ` ${elapsed}` : ''}</> : status}</span>
         <span className="lv-viewers" aria-label={`${viewers} watching`}><Users size={14} aria-hidden /> {viewers}</span>
-        <button className="lv-close" aria-label={host ? 'Leave this screen' : 'Close'} onClick={() => nav(host ? '/app/live' : '/app')}><X size={22} /></button>
+        <button className="lv-close" aria-label={host ? 'Leave this screen' : 'Close'} onClick={() => (onClose ? onClose() : nav(host ? '/app/live' : '/app'))}><X size={22} /></button>
       </header>
       {phase === 'live' && (net === 'poor' || net === 'lost') && <p className="lv-weak" role="status">Weak connection{publishing ? ' · lowering quality' : ''}</p>}
       {clean && <button className="lv-unclean" onClick={() => setClean(false)} aria-label="Show controls"><Eye size={18} /></button>}

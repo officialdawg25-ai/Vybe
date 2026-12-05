@@ -12,7 +12,7 @@ async function hmac(key: ArrayBuffer | Uint8Array<ArrayBuffer>, data: string): P
 export const rfc3986 = (s: string) => encodeURIComponent(s).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
 
 export interface PresignInput {
-  method: 'GET' | 'PUT' | 'HEAD' | 'DELETE'
+  method: 'GET' | 'PUT' | 'HEAD' | 'DELETE' | 'POST'
   host: string                 // e.g. <account>.r2.cloudflarestorage.com
   path: string                 // e.g. /bucket/key (unencoded)
   accessKeyId: string

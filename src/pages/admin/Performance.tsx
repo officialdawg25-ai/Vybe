@@ -70,16 +70,25 @@ export default function AdminPerformance() {
  * "Remove orphans" deletes Stream copies whose post was deleted (more than a day ago).
  */
 /** Moving member media off Supabase Storage (migrations 51 and 52): pictures to R2, videos to Stream. Nothing is deleted. */
-type Progress = { kind: 'pictures' | 'videos'; moved: number; remaining: number; failed: number }
+type Progress = { kind: 'pictures' | 'sounds' | 'files' | 'videos'; moved: number; remaining: number; failed: number }
+type Auto = { enabled: boolean; changed_at: string | null; last_run_at: string | null; last_result: string | null }
+const KIND_LABEL: Record<Progress['kind'], string> = { pictures: 'Pictures on R2', sounds: 'Voice notes and songs on R2', files: 'Chat files on R2', videos: 'Videos on Stream' }
 function StreamPanel() {
   const [busy, setBusy] = useState<string | null>(null)
   const [log, setLog] = useState<string[]>([])
   const [progress, setProgress] = useState<Progress[] | null>(null)
+  const [auto, setAuto] = useState<Auto | null>(null)
   const stop = useRef(false)
   const say = (m: string) => setLog(l => [m, ...l].slice(0, 10))
   const refresh = useCallback(async () => {
-    try { setProgress((await callFunction<{ progress: Progress[] }>('media-url', { action: 'progress' })).progress) } catch (e) { say(errMsg(e)) }
+    try { const r = await callFunction<{ progress: Progress[]; auto: Auto | null }>('media-url', { action: 'progress' }); setProgress(r.progress); setAuto(r.auto) } catch (e) { say(errMsg(e)) }
   }, [])
+  // Automatic copying: the database runs one batch every 5 minutes while this is on.
+  const toggleAuto = async () => {
+    const on = !auto?.enabled
+    setBusy('auto')
+    try { await callFunction('media-url', { action: 'auto', on }); say(on ? 'Automatic copying is on: a batch runs every 5 minutes.' : 'Automatic copying is off.') } catch (e) { say(errMsg(e)) } finally { setBusy(null); void refresh() }
+  }
   useEffect(() => { void refresh() }, [refresh])
   // Copies in batches until nothing is left (or Stop): each batch is one short server call.
   const move = async (what: 'pictures' | 'videos') => {
@@ -91,7 +100,7 @@ function StreamPanel() {
         const vals = Object.values((what === 'pictures' ? r.pictures : r.videos) ?? {})
         const ok = vals.filter(v => v === 'copied' || v === 'queued').length
         copied += ok; other += vals.length - ok
-        say(`${what === 'pictures' ? 'Pictures' : 'Videos'}: ${copied} copied${other ? `, ${other} set aside or to retry` : ''}${r.more ? '…' : '. Done.'}`)
+        say(`${what === 'pictures' ? 'Pictures, sounds and files' : 'Videos'}: ${copied} copied${other ? `, ${other} set aside or to retry` : ''}${r.more ? '…' : '. Done.'}`)
         void refresh()
         if (!r.more || !vals.length || ok === 0) break
       }
@@ -101,21 +110,25 @@ function StreamPanel() {
     setBusy('cleanup')
     try {
       const [a, b] = await Promise.all([callFunction<{ removed: number }>('media-url', { action: 'cleanup', limit: 25 }), callFunction<{ removed: number }>('stream-video', { action: 'cleanup', limit: 50 })])
-      say(`Removed ${a.removed} unused picture ${a.removed === 1 ? 'upload' : 'uploads'} from R2 and ${b.removed} unused ${b.removed === 1 ? 'video' : 'videos'} from Stream.`)
+      say(`Removed ${a.removed} unused ${a.removed === 1 ? 'upload' : 'uploads'} from R2 and ${b.removed} unused ${b.removed === 1 ? 'video' : 'videos'} from Stream.`)
     } catch (e) { say(errMsg(e)) } finally { setBusy(null) }
   }
   const row = (k: Progress['kind']) => progress?.find(p => p.kind === k)
   return (
     <section className="card stack" style={{ gap: 8 }} aria-labelledby="ap-stream">
       <h2 id="ap-stream" className="t-section">Media storage (Cloudflare R2 and Stream)</h2>
-      <p className="t-support">New pictures go straight to R2 and new videos straight to Stream. Existing ones are copied here in batches: pictures are checked by size and fingerprint before R2 serves them; videos are served by Stream once Cloudflare has processed them. Until then each file is served from Supabase Storage as before. Nothing is deleted from Supabase Storage.</p>
+      <p className="t-support">Everything new goes straight to Cloudflare: pictures, voice notes, songs and chat files to R2, videos to Stream. Supabase Storage no longer receives new files. Existing ones are copied in batches (by hand below, or automatically): each copy is checked by size before Cloudflare serves it, and until then the file is served from Supabase Storage as before. Nothing is deleted from Supabase Storage.</p>
       {progress && <ul className="t-meta" style={{ margin: 0, paddingLeft: 18 }}>
-        {(['pictures', 'videos'] as const).map(k => { const p = row(k); return p ? <li key={k}>{k === 'pictures' ? 'Pictures on R2' : 'Videos on Stream'}: {p.moved} copied, {p.remaining} still to copy{p.failed ? `, ${p.failed} set aside (damaged or missing originals)` : ''}</li> : null })}
+        {(['pictures', 'sounds', 'files', 'videos'] as const).map(k => { const p = row(k); return p ? <li key={k}>{KIND_LABEL[k]}: {p.moved} copied, {p.remaining} still to copy{p.failed ? `, ${p.failed} set aside (damaged or missing originals)` : ''}</li> : null })}
       </ul>}
+      <label className="row" style={{ gap: 10, alignItems: 'center' }}>
+        <input type="checkbox" role="switch" aria-checked={Boolean(auto?.enabled)} checked={Boolean(auto?.enabled)} disabled={!auto || Boolean(busy)} onChange={() => void toggleAuto()} />
+        <span><b>Copy automatically</b><span className="t-meta" style={{ display: 'block' }}>{auto?.enabled ? 'On: pictures, sounds, files and videos are copied in the background every 5 minutes.' : 'Off: copy with the buttons below.'}{auto?.last_run_at ? ` Last run ${new Date(auto.last_run_at).toLocaleString()}${auto.last_result ? `: ${auto.last_result}` : ''}.` : ''}</span></span>
+      </label>
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-        <button className="btn primary" disabled={Boolean(busy)} onClick={() => move('pictures')}>{busy === 'pictures' ? 'Copying pictures…' : 'Copy pictures to R2'}</button>
+        <button className="btn primary" disabled={Boolean(busy)} onClick={() => move('pictures')}>{busy === 'pictures' ? 'Copying to R2…' : 'Copy pictures, sounds and files to R2'}</button>
         <button className="btn primary" disabled={Boolean(busy)} onClick={() => move('videos')}>{busy === 'videos' ? 'Copying videos…' : 'Copy videos to Stream'}</button>
-        {busy && busy !== 'cleanup' && <button className="btn" onClick={() => { stop.current = true }}>Stop after this batch</button>}
+        {busy && busy !== 'cleanup' && busy !== 'auto' && <button className="btn" onClick={() => { stop.current = true }}>Stop after this batch</button>}
         <button className="btn" disabled={Boolean(busy)} onClick={cleanup}>Remove unused uploads</button>
       </div>
       {log.length > 0 && <ul className="t-meta" role="status" style={{ margin: 0, paddingLeft: 18 }}>{log.map((m, i) => <li key={i}>{m}</li>)}</ul>}

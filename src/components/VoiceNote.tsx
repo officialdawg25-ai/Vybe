@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Mic, Pause, Play, Send, Square, Trash2 } from 'lucide-react'
-import { supabase } from '../lib/supabase'
-import { mediaPath, discardUploads } from '../lib/media'
+import { discardUploads, uploadToR2 } from '../lib/media'
 import { useSigned, errMsg, toast } from '../ui'
 import { playSound } from '../lib/sounds'
 
@@ -75,10 +74,9 @@ export function VoiceRecorder({ uid, onSend, onBlob, disabled }: { uid: string; 
     setBusy(true)
     try {
       if (onBlob) { await onBlob({ blob: clip.blob, mime: clip.base, ms: clip.ms }); setClip(null); setState('idle'); return }
-      const ext = clip.base === 'audio/mp4' ? 'm4a' : clip.base === 'audio/ogg' ? 'ogg' : 'webm'
-      const path = mediaPath(uid, clip.base).replace(/\.[^.]+$/, `.${ext}`)
-      const up = await supabase.storage.from('media').upload(path, clip.blob, { contentType: clip.base, upsert: false })
-      if (up.error) throw new Error(/exceeded|too large|maximum/i.test(up.error.message) ? 'That recording is larger than your storage upload limit. Raise it in Supabase → Storage → Settings, or send shorter notes.' : up.error.message)
+      // Straight to Cloudflare R2 (checked by the server: a real recording, 50 MB at most).
+      const type = ['audio/mp4', 'audio/ogg', 'audio/webm'].includes(clip.base) ? clip.base : 'audio/webm'
+      const path = await uploadToR2(uid, clip.blob.type === type ? clip.blob : new Blob([clip.blob], { type }), {}, 'audio')
       try { await onSend({ path, ms: clip.ms }) } catch (e) { discardUploads('media', [path]); throw e }
       setClip(null); setState('idle')
     } catch (e) { toast(errMsg(e)) } finally { setBusy(false) }

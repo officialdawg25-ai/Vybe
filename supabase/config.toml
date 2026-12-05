@@ -33,3 +33,6 @@ verify_jwt = true
 
 [functions.media-url]
 verify_jwt = true
+# Called by the database (pg_cron) with its own worker key, not a member's token; the function checks the key.
+[functions.media-move]
+verify_jwt = false

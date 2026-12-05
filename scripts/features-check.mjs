@@ -28,7 +28,7 @@ async function ctxWith({ signedIn = true, profile = me(), width = 1280, pay = 'o
   await ctx.route('https://r2.mock.test/**', async route => {
     const r = route.request()
     if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' } })
-    state.uploads.push({ path: `/r2/object/media/${new URL(r.url()).pathname.slice('/vybe/media/'.length)}`, type: r.headers()['content-type'], size: r.postDataBuffer()?.length ?? 0 })
+    state.uploads.push({ path: `/r2/object/${new URL(r.url()).pathname.slice('/vybe/'.length)}`, type: r.headers()['content-type'], size: r.postDataBuffer()?.length ?? 0 })
     return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: '' })
   })
   await ctx.route('https://mock.supabase.test/**', async route => {
@@ -44,7 +44,11 @@ async function ctxWith({ signedIn = true, profile = me(), width = 1280, pay = 'o
       if (fn === 'refund-process') return json({ status: 'succeeded' })
       if (fn === 'media-url') {
         const b = r.postDataJSON?.() ?? {}
-        if (b.action === 'upload-url') { const path = `${ME}/r2-${crypto.randomUUID()}.${b.type === 'image/jpeg' ? 'jpg' : 'webp'}`; return json({ url: `https://r2.mock.test/vybe/media/${path}?X-Amz-Signature=x`, path, headers: { 'content-type': b.type } }) }
+        if (b.action === 'upload-url') {
+          const ext = b.kind === 'file' ? (String(b.name ?? '').split('.').pop() || 'bin') : ({ 'image/jpeg': 'jpg', 'audio/webm': 'weba', 'audio/mp4': 'm4a', 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3' })[b.type] ?? 'webp'
+          const path = `${ME}/r2-${crypto.randomUUID()}.${ext}`
+          return json({ url: `https://r2.mock.test/vybe/${b.kind === 'file' ? 'attachments' : 'media'}/${path}?X-Amz-Signature=x`, path, headers: { 'content-type': b.type || 'application/octet-stream' } })
+        }
         if (b.action === 'confirm') return json({ path: b.path })
         if (b.action === 'sign') return json({ urls: Object.fromEntries((b.paths ?? []).map(x => [x, `https://mock.supabase.test/storage/v1/object/sign/media/${x}?token=t`])), expires: {}, processing: [], missing: [] })
       }
@@ -123,7 +127,7 @@ async function ctxWith({ signedIn = true, profile = me(), width = 1280, pay = 'o
   await page.getByRole('button', { name: 'Done' }).click(); await page.waitForTimeout(500)
   check('voice: after stopping you can review, discard or send', await page.getByRole('group', { name: 'Review voice note' }).isVisible())
   await page.getByRole('button', { name: 'Send' }).click(); await page.waitForTimeout(700)
-  check('voice: sending uploads audio under your folder and inserts the comment with its length', state.uploads.some(u => new RegExp(`/object/media/${ME}/[0-9a-f-]+\\.(webm|m4a|ogg)$`).test(u.path)) && state.calls.some(c => c.startsWith('POST comments') && c.includes('audio_path') && c.includes('audio_ms')), JSON.stringify(state.uploads.map(u => u.path)))
+  check('voice: sending uploads audio straight to R2 under your folder and inserts the comment with its length', state.uploads.some(u => new RegExp(`/r2/object/media/${ME}/r2-[0-9a-f-]+\\.(weba|m4a|ogg)$`).test(u.path) && /^audio\//.test(u.type ?? '')) && state.calls.some(c => c.startsWith('POST comments') && c.includes('audio_path') && c.includes('audio_ms')), JSON.stringify(state.uploads.map(u => u.path)))
   // No time limit: still recording well past a minute (fake clock)
   const p2 = await ctx.newPage(); await p2.clock.install(); await p2.goto(BASE + '/app/posts/p1'); await p2.waitForTimeout(800)
   await p2.getByRole('button', { name: /Record a voice note/ }).click(); await p2.waitForTimeout(600)

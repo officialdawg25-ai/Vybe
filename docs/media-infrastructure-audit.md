@@ -154,6 +154,17 @@ R2 holds the bytes; nothing private becomes public; no second storage or identit
 | Stage passes and bookings promise a full refund when the stage is cancelled or never happens. The buyer paid no separate fee, so the full price is refunded; the provider's own fee on the original payment is not returned by PayFast/Ozow and is absorbed by VYBE. The wording is accurate to the buyer; the cost is VYBE's. The owner should decide whether that remains VYBE's cost. | VERIFIED / decision |
 | No screen promises that a chargeback can be reversed. | VERIFIED |
 
+## 4b. Status after the R2 and Stream move (PRs #41, #42)
+
+| Item | Status |
+|---|---|
+| New videos (posts, reels, chat, video notes, comments, memories) upload straight to Cloudflare Stream. | VERIFIED in tests; deployed with #41 |
+| New pictures, voice notes, songs and chat files (including encrypted attachments) upload straight to R2 through short-lived signed URLs from `media-url`. No Supabase fallback remains for these. | VERIFIED in tests (unit, DB, browser mocks) |
+| Chat files are private: `media-url` `file` signs a 10-minute R2 link only for the owner or a member of the conversation (`attachment_visible`). | VERIFIED in DB and unit tests |
+| Existing pictures, sounds and files are copied to R2, videos to Stream, from Admin → Performance, by hand or with the **Copy automatically** switch (pg_cron every 5 minutes calling `media-move`, off by default). Originals stay in Supabase until the owner approves a cleanup. | VERIFIED in tests; production run depends on the deploy |
+| Browser uploads to R2 depend on the bucket's CORS rule, which `media-url` sets itself. | INFERRED (music uploads from #36 already use it) |
+| Admin brand creatives (`brand`, `brand-draft`: hero, tiles, promos, campaign art, admin music) are still on Supabase: they are public and need a public delivery path (an R2 custom domain or a Worker R2 binding). | BLOCKED: needs a public R2 domain or approval for a Worker binding |
+
 ## 5. What needs the owner
 
 1. Confirm the production names (section 0).

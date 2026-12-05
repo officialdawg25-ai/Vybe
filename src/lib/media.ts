@@ -65,26 +65,26 @@ export async function uploadMedia(uid: string, file: File, t: Transfer = {}): Pr
 }
 
 const R2_TRIES = 4
-let r2Blocked = false                                  // this browser cannot reach R2 (not configured, or the bucket refuses it)
+/** What goes to R2: pictures and sounds (key 'media/…'), chat files (key 'attachments/…'). */
+export type R2Kind = 'image' | 'audio' | 'file'
 
 /**
- * Sends a picture from this device straight to R2: a 15-minute signed PUT URL from the media-url function, the file to
- * R2 (progress reported), then the function checks what arrived (size, real picture type) before the path can be used.
- * Only if R2 cannot be used at all from this browser (not configured, or the bucket's access rules refuse the app) does
- * the picture go to Supabase Storage as before, so posting never breaks; the admin copy job then moves it to R2.
+ * Sends a file from this device straight to Cloudflare R2 (Supabase Storage is no longer used for new files): a 15-minute
+ * signed PUT URL from the media-url function, the file to R2 (progress reported), then the function checks what arrived
+ * (size, and for pictures and sounds the real type) before the path can be used. Network failures are retried.
  */
-export async function uploadToR2(uid: string, file: Blob, t: Transfer = {}): Promise<string> {
-  const type = file.type || 'image/webp'
-  const fallback = async () => { const path = mediaPath(uid, type); await put('media', path, file, type, '31536000', t); return path }
-  if (r2Blocked) return fallback()
+export async function uploadToR2(uid: string, file: Blob, t: Transfer = {}, kind: R2Kind = 'image', name?: string): Promise<string> {
+  void uid
+  const type = file.type.split(';')[0] || (kind === 'image' ? 'image/webp' : kind === 'audio' ? 'audio/webm' : 'application/octet-stream')
+  const label = kind === 'image' ? 'picture' : kind === 'audio' ? 'recording' : 'file'
   return queued(async () => {
     for (let attempt = 0; ; attempt++) {
       if (t.signal?.aborted) throw new UploadError('cancelled', 'Upload cancelled.')
       let u: { url: string; path: string; headers: Record<string, string> }
-      try { u = await callFunction('media-url', { action: 'upload-url', bytes: file.size, type }) } catch (e) {
+      try { u = await callFunction('media-url', { action: 'upload-url', bytes: file.size, type, kind, name }) } catch (e) {
         const msg = String((e as Error).message)
-        if (/not set up/i.test(msg)) { r2Blocked = true; return null }
-        if (/25 MB|JPG, PNG/i.test(msg) || attempt + 1 >= R2_TRIES) throw new UploadError('rejected', msg)
+        if (/not set up/i.test(msg)) throw new UploadError('rejected', `Uploads are not available right now (file storage is not set up). Your ${label} was not sent.`)
+        if (/MB or smaller|Use a|Use an|cannot be sent/i.test(msg) || attempt + 1 >= R2_TRIES) throw new UploadError('rejected', msg)
         await new Promise(res => setTimeout(res, backoff(attempt))); continue
       }
       try {
@@ -93,16 +93,14 @@ export async function uploadToR2(uid: string, file: Blob, t: Transfer = {}): Pro
       } catch (e) {
         const err = e as UploadError
         if (err.kind === 'cancelled') throw err
-        // Status 0 on the first try is the browser refusing the cross-origin PUT (the bucket's access rules), not the network.
-        if (err.kind === 'network' && attempt === 0 && navigator.onLine !== false) { r2Blocked = true; return null }
         if (!err.retryable || attempt + 1 >= R2_TRIES) throw err
         await new Promise(res => setTimeout(res, backoff(attempt))); continue
       }
-      await callFunction('media-url', { action: 'confirm', path: u.path })
+      await callFunction('media-url', { action: 'confirm', path: u.path, kind })
       t.onProgress?.(file.size, file.size)
       return u.path
     }
-  }, t.first).then(p => p ?? fallback())
+  }, t.first)
 }
 
 const cache = new Map<string, { url: string; exp: number }>()
@@ -118,7 +116,7 @@ const TTL = 3600
  * Requests made in the same moment go as one call. If the function cannot be reached, stored files are signed by
  * storage directly, exactly as before; files only on R2 or Stream then wait for the next try.
  */
-const OFF_STORAGE = /^[0-9a-f-]{36}\/(stream-[0-9a-f]{32}(\.jpg)?|r2-[0-9a-f-]{36}\.[a-z]+)$/
+const OFF_STORAGE = /^[0-9a-f-]{36}\/(stream-[0-9a-f]{32}(\.jpg)?|r2-[0-9a-f-]{36}\.[a-z0-9]+)$/
 const processing = new Set<string>()
 const missing = new Set<string>()                 // the server found nothing to serve: no hammering
 let batch: Set<string> | null = null
@@ -212,24 +210,22 @@ export function validateAttachment(file: { name: string; size: number }): string
 
 const safeExt = (name: string) => (name.match(/\.([A-Za-z0-9]{1,8})$/)?.[1] ?? 'bin').toLowerCase()
 
-/** Uploads a chat file to the private `attachments` bucket under the sender's folder. */
+/** Uploads a chat file straight to R2 (key 'attachments/…', under the sender's folder). Only the sender and the members of
+ *  the conversation it is sent in can open it (media-url `file`). */
 export async function uploadAttachment(uid: string, file: File, t: Transfer = {}): Promise<{ path: string; name: string; size: number; mime: string }> {
   const err = validateAttachment(file); if (err) throw new Error(err)
-  const path = `${uid}/${crypto.randomUUID()}.${safeExt(file.name)}`
-  try { await put('attachments', path, file, file.type || 'application/octet-stream', '3600', t) }
-  catch (e) { throw new Error(e instanceof UploadError && e.kind === 'too_large' ? 'That file is larger than your storage upload limit.' : (e as Error).message) }
+  const path = await uploadToR2(uid, file, t, 'file', `x.${safeExt(file.name)}`)
   return { path, name: file.name.slice(0, 200), size: file.size, mime: (file.type || 'application/octet-stream').slice(0, 120) }
 }
 
-/** Short-lived download link for a chat file (saved under its original name). */
+/** Short-lived download link for a chat file (saved under its original name), from R2 or, for an older file not copied
+ *  yet, from Supabase Storage. */
 export async function signedFileUrl(path: string, name?: string): Promise<string | null> {
-  const { data } = await supabase.storage.from('attachments').createSignedUrl(path, 600, name ? { download: name } : undefined)
-  return data?.signedUrl ?? null
+  try { return (await callFunction<{ url?: string }>('media-url', { action: 'file', path, name })).url ?? null } catch { return null }
 }
 
 /* ---------------------------------------------------------------- songs from the member's own device */
 export const AUDIO_FILE_TYPES = ['audio/mpeg', 'audio/mp3', 'audio/mp4', 'audio/x-m4a', 'audio/m4a', 'audio/aac', 'audio/wav', 'audio/x-wav', 'audio/ogg', 'audio/opus', 'audio/flac', 'audio/webm']
-const AUDIO_EXT: Record<string, string> = { 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/m4a': 'm4a', 'audio/aac': 'aac', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/ogg': 'ogg', 'audio/opus': 'opus', 'audio/flac': 'flac', 'audio/webm': 'webm' }
 export const MAX_SONG_BYTES = 50 * 1024 * 1024
 /** Some phones report an empty or generic type for music files, so fall back to the file extension. */
 export function audioMime(file: { name: string; type: string }): string | null {
@@ -248,9 +244,9 @@ export const titleFromFile = (name: string) => name.replace(/\.[A-Za-z0-9]{2,5}$
 export async function uploadSong(uid: string, file: File, t: Transfer = {}): Promise<string> {
   const err = validateSong(file); if (err) throw new Error(err)
   const mime = audioMime(file)!
-  const path = `${uid}/${crypto.randomUUID()}.${AUDIO_EXT[mime] ?? 'mp3'}`
-  await put('media', path, file, mime, '31536000', t)
-  return path
+  // Straight to R2 under the type the server knows (m4a variants are one type there).
+  const as = mime === 'audio/x-m4a' ? 'audio/mp4' : mime
+  return uploadToR2(uid, file.type === as ? file : new Blob([file], { type: as }), t, 'audio')
 }
 
 /** Removes objects this member uploaded but never used (a removed attachment, a discarded draft). Best effort. */
