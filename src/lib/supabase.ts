@@ -29,3 +29,7 @@ export const supabase = createClient(url || 'http://localhost', key || 'unconfig
   // storageKey is only passed for extra accounts: an explicit `undefined` would replace Supabase's default key and sign everyone out.
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, ...(extraKey ? { storageKey: extraKey } : {}) },
 })
+
+/** A brand file (hero, billboard and promo creatives, Discover tile covers, the music catalogue): public, shown to anyone.
+ *  The brand-media function redirects to its Cloudflare R2 copy, or to the Supabase public address until it is copied. */
+export const brandFileUrl = (path: string) => `${supabaseUrl}/functions/v1/brand-media/${path.split('/').map(encodeURIComponent).join('/')}`

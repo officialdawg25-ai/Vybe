@@ -1,6 +1,7 @@
 import { supabase } from './supabase'
 import { callFunction } from './functions'
-import { UploadError, backoff, queued, uploadObject, xhrRequest } from './upload'
+import { UploadError, backoff, queued, tracked, uploadObject, xhrRequest } from './upload'
+import { noteMedia } from './mediaHealth'
 import { uploadToStream } from './stream'
 
 /** Progress and cancellation for one upload. `first` lets a cover image jump the upload queue. */
@@ -77,7 +78,7 @@ export async function uploadToR2(uid: string, file: Blob, t: Transfer = {}, kind
   void uid
   const type = file.type.split(';')[0] || (kind === 'image' ? 'image/webp' : kind === 'audio' ? 'audio/webm' : 'application/octet-stream')
   const label = kind === 'image' ? 'picture' : kind === 'audio' ? 'recording' : 'file'
-  return queued(async () => {
+  return tracked(kind === 'image' ? 'upload_picture' : kind === 'audio' ? 'upload_sound' : 'upload_file', queued(async () => {
     for (let attempt = 0; ; attempt++) {
       if (t.signal?.aborted) throw new UploadError('cancelled', 'Upload cancelled.')
       let u: { url: string; path: string; headers: Record<string, string> }
@@ -100,7 +101,7 @@ export async function uploadToR2(uid: string, file: Blob, t: Transfer = {}, kind
       t.onProgress?.(file.size, file.size)
       return u.path
     }
-  }, t.first)
+  }, t.first))
 }
 
 const cache = new Map<string, { url: string; exp: number }>()
@@ -135,10 +136,12 @@ async function signMany(paths: string[]): Promise<void> {
     const part = paths.slice(i, i + 100)
     try {
       const r = await callFunction<{ urls: Record<string, string>; expires?: Record<string, number>; processing?: string[]; missing?: string[] }>('media-url', { action: 'sign', paths: part })
+      noteMedia('sign_media', true)
       for (const [p, url] of Object.entries(r.urls ?? {})) { cache.set(p, { url, exp: Math.min(r.expires?.[p] ?? Infinity, Date.now() + 2 * TTL * 1000) }); processing.delete(p); missing.delete(p) }
       for (const p of r.processing ?? []) processing.add(p)
       for (const p of r.missing ?? []) missing.add(p)
     } catch {
+      noteMedia('sign_media', false, 'server')
       const stored = part.filter(p => !OFF_STORAGE.test(p))
       if (stored.length) {
         const { data } = await supabase.storage.from('media').createSignedUrls(stored, TTL).catch(() => ({ data: null }))

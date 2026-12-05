@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef } from 'react'
 import { callFunction } from './functions'
-import { UploadError, backoff, queued, xhrRequest } from './upload'
+import { UploadError, backoff, queued, tracked, xhrRequest } from './upload'
 
 /**
  * Cloudflare Stream (migration 51, edge function stream-video).
@@ -160,7 +160,7 @@ const MAX_UPLOAD_TRIES = 4
  * Storage. A dropped connection starts again with a fresh URL (a one-time URL cannot be resumed). Returns the video's path.
  */
 export async function uploadToStream(file: File, t: { onProgress?: (sent: number, total: number) => void; signal?: AbortSignal; first?: boolean; seconds?: number } = {}): Promise<{ path: string; type: 'video' }> {
-  return queued(async () => {
+  return tracked('upload_video', queued(async () => {
     for (let attempt = 0; ; attempt++) {
       if (t.signal?.aborted) throw new UploadError('cancelled', 'Upload cancelled.')
       try {
@@ -179,7 +179,7 @@ export async function uploadToStream(file: File, t: { onProgress?: (sent: number
         await new Promise(res => setTimeout(res, backoff(attempt)))
       }
     }
-  }, t.first)
+  }, t.first))
 }
 
 /** The poster frame of a Stream upload, as a share of its length (0–1). Best effort. */

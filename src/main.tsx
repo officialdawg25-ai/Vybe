@@ -8,12 +8,14 @@ import { unlockAudioOnGesture } from './lib/sounds'
 import { initNative } from './lib/native'
 import { recoverFromStaleCode, startUpdateChecks } from './lib/appUpdate'
 import './lib/fieldMetrics'
+import { startMediaHealth } from './lib/mediaHealth'
 import './styles.css'
 
 unlockAudioOnGesture()
 void initNative()
 startUpdateChecks()
 recoverFromStaleCode()
+startMediaHealth()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

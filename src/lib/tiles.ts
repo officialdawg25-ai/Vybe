@@ -3,7 +3,7 @@ import {
   Baby, Drama, GraduationCap, Handshake, HeartHandshake, Laugh, Mic, MicVocal, Moon, Music2, Palette, Radio, Shapes, Sparkles, Star, Tent, Trophy,
   UsersRound, UtensilsCrossed, Wifi, Wrench, type LucideIcon,
 } from 'lucide-react'
-import { supabase } from './supabase'
+import { brandFileUrl, supabase } from './supabase'
 import { putObject } from './media'
 import type { Category } from './discover'
 
@@ -36,7 +36,7 @@ export function buildTiles(cats: Category[]): TileDef[] {
 /* ------------------------------------------------------------- admin covers */
 export interface TileMedia { path: string; url: string; video: boolean }
 const VIDEO = /\.(mp4|webm)$/i
-const publicUrl = (path: string) => supabase.storage.from('brand').getPublicUrl(path).data.publicUrl
+const publicUrl = brandFileUrl
 let cache: Promise<Map<string, TileMedia>> | null = null
 export const loadTileMedia = () => (cache ??= (async () => {
   const { data, error } = await supabase.from('discover_tiles').select('id,media_path')

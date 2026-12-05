@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
-import { handleMediaMove, handleMediaUrl } from '../../supabase/functions/_shared/handlers/mediaurl.ts'
+import { handleBrandMedia, handleMediaMove, handleMediaUrl } from '../../supabase/functions/_shared/handlers/mediaurl.ts'
 import type { Deps } from '../../supabase/functions/_shared/http.ts'
 
 const ME = 'aaaaaaaa-0000-4000-8000-000000000001', OTHER = 'bbbbbbbb-0000-4000-8000-000000000002'
@@ -12,11 +12,12 @@ const kp = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusL
 const JWK = btoa(JSON.stringify(await crypto.subtle.exportKey('jwk', kp.privateKey)))
 const HLS = `https://customer-abc.cloudflarestream.com/${UIDV}/manifest/video.m3u8`
 
-type W = { visible?: string[]; objects?: { path: string }[]; streams?: any[]; r2?: Record<string, Uint8Array>; stored?: Record<string, Uint8Array>; admin?: boolean; cors?: string | null; candidates?: any[]; videoCandidates?: any[]; orphans?: string[]; inUse?: string[]; env?: Record<string, string>; files?: string[]; attachments?: Record<string, Uint8Array>; workerKey?: string; autoOn?: boolean }
+type W = { visible?: string[]; objects?: { path: string }[]; streams?: any[]; r2?: Record<string, Uint8Array>; stored?: Record<string, Uint8Array>; admin?: boolean; cors?: string | null; candidates?: any[]; videoCandidates?: any[]; orphans?: string[]; inUse?: string[]; env?: Record<string, string>; files?: string[]; attachments?: Record<string, Uint8Array>; workerKey?: string; autoOn?: boolean; brand?: Record<string, Uint8Array>; brandCopied?: string[]; brandOrphans?: string[] }
 function world(o: W = {}) {
   const calls: { url: string; method: string; auth?: string; body?: any; headers: Record<string, string> }[] = []
   const objects = [...(o.objects ?? [])] as any[], r2 = { ...(o.r2 ?? {}) }, failures: any[] = [], types: Record<string, string> = {}, autoSet: any[] = [], ran: string[] = []
   let cors = o.cors ?? null
+  const brandRows: any[] = (o.brandCopied ?? []).map(path => ({ path }))
   const f = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
     const raw = String(input), url = decodeURIComponent(raw), h = (init.headers ?? {}) as Record<string, string>, method = init.method ?? 'GET'
     let body: any = init.body
@@ -27,6 +28,11 @@ function world(o: W = {}) {
     if (url.includes('/rest/v1/rpc/media_visible_many')) return h.authorization === 'Bearer good' ? j((body.p_paths as string[]).filter(p => (o.visible ?? []).includes(p) || p.startsWith(`${ME}/`))) : j({}, 403)
     if (url.includes('/rest/v1/rpc/is_admin')) return j(Boolean(o.admin))
     if (url.includes('/rest/v1/rpc/r2_copy_candidates')) return j(o.candidates ?? [])
+    if (url.includes('/rest/v1/rpc/brand_copy_candidates')) return j(Object.entries(o.brand ?? {}).filter(([p]) => !brandRows.some(r => r.path === p)).map(([path, b]) => ({ path, content_type: 'image/png', bytes: b.length })).slice(0, body.p_limit))
+    if (url.includes('/rest/v1/rpc/brand_on_r2')) return j(h.authorization === 'Bearer svc' && brandRows.some(r => r.path === body.p) && Boolean((o.brand ?? {})[body.p]))
+    if (url.includes('/rest/v1/rpc/brand_orphans')) return j((o.brandOrphans ?? []).map(path => ({ path })))
+    if (url.includes('/rest/v1/brand_objects')) { if (method === 'POST') brandRows.push(body); return new Response(null, { status: method === 'POST' ? 201 : 204 }) }
+    if (url.includes('/storage/v1/object/authenticated/brand/')) { const p = url.split('/authenticated/brand/')[1]; const b = (o.brand ?? {})[p]; return b ? new Response(b as unknown as BodyInit, { status: 200 }) : j({}, 404) }
     if (url.includes('/rest/v1/rpc/stream_backfill_candidates')) return j(o.videoCandidates ?? [])
     if (url.includes('/rest/v1/rpc/r2_orphans')) return j((o.orphans ?? []).map(path => ({ path })))
     if (url.includes('/rest/v1/rpc/media_in_use')) return j((o.inUse ?? []).includes(body.x))
@@ -75,7 +81,8 @@ function world(o: W = {}) {
   const deps: Deps = { env: { SUPABASE_URL: 'https://p.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'svc', SUPABASE_ANON_KEY: 'anon', ...(o.env ?? ENV) }, fetch: f, now: () => NOW }
   const call = async (body: Record<string, unknown>, token = 'good') => { const r = await handleMediaUrl(new Request('https://x/media-url', { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(body) }), deps); return { status: r.status, body: await r.json() } }
   const move = async (key: string) => { const r = await handleMediaMove(new Request('https://x/media-move', { method: 'POST', headers: { authorization: `Bearer ${key}` }, body: '{}' }), deps); return { status: r.status, body: await r.json() } }
-  return { call, move, calls, objects, r2, failures, types, autoSet, ran, cors: () => cors }
+  const brandGet = async (path: string, d: Partial<Deps> = {}) => handleBrandMedia(new Request(`https://p.supabase.co/functions/v1/brand-media/${path}`), { ...deps, ...d })
+  return { call, move, calls, objects, r2, failures, types, autoSet, ran, cors: () => cors, brandRows, brandGet }
 }
 const sr = (p: string, o: any = {}) => ({ media_path: p, uid: UIDV, owner: OTHER, status: 'ready', hls_url: HLS, mp4_ready: true, checked_at: new Date(NOW).toISOString(), ...o })
 
@@ -258,5 +265,42 @@ describe('automatic copying (migration 53)', () => {
     expect(r.status).toBe(200)
     expect(r.body.files).toEqual({ [p]: 'copied' })
     expect(w.ran).toEqual(['1 files copied · 0 videos sent'])
+  })
+})
+
+describe('brand media on R2', () => {
+  const hero = 'hero/11111111-2222-4333-8444-555555555555.png', promo = 'promo/o-11111111-2222-4333-8444-555555555555/22222222-2222-4333-8444-555555555555.jpg'
+  it('copy-pictures copies brand files after members\' files, checks their bytes, records them; nothing is deleted from storage', async () => {
+    const w = world({ admin: true, brand: { [hero]: PNG, [promo]: PNG } })
+    const r = await w.call({ action: 'copy-pictures', limit: 5 })
+    expect(r.body.pictures).toEqual({ [hero]: 'copied', [promo]: 'not the type its name says' })
+    expect(w.r2[`brand/${hero}`]).toEqual(PNG)
+    expect(w.r2[`brand/${promo}`]).toBeUndefined()
+    expect(w.brandRows.map(x => x.path)).toEqual([hero])
+    expect(w.brandRows[0].sha256).toBe(createHash('sha256').update(PNG).digest('hex'))
+    expect(w.failures.map(f => f.path)).toEqual([promo])
+    expect(w.calls.some(c => c.method === 'DELETE' && c.url.includes('/storage/'))).toBe(false)
+  })
+  it('serves a copied brand file from R2 (signed for the hour, same URL for everyone), anything else from the public bucket', async () => {
+    const w = world({ brand: { [hero]: PNG, [promo]: PNG }, brandCopied: [hero] })
+    const a = await w.brandGet(hero), b = await w.brandGet(hero)
+    expect(a.status).toBe(302)
+    expect(a.headers.get('location')).toMatch(/^https:\/\/acct\.r2\.cloudflarestorage\.com\/vybe\/brand\/hero\/.*X-Amz-Expires=7200/)
+    expect(a.headers.get('location')).toBe(b.headers.get('location'))
+    expect(a.headers.get('cache-control')).toMatch(/public, max-age=\d+/)
+    const c = await w.brandGet(promo)
+    expect(c.headers.get('location')).toBe(`https://p.supabase.co/storage/v1/object/public/brand/${promo}`)
+  })
+  it('only brand paths are served; members\' media and odd paths are refused; without R2 it falls back to the bucket', async () => {
+    const w = world({ brand: { [hero]: PNG }, brandCopied: [hero] })
+    for (const p of [`${ME}/a.jpg`, '../media/x.png', 'hero/x.png', 'hero/11111111-2222-4333-8444-555555555555.exe']) expect((await w.brandGet(p)).status).toBe(404)
+    const off = await w.brandGet(hero, { env: { SUPABASE_URL: 'https://p.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'svc' } })
+    expect(off.headers.get('location')).toBe(`https://p.supabase.co/storage/v1/object/public/brand/${hero}`)
+  })
+  it('a creative removed from the bucket is no longer served from R2, and the clean-up clears its copy', async () => {
+    const w = world({ admin: true, brand: {}, brandCopied: [hero], brandOrphans: [hero], r2: { [`brand/${hero}`]: PNG } })
+    expect((await w.brandGet(hero)).headers.get('location')).toContain('/storage/v1/object/public/brand/')
+    expect((await w.call({ action: 'cleanup' })).body.removed).toBe(1)
+    expect(w.r2[`brand/${hero}`]).toBeUndefined()
   })
 })

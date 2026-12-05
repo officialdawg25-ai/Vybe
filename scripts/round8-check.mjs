@@ -45,7 +45,7 @@ async function open(url, { width = 390, height = 844, scheme = 'dark' } = {}) {
     if (p.startsWith('/storage/v1/object/sign/media/') && r.method() === 'POST') return json({ signedURL: `/object/sign/media/${decodeURIComponent(p.split('/media/')[1])}?token=t` })
     if (p.startsWith('/storage/v1/object/sign/media/')) return route.fulfill({ status: 200, headers: { ...h, 'content-type': 'image/png' }, body: PNG })
     if (p.startsWith('/storage/v1/object/media/') && r.method() === 'POST') { seen.uploads.push({ path: decodeURIComponent(p.replace('/storage/v1/object/media/', '')), type: r.headers()['content-type'] ?? '' }); return json({ Key: 'ok' }) }
-    if (p.startsWith('/storage/v1/object/public/brand/')) return route.fulfill({ status: 404, headers: h, body: '' })
+    if (/^\/(storage\/v1\/object\/public\/brand|functions\/v1\/brand-media)\//.test(p)) return route.fulfill({ status: 404, headers: h, body: '' })
     if (p === '/rest/v1/rpc/my_profile') return json(me)
     if (p === '/rest/v1/rpc/my_roles' || p === '/rest/v1/rpc/is_admin') return json(false)
     if (p === '/rest/v1/rpc/music_catalog') { const tab = body()?.p_tab; return json(tab === 'saved' ? tracks.filter(t => t.saved) : tracks) }

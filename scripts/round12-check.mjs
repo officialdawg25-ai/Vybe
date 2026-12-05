@@ -35,7 +35,7 @@ async function open(url, who = me) {
     const obj = (r.headers().accept ?? '').includes('vnd.pgrst.object')
     const p = u.pathname
     if (p.startsWith('/storage/v1/object/sign/media')) return json({ signedURL: `/object/sign/media/x?token=t` })
-    if (p.startsWith('/storage/v1/object/public/brand/')) return route.fulfill({ status: 404, headers: h, body: '' })
+    if (/^\/(storage\/v1\/object\/public\/brand|functions\/v1\/brand-media)\//.test(p)) return route.fulfill({ status: 404, headers: h, body: '' })
     if (p === '/rest/v1/rpc/my_profile') return json(me)
     if (p === '/rest/v1/rpc/author_memories') return json(memories)
     if (p === '/rest/v1/rpc/memory_rail') return json([{ author: other, count: 2, unseen: 2, latest_at: now, friend: true, cover: { kind: 'text', media_path: null, text_body: 'hi', bg: 'sun' } }])
