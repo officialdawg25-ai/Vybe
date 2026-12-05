@@ -6,13 +6,14 @@ import { App } from './App'
 import { Toaster } from './ui'
 import { unlockAudioOnGesture } from './lib/sounds'
 import { initNative } from './lib/native'
-import { startUpdateChecks } from './lib/appUpdate'
+import { recoverFromStaleCode, startUpdateChecks } from './lib/appUpdate'
 import './lib/fieldMetrics'
 import './styles.css'
 
 unlockAudioOnGesture()
 void initNative()
 startUpdateChecks()
+recoverFromStaleCode()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

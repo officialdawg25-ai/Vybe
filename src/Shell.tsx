@@ -10,6 +10,7 @@ import { playSound } from './lib/sounds'
 import { Avatar, Popover, ThemeButton } from './ui'
 import { CallProvider } from './components/CallProvider'
 import { DeviceLinkApprover } from './components/DeviceLink'
+import { NativeUpdateBanner } from './components/NativeUpdateBanner'
 import { PortalBoundary } from './components/PortalBoundary'
 import { PublishBar } from './components/PublishBar'
 import { useAnnouncePresence } from './lib/presence'
@@ -253,6 +254,7 @@ export function Shell() {
         ))}
       </nav>
       <DeviceLinkApprover />
+      <NativeUpdateBanner />
     </div>
     </CallProvider>
   )

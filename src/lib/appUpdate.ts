@@ -56,5 +56,43 @@ export function startUpdateChecks() {
   history.pushState = (...a: Parameters<History['pushState']>) => { push(...a); setTimeout(reloadWhenFree, 0) }
   window.setInterval(() => void checkForUpdate(false), 30 * 60_000)
   if (isNative) void import('@capacitor/app').then(({ App }) => App.addListener('resume', () => void checkForUpdate(true, true))).catch(() => {})
+  // Back online after being offline: whatever was deployed meanwhile is picked up now.
+  window.addEventListener('online', () => void checkForUpdate(true, true))
   setTimeout(() => void checkForUpdate(false, true), 15_000)
+}
+
+/**
+ * A page left open across a deploy still points at the previous build's code files, which the new deploy no longer has, so
+ * opening a screen that was not loaded yet fails ("Failed to fetch dynamically imported module"). Vite reports that as
+ * vite:preloadError: load the new build instead (at most once a minute, so a real outage cannot cause a reload loop).
+ */
+export function recoverFromStaleCode() {
+  if (typeof window === 'undefined') return
+  window.addEventListener('vite:preloadError', e => {
+    let lastTry = 0
+    try { lastTry = Number(sessionStorage.getItem('vybe:stale-reload') ?? 0) } catch { /* private mode */ }
+    if (Date.now() - lastTry < 60_000) return
+    try { sessionStorage.setItem('vybe:stale-reload', String(Date.now())) } catch { /* private mode */ }
+    e.preventDefault()
+    window.location.reload()
+  })
+}
+
+/* ---------------------------------------------------------------- the installed app's native layer */
+export const APK_URL = 'https://github.com/officialdawg25-ai/Vybe/releases/download/android-latest/vybe.apk'
+export interface NativeInfo { version: string; build: string; shell: number; needed: boolean }
+/**
+ * Web changes reach the app by themselves. Only a change to the app's native layer (permissions, plugins, icons) needs a new
+ * APK: the installed app's version is 0.<shell>.<build>, and when its shell is older than the newest one (native-shell.json)
+ * it is asked to install the update. Null outside the app.
+ */
+export async function nativeInfo(): Promise<NativeInfo | null> {
+  if (!isNative) return null
+  try {
+    const { App } = await import('@capacitor/app')
+    const i = await App.getInfo()
+    const m = /^\d+\.(\d+)\./.exec(i.version)
+    const shell = m ? Number(m[1]) : 0
+    return { version: i.version, build: i.build, shell, needed: shell < __NATIVE_SHELL__ }
+  } catch { return null }
 }

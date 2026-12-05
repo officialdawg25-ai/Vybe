@@ -3,9 +3,7 @@ import { Link } from 'react-router-dom'
 import { Download as DownloadIcon, MonitorSmartphone, Smartphone } from 'lucide-react'
 import { Lockup } from '../brand/Logo'
 import { isNative } from '../lib/native'
-
-/** The newest Android build, always at the same address (the Android workflow publishes it on every release from main). */
-const APK_URL = 'https://github.com/officialdawg25-ai/Vybe/releases/download/android-latest/vybe.apk'
+import { APK_URL, checkForUpdate, nativeInfo, type NativeInfo } from '../lib/appUpdate'
 
 interface InstallPrompt extends Event { prompt: () => Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }> }
 
@@ -17,7 +15,8 @@ export default function Download() {
   useEffect(() => { document.title = 'Get the VYBE app' }, [])
   const [prompt, setPrompt] = useState<InstallPrompt | null>(null)
   const [installed, setInstalled] = useState(false)
-  const [version, setVersion] = useState<string | null>(null)
+  const [info, setInfo] = useState<NativeInfo | null>(null)
+  const [checked, setChecked] = useState<'idle' | 'checking' | 'latest'>('idle')
   const android = /Android/i.test(navigator.userAgent)
   const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent)
   useEffect(() => {
@@ -26,7 +25,7 @@ export default function Download() {
     window.addEventListener('beforeinstallprompt', onPrompt)
     window.addEventListener('appinstalled', onInstalled)
     if (matchMedia('(display-mode: standalone)').matches) setInstalled(true)
-    if (isNative) void import('@capacitor/app').then(({ App }) => App.getInfo()).then(i => setVersion(i.version)).catch(() => {})
+    void nativeInfo().then(setInfo)
     return () => { window.removeEventListener('beforeinstallprompt', onPrompt); window.removeEventListener('appinstalled', onInstalled) }
   }, [])
   const install = async () => { if (!prompt) return; await prompt.prompt(); const r = await prompt.userChoice; if (r.outcome === 'accepted') setInstalled(true); setPrompt(null) }
@@ -37,7 +36,22 @@ export default function Download() {
       <main className="dl-main" id="main">
         <h1>Get the VYBE app</h1>
         {isNative ? (
-          <p className="dl-lead">You’re using the VYBE app{version ? ` (version ${version})` : ''}. It updates itself: every new release of VYBE shows up the next time you open it.</p>
+          <>
+            <p className="dl-lead">You’re using the VYBE app{info ? ` (version ${info.version})` : ''}. It updates itself: every new release of VYBE arrives while you’re online, without reinstalling.</p>
+            {info?.needed ? (
+              <section className="dl-card first" aria-labelledby="dl-up">
+                <Smartphone size={28} aria-hidden />
+                <h2 id="dl-up">Install the new app version</h2>
+                <p>This release changes the app itself, so it needs a one-time install. It installs over this app and keeps you signed in.</p>
+                <a className="btn primary lg" href={APK_URL}><DownloadIcon size={18} aria-hidden /> Download the update</a>
+              </section>
+            ) : (
+              <p className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                <button className="btn" disabled={checked === 'checking'} onClick={async () => { setChecked('checking'); await checkForUpdate(true, true); setChecked('latest') }}>{checked === 'checking' ? 'Checking…' : 'Check for updates'}</button>
+                {checked === 'latest' && <span className="t-meta" role="status">You have the latest version.</span>}
+              </p>
+            )}
+          </>
         ) : (
           <p className="dl-lead">One account, the same VYBE on your phone and on the web. The app updates itself after every release.</p>
         )}
