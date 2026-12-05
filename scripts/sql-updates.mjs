@@ -306,6 +306,14 @@ const UPDATES = [
       ['the automatic switch exists, starts off and is for the server only', "(select count(*) from public.media_move_auto) = 1 and not has_table_privilege('authenticated', 'public.media_move_auto', 'select') and not has_function_privilege('authenticated', 'public.media_auto_set(boolean, uuid, text)', 'execute') and not has_function_privilege('authenticated', 'public.media_worker_ok(text)', 'execute')"],
       ['the copy list covers chat files', "pg_get_functiondef('public.r2_copy_pending()'::regprocedure) like '%attachments%'"],
     ] },
+  { n: 54, file: '20261212000054_chat_device_links.sql', title: 'Automatic secure chat on new devices (approve from another device)',
+    need: ["to_regclass('public.chat_key_events') is not null", 'apply update 14 first.'],
+    checks: [
+      ['new-device requests exist with row security', "to_regclass('public.chat_device_links') is not null and (select relrowsecurity from pg_class where oid = 'public.chat_device_links'::regclass)"],
+      ['members cannot write requests directly', "not has_table_privilege('authenticated', 'public.chat_device_links', 'insert') and not has_table_privilege('authenticated', 'public.chat_device_links', 'update')"],
+      ['only signed-in members can ask, answer and collect', "has_function_privilege('authenticated', 'public.chat_link_request(text, text)', 'execute') and not has_function_privilege('anon', 'public.chat_link_answer(uuid, text)', 'execute') and not has_function_privilege('anon', 'public.chat_link_take(uuid)', 'execute')"],
+      ['linking is recorded in the security activity', "pg_get_constraintdef((select oid from pg_constraint where conname = 'chat_key_events_action_check')) like '%device_linked%'"],
+    ] },
 ]
 
 for (const u of UPDATES) {

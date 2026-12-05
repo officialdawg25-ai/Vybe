@@ -183,3 +183,52 @@ export const groupMessageKey = (raw: Uint8Array) => subtle().importKey('raw', bu
 /* ---------------------------------------------------------------- VYBE-assisted recovery (opt-in) */
 /** Used only to check, before the key is handed to the recovery service, that it really is the member's published key. */
 export { publicFromPkcs8 as publicKeyOf }
+
+/* ---------------------------------------------------------------- linking a new device (no passphrase) */
+/**
+ * A new phone or browser asks to join: it makes a one-time key pair and publishes only the public half. A device that already
+ * holds the chat key seals it for that public key (ECDH with a fresh key of its own → HKDF bound to the request and member →
+ * AES-GCM). Only the new device can open it; the server only ever relays the sealed bytes. Both screens show the same short
+ * code (from the new device's public key) so the member can check they are approving their own device.
+ */
+export async function linkKeyPair(): Promise<{ privateKey: CryptoKey; publicKey: string }> {
+  const pair = await subtle().generateKey(CURVE, false, ['deriveBits'])
+  return { privateKey: pair.privateKey, publicKey: b64(new Uint8Array(await subtle().exportKey('raw', pair.publicKey))) }
+}
+const linkAes = async (priv: CryptoKey, pub: string, linkId: string, uid: string) => {
+  const bits = await subtle().deriveBits({ name: 'ECDH', public: await importPublic(pub) }, priv, 256)
+  const hk = await subtle().importKey('raw', bits, 'HKDF', false, ['deriveKey'])
+  return subtle().deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: buf(te.encode('vybe-link-v1')), info: buf(te.encode(`link:${linkId}:${uid}`)) }, hk, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+}
+export async function sealForDevice(pkcs8: Uint8Array, devicePublic: string, linkId: string, uid: string): Promise<string> {
+  const eph = await subtle().generateKey(CURVE, true, ['deriveBits']) as CryptoKeyPair
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const ct = new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv: buf(iv), additionalData: buf(te.encode(`vybe-link|${linkId}|${uid}`)) }, await linkAes(eph.privateKey, devicePublic, linkId, uid), buf(pkcs8)))
+  return `${b64(new Uint8Array(await subtle().exportKey('raw', eph.publicKey)))}.${b64(iv)}.${b64(ct)}`
+}
+export async function openFromDevice(sealed: string, devicePrivate: CryptoKey, linkId: string, uid: string): Promise<Uint8Array> {
+  const [pub, iv, ct] = sealed.split('.')
+  if (!pub || !iv || !ct) throw new Error('Bad link payload')
+  return new Uint8Array(await subtle().decrypt({ name: 'AES-GCM', iv: buf(unb64(iv)), additionalData: buf(te.encode(`vybe-link|${linkId}|${uid}`)) }, await linkAes(devicePrivate, pub, linkId, uid), buf(unb64(ct))))
+}
+/** Six digits shown on both devices, e.g. "482 091". */
+export async function linkCode(devicePublic: string): Promise<string> {
+  const h = new Uint8Array(await subtle().digest('SHA-256', buf(te.encode(`vybe-link-code|${devicePublic}`))))
+  const n = (((h[0] << 16) | (h[1] << 8) | h[2]) >>> 0) % 1_000_000
+  const s = String(n).padStart(6, '0')
+  return `${s.slice(0, 3)} ${s.slice(3)}`
+}
+/**
+ * This device keeps a sealed copy of the chat key (AES-GCM under a non-extractable key of its own, in IndexedDB) so that it
+ * can hand the key to the member's next device. Pages can use it but cannot read the wrapping key out.
+ */
+export interface DeviceSealed { k: CryptoKey; iv: string; ct: string }
+export async function sealOnDevice(pkcs8: Uint8Array): Promise<DeviceSealed> {
+  const k = await subtle().generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const ct = new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv: buf(iv), additionalData: buf(te.encode('vybe-device-v1')) }, k, buf(pkcs8)))
+  return { k, iv: b64(iv), ct: b64(ct) }
+}
+export async function openOnDevice(s: DeviceSealed): Promise<Uint8Array> {
+  return new Uint8Array(await subtle().decrypt({ name: 'AES-GCM', iv: buf(unb64(s.iv)), additionalData: buf(te.encode('vybe-device-v1')) }, s.k, buf(unb64(s.ct))))
+}

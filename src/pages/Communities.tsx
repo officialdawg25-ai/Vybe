@@ -84,17 +84,16 @@ export function CommunityTile({ c, state, members }: { c: Community; state?: str
   const { url: pic, ok: picOk } = useArtwork(c.avatar_path ?? null)
   const kicker = [c.visibility === 'private' ? 'Private' : 'Public', state === 'active' ? 'Joined' : state === 'pending' ? 'Request pending' : null].filter(Boolean).join(' · ')
   return (
-    <Link to={`/app/communities/${c.id}`} className="poster cm-tile" aria-label={`${c.name}, ${kicker}`}>
-      <div className="poster-art cm-art" style={artStyle(cover, coverOk)}>
+    <Link to={`/app/communities/${c.id}`} className="cm-tile" aria-label={`${c.name}, ${kicker}`}>
+      <span className="cm-art" style={artStyle(cover, coverOk)}>
         {!coverOk && <span className="poster-initial" aria-hidden>{c.name.charAt(0).toUpperCase()}</span>}
-        <span className="poster-shade" aria-hidden />
+      </span>
+      <span className="cm-body">
         <span className="cm-pic" style={artStyle(pic, picOk)} aria-hidden>{!picOk && c.name.charAt(0).toUpperCase()}</span>
-        <span className="poster-over cm-over">
-          <span className="poster-cat">{kicker}</span>
-          <span className="poster-title clamp-2">{c.name}</span>
-          <span className="poster-line clamp-1">{members != null ? `${members} ${members === 1 ? 'member' : 'members'}` : ''}{members != null && (c.description || c.topics.length) ? ' · ' : ''}{c.description || c.topics.slice(0, 3).join(' · ')}</span>
-        </span>
-      </div>
+        <span className="poster-cat cm-kicker">{kicker}</span>
+        <span className="cm-name clamp-2">{c.name}</span>
+        <span className="poster-line cm-line clamp-2">{members != null ? `${members} ${members === 1 ? 'member' : 'members'}` : ''}{members != null && (c.description || c.topics.length) ? ' · ' : ''}{c.description || c.topics.slice(0, 3).join(' · ')}</span>
+      </span>
     </Link>
   )
 }

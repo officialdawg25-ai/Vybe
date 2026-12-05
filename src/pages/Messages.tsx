@@ -13,7 +13,8 @@ import { MAX_FILE_BYTES, fileSize, signedFileUrl, uploadAttachment, uploadMedia,
 import { CameraCapture } from '../components/CameraCapture'
 import { useCalls } from '../components/CallProvider'
 import { ChatKeySheet } from '../components/ChatKeySheet'
-import { getConversationKey, peerPublicKeys, useChatKeys } from '../lib/chatKeys'
+import { NewDeviceBanner } from '../components/DeviceLink'
+import { getConversationKey, peerPublicKeys, refreshChatKeys, useChatKeys } from '../lib/chatKeys'
 import { decryptEnvelope, type Envelope } from '../lib/e2ee'
 import { startGroupEncryption } from '../lib/groupKeys'
 import { openAttachment, uploadEncrypted, useAttachmentUrl, useSecureChat } from '../lib/secureChat'
@@ -451,7 +452,7 @@ function Thread({ id }: { id: string }) {
         </button>
       )}
       {conv.data?.is_group && sc.status === 'standard' && (keys.state === 'setup' || keys.state === 'restore') && (
-        <button type="button" className="dm-secure off" onClick={() => setKeySheet(true)}><Lock size={14} aria-hidden /> Not end-to-end encrypted · {keys.state === 'restore' ? 'Unlock' : 'Turn on'} secure chat to encrypt this group</button>
+        <button type="button" className="dm-secure off" onClick={() => setKeySheet(true)}><Lock size={14} aria-hidden /> Not end-to-end encrypted · {keys.state === 'restore' ? 'Unlock' : 'Set up'} secure chat to encrypt this group</button>
       )}
       {sc.canEnableGroup && (
         <button type="button" className="dm-secure off" onClick={() => setCodeSheet(true)}><Lock size={14} aria-hidden /> Not end-to-end encrypted · Turn on encryption for this group</button>
@@ -482,12 +483,12 @@ function Thread({ id }: { id: string }) {
           <p><b>This group is end-to-end encrypted.</b> This browser can’t do secure chat, so it can’t read or send here. Open VYBE in an up-to-date browser.</p>
         </div>
       )}
-      {sc.status === 'needs-setup' && (
-        <div className="dm-banner" role="region" aria-label="Secure chat">
-          <p><b>Turn on secure chat</b> {conv.data?.is_group ? 'to take part in this encrypted group.' : <>to message {title}.</>} Your messages, photos, videos, files and voice notes will be locked so only the people in this chat can read them.</p>
-          <button className="btn primary" onClick={() => setKeySheet(true)}><Lock size={16} aria-hidden /> {keys.state === 'restore' ? 'Unlock' : 'Turn on'}</button>
+      {sc.status === 'needs-setup' && (keys.state === 'restore' ? <NewDeviceBanner onUsePassphrase={() => setKeySheet(true)} /> : (
+        <div className="dm-banner" role="region" aria-label="Secure chat" aria-live="polite">
+          <p><b><Lock size={16} aria-hidden /> Setting up secure chat on this device…</b> Your messages, photos, videos, files and voice notes are locked so only the people in this chat can read them. Nothing to type.</p>
+          <button className="btn" onClick={() => refreshChatKeys()}>Try again</button>
         </div>
-      )}
+      ))}
       {sc.blocked && (
         <div className="dm-banner" role="region" aria-label="Security code changed">
           <p><b>{title}’s security code changed.</b> This can happen when they get a new phone or reinstall. Check the new code with them before you keep sending private messages.</p>

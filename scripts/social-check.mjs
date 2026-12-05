@@ -26,8 +26,16 @@ const check = (name, ok, extra = '') => { if (!ok) failures++; console.log(`${ok
 async function open({ width = 375, height = 780, url = '/app', rail = true, verifiedMe = false, details = null, avatar = false, mineLive = false, incoming = false, e2ee = false, meOver = {}, manyPosts = false, srv = { keys: {}, backups: {}, messages: [], blobs: {} } }) {
   Object.assign(srv, { recovery: srv.recovery ?? {}, escrow: srv.escrow ?? {}, requests: srv.requests ?? [], events: srv.events ?? [], groups: srv.groups ?? [], convKeys: srv.convKeys ?? [], escrowAvailable: srv.escrowAvailable ?? false, pkcs8: srv.pkcs8 ?? null })
   const ctx = await browser.newContext({ viewport: { width, height }, permissions: ['camera', 'microphone'] })
-  const seen = { stills: [], assets: [], tusCalls: [], deletes: [], postGets: [], backupUpdates: [], fnCalls: [], convKeyRows: [], chatKeys: [], uploadBodies: [], uploadSizes: [], uploadTypes: [], follows: [], messages: [], posts: [], post_media: [], post_tags: [], uploads: [], memories: [], reactions: [], replies: [], rpc: [], events: [], communities: [], fn: [], upserts: [], profilePatch: [], pays: [] }
+  const seen = { linkAnswers: [], stills: [], assets: [], tusCalls: [], deletes: [], postGets: [], backupUpdates: [], fnCalls: [], convKeyRows: [], chatKeys: [], uploadBodies: [], uploadSizes: [], uploadTypes: [], follows: [], messages: [], posts: [], post_media: [], post_tags: [], uploads: [], memories: [], reactions: [], replies: [], rpc: [], events: [], communities: [], fn: [], upserts: [], profilePatch: [], pays: [] }
   await ctx.addInitScript(s => { try { sessionStorage.setItem('vybe:splash:v1', '1'); localStorage.setItem('sb-mock-auth-token', s) } catch {} }, JSON.stringify(session))
+  await ctx.route('https://r2.mock.test/**', async route => {
+    const r = route.request(), ch = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
+    if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: ch })
+    const path = new URL(r.url()).pathname.slice('/vybe/'.length)
+    seen.uploads.push(`/r2/${path}`); seen.uploadBodies.push(r.postDataBuffer()); seen.uploadSizes.push(r.postDataBuffer()?.length ?? 0); seen.uploadTypes.push(r.headers()['content-type'])
+    if (path.startsWith('attachments/')) srv.blobs[path.slice('attachments/'.length)] = r.postDataBuffer()
+    return route.fulfill({ status: 200, headers: ch, body: '' })
+  })
   await ctx.route('https://pay.example/**', r => r.fulfill({ status: 200, contentType: 'text/html', body: 'ok' }))
   await ctx.route('https://sandbox.payfast.co.za/**', r => { seen.pays.push(r.request().postData() ?? ''); return r.fulfill({ status: 200, contentType: 'text/html', body: 'ok' }) })
   await ctx.route('https://mock.supabase.test/**', route => {
@@ -68,6 +76,18 @@ async function open({ width = 375, height = 780, url = '/app', rail = true, veri
     if (u.pathname.startsWith('/functions/v1/')) {
       const name = u.pathname.split('/').pop(); seen.fn.push({ name, body: body() })
       if (name === 'pay-start') return json({ action: 'https://sandbox.payfast.co.za/eng/process', method: 'POST', fields: { merchant_id: '1', m_payment_id: 'bo1', amount: '49.00' } })
+      // Chat files go straight to R2 and open through media-url (since migration 53).
+      if (name === 'media-url') {
+        const b = body() ?? {}
+        if (b.action === 'upload-url') {
+          const ext = b.kind === 'file' ? (String(b.name ?? '').split('.').pop() || 'bin') : ({ 'image/jpeg': 'jpg', 'audio/webm': 'weba', 'audio/mp4': 'm4a', 'audio/ogg': 'ogg' })[b.type] ?? 'webp'
+          const path = `${ME}/r2-${crypto.randomUUID()}.${ext}`
+          return json({ url: `https://r2.mock.test/vybe/${b.kind === 'file' ? 'attachments' : 'media'}/${path}?X-Amz-Signature=x`, path, headers: { 'content-type': b.type || 'application/octet-stream' } })
+        }
+        if (b.action === 'confirm') return json({ path: b.path })
+        if (b.action === 'file') return json({ url: `https://mock.supabase.test/storage/v1/object/sign/attachments/${b.path}?token=t` })
+        return json({ error: 'unknown function' }, 404)
+      }
       if (name === 'chat-recovery') {
         const b = body() ?? {}; seen.fnCalls.push(b)
         if (b.action === 'available') return json({ available: srv.escrowAvailable })
@@ -94,6 +114,9 @@ async function open({ width = 375, height = 780, url = '/app', rail = true, veri
       if (name === 'unread_messages') return json(3)
       if (name === 'publish_chat_key') { const b = body(); srv.keys[ME] = b.p_public; srv.backups[ME] = b.p_backup; srv.recovery[ME] = b.p_recovery; srv.escrow[ME] = false; seen.chatKeys.push(b); return json(null) }
       if (name === 'update_chat_backups') { const b = body(); if (b.p_backup) srv.backups[ME] = b.p_backup; if (b.p_recovery) srv.recovery[ME] = b.p_recovery; seen.backupUpdates.push(b); return json(null) }
+      if (name === 'chat_link_request') { srv.links ??= []; const b = body(); const id = `link${srv.links.length + 1}`; srv.links.push({ id, user_id: ME, device_key: b.p_device_key, label: b.p_label, status: 'pending', payload: null, created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 9e5).toISOString() }); return json(id) }
+      if (name === 'chat_link_answer') { const b = body(); const l = (srv.links ?? []).find(x => x.id === b.p_id && x.status === 'pending'); if (!l) return json({ message: 'This request has expired or was already answered' }, 400); l.status = b.p_payload ? 'approved' : 'denied'; l.payload = b.p_payload; seen.linkAnswers.push(b); return json(null) }
+      if (name === 'chat_link_take') { const l = (srv.links ?? []).find(x => x.id === body().p_id); if (!l) return json([{ status: 'expired', payload: null }]); if (l.status === 'pending') return json([{ status: 'pending', payload: null }]); srv.links = srv.links.filter(x => x !== l); return json([{ status: l.status, payload: l.payload }]) }
       if (name === 'cancel_recovery_request') { for (const r of srv.requests) r.status = 'cancelled'; return json(null) }
       if (name === 'start_group_encryption') { const g = srv.groups.find(x => x.id === body().p_conversation); const made = g.key_epoch === 0; if (made) g.key_epoch = 1; return json({ epoch: g.key_epoch, created: made }) }
       if (name === 'group_key_status') { const have = srv.convKeys.filter(k => k.epoch === body().p_epoch).map(k => k.user_id); return json([ME, OTHER].filter(m => srv.keys[m] && !have.includes(m)).map(m => ({ user_id: m, public_key: srv.keys[m] }))) }
@@ -108,6 +131,7 @@ async function open({ width = 375, height = 780, url = '/app', rail = true, veri
       const out = ids.filter(i => (t === 'chat_keys' ? srv.keys : srv.backups)[i]).map(i => (t === 'chat_keys' ? { user_id: i, public_key: srv.keys[i] } : { user_id: i, backup: srv.backups[i], recovery: srv.recovery[i] ?? null, escrow: Boolean(srv.escrow[i]) }))
       return json(obj ? (out[0] ?? null) : out)
     }
+    if (t === 'chat_device_links') return json((srv.links ?? []).filter(l => l.status === 'pending').map(({ payload, ...l }) => l))
     if (t === 'conversation_keys' && r.method() === 'POST') { for (const k of body()) { seen.convKeyRows.push(k); if (!srv.convKeys.some(x => x.user_id === k.user_id && x.epoch === k.epoch && x.conversation_id === k.conversation_id)) srv.convKeys.push(k) } return route.fulfill({ status: 201, headers: h, body: '' }) }
     if (r.method() === 'POST') {
       const b = body()
@@ -543,31 +567,13 @@ await t.ctx.close()
 /* ----------------------------------------------------------------------------------------------------------- End-to-end encrypted chat */
 const E = await import('../src/lib/e2ee.ts')
 const bob = await E.generateIdentity()
-const srv = { keys: { [OTHER]: bob.publicKey }, backups: {}, messages: [], blobs: {} }
-const PASS = 'violet harbour 42 lantern'
+const srv = { keys: { [OTHER]: bob.publicKey }, backups: {}, recovery: {}, escrow: {}, links: [], messages: [], blobs: {} }
 t = await open({ url: '/app/messages/cv1', e2ee: true, srv })
-await t.page.waitForTimeout(500)
-check('secure chat: before setup, the composer is replaced by a “Turn on secure chat” prompt (no plain sending)', await t.page.getByRole('region', { name: 'Secure chat' }).isVisible() && !(await t.page.getByLabel('Message', { exact: true }).isVisible()))
-await shot(t.page, 'secure-setup-banner')
-await t.page.getByRole('button', { name: 'Turn on' }).click()
-await t.page.getByLabel('Choose a chat passphrase').fill('short'); await t.page.getByLabel('Type it again').fill('short')
-await t.page.getByRole('button', { name: 'Turn on secure chat' }).click()
-check('secure chat: a weak passphrase is refused', await t.page.getByText(/at least 10 characters/).isVisible())
-await t.page.getByLabel('Choose a chat passphrase').fill(PASS); await t.page.getByLabel('Type it again').fill(PASS + 'x')
-await t.page.getByRole('button', { name: 'Turn on secure chat' }).click()
-check('secure chat: mismatching passphrases are refused', await t.page.getByText(/do not match/).isVisible())
-await shot(t.page, 'secure-setup')
-await t.page.getByLabel('Type it again').fill(PASS)
-await t.page.getByRole('button', { name: 'Turn on secure chat' }).click(); await t.page.waitForTimeout(2500)
+await t.page.waitForTimeout(2500)
 const alicePub = srv.keys[ME]
-const recDlg = t.page.getByRole('dialog', { name: 'Save your recovery key' })
-const rk = (await t.page.locator('.e2-code').textContent()) ?? ''
-check('recovery: after setup a one-time recovery key is shown (8 groups of 4) before anything else', await recDlg.isVisible() && /^([0-9A-HJKMNP-TV-Z]{4}-){7}[0-9A-HJKMNP-TV-Z]{4}$/.test(rk))
-await shot(t.page, 'recovery-key')
-check('recovery: Done stays disabled until the key is confirmed as saved, and Escape cannot dismiss it', await recDlg.getByRole('button', { name: 'Done' }).isDisabled() && (await t.page.keyboard.press('Escape'), await t.page.waitForTimeout(200), await recDlg.isVisible()))
-check('recovery: the stored recovery backup really restores the same identity, and does not contain the key itself', !JSON.stringify(srv.recovery[ME]).includes(rk.replace(/-/g, '')) && await E.publicFromPkcs8((await E.restoreWithRecoveryKey(srv.recovery[ME], rk)).pkcs8) === alicePub)
-await t.page.getByLabel(/I have saved my recovery key/).check(); await recDlg.getByRole('button', { name: 'Done' }).click(); await t.page.waitForTimeout(400)
-check('secure chat: the PUBLIC key is published and the private key is stored only as a passphrase-encrypted backup', typeof alicePub === 'string' && alicePub.length === 88 && srv.backups[ME]?.iter === 600000 && !JSON.stringify(srv.backups[ME]).includes(alicePub) && Object.keys(srv.backups[ME]).sort().join() === 'ct,iter,iv,salt,v')
+check('secure chat: keys are created automatically the first time (nothing to type, no prompt)', typeof alicePub === 'string' && alicePub.length === 88 && await t.page.getByRole('dialog').count() === 0 && t.seen.chatKeys.length === 1)
+check('secure chat: only the PUBLIC key is published; the backup is sealed with a thrown-away secret and marked automatic, with no recovery key', srv.backups[ME]?.auto === true && srv.recovery[ME] == null && !JSON.stringify(srv.backups[ME]).includes(alicePub))
+await shot(t.page, 'secure-auto')
 check('secure chat: the thread is now marked end-to-end encrypted and the composer is back', await t.page.getByRole('button', { name: /End-to-end encrypted/ }).isVisible() && await t.page.getByLabel('Message', { exact: true }).isVisible())
 await t.page.getByLabel('Message', { exact: true }).fill('Top secret plan'); await t.page.getByRole('button', { name: 'Send message' }).click(); await t.page.waitForTimeout(800)
 const sent = t.seen.messages.at(-1) ?? {}
@@ -603,17 +609,23 @@ await t.page.getByRole('button', { name: 'Done' }).click(); await t.page.waitFor
 await t.page.getByRole('button', { name: /^Send$|Sending/ }).click(); await t.page.waitForTimeout(1500)
 const vn = t.seen.messages.at(-1) ?? {}
 check('secure chat: a voice note is encrypted too (no audio_path, no readable length, ciphertext upload)', vn.e2ee === true && vn.audio_path == null && vn.audio_ms == null && /\.enc$/.test(vn.file_path ?? ''))
-await t.ctx.close()
+const deviceA = t
 
-// A new phone: no local key, but the server holds the encrypted backup → ask for the passphrase.
+// A new phone: no key on this device, but the account has one → it asks the member's other device (no passphrase).
 t = await open({ url: '/app/messages/cv1', e2ee: true, srv })
-await t.page.waitForTimeout(600)
-check('secure chat: on a new device the prompt asks to unlock instead, and old messages show as locked', await t.page.getByRole('button', { name: 'Unlock' }).first().isVisible() && await t.page.getByText(/can’t be opened on this device/).first().isVisible())
-await t.page.getByRole('button', { name: 'Unlock' }).first().click()
-await t.page.getByLabel('Chat passphrase').fill('definitely not it'); await t.page.getByRole('dialog', { name: /Unlock/ }).getByRole('button', { name: 'Unlock', exact: true }).click(); await t.page.waitForTimeout(1500)
-check('secure chat: a wrong passphrase does not unlock', await t.page.getByText(/passphrase is not right/).isVisible())
-await t.page.getByLabel('Chat passphrase').fill(PASS); await t.page.getByRole('dialog', { name: /Unlock/ }).getByRole('button', { name: 'Unlock', exact: true }).click(); await t.page.waitForTimeout(2500)
-check('secure chat: the right passphrase restores the same key and the history opens', await t.page.getByText('Hello from Bob 🔐').isVisible() && srv.keys[ME] === alicePub)
+await t.page.waitForTimeout(2500)
+const newCode = ((await t.page.locator('.dlk-code').textContent()) ?? '').trim()
+check('new device: instead of a passphrase it asks your other device, showing a six-digit code; old messages show as locked', /^\d{3} \d{3}$/.test(newCode) && srv.links.length === 1 && /on /.test(srv.links[0].label) && await t.page.getByText(/can’t be opened on this device/).first().isVisible() && !(await t.page.getByLabel('Message', { exact: true }).isVisible()))
+await shot(t.page, 'new-device-waiting')
+await deviceA.page.reload(); await deviceA.page.waitForTimeout(2000)
+const ask = deviceA.page.getByRole('dialog', { name: 'Allow your new device?' })
+check('existing device: it asks “Allow your new device?” with the same code', await ask.isVisible() && ((await ask.locator('.dlk-code').textContent()) ?? '').trim() === newCode)
+await shot(deviceA.page, 'device-approve')
+await ask.getByRole('button', { name: 'Allow' }).click(); await deviceA.page.waitForTimeout(1200)
+check('existing device: the key is sent sealed (never in the clear)', t.seen.linkAnswers.length === 0 && deviceA.seen.linkAnswers.length === 1 && deviceA.seen.linkAnswers[0].p_payload.split('.').length === 3)
+await deviceA.ctx.close()
+await t.page.waitForTimeout(4500)
+check('new device: once allowed it opens the history by itself with the same key', await t.page.getByText('Hello from Bob 🔐').isVisible() && srv.keys[ME] === alicePub && await t.page.getByLabel('Message', { exact: true }).isVisible())
 // Bob gets a new key (new phone): sending pauses until Alice reviews the change.
 srv.keys[OTHER] = (await E.generateIdentity()).publicKey
 await t.page.reload(); await t.page.waitForTimeout(1500)
@@ -646,7 +658,7 @@ const unlockSheet = t => t.page.getByRole('dialog', { name: /Unlock/ })
 let srv2 = await mkSrv()
 t = await open({ url: '/app/messages/cv1', e2ee: true, srv: srv2 })
 await t.page.waitForTimeout(500)
-await t.page.getByRole('button', { name: 'Unlock' }).first().click(); await t.page.waitForTimeout(900)
+await t.page.getByRole('button', { name: 'Use passphrase or recovery key' }).first().click(); await t.page.waitForTimeout(900)
 check('recovery: the unlock sheet offers passphrase, recovery key and (because it is on) Ask VYBE', await t.page.getByRole('tab', { name: 'Passphrase' }).isVisible() && await t.page.getByRole('tab', { name: 'Recovery key' }).isVisible() && await t.page.getByRole('tab', { name: 'Ask VYBE' }).isVisible())
 await shot(t.page, 'unlock-sheet')
 await t.page.getByRole('tab', { name: 'Recovery key' }).click()
@@ -666,14 +678,13 @@ check('security page: shows secure chat is on with recovery key, passphrase and 
 check('security page: VYBE-assisted recovery is explained honestly as not strict end-to-end encryption', await t.page.getByText(/no longer be end-to-end encrypted in the strictest sense/).isVisible())
 await shot(t.page, 'chat-security')
 await t.page.getByRole('button', { name: 'Get a new recovery key' }).click()
-await t.page.getByLabel('Current chat passphrase').fill('wrong passphrase!!'); await t.page.getByRole('button', { name: 'Continue' }).click(); await t.page.waitForTimeout(1500)
-check('security page: changing anything needs the current passphrase', await t.page.getByText(/passphrase is not right/).isVisible())
-await t.page.getByLabel('Current chat passphrase').fill(NEWPASS); await t.page.getByRole('button', { name: 'Continue' }).click(); await t.page.waitForTimeout(3000)
+check('security page: a device that already holds the key does not ask for the old passphrase', await t.page.getByText(/already holds your chat key/).isVisible() && await t.page.getByLabel('Current chat passphrase').count() === 0)
+await t.page.getByRole('button', { name: 'Continue' }).click(); await t.page.waitForTimeout(3000)
 const rk3 = (await t.page.locator('.e2-code').textContent()) ?? ''
 check('security page: a new recovery key replaces the old one', rk3 !== newRk && t.seen.backupUpdates.length === 2 && await E.restoreWithRecoveryKey(srv2.recovery[ME], newRk).then(() => false, () => true))
 await t.page.getByLabel(/I have saved my recovery key/).check(); await t.page.getByRole('button', { name: 'Done' }).click(); await t.page.waitForTimeout(500)
 await t.page.getByRole('button', { name: 'Change passphrase' }).click()
-await t.page.getByLabel('Current chat passphrase').fill(NEWPASS); await t.page.getByLabel('New passphrase').fill('another long passphrase 3'); await t.page.getByLabel('Type it again').fill('another long passphrase 3')
+await t.page.getByLabel('New passphrase').fill('another long passphrase 3'); await t.page.getByLabel('Type it again').fill('another long passphrase 3')
 await t.page.getByRole('button', { name: 'Continue' }).click(); await t.page.waitForTimeout(3500)
 check('security page: changing the passphrase re-wraps the backup and issues a fresh recovery key', t.seen.backupUpdates.length === 3 && await E.restoreIdentity(srv2.backups[ME], 'another long passphrase 3').then(() => true, () => false) && await t.page.getByRole('dialog', { name: 'Save your recovery key' }).isVisible())
 await t.page.getByLabel(/I have saved my recovery key/).check(); await t.page.getByRole('button', { name: 'Done' }).click(); await t.page.waitForTimeout(400)
@@ -683,23 +694,23 @@ await t.ctx.close()
 // --- opt-in VYBE-assisted recovery: enabling needs the passphrase and an explicit acknowledgement
 srv2 = await mkSrv({ escrow: {}, events: [{ id: 'e1', action: 'create', created_at: new Date().toISOString(), detail: {} }, { id: 'e2', action: 'recovery_failed', created_at: new Date().toISOString(), detail: {} }] })
 t = await open({ url: '/app/messages/cv1', e2ee: true, srv: srv2 })
-await t.page.getByRole('button', { name: 'Unlock' }).first().click()
+await t.page.getByRole('button', { name: 'Use passphrase or recovery key' }).first().click()
 check('recovery: "Ask VYBE" is hidden when the member never turned it on', await t.page.getByRole('tab', { name: 'Ask VYBE' }).count() === 0)
 await t.page.getByLabel('Chat passphrase').fill(PASS2); await unlockSheet(t).getByRole('button', { name: 'Unlock', exact: true }).click(); await t.page.waitForTimeout(2500)
 await t.page.goto(BASE + '/app/settings/chat-security'); await t.page.waitForTimeout(1200)
 check('security page: activity log lists key and recovery events in plain words', await t.page.getByText('Secure chat was turned on').isVisible() && await t.page.getByText(/wrong password was entered during recovery/).isVisible())
 await t.page.getByRole('button', { name: /Turn on…/ }).click()
-await t.page.getByLabel('Current chat passphrase').fill(PASS2); await t.page.getByRole('button', { name: 'Continue' }).click(); await t.page.waitForTimeout(800)
+await t.page.getByRole('button', { name: 'Continue' }).click(); await t.page.waitForTimeout(800)
 check('security page: VYBE-assisted recovery cannot be enabled without ticking the acknowledgement', await t.page.getByText(/Tick the box/).isVisible() && !t.seen.fnCalls.some(c => c.action === 'enable'))
 await t.page.getByLabel(/I understand VYBE will hold a sealed copy/).check(); await t.page.getByRole('button', { name: 'Continue' }).click(); await t.page.waitForTimeout(3000)
 const en = t.seen.fnCalls.find(c => c.action === 'enable')
-check('security page: enabling sends the key to the recovery service only after unlocking it with the passphrase (and it is the member’s real key)', Boolean(en) && await E.publicFromPkcs8(Buffer.from(en.pkcs8, 'base64')) === aliceId.publicKey)
+check('security page: enabling sends the member’s real key to the recovery service only after the explicit acknowledgement', Boolean(en) && await E.publicFromPkcs8(Buffer.from(en.pkcs8, 'base64')) === aliceId.publicKey)
 await t.ctx.close()
 
 // --- Ask VYBE: request (password + waiting period) and cancel
 srv2 = await mkSrv()
 t = await open({ url: '/app/messages/cv1', e2ee: true, srv: srv2 })
-await t.page.getByRole('button', { name: 'Unlock' }).first().click(); await t.page.getByRole('tab', { name: 'Ask VYBE' }).click()
+await t.page.getByRole('button', { name: 'Use passphrase or recovery key' }).first().click(); await t.page.getByRole('tab', { name: 'Ask VYBE' }).click()
 await t.page.getByLabel('Your VYBE account password').fill('nope'); await unlockSheet(t).getByRole('button', { name: 'Request recovery' }).click(); await t.page.waitForTimeout(800)
 check('recovery: a wrong account password is refused by the service', await t.page.getByText(/password is not right/).isVisible() && srv2.requests.length === 0)
 await t.page.getByLabel('Your VYBE account password').fill('account-pass'); await unlockSheet(t).getByRole('button', { name: 'Request recovery' }).click(); await t.page.waitForTimeout(1200)
@@ -712,7 +723,7 @@ await t.ctx.close()
 // --- after the waiting period: password + new passphrase finish the recovery
 srv2 = await mkSrv({ requests: [{ id: 'rq0', status: 'waiting', created_at: new Date(Date.now() - 80 * 3600e3).toISOString(), ready_at: new Date(Date.now() - 3600e3).toISOString(), expires_at: new Date(Date.now() + 5 * 864e5).toISOString() }] })
 t = await open({ url: '/app/messages/cv1', e2ee: true, srv: srv2 })
-await t.page.getByRole('button', { name: 'Unlock' }).first().click(); await t.page.getByRole('tab', { name: 'Ask VYBE' }).click(); await t.page.waitForTimeout(500)
+await t.page.getByRole('button', { name: 'Use passphrase or recovery key' }).first().click(); await t.page.getByRole('tab', { name: 'Ask VYBE' }).click(); await t.page.waitForTimeout(500)
 check('recovery: once the waiting period is over the sheet asks for the password and a new passphrase', await t.page.getByText(/waiting period is over/).isVisible() && await unlockSheet(t).getByRole('button', { name: 'Finish recovery' }).isVisible())
 await t.page.getByLabel('Your VYBE account password').fill('account-pass'); await t.page.getByLabel('Choose a new chat passphrase').fill(NEWPASS); await t.page.getByLabel('Type it again').fill(NEWPASS)
 await unlockSheet(t).getByRole('button', { name: 'Finish recovery' }).click(); await t.page.waitForTimeout(3500)
@@ -741,7 +752,7 @@ const rowFor = id => t.seen.convKeyRows.find(r => r.user_id === id)
 check('group: encryption starts at epoch 1 and the key is delivered sealed to each member who has secure chat on (not to members without keys)', t.seen.rpc.some(r => r.name === 'start_group_encryption') && Boolean(rowFor(ME)) && Boolean(rowFor(OTHER)) && t.seen.convKeyRows.length === 2 && t.seen.convKeyRows.every(r => r.epoch === 1 && r.wrapped_by === ME))
 const bobGroup = await E.unwrapGroupKey(bob.privateKey, aliceId.publicKey, rowFor(OTHER).wrapped, 'cg1', 1, OTHER)
 check('group: Bob can open his copy with his own private key (the server cannot)', bobGroup.raw.length === 32)
-check('group: the thread now says it is an end-to-end encrypted group', await t.page.getByRole('button', { name: /End-to-end encrypted group/ }).isVisible())
+check('group: the thread now says it is end-to-end encrypted', await t.page.getByRole('button', { name: /End-to-end encrypted/ }).isVisible())
 await t.page.getByLabel('Message', { exact: true }).fill('Group secret'); await t.page.getByRole('button', { name: 'Send message' }).click(); await t.page.waitForTimeout(1000)
 const gm = t.seen.messages.at(-1) ?? {}
 check('group: a group message is stored as ciphertext with its key epoch, and every member with the key can read it', gm.e2ee === true && gm.key_epoch === 1 && gm.body?.startsWith('e2ee1.') && !gm.body.includes('secret') && (await E.decryptEnvelope(bobGroup.key, gm.body, 'cg1', ME, 1)).m === 'Group secret')
@@ -755,7 +766,7 @@ srv2 = await mkSrv({ groups: [{ id: 'cg1', key_epoch: 1 }] })
 const gkey = E.newGroupKey(), gk = await E.groupMessageKey(gkey)
 srv2.messages.push({ id: 'g1', conversation_id: 'cg1', sender: OTHER, body: await E.encryptEnvelope(gk, { t: 'text', m: 'Welcome to the crew' }, 'cg1', OTHER, 1), created_at: new Date(Date.now() - 4000).toISOString(), deleted_at: null, client_id: null, e2ee: true, key_epoch: 1 })
 t = await open({ url: '/app/messages/cg1', e2ee: true, srv: srv2 })
-await t.page.getByRole('button', { name: 'Unlock' }).first().click(); await t.page.getByLabel('Chat passphrase').fill(PASS2); await unlockSheet(t).getByRole('button', { name: 'Unlock', exact: true }).click(); await t.page.waitForTimeout(2500)
+await t.page.getByRole('button', { name: 'Use passphrase or recovery key' }).first().click(); await t.page.getByLabel('Chat passphrase').fill(PASS2); await unlockSheet(t).getByRole('button', { name: 'Unlock', exact: true }).click(); await t.page.waitForTimeout(2500)
 check('group: an encrypted group whose key has not reached this member yet says so, hides the composer and shows messages as locked', await t.page.getByRole('region', { name: 'Waiting for the group key' }).isVisible() && !(await t.page.getByLabel('Message', { exact: true }).isVisible()) && await t.page.getByText(/can’t be opened on this device/).isVisible())
 await shot(t.page, 'group-waiting')
 srv2.convKeys.push({ conversation_id: 'cg1', user_id: ME, epoch: 1, wrapped: await E.wrapGroupKey(bob.privateKey, aliceId.publicKey, gkey, 'cg1', 1, ME), wrapped_by: OTHER })

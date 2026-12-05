@@ -4943,3 +4943,73 @@ describe('migration 53: packaged update', () => {
     expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
   })
 })
+
+describe('migration 54: automatic secure chat on new devices (linking)', () => {
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n })])).rows[0].id
+  const u = { a: '', b: '', c: '' }
+  const DEV = 'BD' + 'D'.repeat(86), DEV2 = 'BE' + 'E'.repeat(86)
+  const BK = `{"v":1,"salt":"x","iv":"y","ct":"z","iter":100000,"auto":true}`
+  const SEALED = 'p'.repeat(60)
+
+  it('setup: apply 54 (twice: it runs again cleanly)', async () => {
+    await db.exec(migration('20261212000054_chat_device_links.sql'))
+    await db.exec(migration('20261212000054_chat_device_links.sql'))
+    u.a = await mk('m54a'); u.b = await mk('m54b'); u.c = await mk('m54c')
+  })
+
+  it('an automatic key can be published with no recovery key (backup sealed with a discarded secret)', async () => {
+    await as(u.a, `select public.publish_chat_key($1, $2::jsonb)`, ['BA' + 'Q'.repeat(86), BK])
+    expect((await server(`select recovery is null as none, backup->>'auto' as auto from public.chat_key_backups where user_id = $1`, [u.a]))[0]).toEqual({ none: true, auto: 'true' })
+  })
+
+  it('a new device can ask only when the account has a key; the request is the owner\'s alone', async () => {
+    await fails(u.c, `select public.chat_link_request($1, 'Chrome on Android')`, [DEV])                 // no chat key on that account
+    await fails(u.a, `select public.chat_link_request('not a key', 'x')`)
+    await fails(null, `select public.chat_link_request($1, 'x')`, [DEV])
+    const id = (await as(u.a, `select public.chat_link_request($1, 'Chrome on Android') as id`, [DEV]))[0].id
+    expect((await as(u.a, `select label, status from public.chat_device_links where id = $1`, [id]))[0]).toEqual({ label: 'Chrome on Android', status: 'pending' })
+    expect(await as(u.b, `select id from public.chat_device_links where id = $1`, [id])).toEqual([])        // nobody else sees it
+    await fails(u.a, `update public.chat_device_links set status = 'approved' where id = $1`, [id])          // no direct writes
+    await fails(u.a, `insert into public.chat_device_links (user_id, device_key, label) values (auth.uid(), $1, 'x')`, [DEV2])
+    // Someone else cannot answer it, nor collect it.
+    await fails(u.b, `select public.chat_link_answer($1, $2)`, [id, SEALED])
+    expect((await as(u.b, `select * from public.chat_link_take($1)`, [id]))[0].status).toBe('expired')
+    expect((await as(u.a, `select * from public.chat_link_take($1)`, [id]))[0]).toEqual({ status: 'pending', payload: null })
+    // The owner's other device approves it with the sealed key; it is answered once only.
+    await as(u.a, `select public.chat_link_answer($1, $2)`, [id, SEALED])
+    await fails(u.a, `select public.chat_link_answer($1, $2)`, [id, SEALED])
+    // The new device collects it once; the row is gone afterwards.
+    expect((await as(u.a, `select * from public.chat_link_take($1)`, [id]))[0]).toEqual({ status: 'approved', payload: SEALED })
+    expect((await as(u.a, `select * from public.chat_link_take($1)`, [id]))[0].status).toBe('expired')
+    expect((await server(`select count(*)::int as n from public.chat_device_links where id = $1`, [id]))[0].n).toBe(0)
+    const ev = (await as(u.a, `select action from public.chat_key_events where user_id = auth.uid() order by created_at`)).map((r: any) => r.action)
+    expect(ev).toEqual(expect.arrayContaining(['device_link_requested', 'device_linked']))
+  })
+
+  it('a refused or expired request opens nothing', async () => {
+    const id = (await as(u.a, `select public.chat_link_request($1, 'Safari on iPhone') as id`, [DEV2]))[0].id
+    await as(u.a, `select public.chat_link_answer($1, null)`, [id])
+    expect((await as(u.a, `select * from public.chat_link_take($1)`, [id]))[0]).toEqual({ status: 'denied', payload: null })
+    const old = (await as(u.a, `select public.chat_link_request($1, 'Old') as id`, [DEV]))[0].id
+    await server(`update public.chat_device_links set expires_at = now() - interval '1 minute' where id = $1`, [old])
+    await fails(u.a, `select public.chat_link_answer($1, $2)`, [old, SEALED])
+    expect((await as(u.a, `select * from public.chat_link_take($1)`, [old]))[0].status).toBe('expired')
+  })
+
+  it('requests are rate-limited', async () => {
+    const made = (await as(u.a, `select count(*)::int as n from public.chat_key_events where user_id = auth.uid() and action = 'device_link_requested'`))[0].n
+    for (let i = made; i < 10; i++) await as(u.a, `select public.chat_link_request($1, 'x')`, [DEV])   // up to 10 an hour
+    await fails(u.a, `select public.chat_link_request($1, 'x')`, [DEV])
+  })
+})
+
+describe('migration 54: packaged update', () => {
+  it('update-54 runs again cleanly and every check row is true', async () => {
+    await db.exec('reset role')
+    const results = await db.exec(readFileSync(new URL('../../supabase/manual/update-54/run-me.sql', import.meta.url), 'utf8'))
+    const rows = results[results.length - 1].rows as { item: string; ok: boolean }[]
+    expect(rows.length).toBe(4)
+    expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
+  })
+})

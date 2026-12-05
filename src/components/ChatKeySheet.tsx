@@ -90,6 +90,10 @@ export function ChatKeySheet({ keys, onClose }: { keys: ChatKeys; onClose: () =>
             </div>
           )}
 
+          {mode === 'restore' && sec && !sec.hasPassphrase && way !== 'vybe' && (
+            <p className="e2-warn"><ShieldAlert size={18} aria-hidden /> You haven’t set a backup passphrase, so this device has to be approved from a phone or browser where your chats are already open: open a chat there and tap Allow. Lost every device? Start over below; older secure messages stay locked.</p>
+          )}
+
           {mode === 'restore' && way === 'recovery' && (
             <Field id="e2-rk" label="Recovery key" hint="The 32-character key you saved when you turned on secure chat."><input id="e2-rk" className="input" autoComplete="off" autoCapitalize="characters" spellCheck={false} value={rk} onChange={e => setRk(e.target.value)} placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" /></Field>
           )}

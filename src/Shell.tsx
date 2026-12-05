@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Bell, Download, ChevronDown, ChevronUp, Clapperboard, UserPlus, Wallet, Sparkles, Briefcase, Ticket, CalendarDays, CalendarCheck, Compass, Home, LogOut, MessageCircle, Radio, Search, Settings, Shield, Building2, Users, UsersRound } from 'lucide-react'
+import { Bell, Download, ChevronDown, ChevronUp, Clapperboard, Wallet, Sparkles, Briefcase, Ticket, CalendarDays, CalendarCheck, Compass, Home, LogOut, MessageCircle, Radio, Search, Settings, Shield, Building2, Users, UsersRound } from 'lucide-react'
 import { useAuth } from './auth/AuthProvider'
 import { configProblem, configured, supabase } from './lib/supabase'
 import { signOutThisTab } from './lib/session'
@@ -9,6 +9,7 @@ import { Lockup } from './brand/Logo'
 import { playSound } from './lib/sounds'
 import { Avatar, Popover, ThemeButton } from './ui'
 import { CallProvider } from './components/CallProvider'
+import { DeviceLinkApprover } from './components/DeviceLink'
 import { PortalBoundary } from './components/PortalBoundary'
 import { PublishBar } from './components/PublishBar'
 import { useAnnouncePresence } from './lib/presence'
@@ -119,7 +120,6 @@ function AccountMenu({ mine }: { mine: string }) {
       {staff && <Link to="/admin" role="menuitem" className="pop-item"><Shield size={20} aria-hidden /> Admin portal</Link>}
       <ThemeButton menu />
       <div className="pop-sep" role="separator" />
-      <a role="menuitem" className="pop-item" href="/signin?account=new" target="_blank" rel="noopener"><UserPlus size={20} aria-hidden /> Use another account in a new tab</a>
       <button role="menuitem" className="pop-item" onClick={signOut}><LogOut size={20} aria-hidden /> Sign out</button>
     </Popover>
   )
@@ -252,6 +252,7 @@ export function Shell() {
           <NavLink key={n.to} to={n.to} end={'end' in n} className={cls} aria-label={n.label} title={n.label} onClick={n.to === '/app' ? homeTap : undefined}><n.icon size={24} aria-hidden /></NavLink>
         ))}
       </nav>
+      <DeviceLinkApprover />
     </div>
     </CallProvider>
   )
