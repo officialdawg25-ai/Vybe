@@ -260,13 +260,14 @@ measurement steps in the table above.
 
 | Suite | Result |
 |---|---|
-| Typecheck (`tsc -b`) | __TSC__ |
-| Unit + database tests (`vitest`, PGlite with every migration including 54–57 and packaged updates 54–57) | __UNIT__ |
+| Typecheck (`tsc -b`) | passed (exit 0) |
+| Unit + database tests (`vitest`, PGlite with every migration including 54–57 and packaged updates 54–57) | **803/803 passed**, 43 files |
 | `media-check` (media reliability, viewer, reels, covers, uploads, media health) | 132/132 passed |
-| `features-check` | __FEATURES__ |
-| `social-check` (posts, memories, chat, encryption, uploads) | __SOCIAL__ |
-| `round4-check`, `round7-check`, `round8-check`, `round18-check`, `billboard-check` | __ROUNDS__ |
-| `nav-check`, `csp-check` | passed |
+| Secret scan of the built bundle (service-role, R2, Cloudflare, Stream, PayFast, Ozow key names) | 0 matches |
+| `features-check` | 47/47 passed |
+| `social-check` (posts, memories, chat, encryption, uploads) | 241/241 passed |
+| `round4-check`, `round7-check`, `round8-check`, `round18-check`, `billboard-check` | round4 53/53 · round7 19/19 · round8 28/28 · round18 15/15 · billboard 38/38, all passed |
+| `nav-check` 31/31, `csp-check` 7/7 | passed |
 
 Browser checks run against the production build with a mocked backend (`mock.supabase.test`). They prove the app's
 behaviour, not the production services.
@@ -287,7 +288,7 @@ skipped or deleted. One real layout defect was found and fixed: on short landsca
 
 ### Tests failed
 
-__FAILED__
+None in the final run on this branch. One real regression surfaced while bringing `social-check` up to date: library records for videos uploaded to Stream had lost their frame size and length. It was fixed in this branch (`lib/library` `videoInfo`, metadata only, nothing extra uploaded) and is now covered by the check.
 
 ### Outstanding issues and known limitations
 
@@ -309,8 +310,8 @@ __FAILED__
 |---|---|
 | Already in production | PRs #41 and #42 (R2 and Stream move, updates 52–53, functions), merged and deployed earlier: VERIFIED by workflow runs at the time. |
 | Branch with everything else | `claude/production-complete` (built on `claude/ui-polish-e2ee`) |
-| Commits | `0c88d85` automatic secure chat and UI polish (migration 54) · `278edbf` app self-update · `3ee27ac` brand media on R2, media health, booking and stage chargebacks (migrations 55–57) · `5a7c7b6` chargeback browser check · __LAST__ older browser checks brought up to date, billboard fix, this report |
-| Build result | `vite build` succeeds (__BUILD__) |
+| Commits | `0c88d85` automatic secure chat and UI polish (migration 54) · `278edbf` app self-update · `3ee27ac` brand media on R2, media health, booking and stage chargebacks (migrations 55–57) · `5a7c7b6` chargeback browser check · `5fe6bc1`, `1f6a212`, `c85c29a` and this report commit: older browser checks brought up to date, billboard fix, video library metadata fix, this report older browser checks brought up to date, billboard fix, this report |
+| Build result | `vite build` succeeds (`vite build`, production mode) |
 | Deployment status | **NOT DEPLOYED.** An earlier attempt to open the PR and run the database update was stopped by the session's safety check; it needs the owner's explicit go-ahead. |
 | Preview or production URL | Production: the `vybe` Worker (vybe.officialdawg25.workers.dev). This branch has no preview URL. |
 
