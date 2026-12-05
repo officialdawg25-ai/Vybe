@@ -1,6 +1,6 @@
 import { supabase } from './supabase'
 import { isMissingSchema } from './tickets'
-import { uploadMedia, uploadSong, validateMedia, mediaPath } from './media'
+import { uploadMedia, uploadSong, validateMedia, mediaPath, discardUploads } from './media'
 import type { PublicProfile } from './types'
 
 /* ----------------------------------------------------------------- feelings & activities (fixed keys stored on the post) */
@@ -81,7 +81,7 @@ export async function createMemory(uid: string, m: { kind: 'photo' | 'video' | '
     if (!m.file) throw new Error('Choose a photo or video first.')
     uploaded = await uploadMedia(uid, m.file)
   }
-  try { if (m.song?.file) songPath = await uploadSong(uid, m.song.file) } catch (e) { if (uploaded) await supabase.storage.from('media').remove([uploaded.path]); throw e }
+  try { if (m.song?.file) songPath = await uploadSong(uid, m.song.file) } catch (e) { if (uploaded) discardUploads('media', [uploaded.path]); throw e }
   const studio = Boolean(m.song || m.overlays?.length || (m.filter && m.filter !== 'none') || m.visibility === 'close_friends')
   const row = {
     author: uid, kind: m.kind, media_path: m.reuse_path ?? uploaded?.path ?? null, text_body: (m.text ?? '').trim(), bg: m.bg ?? 'violet', visibility: m.visibility,
@@ -92,7 +92,7 @@ export async function createMemory(uid: string, m: { kind: 'photo' | 'video' | '
   }
   const { data, error } = await supabase.from('memories').insert(row).select('id').single()
   if (error) {
-    await supabase.storage.from('media').remove([uploaded?.path, songPath].filter((x): x is string => Boolean(x)))
+    discardUploads('media', [uploaded?.path, songPath].filter((x): x is string => Boolean(x)))
     throw new Error(studio && isMissingSchema(error) ? 'Music, stickers, effects and Close Friends need the latest database update.' : error.message)
   }
   return data.id as string

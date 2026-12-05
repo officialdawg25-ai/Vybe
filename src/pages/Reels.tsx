@@ -33,11 +33,14 @@ const count = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` 
  * plays and the rest pause. Sound is one switch for every reel. Likes, comments (text, voice or video notes), sharing and
  * saving are the same records as posts, so counts and privacy follow the post rules.
  */
-export default function Reels() {
+export default function Reels({ mode = 'reels' }: { mode?: 'reels' | 'videos' }) {
   const { uid } = useAuth()
   const nav = useNavigate()
   useChromeless()
-  useEffect(() => { document.title = 'Reels · VYBE' }, [])
+  // 'reels': reels only. 'videos': the videos people posted to the feed, never reels (opened by tapping a feed video).
+  const videos = mode === 'videos'
+  const kind = videos ? { videos: true } : { reels: true }
+  useEffect(() => { document.title = `${videos ? 'Videos' : 'Reels'} · VYBE` }, [videos])
   const [items, setItems] = useState<Post[]>([])
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [err, setErr] = useState('')
@@ -66,16 +69,17 @@ export default function Reels() {
       if (feed === 'friends' && !friends.current?.length) { setItems([]); setMore(false); setState('ready'); return }
       const scope = feed === 'friends' ? { authors: friends.current!.slice(0, 300) } : {}
       const opened = !cursor && start && feed === 'foryou'
-      const [rows, found] = await Promise.all([fetchPosts({ uid: uid!, reels: true, cursor, ...scope }), opened ? fetchPosts({ uid: uid!, ids: [start] }).catch(() => null) : Promise.resolve([])])
-      const first = (found ?? []).filter(videoOf)
-      if (opened && !first.length) toast(found ? 'That video isn’t available any more.' : 'Couldn’t open that video. Showing reels instead.')
+      const [rows, found] = await Promise.all([fetchPosts({ uid: uid!, ...kind, cursor, ...scope }), opened ? fetchPosts({ uid: uid!, ids: [start] }).catch(() => null) : Promise.resolve([])])
+      // The opened video belongs to this list only (a reel never opens among feed videos, nor a feed video among reels).
+      const first = (found ?? []).filter(p => videoOf(p) && Boolean((p as { is_reel?: boolean }).is_reel) === !videos)
+      if (opened && !first.length) toast(found ? 'That video isn’t available any more.' : `Couldn’t open that video. Showing ${videos ? 'videos' : 'reels'} instead.`)
       setItems(x => (cursor ? [...x, ...rows.filter(r => !x.some(y => y.id === r.id))] : [...first, ...rows.filter(r => !first.some(f => f.id === r.id))]))
       setMore(rows.length > 0); setState('ready')
     } catch (e) {
       // A failed next page keeps what is on screen (the reel being watched must not vanish); only a failed first load shows the error.
-      if (cursor) { setMore(false); toast('Couldn’t load more reels. Pull back to the top to try again.') } else { setErr(errMsg(e)); setState('error') }
+      if (cursor) { setMore(false); toast(`Couldn’t load more ${videos ? 'videos' : 'reels'}. Pull back to the top to try again.`) } else { setErr(errMsg(e)); setState('error') }
     } finally { loading.current = false }
-  }, [uid, feed, start])
+  }, [uid, feed, start, videos]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { primeStream(items.map(p => videoOf(p)?.path)) }, [items])     // which reels have an adaptive Stream copy
   useEffect(() => { setItems([]); setActive(0); setMore(true); setState('loading'); list.current?.scrollTo({ top: 0 }); void load() }, [load])
   // Fetch the next page while two reels are still left.
@@ -100,18 +104,22 @@ export default function Reels() {
   return (
     <div className="reels" onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); go(1) } else if (e.key === 'ArrowUp') { e.preventDefault(); go(-1) } }}>
       <header className="reels-top">
-        <h1 className="sr-only">Reels</h1>
-        <div className="reels-tabs" role="tablist" aria-label="Reels feed">
+        <h1 className="sr-only">{videos ? 'Videos' : 'Reels'}</h1>
+        <div className="reels-tabs" role="tablist" aria-label={videos ? 'Videos feed' : 'Reels feed'}>
           <button role="tab" aria-selected={feed === 'foryou'} className={feed === 'foryou' ? 'on' : ''} onClick={() => setFeed('foryou')}>For you</button>
           <button role="tab" aria-selected={feed === 'friends'} className={feed === 'friends' ? 'on' : ''} onClick={() => setFeed('friends')}>Friends</button>
         </div>
-        <Link to="/app/reels/new" className="reels-cam" aria-label="Create a reel"><Camera size={24} /></Link>
+        {videos
+          ? <button type="button" className="reels-cam" aria-label="Close videos" onClick={() => (history.length > 1 ? nav(-1) : nav('/app'))}><X size={24} /></button>
+          : <Link to="/app/reels/new" className="reels-cam" aria-label="Create a reel"><Camera size={24} /></Link>}
       </header>
       {state === 'loading' ? <div className="reels-msg"><Spinner /></div>
         : state === 'error' ? <div className="reels-msg"><ErrorState message={err} onRetry={() => { setState('loading'); void load() }} /></div>
-        : !items.length ? <div className="reels-msg"><Empty title={feed === 'friends' ? 'No reels from friends yet' : 'No reels yet'} action={<button className="btn primary" onClick={() => nav('/app/reels/new')}>Create the first reel</button>}>Short vertical videos from people and pages show up here.</Empty></div>
+        : !items.length ? <div className="reels-msg">{videos
+          ? <Empty title={feed === 'friends' ? 'No videos from friends yet' : 'No videos yet'} action={<button className="btn primary" onClick={() => nav('/app/create')}>Post a video</button>}>Videos posted to the feed show up here.</Empty>
+          : <Empty title={feed === 'friends' ? 'No reels from friends yet' : 'No reels yet'} action={<button className="btn primary" onClick={() => nav('/app/reels/new')}>Create the first reel</button>}>Short vertical videos from people and pages show up here.</Empty>}</div>
         : (
-          <div ref={list} className="reels-list" onScroll={onScroll} tabIndex={0} aria-label="Reels: swipe up for the next one" role="feed" aria-busy={loading.current}>
+          <div ref={list} className="reels-list" onScroll={onScroll} tabIndex={0} aria-label={`${videos ? 'Videos' : 'Reels'}: swipe up for the next one`} role="feed" aria-busy={loading.current}>
             {/* Only the reel on screen holds a video element, plus the ones either side once it is playing (so on a slow link
                 they never compete with it for bandwidth; skipped on constrained devices). The rest are posters, so scrolling
                 far never piles up players or downloads. */}

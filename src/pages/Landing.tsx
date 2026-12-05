@@ -39,6 +39,7 @@ function PublicHeader() {
         <Link to="/" aria-label="VYBE home" className="pub-logo"><Lockup height={18} tone="light" /></Link>
         <nav className="pub-links" aria-label="Sections">{NAV.map(n => <a key={n.href} href={n.href}>{n.label}</a>)}</nav>
         <div className="pub-actions">
+          <Link className="btn ghost on-dark" to="/download">Get the app</Link>
           <Link className="btn ghost on-dark" to="/signin">Sign in</Link>
           <Link className="btn primary" to="/signup">Join VYBE</Link>
         </div>
@@ -49,6 +50,7 @@ function PublicHeader() {
       {open && (
         <nav id="pub-menu" className="pub-menu" aria-label="Menu" onClick={e => { if ((e.target as HTMLElement).closest('a')) setOpen(false) }}>
           {NAV.map(n => <a key={n.href} href={n.href}>{n.label}</a>)}
+          <Link to="/download">Get the app</Link>
           <Link to="/signin">Sign in</Link>
           <Link className="btn primary" to="/signup">Join VYBE</Link>
         </nav>
@@ -120,6 +122,7 @@ export default function Landing() {
             <div className="row" style={{ justifyContent: 'center', flexWrap: 'wrap' }}>
               <Link className="btn primary lg" to="/signup">Create your account</Link>
               <Link className="btn lg" to="/signin">I already have one</Link>
+              <Link className="btn lg" to="/download">Get the app</Link>
             </div>
           </div>
         </section>
@@ -128,7 +131,7 @@ export default function Landing() {
         <div className="l-wrap row between" style={{ flexWrap: 'wrap' }}>
           <Lockup height={16} />
           <nav className="row" aria-label="Footer" style={{ flexWrap: 'wrap' }}>
-            <Link to="/signin">Sign in</Link><Link to="/signup">Join VYBE</Link><Link to="/privacy">Privacy &amp; safety</Link><ThemeButton />
+            <Link to="/signin">Sign in</Link><Link to="/signup">Join VYBE</Link><Link to="/download">Get the app</Link><Link to="/privacy">Privacy &amp; safety</Link><ThemeButton />
           </nav>
           <p className="t-meta" style={{ width: '100%' }}>© {new Date().getFullYear()} VYBE</p>
         </div>

@@ -257,8 +257,8 @@ export default function CreatePost() {
         }
         savedId = postId
         // Videos are on Cloudflare Stream, which serves every size itself (adaptive): no smaller copy is made or stored.
-        // Published photos also go into the member's library, where the server checks each one. Best effort.
-        list.forEach((x, i) => { if (x.type === 'video') return; void registerAsset({ path: uploaded[i].path, kind: x.type, mime: x.file.type, bytes: x.file.size, thumb: still[i].thumb, thumb_path: still[i].path, title: x.file.name.replace(/\.[^.]+$/, '') }).catch(() => {}) })
+        // Published photos and videos also go into the member's library, where the server checks each one. Best effort.
+        list.forEach((x, i) => { void registerAsset({ path: uploaded[i].path, kind: x.type, mime: x.file.type, bytes: x.file.size, thumb: still[i].thumb, thumb_path: x.type === 'video' ? uploaded[i].poster : still[i].path, title: x.file.name.replace(/\.[^.]+$/, '') }).catch(() => {}) })
         if (tagged.length) { const t = await supabase.from('post_tags').insert(tagged.map(p => ({ post_id: postId, user_id: p.id }))); if (t.error) toast('Posted, but the tags could not be saved.') }
         playSound('send')
         // The authoritative record (with author, counts and gallery), so the feed can show it at once without reloading.

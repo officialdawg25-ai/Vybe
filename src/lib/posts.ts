@@ -39,7 +39,12 @@ export async function withPostSelect<T>(run: (select: string) => PromiseLike<{ d
   return run(BASE_SELECT)
 }
 
-export async function fetchPosts(opts: { uid: string; reels?: boolean; cursor?: string; authors?: string[]; communityId?: string; author?: string; ids?: string[]; or?: string; publicOnly?: boolean; excludeAuthors?: string[]; matching?: string; pagesOnly?: boolean; withEvent?: boolean; organizationId?: string }) {
+/**
+ * Reels and feed posts never mix: `reels: true` lists reels only, `videos: true` lists feed posts whose main item is a video
+ * (the post-video player), and every other list (the feed, profiles, pages, communities) leaves reels out. A lookup by id
+ * (`ids`) returns whatever it names.
+ */
+export async function fetchPosts(opts: { uid: string; reels?: boolean; videos?: boolean; cursor?: string; authors?: string[]; communityId?: string; author?: string; ids?: string[]; or?: string; publicOnly?: boolean; excludeAuthors?: string[]; matching?: string; pagesOnly?: boolean; withEvent?: boolean; organizationId?: string }) {
   const build = (select: string) => {
   let q = supabase.from('posts').select(select).eq('mine_reaction.user_id', opts.uid).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(PAGE)
   const c = opts.cursor ? cursorFilter(opts.cursor) : null
@@ -59,6 +64,8 @@ export async function fetchPosts(opts: { uid: string; reels?: boolean; cursor?: 
   if (opts.pagesOnly) q = q.not('organization_id', 'is', null)
   if (opts.withEvent) q = q.not('event_id', 'is', null)
   if (opts.reels) q = q.eq('is_reel', true)
+  else if (!opts.ids) q = q.eq('is_reel', false)
+  if (opts.videos) q = q.eq('media_type', 'video')
   return q
   }
   let { data, error } = await build(POST_SELECT)

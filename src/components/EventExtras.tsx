@@ -7,7 +7,7 @@ import { useAsync, useSubmit } from '../lib/hooks'
 import { directionsUrl, distanceKm } from '../lib/cities'
 import { usePlace } from '../lib/location'
 import { formatDistance, formatDuration, routeBetween, staticMap, useMapsConfigured, type Mode, type RouteInfo } from '../lib/maps'
-import { uploadMedia } from '../lib/media'
+import { uploadMedia, discardUploads } from '../lib/media'
 import { createOrder, createSeatedOrder, releaseSeatHolds, isMissingSchema, loadTicketTypes, money, newIdempotencyKey, saleState, startPayment, submitCheckout, type Provider, type TicketDesign, type TicketType, type TierKey } from '../lib/tickets'
 import { ErrorState, Field, Sheet, Spinner, errMsg, toast, useSigned } from '../ui'
 import { formatEventTime } from '../lib/format'
@@ -111,7 +111,7 @@ export function LineupSection({ eventId, manage }: { eventId: string; manage: bo
     if (!confirm(`Remove ${a.name} from the lineup?`)) return
     const { error } = await supabase.from('event_lineup').delete().eq('id', a.id)
     if (error) return toast(errMsg(error))
-    if (a.image_path && a.image_path.startsWith(`${uid}/`)) await supabase.storage.from('media').remove([a.image_path])
+    if (a.image_path && a.image_path.startsWith(`${uid}/`)) discardUploads('media', [a.image_path])
     acts.reload()
   }
   if (acts.loading) return null
@@ -146,7 +146,7 @@ function AddAct({ eventId, next, onClose }: { eventId: string; next: number; onC
       const { error } = await supabase.from('event_lineup').insert({ event_id: eventId, name: name.trim(), role, bio: bio.trim(), image_path, sort: next })
       if (error) throw error
       onClose()
-    } catch (e) { if (image_path) await supabase.storage.from('media').remove([image_path]); setErr(errMsg(e)) }
+    } catch (e) { if (image_path) discardUploads('media', [image_path]); setErr(errMsg(e)) }
   })
   return (
     <Sheet title="Add to lineup" onClose={onClose}>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Bell, ChevronDown, ChevronUp, Clapperboard, UserPlus, Wallet, Sparkles, Briefcase, Ticket, CalendarDays, CalendarCheck, Compass, Home, LogOut, MessageCircle, Radio, Search, Settings, Shield, Building2, Users, UsersRound } from 'lucide-react'
+import { Bell, Download, ChevronDown, ChevronUp, Clapperboard, UserPlus, Wallet, Sparkles, Briefcase, Ticket, CalendarDays, CalendarCheck, Compass, Home, LogOut, MessageCircle, Radio, Search, Settings, Shield, Building2, Users, UsersRound } from 'lucide-react'
 import { useAuth } from './auth/AuthProvider'
 import { configProblem, configured, supabase } from './lib/supabase'
 import { signOutThisTab } from './lib/session'
@@ -12,12 +12,15 @@ import { CallProvider } from './components/CallProvider'
 import { PortalBoundary } from './components/PortalBoundary'
 import { PublishBar } from './components/PublishBar'
 import { useAnnouncePresence } from './lib/presence'
+import { isNative } from './lib/native'
 
-/** Primary destinations: the same set in the header (desktop), sidebar and bottom bar (mobile). */
+/** Primary destinations: the same set in the header (desktop), sidebar and bottom bar (mobile). The header and bottom bar show
+ * icons only (each still has its name for screen readers and as a tooltip); the desktop sidebar keeps the words. */
 const NAV = [
   { to: '/app', end: true, icon: Home, label: t('nav.home') },
   { to: '/app/discover', icon: Compass, label: t('nav.discover') },
   { to: '/app/reels', icon: Clapperboard, label: t('nav.reels') },
+  { to: '/app/stage', icon: Radio, label: 'VYBE STAGE · Live now' },
   { to: '/app/friends', icon: Users, label: t('nav.friends') },
   { to: '/app/plans', icon: CalendarDays, label: t('nav.plans') },
   { to: '/app/communities', icon: UsersRound, label: t('nav.communities') },
@@ -112,6 +115,7 @@ function AccountMenu({ mine }: { mine: string }) {
       <Link to="/app/live" role="menuitem" className="pop-item"><Radio size={20} aria-hidden /> Live</Link>
       <Link to="/org" role="menuitem" className="pop-item"><Building2 size={20} aria-hidden /> Organization portal</Link>
       <Link to="/app/settings" role="menuitem" className="pop-item"><Settings size={20} aria-hidden /> {t('nav.settings')}</Link>
+      <Link to="/download" role="menuitem" className="pop-item"><Download size={20} aria-hidden /> {isNative ? 'About the app' : 'Get the app'}</Link>
       {staff && <Link to="/admin" role="menuitem" className="pop-item"><Shield size={20} aria-hidden /> Admin portal</Link>}
       <ThemeButton menu />
       <div className="pop-sep" role="separator" />
@@ -245,7 +249,7 @@ export function Shell() {
       </button>
       <nav id="bottomnav" className="bottomnav" aria-label="Primary" onFocus={nav.reveal}>
         {NAV.map(n => (
-          <NavLink key={n.to} to={n.to} end={'end' in n} className={cls} onClick={n.to === '/app' ? homeTap : undefined}><n.icon size={22} aria-hidden /> <span>{n.label}</span></NavLink>
+          <NavLink key={n.to} to={n.to} end={'end' in n} className={cls} aria-label={n.label} title={n.label} onClick={n.to === '/app' ? homeTap : undefined}><n.icon size={24} aria-hidden /></NavLink>
         ))}
       </nav>
     </div>

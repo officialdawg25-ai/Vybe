@@ -1,8 +1,18 @@
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
+import type { Plugin } from 'vite'
+
+// Each build gets an id. The page carries it (__BUILD_ID__) and the build writes it to /version.json, so an open page (the
+// website or the Android app, which shows the live site) can tell that a newer version was deployed and reload itself.
+const BUILD_ID = process.env.WORKERS_CI_COMMIT_SHA?.slice(0, 12) || process.env.GITHUB_SHA?.slice(0, 12) || Date.now().toString(36)
+const buildVersion = (): Plugin => ({
+  name: 'vybe-build-version',
+  generateBundle() { this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ build: BUILD_ID }) }) },
+})
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), buildVersion()],
+  define: { __BUILD_ID__: JSON.stringify(BUILD_ID) },
   build: {
     target: 'es2022', sourcemap: false,
     // One file for all the icons instead of one per icon: Discover alone pulled in ~20 tiny icon files, each a request that

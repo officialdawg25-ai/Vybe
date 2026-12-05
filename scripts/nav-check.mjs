@@ -90,11 +90,36 @@ await t.ctx.close()
 
 t = await open(375)
 await t.page.goto(BASE + '/app/discover'); await t.page.waitForTimeout(600)
-check('mobile: bottom bar has 6 primary destinations (incl. Reels), Discover selected', await t.page.locator('.bottomnav a').count() === 6 && (await t.page.locator('.bottomnav a[aria-current="page"]').innerText()).trim() === 'Discover')
+check('mobile: bottom bar has 7 icon-only destinations (incl. Reels and VYBE STAGE), Discover selected', await t.page.locator('.bottomnav a').count() === 7 && (await t.page.locator('.bottomnav a[aria-current="page"]').getAttribute('aria-label')) === 'Discover' && (await t.page.locator('.bottomnav a').allInnerTexts()).every(x => x.trim() === '') && await t.page.locator('.bottomnav a[aria-label="VYBE STAGE · Live now"]').count() === 1)
 await t.page.getByRole('button', { name: 'Account menu' }).click()
 const box = await t.page.getByRole('menu').boundingBox()
 check('mobile: account menu stays inside the viewport', box.x >= 0 && box.x + box.width <= 375 && box.y + box.height <= 800, JSON.stringify(box))
 check('mobile: no horizontal overflow', !(await t.page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)))
+await t.ctx.close()
+
+// Reels and feed videos never mix; VYBE STAGE lists only who is live; the app can be downloaded from the browser.
+t = await open(375)
+await t.page.goto(BASE + '/app'); await t.page.waitForTimeout(700)
+{
+  const lists = t.urls.filter(u => u.startsWith('/rest/v1/posts') && !/[?&]id=/.test(u))
+  // The feed asks for non-reels; the only reel list on Home is the "Suggested reels" rail, which opens Reels.
+  check('Home feed leaves reels out', lists.some(u => u.includes('is_reel=eq.false')) && lists.every(u => u.includes('is_reel=eq.')), JSON.stringify(lists.map(u => u.slice(-90))))
+}
+await t.page.goto(BASE + '/app/reels'); await t.page.waitForTimeout(700)
+check('Reels lists reels only', t.urls.filter(u => u.startsWith('/rest/v1/posts')).pop().includes('is_reel=eq.true'))
+await t.page.goto(BASE + '/app/videos'); await t.page.waitForTimeout(700)
+const vq = t.urls.filter(u => u.startsWith('/rest/v1/posts')).pop()
+check('feed-video player lists feed videos only (no reels)', vq.includes('is_reel=eq.false') && vq.includes('media_type=eq.video'), vq.slice(0, 160))
+await t.page.goto(BASE + '/app/stage'); await t.page.waitForTimeout(700)
+const sq = t.urls.filter(u => u.startsWith('/rest/v1/live_streams')).pop() ?? ''
+check('VYBE STAGE asks only for broadcasts that are live now', sq.includes('status=eq.live'), sq.slice(0, 160))
+check('VYBE STAGE: nobody live shows an honest empty state with Go live', await t.page.getByText('Nobody is live right now').isVisible() && await t.page.getByRole('button', { name: 'Go live' }).isVisible())
+check('VYBE STAGE is full screen (no bottom bar)', !(await t.page.locator('.bottomnav').isVisible()))
+await t.page.goto(BASE + '/download'); await t.page.waitForTimeout(500)
+const apk = await t.page.getByRole('link', { name: 'Download for Android' }).getAttribute('href')
+check('Download page offers the newest Android app at a fixed address', apk === 'https://github.com/officialdawg25-ai/Vybe/releases/download/android-latest/vybe.apk', apk)
+check('Download page: no horizontal overflow', !(await t.page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)))
+await t.page.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/download.png` : '/dev/null' }).catch(() => {})
 await t.ctx.close()
 
 await browser.close()

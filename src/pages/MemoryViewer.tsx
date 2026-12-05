@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { discardUploads } from '../lib/media'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Eye, Globe, MessageCircle, MoreHorizontal, Music2, Plus, Send, Star, Users, Volume2, VolumeX, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
@@ -125,7 +126,7 @@ export default function MemoryViewer() {
     if (!cur || !confirm('Delete this memory?')) return
     const { error } = await supabase.from('memories').delete().eq('id', cur.id)
     if (error) return toast(errMsg(error))
-    if (cur.media_path) await supabase.storage.from('media').remove([cur.media_path])
+    if (cur.media_path) discardUploads('media', [cur.media_path])
     setMenu(false); list.reload(); if (items.length === 1) close()
   }
   const toggleHighlight = async () => {

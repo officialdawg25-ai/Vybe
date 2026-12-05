@@ -115,11 +115,30 @@ R2 holds the bytes; nothing private becomes public; no second storage or identit
      Performance → Video streaming (server to server). Their stored originals are **not** deleted (separate approval).
    * Clean-up: Stream uploads that never ended up in a post (abandoned drafts) and copies whose post was deleted are removed
      by "Remove orphaned copies" after a day.
-   * Not yet on Stream (they still upload to Supabase Storage as before): chat videos and video notes, comment videos,
-     memories recorded directly (not from a reel), the motion avatar, portfolio items and media-library uploads. Posted
-     videos are no longer added to the member's media library, because the library's server check reads files from
-     storage; the library still holds photos. These are the next step.
-6. **Migration (Phase 4).** An idempotent admin job copies objects Supabase → R2 in batches, verifies size and SHA-256, writes
+   * Since migration 52, **every** new video in the app goes to Stream the same way (chat videos and video notes, comment
+     videos, memories, the motion avatar, event videos, portfolio and media-library uploads): `uploadMedia` sends videos to
+     Stream for every caller.
+5b. **Pictures: BUILT (migration 52, function `media-url`).**
+   * New pictures (post photos and their smaller copies, avatars, covers, logos, event and community art, memories,
+     portfolio, library, stills) go from the phone straight to the private R2 bucket: a 15-minute signed PUT URL from
+     `media-url`, then `confirm`, which reads the real size and first bytes from R2 (it must be the picture type it claims)
+     before recording it in `media_objects`. Only then does the database accept the path `<owner>/r2-<id>.<ext>`.
+   * The bucket needs a CORS rule so browsers may PUT from the app. `media-url` adds VYBE's rule to the bucket's existing
+     rules (never replacing them) the first time it runs. If R2 cannot be used from a browser at all (not configured, or
+     the rule could not be added), pictures fall back to Supabase Storage so posting never breaks; the copy job then
+     moves them. **INFERRED until the first real upload is seen on R2.**
+   * Delivery: every member file is signed through `media-url sign` (one batched call per screen): R2 URLs and Stream
+     MP4/poster URLs signed for the hour (the same URL for everyone, so caches work), Supabase signed URLs for anything not
+     moved yet, all after `media_visible_many` with the viewer's own row security. If the function cannot be reached the
+     app signs stored files through storage directly, as before.
+   * Unused direct uploads (picked then replaced, a form left unsaved) are removed at once (`discard`), and the daily
+     sweep (Admin → Performance → Remove unused uploads) catches the rest. Copies of stored files are never swept.
+6. **Moving existing media: BUILT.** Admin → Performance → Media storage: "Copy pictures to R2" copies every stored picture
+   the app uses (size and SHA-256 checked, recorded in `media_objects`); "Copy videos to Stream" copies every stored video
+   the app uses, not only posts. Files that cannot be moved (damaged, missing) are set aside in `media_copy_failures` and
+   counted. Nothing is deleted from Supabase Storage. Rollback per file: delete its `media_objects` / `stream_videos` row.
+   Voice notes, songs and chat file attachments are not part of this move and stay in Supabase Storage.
+6a. **(Original proposal, kept for reference.) Migration (Phase 4).** An idempotent admin job copies objects Supabase → R2 in batches, verifies size and SHA-256, writes
    the `media_objects` row, and never deletes. Rollback is deleting rows. Deleting Supabase originals is a separate step that
    needs explicit production approval after verification.
 7. **Cost controls.** Orphan sweep (objects with no referencing row after 7 days), R2 lifecycle for abandoned multipart
@@ -134,6 +153,17 @@ R2 holds the bytes; nothing private becomes public; no second storage or identit
 | Bookings and stage passes: refunds are recorded by an admin after refunding at the provider; their chargebacks are not automated (handled as exception cases by hand). | VERIFIED (gap) |
 | Stage passes and bookings promise a full refund when the stage is cancelled or never happens. The buyer paid no separate fee, so the full price is refunded; the provider's own fee on the original payment is not returned by PayFast/Ozow and is absorbed by VYBE. The wording is accurate to the buyer; the cost is VYBE's. The owner should decide whether that remains VYBE's cost. | VERIFIED / decision |
 | No screen promises that a chargeback can be reversed. | VERIFIED |
+
+## 4b. Status after the R2 and Stream move (PRs #41, #42)
+
+| Item | Status |
+|---|---|
+| New videos (posts, reels, chat, video notes, comments, memories) upload straight to Cloudflare Stream. | VERIFIED in tests; deployed with #41 |
+| New pictures, voice notes, songs and chat files (including encrypted attachments) upload straight to R2 through short-lived signed URLs from `media-url`. No Supabase fallback remains for these. | VERIFIED in tests (unit, DB, browser mocks) |
+| Chat files are private: `media-url` `file` signs a 10-minute R2 link only for the owner or a member of the conversation (`attachment_visible`). | VERIFIED in DB and unit tests |
+| Existing pictures, sounds and files are copied to R2, videos to Stream, from Admin → Performance, by hand or with the **Copy automatically** switch (pg_cron every 5 minutes calling `media-move`, off by default). Originals stay in Supabase until the owner approves a cleanup. | VERIFIED in tests; production run depends on the deploy |
+| Browser uploads to R2 depend on the bucket's CORS rule, which `media-url` sets itself. | INFERRED (music uploads from #36 already use it) |
+| Admin brand creatives (`brand`, `brand-draft`: hero, tiles, promos, campaign art, admin music) are still on Supabase: they are public and need a public delivery path (an R2 custom domain or a Worker R2 binding). | BLOCKED: needs a public R2 domain or approval for a Worker binding |
 
 ## 5. What needs the owner
 
