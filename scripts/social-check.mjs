@@ -918,10 +918,12 @@ try { const d = mkdtempSync(join(tmpdir(), 'vybe-clip-')); execFileSync('ffmpeg'
 if (clip) {
   const t = await open({ url: '/app/create' })
   await t.page.locator('input[type=file][multiple]').setInputFiles([{ name: 'clip.webm', mimeType: 'video/webm', buffer: clip }])
+  await t.page.getByRole('button', { name: 'Done', exact: true }).click({ timeout: 15000 })   // the video editor opens first
   await t.page.waitForTimeout(1500)
   await t.page.getByRole('button', { name: 'Post', exact: true }).click(); await t.page.waitForTimeout(1500)
   const pm = t.seen.post_media[0]?.[0]
-  check('a video gets a poster made on the device: uploaded to the member\'s folder and saved with the post', pm?.type === 'video' && /^aaaaaaaa-0000-4000-8000-000000000001\/.+\.webp$/.test(pm?.poster_path ?? '') && t.seen.stills.some(st => st.endsWith(pm.poster_path)), JSON.stringify({ pm, stills: t.seen.stills }))
+  // Since migration 51 a video's poster is Stream's own thumbnail of that video ('<path>.jpg'); nothing extra is uploaded.
+  check('a video gets its poster from Stream, saved with the post', pm?.type === 'video' && /^aaaaaaaa-0000-4000-8000-000000000001\/stream-[0-9a-f]{32}$/.test(pm?.path ?? '') && pm?.poster_path === `${pm.path}.jpg`, JSON.stringify({ pm, stills: t.seen.stills }))
   check('the library record carries the clip\'s real frame size and duration from the device', t.seen.assets[0]?.kind === 'video' && t.seen.assets[0]?.width === 320 && t.seen.assets[0]?.height === 240 && Math.abs((t.seen.assets[0]?.duration_ms ?? 0) - 2000) < 300, JSON.stringify(t.seen.assets[0]))
   await t.ctx.close()
 }
