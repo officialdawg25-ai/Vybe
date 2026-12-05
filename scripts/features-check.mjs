@@ -148,10 +148,16 @@ async function ctxWith({ signedIn = true, profile = me(), width = 1280, pay = 'o
   check('cropper: opens after choosing a photo', await page.getByRole('dialog', { name: 'Position your photo' }).isVisible())
   const stage = page.locator('.crop-stage'); const box = await stage.boundingBox()
   const before = await stage.locator('img').evaluate(i => i.style.transform)
+  const w0 = await stage.locator('img').evaluate(i => i.style.width)
+  // React listens for the native input event: set the slider through the element's own value setter.
+  await page.locator('[role=dialog] input[type=range]').first().evaluate(el => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '2.4'); el.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await page.waitForTimeout(100)
+  // Zoomed in, there is room to drag.
   await page.mouse.move(box.x + 140, box.y + 140); await page.mouse.down(); await page.mouse.move(box.x + 60, box.y + 90, { steps: 5 }); await page.mouse.up()
-  await page.locator('.crop-stage ~ label input[type=range], dialog input[type=range], [role=dialog] input[type=range]').first().fill('2.4')
-  const after = await stage.locator('img').evaluate(i => i.style.transform + i.style.width)
-  check('cropper: dragging and zooming move the picture', after !== before + (await stage.locator('img').evaluate(i => i.style.width)))
+  const w1 = await stage.locator('img').evaluate(i => i.style.width); const after = await stage.locator('img').evaluate(i => i.style.transform)
+  check('cropper: zooming enlarges the picture and dragging moves it', w1 !== w0 && after !== before, JSON.stringify({ before, after, w0, w1 }))
   await page.getByRole('button', { name: 'Use photo' }).click(); await page.waitForTimeout(900)
   const up = state.uploads.find(u => new RegExp(`/object/media/${ME}/`).test(u.path))
   check('cropper: uploads a square WebP (not the raw file) under your folder', Boolean(up) && up.path.endsWith('.webp') && up.size < 1_500_000, JSON.stringify(up))
@@ -166,7 +172,9 @@ async function ctxWith({ signedIn = true, profile = me(), width = 1280, pay = 'o
   const batch = state.calls.filter(c => /^fn media-url .*"action":"sign"/.test(c))
   check('images: avatars and photos are signed in ONE batch request per page of posts', batch.length >= 1 && batch.length <= 3 && !state.calls.some(c => /^POST \/storage\/v1\/object\/sign\/media/.test(c)), state.calls.filter(c => /storage|media-url/.test(c)).join(' | ').slice(0, 400))
   const fit = await page.locator('.igp-slide img').first().evaluate(i => getComputedStyle(i).objectFit)
-  check('images: post photos use object-fit: contain (never cropped)', fit === 'contain')
+  // Instagram-style frames (update 36): the frame takes the photo's own aspect (within 4:5…1.91:1) and the photo fills it.
+  const frame = await page.locator('.igp-slide').first().evaluate(e => { const r = e.getBoundingClientRect(); return r.width / r.height })
+  check('images: post photos fill an Instagram-style frame (cover, aspect between 4:5 and 1.91:1)', fit === 'cover' && frame >= 0.79 && frame <= 1.92, JSON.stringify({ fit, frame }))
   await ctx.close()
 }
 
@@ -221,18 +229,18 @@ async function ctxWith({ signedIn = true, profile = me(), width = 1280, pay = 'o
   const href = await page.getByRole('link', { name: /Directions/ }).getAttribute('href')
   check('event: directions link targets the venue coordinates', /destination=-33\.92%2C18\.42/.test(href), href)
   await page.getByRole('button', { name: 'More General' }).click(); await page.getByRole('button', { name: 'More General' }).click()
-  check('tickets: quantity stepper respects the live total', await page.getByText(/2 tickets · R/).isVisible())
-  await page.getByRole('button', { name: 'Checkout' }).click()
-  await page.getByText('Ozow').first().click()
+  check('tickets: quantity stepper respects the live total', await page.locator('.tix-bar').getByText('2 tickets').isVisible() && /Checkout · R\s?300/.test(await page.locator('.tix-cta').innerText()), (await page.locator('main').innerText()).slice(0, 1500))
+  await page.getByRole('button', { name: /^Checkout/ }).click()
+  await page.locator('label.co-opt').nth(1).click()   // PayFast, then Ozow (shown by their official marks)
   const navP = page.waitForRequest(r => r.url().startsWith('https://pay.ozow.com'), { timeout: 5000 }).catch(() => null)
-  await page.getByRole('button', { name: 'Continue to payment' }).click()
+  await page.getByRole('button', { name: /^Pay .* securely/ }).click()
   const req = await navP
   check('tickets: order is created server-side with ids and quantities only (no prices sent)', state.orders.length === 1 && JSON.stringify(state.orders[0].p_items) === JSON.stringify([{ ticket_type_id: 't1', qty: 2 }]) && state.orders[0].p_provider === 'ozow' && /^co-/.test(state.orders[0].p_idem))
   check('tickets: browser is handed to the provider with a form POST', Boolean(req) && req.method() === 'POST' && (req.postData() ?? '').includes('HashCheck=abc'))
   await ctx.close()
   const f = await ctxWith({ pay: 'down' }); const p2 = await f.ctx.newPage()
   await p2.goto(BASE + '/app/plans/e1'); await p2.waitForTimeout(800)
-  await p2.getByRole('button', { name: 'More General' }).click(); await p2.getByRole('button', { name: 'Checkout' }).click(); await p2.getByRole('button', { name: 'Continue to payment' }).click(); await p2.waitForTimeout(700)
+  await p2.getByRole('button', { name: 'More General' }).click(); await p2.getByRole('button', { name: /^Checkout/ }).click(); await p2.getByRole('button', { name: /^Pay .* securely/ }).click(); await p2.waitForTimeout(700)
   check('tickets: if payment cannot start, the error is shown and the held order is cancelled', await p2.getByRole('alert').filter({ hasText: /not configured/ }).isVisible() && f.state.calls.includes('rpc cancel_my_order'))
   await f.ctx.close()
 }

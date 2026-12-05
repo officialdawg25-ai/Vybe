@@ -491,6 +491,10 @@ input[type='range'] { width: 100%; accent-color: var(--brand); }
   .billboard.bb-home { height: clamp(232px, 40svh, 400px); margin-top: calc(var(--s4) * -1); border-radius: 0; }
   .main:has(.pub) .billboard.bb-home { margin-top: 0; }
 }
+/* Phones on their side: the screen is short, so the billboard keeps to 40% of it. */
+@media (max-width: 899px) and (max-height: 500px) {
+  .billboard.bb-home { height: max(150px, 40svh); }
+}
 @media (max-height: 520px) and (orientation: landscape) { .billboard { height: clamp(120px, 34svh, 200px); } }
 .billboard-skel { border-radius: var(--r-l); }
 .bb-stage, .bb-slide { position: absolute; inset: 0; }

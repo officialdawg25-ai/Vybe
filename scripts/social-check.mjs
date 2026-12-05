@@ -28,10 +28,18 @@ async function open({ width = 375, height = 780, url = '/app', rail = true, veri
   const ctx = await browser.newContext({ viewport: { width, height }, permissions: ['camera', 'microphone'] })
   const seen = { linkAnswers: [], stills: [], assets: [], tusCalls: [], deletes: [], postGets: [], backupUpdates: [], fnCalls: [], convKeyRows: [], chatKeys: [], uploadBodies: [], uploadSizes: [], uploadTypes: [], follows: [], messages: [], posts: [], post_media: [], post_tags: [], uploads: [], memories: [], reactions: [], replies: [], rpc: [], events: [], communities: [], fn: [], upserts: [], profilePatch: [], pays: [] }
   await ctx.addInitScript(s => { try { sessionStorage.setItem('vybe:splash:v1', '1'); localStorage.setItem('sb-mock-auth-token', s) } catch {} }, JSON.stringify(session))
+  await ctx.route('https://upload.mock.test/**', route => {
+    const ch = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: ch })
+    if (srv.streamDrops > 0) { srv.streamDrops--; seen.streamDropped = (seen.streamDropped ?? 0) + 1; return route.abort('connectionreset') }
+    seen.uploads.push('/stream/direct'); seen.uploadSizes.push(route.request().postDataBuffer()?.length ?? 0)
+    return route.fulfill({ status: 200, headers: ch, body: '' })
+  })
   await ctx.route('https://r2.mock.test/**', async route => {
     const r = route.request(), ch = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
     if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: ch })
     const path = new URL(r.url()).pathname.slice('/vybe/'.length)
+    if (srv.failUploads > 0) { srv.failUploads--; seen.failedUploads = (seen.failedUploads ?? 0) + 1; return route.fulfill({ status: 403, headers: ch, body: 'AccessDenied' }) }
     seen.uploads.push(`/r2/${path}`); seen.uploadBodies.push(r.postDataBuffer()); seen.uploadSizes.push(r.postDataBuffer()?.length ?? 0); seen.uploadTypes.push(r.headers()['content-type'])
     if (path.startsWith('attachments/')) srv.blobs[path.slice('attachments/'.length)] = r.postDataBuffer()
     return route.fulfill({ status: 200, headers: ch, body: '' })
@@ -80,13 +88,22 @@ async function open({ width = 375, height = 780, url = '/app', rail = true, veri
       if (name === 'media-url') {
         const b = body() ?? {}
         if (b.action === 'upload-url') {
-          const ext = b.kind === 'file' ? (String(b.name ?? '').split('.').pop() || 'bin') : ({ 'image/jpeg': 'jpg', 'audio/webm': 'weba', 'audio/mp4': 'm4a', 'audio/ogg': 'ogg' })[b.type] ?? 'webp'
+          const ext = b.kind === 'file' ? (String(b.name ?? '').split('.').pop() || 'bin') : ({ 'image/jpeg': 'jpg', 'audio/mpeg': 'mp3', 'audio/webm': 'weba', 'audio/mp4': 'm4a', 'audio/ogg': 'ogg' })[b.type] ?? 'webp'
           const path = `${ME}/r2-${crypto.randomUUID()}.${ext}`
           return json({ url: `https://r2.mock.test/vybe/${b.kind === 'file' ? 'attachments' : 'media'}/${path}?X-Amz-Signature=x`, path, headers: { 'content-type': b.type || 'application/octet-stream' } })
         }
         if (b.action === 'confirm') return json({ path: b.path })
+        if (b.action === 'sign') return json({ urls: Object.fromEntries((b.paths ?? []).map(x => [x, `https://mock.supabase.test/storage/v1/object/sign/media/${x}?token=t`])) })
+        if (b.action === 'discard') { seen.deletes.push(b.paths ?? []); return json({ ok: true }) }
         if (b.action === 'file') return json({ url: `https://mock.supabase.test/storage/v1/object/sign/attachments/${b.path}?token=t` })
         return json({ error: 'unknown function' }, 404)
+      }
+      // Videos go straight to Cloudflare Stream (migration 51).
+      if (name === 'stream-video') {
+        const b = body() ?? {}
+        if (b.action === 'upload-url') { const path = `${ME}/stream-${crypto.randomUUID().replace(/-/g, '')}`; (seen.streamPaths ??= []).push(path); return json({ uploadURL: 'https://upload.mock.test/direct', path }) }
+        if (b.action === 'play') return json({ videos: {} })
+        return json({ ok: true })
       }
       if (name === 'chat-recovery') {
         const b = body() ?? {}; seen.fnCalls.push(b)
@@ -272,8 +289,11 @@ await t.page.getByLabel('Search for a place').fill('Cape')
 await t.page.getByRole('button', { name: /Cape Town/ }).first().click()
 check('picking a place shows it on the post', await t.page.getByText(/at Cape Town/).isVisible())
 await t.page.getByRole('button', { name: /Music/ }).first().click()
-check('music screen has For you, Trending and Saved plus a manual option', await t.page.getByRole('tab', { name: 'For you' }).isVisible() && await t.page.getByRole('tab', { name: 'Trending' }).isVisible() && await t.page.getByRole('tab', { name: 'Saved' }).isVisible())
-await t.page.getByLabel('Song title').fill('Zange'); await t.page.getByLabel('Artist', { exact: true }).fill('Bongeziwe'); await t.page.getByRole('button', { name: 'Use this song' }).click()
+check('music screen has For you, Trending and Saved plus songs from the device', await t.page.getByRole('tab', { name: 'For you' }).isVisible() && await t.page.getByRole('tab', { name: 'Trending' }).isVisible() && await t.page.getByRole('tab', { name: 'Saved' }).isVisible() && await t.page.getByRole('tab', { name: 'From device' }).isVisible())
+// WhatsApp-style picker (round 3): a song from the device, then the trim screen's Done.
+await t.page.getByRole('tab', { name: 'From device' }).click()
+await t.page.locator('.ms input[type=file]').setInputFiles({ name: 'Zange.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from([0x49, 0x44, 0x33, 3, 0, 0, 0, 0, 0, 0, ...new Array(2000).fill(0)]) })
+await t.page.getByRole('button', { name: 'Done' }).click()
 check('a song can be attached', await t.page.getByText('Zange').first().isVisible())
 await t.page.getByRole('button', { name: /People/ }).click()
 await t.page.getByRole('checkbox', { name: /Tag Bob/ }).check()
@@ -290,12 +310,17 @@ await shot(t.page, 'create-post')
 check('no horizontal overflow in the composer', !(await overflow(t.page)))
 await t.page.getByRole('button', { name: 'Post', exact: true }).click(); await t.page.waitForTimeout(1200)
 const p0 = t.seen.posts[0] ?? {}
-check('the post stores text, feeling, place (with coordinates) and the song in dedicated columns', p0.body === 'Night out with friends' && p0.feeling === 'happy' && /Cape Town/.test(p0.place_name ?? '') && typeof p0.place_lat === 'number' && p0.music_title === 'Zange' && p0.music_artist === 'Bongeziwe' && p0.author === ME && p0.visibility === 'public', JSON.stringify(p0))
-check('photos and videos upload as soon as they are picked; the removed one is deleted from storage; the post links the rest in order', t.seen.uploads.length === 3 && t.seen.deletes.flat().filter(p => !p.endsWith('.webp')).length === 1 && t.seen.post_media[0]?.length === 2 && t.seen.post_media[0][0].sort === 0 && t.seen.post_media[0].map(m => m.path).every(p => t.seen.uploads.some(u => u.endsWith(p))) && !t.seen.post_media[0].some(m => t.seen.deletes.flat().includes(m.path)) && p0.media_path === t.seen.post_media[0][0].path, JSON.stringify({ up: t.seen.uploads, del: t.seen.deletes, pm: t.seen.post_media }))
+check('the post stores text, feeling, place (with coordinates) and the song in dedicated columns', p0.body === 'Night out with friends' && p0.feeling === 'happy' && /Cape Town/.test(p0.place_name ?? '') && typeof p0.place_lat === 'number' && p0.music_title === 'Zange' && p0.music_artist === 'From my device' && /\/r2-[0-9a-f-]+\.mp3$/.test(p0.music_path ?? '') && t.seen.uploads.some(u => u.endsWith(p0.music_path)) && p0.author === ME && p0.visibility === 'public', JSON.stringify(p0))
+// Since migration 52/51: photos (and their thumbnails) go straight to R2, videos to Stream; the removed photo and its
+// thumbnail are discarded together through media-url.
+{
+  const pm = t.seen.post_media[0] ?? [], gone = t.seen.deletes.flat(), keptThumbs = t.seen.assets.map(a => a.thumb_path).filter(Boolean)
+  check('photos and videos upload as soon as they are picked; the removed one is deleted; the post links the rest in order', pm.length === 2 && pm[0].sort === 0 && pm[0].type === 'image' && pm[1].type === 'video' && /\/stream-[0-9a-f]{32}$/.test(pm[1].path) && t.seen.uploads.includes('/stream/direct') && t.seen.uploads.some(u => u.endsWith(pm[0].path)) && !pm.some(m => gone.includes(m.path)) && p0.media_path === pm[0].path && gone.length >= 1, JSON.stringify({ up: t.seen.uploads, del: t.seen.deletes, pm }))
+  check('the removed photo\'s thumbnail is deleted with it; the others\' thumbnails stay', gone.length === 2 && gone.every(x => /\/r2-[0-9a-f-]+\.webp$/.test(x)) && !keptThumbs.some(x => gone.includes(x)), JSON.stringify({ del: t.seen.deletes, keptThumbs }))
+}
 check('published photos go into the member\'s library with their thumbnails, and each is sent for the server check', t.seen.assets.length === 2 && t.seen.assets.every(a => t.seen.post_media[0].some(m => m.path === a.path) && a.bytes > 0) && /\.webp$/.test(t.seen.assets.find(a => a.kind === 'image')?.thumb_path ?? '') && t.seen.fn.filter(f => f.name === 'media-process').length === 2 && t.seen.fn.filter(f => f.name === 'media-process').every(f => /^asset-/.test(f.body?.asset_id)), JSON.stringify({ assets: t.seen.assets, fn: t.seen.fn.filter(f => f.name === 'media-process') }))
-check('the removed photo\'s thumbnail is deleted with it; the others\' thumbnails stay', t.seen.stills.length === 2 && t.seen.deletes.flat().filter(p => p.endsWith('.webp')).length === 1, JSON.stringify({ stills: t.seen.stills, del: t.seen.deletes }))
 check('the tagged friend is saved separately', t.seen.post_tags[0]?.[0]?.user_id === OTHER)
-check('after posting you are back on Home with a “Post shared” confirmation', new URL(t.page.url()).pathname === '/app' && await t.page.getByText('Post shared').first().isVisible())
+check('after posting you are back on Home with a “Post shared” confirmation', new URL(t.page.url()).pathname === '/app' && await t.page.getByText(/Your post is shared|Post shared/).first().isVisible())
 await t.ctx.close()
 
 t = await open({ url: '/app/create' })
@@ -310,29 +335,38 @@ await t.page.getByRole('checkbox', { name: /Tag Bob/ }).check()
 await t.page.getByRole('button', { name: /Done/ }).click()
 check('tagged people alone are not a post', await t.page.getByRole('button', { name: 'Post', exact: true }).isDisabled())
 await t.page.getByRole('button', { name: /Music/ }).first().click()
-await t.page.getByLabel('Song title').fill('Only a song'); await t.page.getByLabel('Artist', { exact: true }).fill('Someone'); await t.page.getByRole('button', { name: 'Use this song' }).click()
-check('a song on its own is enough to post', await t.page.getByRole('button', { name: 'Post', exact: true }).isEnabled())
+await t.page.getByRole('tab', { name: 'From device' }).click()
+await t.page.locator('.ms input[type=file]').setInputFiles({ name: 'Only a song.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from([0x49, 0x44, 0x33, 3, 0, 0, 0, 0, 0, 0, ...new Array(2000).fill(0)]) })
+await t.page.getByRole('button', { name: 'Done' }).click()
+// Migration 34 (lib/postRules, enforced by the database): a song alone is not a post; words or a photo/video are needed.
+check('a song on its own is not a post (Post stays disabled)', await t.page.getByRole('button', { name: 'Post', exact: true }).isDisabled())
+await t.page.getByLabel("What's on your mind?").fill('Listening to this tonight')
+check('adding words makes it a post', await t.page.getByRole('button', { name: 'Post', exact: true }).isEnabled())
 await t.page.getByRole('button', { name: 'Post', exact: true }).click(); await t.page.waitForTimeout(1000)
-check('a song-only post is saved with an empty caption', t.seen.posts[0]?.body === '' && t.seen.posts[0]?.music_title === 'Only a song' && new URL(t.page.url()).pathname === '/app', JSON.stringify(t.seen.posts[0]))
+check('the post is saved with the song', t.seen.posts[0]?.body === 'Listening to this tonight' && t.seen.posts[0]?.music_title === 'Only a song' && new URL(t.page.url()).pathname === '/app', JSON.stringify(t.seen.posts[0]))
 await t.ctx.close()
 
-/* ------------------------------------------------------------------------------------------ Background, resumable uploads */
+/* ------------------------------------------------------------------------------------------ Background uploads (R2 / Stream) */
 {
-  const srvU = { keys: {}, backups: {}, messages: [], blobs: {}, tusDrops: 1 }
+  // Videos go from the phone straight to Cloudflare Stream through a one-time upload URL (migration 51). A one-time URL
+  // cannot be resumed, so a dropped connection starts again with a fresh URL; the post links only the upload that finished.
+  const srvU = { keys: {}, backups: {}, messages: [], blobs: {}, streamDrops: 1 }
   t = await open({ url: '/app/create', srv: srvU })
-  const big = Buffer.alloc(14 * 1024 * 1024, 7)
-  await t.page.locator('input[type=file][multiple]').setInputFiles({ name: 'clip.mp4', mimeType: 'video/mp4', buffer: big })
-  await t.page.waitForTimeout(150)
-  check('a picked video shows at once and starts uploading in the background, with a progress bar', await t.page.locator('.cp-media video').count() === 1 && (await t.page.locator('.cp-prog').count() === 1 || t.seen.tusCalls.length > 0))
+  // A real, decodable clip: picking a video opens the video editor first, and Done returns to the composer.
+  let big = null
+  try { const d = mkdtempSync(join(tmpdir(), 'vybe-up-')); execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=640x480:rate=24', '-t', '3', '-c:v', 'libvpx', '-b:v', '2M', join(d, 'u.webm')]); big = readFileSync(join(d, 'u.webm')) } catch { big = readFileSync(join(process.env.MEDIA_DIR ?? '', 'portrait.webm')) }
+  await t.page.locator('input[type=file][multiple]').setInputFiles({ name: 'clip.webm', mimeType: 'video/webm', buffer: big })
+  await t.page.getByRole('button', { name: 'Done', exact: true }).click({ timeout: 15000 })
+  await t.page.waitForTimeout(300)
+  check('a picked video shows at once and starts uploading in the background', await t.page.locator('.cp-media video').count() === 1 && (t.seen.streamPaths ?? []).length >= 1, JSON.stringify({ sp: t.seen.streamPaths ?? [] }))
   await t.page.getByLabel("What's on your mind?").fill('Clip from tonight')
   check('writing is never blocked while it uploads', (await t.page.getByLabel("What's on your mind?").inputValue()) === 'Clip from tonight')
   await t.page.getByRole('button', { name: /^(Post|\d+%)$/ }).click()
   await t.page.waitForURL(/\/app$/, { timeout: 30000 }).catch(() => {})
-  await t.page.waitForTimeout(500)
-  const sessions = t.seen.tusCalls.filter(c => c === 'POST').length
-  check('a file over 6 MB goes up in resumable 6 MB chunks', t.seen.tusCalls.filter(c => c.startsWith('PATCH')).length >= 3, t.seen.tusCalls.join(' | '))
-  check('when the connection drops mid-file it asks where it got to and resumes, without starting again', sessions === 1 && t.seen.tusCalls.includes('HEAD') && t.seen.uploadSizes[0] === big.length && t.seen.uploadBodies[0]?.equals(big), t.seen.tusCalls.join(' | '))
-  check('the post waits for the upload, then links exactly that file', t.seen.posts[0]?.media_type === 'video' && t.seen.uploads[0]?.endsWith(t.seen.posts[0]?.media_path) && new URL(t.page.url()).pathname === '/app', JSON.stringify(t.seen.posts[0] ?? null))
+  await t.page.waitForTimeout(800)
+  const sp = t.seen.streamPaths ?? []
+  check('when the connection drops mid-video it starts again with a fresh upload URL', t.seen.streamDropped === 1 && sp.length === 2 && t.seen.uploads.filter(u => u === '/stream/direct').length === 1 && t.seen.uploadSizes.some(n => n >= big.length), JSON.stringify({ sp, dropped: t.seen.streamDropped, up: t.seen.uploads }))
+  check('the post waits for the upload, then links exactly the video that finished', t.seen.posts[0]?.media_type === 'video' && t.seen.posts[0]?.media_path === sp[1] && new URL(t.page.url()).pathname === '/app', JSON.stringify(t.seen.posts[0] ?? null))
   await t.ctx.close()
 
   const srvF = { keys: {}, backups: {}, messages: [], blobs: {}, failUploads: 1 }
@@ -340,35 +374,55 @@ await t.ctx.close()
   await t.page.locator('input[type=file][multiple]').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: PNG })
   await t.page.waitForTimeout(800)
   check('a refused upload says so on the photo and offers Retry (it is not retried blindly)', await t.page.getByRole('button', { name: 'Retry attachment 1' }).isVisible() && t.seen.failedUploads === 1)
-  await t.page.getByRole('button', { name: 'Post', exact: true }).click(); await t.page.waitForTimeout(400)
-  check('posting with a failed upload is stopped with a clear message, nothing is saved', await t.page.getByText(/did not upload. Tap Retry/).isVisible() && t.seen.posts.length === 0)
-  await t.page.getByRole('button', { name: 'Retry attachment 1' }).click(); await t.page.waitForTimeout(700)
-  await t.page.getByRole('button', { name: 'Post', exact: true }).click(); await t.page.waitForTimeout(1000)
-  check('after Retry succeeds the post goes through with that photo', t.seen.uploads.length === 1 && t.seen.posts[0]?.media_type === 'image')
+  // Background publishing (update 32): Post never waits on a stuck upload. The post goes to the background, a failed
+  // upload gets one fresh attempt, and only then is the post saved, with that photo.
+  await t.page.getByLabel("What's on your mind?").fill('Photo from tonight')
+  await t.page.getByRole('button', { name: 'Post', exact: true }).click()
+  await t.page.waitForURL(/\/app$/, { timeout: 10000 }).catch(() => {}); await t.page.waitForTimeout(1500)
+  check('posting with a failed upload tries it once more in the background, then saves the post with that photo', t.seen.failedUploads === 1 && t.seen.posts[0]?.media_type === 'image' && t.seen.uploads.some(u => u.endsWith(t.seen.posts[0].media_path)) && await t.page.getByText(/Your post is shared/).first().isVisible(), JSON.stringify({ up: t.seen.uploads, post: t.seen.posts[0] ?? null }))
+  await t.ctx.close()
+
+  // Still refused on the second attempt: nothing is saved, and the bar offers Retry and Discard.
+  const srvF2 = { keys: {}, backups: {}, messages: [], blobs: {}, failUploads: 99 }   // the photo and its thumbnail are both refused
+  t = await open({ url: '/app/create', srv: srvF2 })
+  await t.page.locator('input[type=file][multiple]').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: PNG })
+  await t.page.waitForTimeout(800)
+  await t.page.getByLabel("What's on your mind?").fill('Photo from tonight')
+  await t.page.getByRole('button', { name: 'Post', exact: true }).click()
+  await t.page.waitForURL(/\/app$/, { timeout: 10000 }).catch(() => {}); await t.page.waitForTimeout(2500)
+  check('if the upload is refused again, nothing is saved and the bar offers Retry and Discard', (await t.page.locator('.pub').innerText().catch(() => '')).length > 0 && t.seen.posts.length === 0 && await t.page.getByText(/Couldn.t share your post/).isVisible() && await t.page.locator('.pub').getByRole('button', { name: /Retry/ }).isVisible() && await t.page.locator('.pub').getByRole('button', { name: 'Discard' }).isVisible())
+  srvF2.failUploads = 0    // the connection or storage recovers
+  await t.page.locator('.pub').getByRole('button', { name: /Retry/ }).click(); await t.page.waitForTimeout(2000)
+  check('Retry from the bar shares it once the upload goes through', t.seen.posts[0]?.media_type === 'image' && t.seen.uploads.some(u => u.endsWith(t.seen.posts[0].media_path)), JSON.stringify({ post: t.seen.posts[0] ?? null, failed: t.seen.failedUploads }))
   await t.ctx.close()
 
   t = await open({ url: '/app/create' })
   await t.page.locator('input[type=file][multiple]').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: PNG })
-  await t.page.waitForTimeout(600)
+  await t.page.waitForTimeout(900)
   await t.page.getByRole('button', { name: 'Close' }).click()
   await t.page.getByRole('button', { name: 'Discard' }).click(); await t.page.waitForTimeout(600)
-  check('discarding a post deletes the photos it had already uploaded (no orphans left in storage)', t.seen.uploads.length === 1 && t.seen.deletes.flat().some(p => t.seen.uploads[0].endsWith(p)) && t.seen.stills.every(st => t.seen.deletes.flat().some(p => st.endsWith(p))), JSON.stringify({ del: t.seen.deletes, stills: t.seen.stills }))
+  const r2 = t.seen.uploads.filter(u => u.startsWith('/r2/media/')).map(u => u.slice('/r2/media/'.length))
+  check('discarding a post deletes the photo and thumbnail it had already uploaded (no orphans left)', r2.length >= 1 && r2.every(p => t.seen.deletes.flat().includes(p)), JSON.stringify({ del: t.seen.deletes, r2 }))
   await t.ctx.close()
 }
 
 /* ----------------------------------------------------------------------------------------------------------- Create memory */
+// The Memory studio (#23): choose a source, edit, then share to your memory (friends by default) or change who sees it.
 t = await open({ url: '/app/memories/new' })
-await t.page.getByRole('tab', { name: 'Text' }).click()
-await t.page.getByLabel('Your memory').fill('Golden hour at the beach')
+await t.page.locator('.mst-source', { hasText: 'Text' }).click()
+await t.page.getByLabel('Your memory', { exact: true }).fill('Golden hour at the beach')
 await t.page.getByRole('button', { name: 'Background ocean' }).click()
-await t.page.getByRole('button', { name: 'Share', exact: true }).click(); await t.page.waitForTimeout(700)
+await t.page.locator('.mst-dest', { hasText: 'Your memory' }).click(); await t.page.waitForTimeout(900)
 check('a text memory is saved for friends by default with the chosen background', t.seen.memories[0]?.kind === 'text' && t.seen.memories[0]?.bg === 'ocean' && t.seen.memories[0]?.visibility === 'friends' && t.seen.memories[0]?.author === ME, JSON.stringify(t.seen.memories))
 await t.ctx.close()
 t = await open({ url: '/app/memories/new' })
 await t.page.locator('input[type=file]').first().setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: PNG })
-await t.page.getByRole('button', { name: /Public/ }).click()
-await t.page.getByRole('button', { name: 'Share', exact: true }).click(); await t.page.waitForTimeout(900)
-check('a photo memory uploads the file and can be public', t.seen.uploads.length === 1 && t.seen.memories[0]?.kind === 'photo' && t.seen.memories[0]?.visibility === 'public' && /^aaaaaaaa/.test(t.seen.memories[0]?.media_path ?? ''))
+await t.page.getByRole('button', { name: 'Sharing options' }).click()
+await t.page.locator('.shs-sub').first().click()
+await t.page.getByRole('button', { name: /Everyone on VYBE/ }).click()
+await t.page.locator('.shs-go').click(); await t.page.waitForTimeout(1200)
+const mem = t.seen.memories[0] ?? {}
+check('a photo memory uploads the file and can be public', mem.kind === 'photo' && mem.visibility === 'public' && /^aaaaaaaa/.test(mem.media_path ?? '') && t.seen.uploads.some(u => u.endsWith(mem.media_path)), JSON.stringify({ mem, up: t.seen.uploads }))
 await t.ctx.close()
 
 /* ----------------------------------------------------------------------------------------------------------- Profile */
@@ -525,7 +579,7 @@ check('inbox: search, conversation with preview, and Accounts to follow with Fol
 await t.ctx.close()
 t = await open({ url: '/app/messages/cv1' })
 await shot(t.page, 'chat')
-check('chat: own header with avatar, name and @handle (no app header on phones)', await t.page.locator('.hdr').isHidden() && await t.page.locator('.dm-who-t b').textContent() === 'Bob' && (await t.page.locator('.dm-who-t span').textContent()) === '@bob')
+check('chat: own header with avatar, name and @handle (no app header on phones)', await t.page.locator('.hdr').isHidden() && (await t.page.locator('.dm-who-t > b').innerText()).trim() === 'Bob' && (await t.page.locator('.dm-who-t > span').textContent()) === '@bob')
 check('chat: intro with avatar, name, handle, counts and “Follows you”', await t.page.locator('.dm-intro-name').isVisible() && (await t.page.locator('.dm-intro').innerText()).includes('1.2K followers') && (await t.page.locator('.dm-intro').innerText()).includes('Follows you'))
 check('chat: composer has camera, message box, mic, gallery and a + for files', await t.page.getByRole('button', { name: 'Open the camera' }).isVisible() && await t.page.getByLabel('Message', { exact: true }).isVisible() && await t.page.getByRole('button', { name: /Record a voice note/ }).isVisible() && await t.page.getByRole('button', { name: /gallery/ }).isVisible() && await t.page.getByRole('button', { name: 'Attach a file' }).isVisible())
 check('chat: voice and video call buttons in the header', await t.page.getByRole('button', { name: /Voice call/ }).isVisible() && await t.page.getByRole('button', { name: /Video call/ }).isVisible())
@@ -553,7 +607,7 @@ check('chat: recording shows a running clock and can pause, with no 1:00 cap', a
 await t.page.getByRole('button', { name: 'Resume recording' }).click(); await t.page.waitForTimeout(700)
 await t.page.getByRole('button', { name: 'Done' }).click(); await t.page.waitForTimeout(600)
 await t.page.getByRole('button', { name: /^Send$|Sending/ }).click(); await t.page.waitForTimeout(1200)
-check('chat: the voice note is uploaded and sent with its real length', t.seen.messages.some(m => m.audio_ms >= 1500 && /^aaaaaaaa.*\.webm$/.test(m.audio_path ?? '')))
+check('chat: the voice note is uploaded and sent with its real length', t.seen.messages.some(m => m.audio_ms >= 1500 && /^aaaaaaaa[^/]*\/r2-[0-9a-f-]+\.(weba|m4a|ogg)$/.test(m.audio_path ?? '')), JSON.stringify(t.seen.messages.map(m => ({ a: m.audio_path, ms: m.audio_ms }))))
 await shot(t.page, 'chat-after')
 await t.page.getByRole('button', { name: /Video call/ }).click(); await t.page.waitForTimeout(1200)
 check('chat: starting a video call asks the database and opens the call screen', t.seen.rpc.some(r => r.name === 'start_call' && r.body?.p_kind === 'video') && await t.page.getByRole('dialog', { name: /Call with Bob/ }).isVisible())
@@ -777,12 +831,17 @@ await t.ctx.close()
 
 /* ----------------------------------------------------------------------------------------------------------- Original quality */
 t = await open({ url: '/app/create' })
-const fs = await import('node:fs')
-const original = fs.readFileSync('/tmp/claude-0/original.jpg')
+// A large real photo (noise does not compress): generated here, or the shared fixture when ffmpeg is missing.
+let original
+try { const d = mkdtempSync(join(tmpdir(), 'vybe-orig-')); execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'nullsrc=s=3000x2400,geq=random(1)*255:128:128', '-frames:v', '1', '-q:v', '2', join(d, 'o.jpg')]); original = readFileSync(join(d, 'o.jpg')) } catch { original = readFileSync(join(process.env.MEDIA_DIR ?? '', 'landscape.jpg')) }
 await t.page.locator('input[type=file][multiple]').setInputFiles({ name: 'original.jpg', mimeType: 'image/jpeg', buffer: original })
 await t.page.getByLabel("What's on your mind?").fill('Full quality')
-await t.page.getByRole('button', { name: 'Post', exact: true }).click(); await t.page.waitForTimeout(1500)
-check('uploads keep the original file: same type and exactly the original bytes, no re-compression (sent resumably because it is over 6 MB)', t.seen.uploads.length === 1 && t.seen.uploadBodies[0]?.equals(original) && /jpg$/.test(t.seen.uploads[0]) && t.seen.uploadTypes[0] === 'image/jpeg' && t.seen.tusCalls[0] === 'POST', `${original.length} → ${t.seen.uploadSizes[0]} ${t.seen.uploads[0]} ${t.seen.uploadTypes[0]}`)
+await t.page.getByRole('button', { name: 'Post', exact: true }).click(); await t.page.waitForTimeout(2500)
+{
+  // Since migration 52 the photo goes to R2 in one signed PUT (plus its small display copy); the original is untouched.
+  const k = t.seen.uploads.findIndex(u => u.endsWith(t.seen.posts[0]?.media_path ?? '\u0000'))
+  check('uploads keep the original file: same type and exactly the original bytes, no re-compression', k >= 0 && t.seen.uploadBodies[k]?.equals(original) && /\.jpg$/.test(t.seen.uploads[k]) && t.seen.uploadTypes[k] === 'image/jpeg', JSON.stringify({ size: original.length, up: t.seen.uploads, sizes: t.seen.uploadSizes, types: t.seen.uploadTypes, post: t.seen.posts[0]?.media_path }))
+}
 await t.ctx.close()
 
 /* ----------------------------------------------------------------------------------------------------------- VYBE Verified */
