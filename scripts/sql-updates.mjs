@@ -352,6 +352,16 @@ select public.media_auto_set(true, null, 'https://ukgtcungmisthtmknxni.supabase.
       ['the database knows where the copy function is', "(select url from vybe_private.workers where name = 'media-move') = 'https://ukgtcungmisthtmknxni.supabase.co/functions/v1/media-move'"],
       ['the 5-minute copy job is scheduled', "exists (select 1 from cron.job where jobname = 'vybe-media-move' and active)"],
     ] },
+  // Read-only: changes nothing. Run it any time to confirm automatic copying is really working.
+  { n: 59, sql: `select 1;`,
+    title: 'Check that automatic copying is running (read-only)',
+    need: ["to_regclass('public.media_move_auto') is not null", 'apply update 53 first.'],
+    checks: [
+      ['automatic copying is on', "coalesce((select enabled from public.media_move_auto where id), false)"],
+      ['the copy job ran in the last 15 minutes', "coalesce((select last_run_at > now() - interval '15 minutes' from public.media_move_auto where id), false)"],
+      ['R2 and Stream are both set up for it', "coalesce((select last_result not like '%not set up%' from public.media_move_auto where id), false)"],
+      ['its last run had no errors', "coalesce((select last_result ~ '^[0-9]+ files copied · [0-9]+ videos sent$' from public.media_move_auto where id), false)"],
+    ] },
 ]
 
 for (const u of UPDATES) {
