@@ -5211,3 +5211,21 @@ describe('migration 57: packaged update', () => {
     expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
   })
 })
+
+describe('update 58: the Copy automatically switch', () => {
+  // This test database has no pg_cron: the update must stop before changing anything, never report "on" without a job.
+  it('stops before changing anything when the 5-minute copy job cannot run, and leaves copying off', async () => {
+    await db.exec('reset role')
+    const sql = readFileSync(new URL('../../supabase/manual/update-58/run-me.sql', import.meta.url), 'utf8')
+    await expect(db.exec(sql)).rejects.toThrow(/Stopped before changing anything/)
+    await db.exec('rollback').catch(() => {})
+    const r = await db.query<{ enabled: boolean }>('select enabled from public.media_move_auto where id')
+    expect(r.rows[0].enabled).toBe(false)
+  })
+  it('does exactly what the admin switch does (media_auto_set with the media-move address) and only after the job check', () => {
+    const sql = readFileSync(new URL('../../supabase/manual/update-58/run-me.sql', import.meta.url), 'utf8')
+    expect(sql.indexOf("jobname = 'vybe-media-move'")).toBeLessThan(sql.indexOf('select public.media_auto_set(true'))
+    expect(sql).toContain("public.media_auto_set(true, null, 'https://ukgtcungmisthtmknxni.supabase.co/functions/v1/media-move')")
+    expect(sql).not.toMatch(/\bdelete\b|\bdrop\b|\btruncate\b/i)
+  })
+})

@@ -44,7 +44,7 @@ figures appear anywhere in this report, because none were measured.
 
 ## B. Architecture changes
 
-### Media architecture (VERIFIED in code and tests; PRs #41 and #42 are deployed, the rest is on branch `claude/production-complete`)
+### Media architecture (VERIFIED in code and tests; deployed to production with PRs #41, #42 and #43)
 
 ```
  Phone / browser ──(1) ask for upload URL──► media-url / stream-video (edge functions: size, type and quota checks; secrets stay here)
@@ -144,8 +144,9 @@ figures appear anywhere in this report, because none were measured.
 1. Originals stay in Supabase until the owner approves a cleanup (mandate rule 7), so Supabase storage does not fall yet.
 2. Stream is billed per minute stored. Long videos dominate that cost. Each one-time upload URL caps the video's length: the
    clip's length plus 10 s when the app knows it, otherwise 15 minutes, and never more than 1 hour.
-3. Supabase egress continues for files not yet copied. The **Copy automatically** switch is **off**, and the owner must turn
-   it on (Admin → Performance → Media storage).
+3. Supabase egress continues for files not yet copied. **Copy automatically** was turned on in production on
+   6 Dec 2026 (update 58). Each 5-minute run copies up to 15 files to R2 and sends 5 videos to Stream, so a large backlog
+   takes a while to clear. Progress is shown in Admin → Performance → Media storage.
 4. The `brand-media` function counts as one function call per brand image. The 302 lets the browser cache the target for up
    to an hour.
 
@@ -292,37 +293,45 @@ None in the final run on this branch. One real regression surfaced while bringin
 
 ### Outstanding issues and known limitations
 
-1. **Not deployed.** Migrations 54–57, the `brand-media` function and the web changes on this branch are not in production
-   (see H).
-2. **Copy automatically is off.** Existing files move to R2 and Stream only when the owner turns it on, or presses the copy
-   buttons.
+1. **Deployed.** Everything in this report is in production (see H).
+2. **Copy automatically is on** (update 58). It was confirmed running in production by the read-only update 59 (run 47649223741, 12:26 UTC): the 5-minute job had run in the last 15 minutes, R2 and Stream were both set up, and the last run had no errors. Each run copies up to 15 files and sends 5 videos, so the backlog clears over time. Originals stay in Supabase.
 3. **Originals are not deleted** from Supabase (by design, pending approval).
 4. **Booking and stage-pass chargebacks are recorded by hand,** because the gateways send no notifications.
 5. **APKs from before PR #40** need one reinstall.
 6. **Reels were not tested on a physical device** from this session.
 7. **No usage or cost measurements** (see C).
+8. **The live site was not loaded from this session.** The session's network blocks `workers.dev` and direct calls to
+   Supabase, so the release is evidenced by the workflow and Workers Builds records in H, not by page loads.
+9. **Branch preview builds on Cloudflare fail** (this branch, and earlier the PR #42 branch). The production builds from
+   `main` succeed. The preview log could not be read from this session. The production build command and
+   `wrangler deploy --dry-run` both pass locally.
 
 ---
 
 ## H. Deployment
 
+**Status: DEPLOYED to production on 6 December 2026**, with the owner's go-ahead, in the order below.
+
+| Step | Evidence | Result |
+|---|---|---|
+| 1. Database updates 54, 55, 56, 57 (from `claude/production-complete`) | "Apply database update" run 47647891645 | Success. Every check row is true for all four. |
+| 2. Edge functions | "Deploy edge functions" run 47647937539 | Success. `brand-media` (new, version 1) and `media-url` (version 2) ACTIVE, with every other function redeployed. |
+| 3. PR #43 merged to `main` | Merge commit `95f2f43` | Merged. |
+| 4. Web app | Workers Builds on `95f2f43`, build `a726c5b3-da10-48df-895f-1aaff5434278` | Success. Worker `vybe` version `81e15b2f-cbff-4d61-b4fa-04e394ac90cc`. |
+| 5. Android app | "Android app" run 47648117960 (run 26) | Success. Release `android-latest`: **VYBE Android 0.1.26** (`vybe.apk`, 4,439,957 bytes). The download was checked from this session (HTTP 206). |
+| 6. iOS app | "iOS app" run 47648117976 | Success (simulator build). |
+| 7. Copy automatically on | Update 58, "Apply database update" run 47648609308 | Success. Copying is on, the database knows the copy function's address, and the 5-minute job is scheduled. |
+| 8. Copying confirmed running | Update 59 (read-only) | Success (run 47649223741). The job had run in the last 15 minutes, with R2 and Stream set up and no errors. Run update 59 again any time to re-check. |
+
 | Item | Value |
 |---|---|
-| Already in production | PRs #41 and #42 (R2 and Stream move, updates 52–53, functions), merged and deployed earlier: VERIFIED by workflow runs at the time. |
-| Branch with everything else | `claude/production-complete` (built on `claude/ui-polish-e2ee`) |
-| Commits | `0c88d85` automatic secure chat and UI polish (migration 54) · `278edbf` app self-update · `3ee27ac` brand media on R2, media health, booking and stage chargebacks (migrations 55–57) · `5a7c7b6` chargeback browser check · `5fe6bc1`, `1f6a212`, `c85c29a` and this report commit: older browser checks brought up to date, billboard fix, video library metadata fix, this report older browser checks brought up to date, billboard fix, this report |
-| Build result | `vite build` succeeds (`vite build`, production mode) |
-| Deployment status | **NOT DEPLOYED.** An earlier attempt to open the PR and run the database update was stopped by the session's safety check; it needs the owner's explicit go-ahead. |
-| Preview or production URL | Production: the `vybe` Worker (vybe.officialdawg25.workers.dev). This branch has no preview URL. |
+| Production URL | The `vybe` Worker (vybe.officialdawg25.workers.dev) |
+| Android download (always the newest) | https://github.com/officialdawg25-ai/Vybe/releases/download/android-latest/vybe.apk |
+| Commits | `0c88d85` automatic secure chat and UI polish (migration 54) · `278edbf` app self-update · `3ee27ac` brand media on R2, media health, booking and stage chargebacks (migrations 55–57) · `5a7c7b6` chargeback browser check · `5fe6bc1`, `1f6a212`, `c85c29a`, `a83b946` older browser checks brought up to date, billboard fix, video library metadata fix, report · `95f2f43` merge of PR #43 |
+| Build result | `npm run build` (typecheck and `vite build`) succeeds. Workers Builds on `main` succeeded. |
+| Native layer | Shell version 1 is unchanged, so installed apps were **not** asked to reinstall. They pick up the new web code by themselves. Only apps installed before PR #40 need the APK above once. |
 
-**Release order once approved.** This order keeps brand images from returning 404 between steps.
-
-1. Database update: run "Apply database update" with `54 55 56 57` from this branch.
-2. Functions: run "Deploy edge functions" (adds `brand-media`, updates `media-url`).
-3. Merge the PR. Workers Builds then deploys the web app, and installed apps pick it up by themselves.
-4. Verify:
-   * Home brand images load through `/functions/v1/brand-media/…`;
-   * Admin → Performance shows the media-health panel and the brand row;
-   * Admin → Finance → Chargebacks offers Booking and Stage pass.
-5. Android APK: `android.yml` publishes it on merge. Shell version 1 is unchanged, so installed apps are **not** asked to
-   reinstall.
+**Still to check by eye on the live site** (this session cannot load it):
+* Home brand images load through `/functions/v1/brand-media/…`;
+* Admin → Performance shows the media-health panel, the brand row and Copy automatically on;
+* Admin → Finance → Chargebacks offers Booking and Stage pass.
