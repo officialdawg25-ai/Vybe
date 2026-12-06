@@ -8,7 +8,7 @@ name: Android app
 on:
   push:
     branches: ['**']
-    paths: ['src/**', 'public/**', 'index.html', 'package.json', 'package-lock.json', 'vite.config.ts', 'capacitor.config.ts', 'android/**', '.github/workflows/android.yml']
+    paths: ['src/**', 'public/**', 'index.html', 'package.json', 'package-lock.json', 'vite.config.ts', 'capacitor.config.ts', 'native-shell.json', 'android/**', '.github/workflows/android.yml']
   workflow_dispatch:
 concurrency: { group: 'android-${{ github.ref }}', cancel-in-progress: true }
 permissions: { contents: read }
@@ -19,10 +19,13 @@ jobs:
     permissions: { contents: write }
     env:
       VYBE_VERSION_CODE: ${{ github.run_number }}
-      VYBE_VERSION_NAME: 0.1.${{ github.run_number }}
       HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
     steps:
       - uses: actions/checkout@v4
+      # 0.<native shell>.<build>: the web app compares the shell number with native-shell.json to know when an installed
+      # app needs this APK (only native changes need one; everything else arrives through the live site).
+      - name: Version name
+        run: echo "VYBE_VERSION_NAME=0.$(jq -r .shell native-shell.json).$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - uses: actions/setup-java@v4

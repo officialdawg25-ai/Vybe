@@ -150,7 +150,7 @@ R2 holds the bytes; nothing private becomes public; no second storage or identit
 |---|---|
 | Ticket refunds split by the order's own terms (`refund_split`): commission returned in proportion; the buyer service fee is not refunded on a buyer request (`fee_amount_cents = 0`); a refund can never exceed what was paid (`refund_finish` raises a critical exception case). | VERIFIED |
 | Ticket chargebacks: lost disputes are journalled to `chargeback_losses`, raise a risk signal on the organiser and reverse promoter shares. | VERIFIED |
-| Bookings and stage passes: refunds are recorded by an admin after refunding at the provider; their chargebacks are not automated (handled as exception cases by hand). | VERIFIED (gap) |
+| Bookings and stage passes: refunds are recorded by an admin after refunding at the provider. Chargebacks are recorded by an admin in Admin → Finance → Chargebacks (migration 57, on the existing `disputes` table and journal): money held while open; on a loss the creator bears up to their net, VYBE the rest, buyer flagged. The gateways send no chargeback notifications, so recording stays manual. | VERIFIED in tests; on branch `claude/production-complete`, not deployed |
 | Stage passes and bookings promise a full refund when the stage is cancelled or never happens. The buyer paid no separate fee, so the full price is refunded; the provider's own fee on the original payment is not returned by PayFast/Ozow and is absorbed by VYBE. The wording is accurate to the buyer; the cost is VYBE's. The owner should decide whether that remains VYBE's cost. | VERIFIED / decision |
 | No screen promises that a chargeback can be reversed. | VERIFIED |
 
@@ -163,11 +163,12 @@ R2 holds the bytes; nothing private becomes public; no second storage or identit
 | Chat files are private: `media-url` `file` signs a 10-minute R2 link only for the owner or a member of the conversation (`attachment_visible`). | VERIFIED in DB and unit tests |
 | Existing pictures, sounds and files are copied to R2, videos to Stream, from Admin → Performance, by hand or with the **Copy automatically** switch (pg_cron every 5 minutes calling `media-move`, off by default). Originals stay in Supabase until the owner approves a cleanup. | VERIFIED in tests; production run depends on the deploy |
 | Browser uploads to R2 depend on the bucket's CORS rule, which `media-url` sets itself. | INFERRED (music uploads from #36 already use it) |
-| Admin brand creatives (`brand`, `brand-draft`: hero, tiles, promos, campaign art, admin music) are still on Supabase: they are public and need a public delivery path (an R2 custom domain or a Worker R2 binding). | BLOCKED: needs a public R2 domain or approval for a Worker binding |
+| Admin brand creatives (hero, tiles, promos, campaign art, admin music) are delivered through the `brand-media` function: a 302 to an hour-stable presigned URL on the **private** R2 bucket once the copy job has moved the file (migration 55, `brand_objects`), else to the Supabase public file. No public bucket or custom domain was needed. Drafts (`brand-draft`) stay private in Supabase. | VERIFIED in tests; on branch `claude/production-complete`, not deployed |
 
 ## 5. What needs the owner
 
 1. Confirm the production names (section 0).
 2. Connect the Supabase and Cloudflare connectors (or share usage exports) so a measured cost baseline can be produced.
-3. Approve the R2 delivery design (section 3) before the `media_objects` migration and the `media-url` function are built.
+3. ~~Approve the R2 delivery design~~ (built and deployed in PRs #41 and #42). Approve deploying branch `claude/production-complete` (migrations 54–57, `brand-media`); see `docs/final-engineering-report.md` § H.
+5. Turn on **Copy automatically** (Admin → Performance → Media storage) so existing files move to R2 and Stream.
 4. Decide who carries provider fees on cancelled stages and bookings.

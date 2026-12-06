@@ -44,6 +44,18 @@ export async function makeThumb(file: File, opts: { display?: boolean; at?: numb
   } catch { /* undecodable here: no thumbnail */ }
   return null
 }
+/** A video's frame size and length, read on the device from its metadata only (nothing is drawn or uploaded). */
+export async function videoInfo(file: File): Promise<{ width: number; height: number; duration_ms: number | null } | null> {
+  if (!file.type.startsWith('video/')) return null
+  const url = URL.createObjectURL(file)
+  try {
+    const v = document.createElement('video')
+    v.muted = true; v.playsInline = true; v.preload = 'metadata'; v.src = url
+    await once(v, 'loadedmetadata')
+    if (!v.videoWidth || !v.videoHeight) return null
+    return { width: v.videoWidth, height: v.videoHeight, duration_ms: Number.isFinite(v.duration) && v.duration > 0 ? Math.round(v.duration * 1000) : null }
+  } catch { return null } finally { URL.revokeObjectURL(url) }
+}
 const once = (el: HTMLElement, ev: string) => new Promise<void>((res, rej) => {
   const t = setTimeout(() => rej(new Error('timeout')), 8000)
   el.addEventListener(ev, () => { clearTimeout(t); res() }, { once: true })
@@ -90,10 +102,10 @@ export const uploadThumb = (uid: string, t: Thumb, signal?: AbortSignal) => uplo
  * Records an uploaded file in the library and asks the worker to check it. Returns null (and records nothing) when the
  * server does not have the library yet; the upload itself is unaffected.
  */
-export async function registerAsset(a: { path: string; kind: 'image' | 'video'; mime: string; bytes: number; thumb?: Thumb | null; thumb_path?: string | null; organization_id?: string | null; title?: string }): Promise<string | null> {
+export async function registerAsset(a: { path: string; kind: 'image' | 'video'; mime: string; bytes: number; thumb?: Thumb | null; info?: { width: number; height: number; duration_ms: number | null } | null; thumb_path?: string | null; organization_id?: string | null; title?: string }): Promise<string | null> {
   const { data, error } = await supabase.from('media_assets').insert({
     path: a.path, kind: a.kind, mime: a.mime, bytes: a.bytes, thumb_path: a.thumb_path ?? null, organization_id: a.organization_id ?? null, title: (a.title ?? '').slice(0, 120),
-    width: a.thumb?.width ?? null, height: a.thumb?.height ?? null, duration_ms: a.thumb?.duration_ms ?? null,
+    width: a.thumb?.width ?? a.info?.width ?? null, height: a.thumb?.height ?? a.info?.height ?? null, duration_ms: a.thumb?.duration_ms ?? a.info?.duration_ms ?? null,
   }).select('id').single()
   if (error) { if (isMissingSchema(error)) return null; throw error }
   void processAsset(data.id as string)

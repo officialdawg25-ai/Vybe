@@ -7,7 +7,7 @@ import { Avatar, Sheet, errMsg, toast } from '../ui'
 import { supabase } from '../lib/supabase'
 import { discardUploads, fileSize, titleFromFile, uploadMedia, uploadSong, validateMedia, type Transfer } from '../lib/media'
 import { isMissingSchema } from '../lib/tickets'
-import { makeThumb, registerAsset, uploadStill, uploadThumb, type Thumb } from '../lib/library'
+import { makeThumb, registerAsset, uploadStill, uploadThumb, videoInfo, type Thumb } from '../lib/library'
 import { resumeStore } from '../lib/upload'
 import { fetchPosts } from '../lib/posts'
 import { moodOf, moodText } from '../lib/social'
@@ -27,7 +27,7 @@ type View = 'main' | 'feeling' | 'tag' | 'place' | 'music' | 'edit'
  * `status` is the real state of the transfer, and only `done` attachments (confirmed by Storage) are ever attached to a post.
  */
 interface Att { id: string; file: File; url: string; type: 'image' | 'video'; status: 'uploading' | 'done' | 'failed'; sent: number; path?: string; error?: string; edit?: VideoEdit | null; duration?: number | null }
-type Still = { thumb: Thumb | null; path: string | null; display: string | null }
+type Still = { thumb: Thumb | null; path: string | null; display: string | null; info?: Awaited<ReturnType<typeof videoInfo>> }
 /** The upload, and what the device makes from it alongside: a still (a video's poster, the library thumbnail) and, for a big photo, the smaller copy feeds show. */
 /** Photos go to storage; videos go straight to Cloudflare Stream (lib/stream). */
 const send = (uid: string, a: { file: File; type: 'image' | 'video' }, t: Transfer): Promise<{ path: string; type: 'image' | 'video' }> =>
@@ -94,8 +94,9 @@ export default function CreatePost() {
     const promise = send(uid, a, { signal: ctrl.signal, first, onProgress: sent => { sentBy.current.set(a.id, sent); patch(a.id, { sent }) } })
     // Never blocks or fails the post: without a still, a video simply has no poster.
     // Nor does the display copy: without it, feeds show the original.
-    // Videos go straight to Cloudflare Stream, which makes their poster: nothing of theirs is stored in Supabase.
-    const still: Promise<Still> = a.type === 'video' ? Promise.resolve({ thumb: null, path: null, display: null }) : makeThumb(a.file, { display: true })
+    // Videos go straight to Cloudflare Stream, which makes their poster: nothing of theirs is stored in Supabase. Only their
+    // frame size and length are read here, for the library record.
+    const still: Promise<Still> = a.type === 'video' ? videoInfo(a.file).then(info => ({ thumb: null, path: null, display: null, info })) : makeThumb(a.file, { display: true })
       .then(async thumb => {
         const [path, display] = await Promise.all([thumb ? uploadThumb(uid, thumb, ctrl.signal).catch(() => null) : null, thumb?.display ? uploadStill(uid, thumb.display, ctrl.signal).catch(() => null) : null])
         return { thumb, path, display }
@@ -258,7 +259,7 @@ export default function CreatePost() {
         savedId = postId
         // Videos are on Cloudflare Stream, which serves every size itself (adaptive): no smaller copy is made or stored.
         // Published photos and videos also go into the member's library, where the server checks each one. Best effort.
-        list.forEach((x, i) => { void registerAsset({ path: uploaded[i].path, kind: x.type, mime: x.file.type, bytes: x.file.size, thumb: still[i].thumb, thumb_path: x.type === 'video' ? uploaded[i].poster : still[i].path, title: x.file.name.replace(/\.[^.]+$/, '') }).catch(() => {}) })
+        list.forEach((x, i) => { void registerAsset({ path: uploaded[i].path, kind: x.type, mime: x.file.type, bytes: x.file.size, thumb: still[i].thumb, info: still[i].info, thumb_path: x.type === 'video' ? uploaded[i].poster : still[i].path, title: x.file.name.replace(/\.[^.]+$/, '') }).catch(() => {}) })
         if (tagged.length) { const t = await supabase.from('post_tags').insert(tagged.map(p => ({ post_id: postId, user_id: p.id }))); if (t.error) toast('Posted, but the tags could not be saved.') }
         playSound('send')
         // The authoritative record (with author, counts and gallery), so the feed can show it at once without reloading.

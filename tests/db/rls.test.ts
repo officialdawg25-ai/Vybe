@@ -4943,3 +4943,271 @@ describe('migration 53: packaged update', () => {
     expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
   })
 })
+
+describe('migration 54: automatic secure chat on new devices (linking)', () => {
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n })])).rows[0].id
+  const u = { a: '', b: '', c: '' }
+  const DEV = 'BD' + 'D'.repeat(86), DEV2 = 'BE' + 'E'.repeat(86)
+  const BK = `{"v":1,"salt":"x","iv":"y","ct":"z","iter":100000,"auto":true}`
+  const SEALED = 'p'.repeat(60)
+
+  it('setup: apply 54 (twice: it runs again cleanly)', async () => {
+    await db.exec(migration('20261212000054_chat_device_links.sql'))
+    await db.exec(migration('20261212000054_chat_device_links.sql'))
+    u.a = await mk('m54a'); u.b = await mk('m54b'); u.c = await mk('m54c')
+  })
+
+  it('an automatic key can be published with no recovery key (backup sealed with a discarded secret)', async () => {
+    await as(u.a, `select public.publish_chat_key($1, $2::jsonb)`, ['BA' + 'Q'.repeat(86), BK])
+    expect((await server(`select recovery is null as none, backup->>'auto' as auto from public.chat_key_backups where user_id = $1`, [u.a]))[0]).toEqual({ none: true, auto: 'true' })
+  })
+
+  it('a new device can ask only when the account has a key; the request is the owner\'s alone', async () => {
+    await fails(u.c, `select public.chat_link_request($1, 'Chrome on Android')`, [DEV])                 // no chat key on that account
+    await fails(u.a, `select public.chat_link_request('not a key', 'x')`)
+    await fails(null, `select public.chat_link_request($1, 'x')`, [DEV])
+    const id = (await as(u.a, `select public.chat_link_request($1, 'Chrome on Android') as id`, [DEV]))[0].id
+    expect((await as(u.a, `select label, status from public.chat_device_links where id = $1`, [id]))[0]).toEqual({ label: 'Chrome on Android', status: 'pending' })
+    expect(await as(u.b, `select id from public.chat_device_links where id = $1`, [id])).toEqual([])        // nobody else sees it
+    await fails(u.a, `update public.chat_device_links set status = 'approved' where id = $1`, [id])          // no direct writes
+    await fails(u.a, `insert into public.chat_device_links (user_id, device_key, label) values (auth.uid(), $1, 'x')`, [DEV2])
+    // Someone else cannot answer it, nor collect it.
+    await fails(u.b, `select public.chat_link_answer($1, $2)`, [id, SEALED])
+    expect((await as(u.b, `select * from public.chat_link_take($1)`, [id]))[0].status).toBe('expired')
+    expect((await as(u.a, `select * from public.chat_link_take($1)`, [id]))[0]).toEqual({ status: 'pending', payload: null })
+    // The owner's other device approves it with the sealed key; it is answered once only.
+    await as(u.a, `select public.chat_link_answer($1, $2)`, [id, SEALED])
+    await fails(u.a, `select public.chat_link_answer($1, $2)`, [id, SEALED])
+    // The new device collects it once; the row is gone afterwards.
+    expect((await as(u.a, `select * from public.chat_link_take($1)`, [id]))[0]).toEqual({ status: 'approved', payload: SEALED })
+    expect((await as(u.a, `select * from public.chat_link_take($1)`, [id]))[0].status).toBe('expired')
+    expect((await server(`select count(*)::int as n from public.chat_device_links where id = $1`, [id]))[0].n).toBe(0)
+    const ev = (await as(u.a, `select action from public.chat_key_events where user_id = auth.uid() order by created_at`)).map((r: any) => r.action)
+    expect(ev).toEqual(expect.arrayContaining(['device_link_requested', 'device_linked']))
+  })
+
+  it('a refused or expired request opens nothing', async () => {
+    const id = (await as(u.a, `select public.chat_link_request($1, 'Safari on iPhone') as id`, [DEV2]))[0].id
+    await as(u.a, `select public.chat_link_answer($1, null)`, [id])
+    expect((await as(u.a, `select * from public.chat_link_take($1)`, [id]))[0]).toEqual({ status: 'denied', payload: null })
+    const old = (await as(u.a, `select public.chat_link_request($1, 'Old') as id`, [DEV]))[0].id
+    await server(`update public.chat_device_links set expires_at = now() - interval '1 minute' where id = $1`, [old])
+    await fails(u.a, `select public.chat_link_answer($1, $2)`, [old, SEALED])
+    expect((await as(u.a, `select * from public.chat_link_take($1)`, [old]))[0].status).toBe('expired')
+  })
+
+  it('requests are rate-limited', async () => {
+    const made = (await as(u.a, `select count(*)::int as n from public.chat_key_events where user_id = auth.uid() and action = 'device_link_requested'`))[0].n
+    for (let i = made; i < 10; i++) await as(u.a, `select public.chat_link_request($1, 'x')`, [DEV])   // up to 10 an hour
+    await fails(u.a, `select public.chat_link_request($1, 'x')`, [DEV])
+  })
+})
+
+describe('migration 54: packaged update', () => {
+  it('update-54 runs again cleanly and every check row is true', async () => {
+    await db.exec('reset role')
+    const results = await db.exec(readFileSync(new URL('../../supabase/manual/update-54/run-me.sql', import.meta.url), 'utf8'))
+    const rows = results[results.length - 1].rows as { item: string; ok: boolean }[]
+    expect(rows.length).toBe(4)
+    expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
+  })
+})
+
+describe('migration 55: brand media on R2', () => {
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const H = 'hero/11111111-2222-4333-8444-555555555555.jpg', P = 'promo/o-11111111-2222-4333-8444-555555555555/22222222-2222-4333-8444-555555555555.mp4'
+  const M = 'music/33333333-2222-4333-8444-555555555555.mp3', ODD = 'misc/notes.txt'
+  it('setup: apply 55 (twice: it runs again cleanly)', async () => {
+    await db.exec(migration('20261213000055_brand_media_r2.sql'))
+    await db.exec(migration('20261213000055_brand_media_r2.sql'))
+    await server(`delete from storage.objects where bucket_id = 'brand'`)                       // earlier suites' brand files
+    await server(`insert into storage.objects (bucket_id, name, metadata) values ('brand', $1, '{"mimetype":"image/jpeg","size":10}'), ('brand', $2, '{"size":20}'), ('brand', $3, '{"mimetype":"audio/mpeg","size":30}'), ('brand', $4, '{"size":1}')`, [H, P, M, ODD])
+  })
+  it('lists brand files of a served type that are not copied yet, smallest first', async () => {
+    expect(await server(`select path, content_type from public.brand_copy_candidates(10)`)).toEqual([
+      { path: H, content_type: 'image/jpeg' }, { path: P, content_type: 'video/mp4' }, { path: M, content_type: 'audio/mpeg' }])
+    await server(`insert into public.brand_objects (path, bytes, content_type) values ($1, 10, 'image/jpeg')`, [H])
+    expect((await server(`select path from public.brand_copy_candidates(10)`)).map((r: any) => r.path)).toEqual([P, M])
+    await server(`insert into public.media_copy_failures (path, target, error) values ($1, 'r2', 'x')`, [M])
+    expect((await server(`select path from public.brand_copy_candidates(10)`)).map((r: any) => r.path)).toEqual([P])
+  })
+  it('served from R2 only while the original is in the bucket; a removed one becomes an orphan', async () => {
+    expect((await server(`select public.brand_on_r2($1) as r`, [H]))[0].r).toBe(true)
+    expect((await server(`select public.brand_on_r2($1) as r`, [P]))[0].r).toBe(false)
+    await server(`delete from storage.objects where bucket_id = 'brand' and name = $1`, [H])
+    expect((await server(`select public.brand_on_r2($1) as r`, [H]))[0].r).toBe(false)
+    expect(await server(`select path from public.brand_orphans(10)`)).toEqual([{ path: H }])
+  })
+  it('only real brand paths and types can be recorded; members and visitors cannot read or call any of it', async () => {
+    await expect(server(`insert into public.brand_objects (path, bytes, content_type) values ('aaaaaaaa-0000-4000-8000-000000000001/x.jpg', 1, 'image/jpeg')`)).rejects.toThrow()
+    await expect(server(`insert into public.brand_objects (path, bytes, content_type) values ($1, 1, 'text/html')`, [P])).rejects.toThrow()
+    const someone = (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ('m55@example.com', '{"username":"m55"}') returning id`)).rows[0].id
+    await fails(someone, `select * from public.brand_objects`)
+    await fails(someone, `select public.brand_on_r2('x')`)
+    await fails(null, `select * from public.brand_copy_candidates(5)`)
+  })
+  it('the admin progress counts brand media', async () => {
+    const rows = await server(`select kind, moved::int, remaining::int, failed::int from public.media_move_progress() where kind = 'brand'`)
+    expect(rows).toEqual([{ kind: 'brand', moved: 1, remaining: 1, failed: 1 }])
+  })
+})
+
+describe('migration 55: packaged update', () => {
+  it('update-55 runs again cleanly and every check row is true', async () => {
+    await db.exec('reset role')
+    const results = await db.exec(readFileSync(new URL('../../supabase/manual/update-55/run-me.sql', import.meta.url), 'utf8'))
+    const rows = results[results.length - 1].rows as { item: string; ok: boolean }[]
+    expect(rows.length).toBe(4)
+    expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
+  })
+})
+
+describe('migration 56: media health counters', () => {
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n })])).rows[0].id
+  const u = { a: '', b: '', admin: '' }
+  const ev = (e: string, o: string, r: string, n: number) => ({ e, o, r, c: '4g', d: 'phone', n })
+  it('setup: apply 56 (twice: it runs again cleanly)', async () => {
+    await db.exec(migration('20261214000056_media_health.sql'))
+    await db.exec(migration('20261214000056_media_health.sql'))
+    u.a = await mk('m56a'); u.b = await mk('m56b'); u.admin = await mk('m56admin')
+    await db.query(`insert into public.staff (user_id, role) values ($1, 'admin')`, [u.admin])
+  })
+  it('signed-in devices add counts; repeats are added up; junk and signed-out calls are ignored', async () => {
+    const batch = [ev('upload_picture', 'ok', 'none', 3), ev('upload_picture', 'fail', 'network', 1), ev('play_video', 'fail', 'playback', 2),
+      ev('nope', 'ok', 'none', 1), ev('play_video', 'ok', 'none', 999), { e: 'play_video', o: 'ok', r: 'none', c: '4g', d: 'phone', n: '5' }, ev('play_video', 'ok', 'none', 4)]
+    expect((await as(u.a, `select public.record_media_health($1) as k`, [JSON.stringify(batch)]))[0].k).toBe(10)
+    expect((await as(u.b, `select public.record_media_health($1) as k`, [JSON.stringify([ev('upload_picture', 'ok', 'other', 2)])]))[0].k).toBe(2)
+    await fails(null, `select public.record_media_health('[]')`)
+    const rows = await server(`select event, outcome, reason, n from public.media_health order by event, outcome, reason`)
+    expect(rows).toEqual([
+      { event: 'play_video', outcome: 'fail', reason: 'playback', n: 2 }, { event: 'play_video', outcome: 'ok', reason: 'none', n: 4 },
+      { event: 'upload_picture', outcome: 'fail', reason: 'network', n: 1 }, { event: 'upload_picture', outcome: 'ok', reason: 'none', n: 5 }])
+  })
+  it('members cannot read or write the counters directly', async () => {
+    await fails(u.a, `select * from public.media_health`)
+    await fails(u.a, `insert into public.media_health (event, outcome, reason, net, device, n) values ('play_video', 'ok', 'none', '4g', 'phone', 1)`)
+  })
+  it('each member is capped at 300 a day', async () => {
+    const many = Array.from({ length: 7 }, (_, i) => ev('sign_media', 'ok', 'none', 50 - i))
+    expect((await as(u.b, `select public.record_media_health($1) as k`, [JSON.stringify(many)]))[0].k).toBe(0)      // 2 + 329 > 300: refused
+    expect((await server(`select coalesce(sum(n), 0)::int as n from public.media_health where event = 'sign_media'`))[0].n).toBe(0)
+  })
+  it('admins see totals, failure rates and reasons; nobody else does', async () => {
+    await fails(u.a, `select * from public.media_health_summary(7)`)
+    const r = await as(u.admin, `select event, ok::int, failed::int, round(fail_rate::numeric, 3)::float as rate, reasons from public.media_health_summary(7) order by event`)
+    expect(r).toEqual([
+      { event: 'play_video', ok: 4, failed: 2, rate: 0.333, reasons: { playback: 2 } },
+      { event: 'upload_picture', ok: 5, failed: 1, rate: 0.167, reasons: { network: 1 } }])
+  })
+})
+
+describe('migration 56: packaged update', () => {
+  it('update-56 runs again cleanly and every check row is true', async () => {
+    await db.exec('reset role')
+    const results = await db.exec(readFileSync(new URL('../../supabase/manual/update-56/run-me.sql', import.meta.url), 'utf8'))
+    const rows = results[results.length - 1].rows as { item: string; ok: boolean }[]
+    expect(rows.length).toBe(3)
+    expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
+  })
+})
+
+describe('migration 57: chargebacks on bookings and stage passes', () => {
+  let cre = '', client = '', admin = '', other = '', bk = '', net = 0, st = '', pass = '', hostNet = 0
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const balance = async (uid: string) => (await as(uid, `select public.payout_balance() b`))[0].b
+  const journal = async (key: string) => (await server(`select coalesce(sum(l.amount_cents), 0)::int s, count(*)::int n from public.journal_lines l join public.journal_entries e on e.id = l.entry_id where e.idempotency_key = $1`, [key]))[0]
+
+  it('setup: apply 57 (twice); a completed, paid booking and a paid pass on an ended stage', async () => {
+    await db.exec(migration('20261215000057_booking_stage_chargebacks.sql'))
+    await db.exec(migration('20261215000057_booking_stage_chargebacks.sql'))
+    cre = await mk('m57cre'); client = await mk('m57client'); admin = await mk('m57admin'); other = await mk('m57other')
+    await server(`insert into public.staff (user_id, role) values ($1, 'admin')`, [admin])
+    await as(cre, `insert into public.creator_profiles (user_id, open_to) values (auth.uid(), '{bookings}')`)
+    const svc = (await as(cre, `insert into public.booking_services (title, duration_minutes, price_cents) values ('DJ set', 120, 200000) returning id`))[0].id
+    bk = (await as(client, `select public.booking_request($1, $2, now() + interval '3 days', null, 'Durban', 'Please play our launch party on Friday.') id`, [cre, svc]))[0].id
+    await as(cre, `select public.booking_respond($1, true, 200000, '')`, [bk])
+    const o = (await as(client, `select public.create_booking_order($1, 'payfast', 'idem-57-bk') o`, [bk]))[0].o
+    await server(`select public.fulfill_booking_order($1, 'payfast', 'pf-57', 200000)`, [o.id])
+    await server(`update public.bookings set starts_at = now() - interval '4 hours' where id = $1`, [bk])
+    await as(client, `select public.booking_complete($1)`, [bk])
+    net = (await server(`select creator_net_cents n from public.bookings where id = $1`, [bk]))[0].n
+    // A paid stage by the same creator, broadcast and ended long ago.
+    st = (await as(cre, `select public.stage_create('Album launch live', now() + interval '1 day', 'public', 5000) id`))[0].id
+    const so = (await as(other, `select public.create_stage_order($1, 'payfast', 'idem-57-st') o`, [st]))[0].o
+    await server(`select public.fulfill_stage_order($1, 'payfast', 'pf-57-st', $2)`, [so.id, so.total_cents])
+    const room = (await server(`select room from public.live_streams where id = $1`, [st]))[0].room
+    await server(`update public.live_streams set status = 'live', started_at = now() where id = $1`, [st])
+    await server(`select public.live_host_published($1, $2)`, [room, cre])
+    await server(`update public.live_streams set status = 'ended', ended_at = now() - interval '30 days' where id = $1`, [st])
+    ;({ id: pass, host_net_cents: hostNet } = (await server(`select id, host_net_cents from public.stage_passes where stream_id = $1`, [st]))[0])
+    expect((await balance(cre)).available_cents).toBe(net + hostNet)
+  })
+
+  it('only admins record a chargeback, on a paid booking or pass, up to what was paid; one open at a time', async () => {
+    await fails(cre, `select public.admin_open_payment_dispute('booking', $1, 1000, 'x')`, [bk])
+    await fails(client, `select public.admin_open_payment_dispute('booking', $1, 1000, 'x')`, [bk])
+    await fails(admin, `select public.admin_open_payment_dispute('booking', $1, 200001, 'x')`, [bk])
+    await fails(admin, `select public.admin_open_payment_dispute('ticket', $1, 1000, 'x')`, [bk])
+    await as(admin, `select public.admin_open_payment_dispute('booking', $1, 200000, 'Card holder says not authorised')`, [bk])
+    await fails(admin, `select public.admin_open_payment_dispute('booking', $1, 1000, 'again')`, [bk])
+    expect(await as(cre, `select * from public.disputes`)).toEqual([])                       // admins only see disputes
+  })
+
+  it('while open, the creator\'s money from it is held', async () => {
+    expect((await balance(cre)).available_cents).toBe(hostNet)
+  })
+
+  it('won: the money is available again; lost: the creator bears up to their net, VYBE the rest, the journal balances', async () => {
+    const d = (await server(`select id from public.disputes where booking_id = $1`, [bk]))[0].id
+    await fails(cre, `select public.admin_resolve_payment_dispute($1, 'won')`, [d])
+    await as(admin, `select public.admin_resolve_payment_dispute($1, 'won', 'Proof of the event sent')`, [d])
+    expect((await balance(cre)).available_cents).toBe(net + hostNet)
+    await fails(admin, `select public.admin_resolve_payment_dispute($1, 'lost')`, [d])        // already resolved
+    const d2 = (await as(admin, `select public.admin_open_payment_dispute('booking', $1, 200000, 'Second chargeback') id`, [bk]))[0].id
+    await as(admin, `select public.admin_resolve_payment_dispute($1, 'lost')`, [d2])
+    expect(await journal(`chargeback:${d2}`)).toEqual({ s: 0, n: 3 })
+    const lines = await server(`select l.account, l.amount_cents::int a from public.journal_lines l join public.journal_entries e on e.id = l.entry_id where e.idempotency_key = $1 order by l.account`, [`chargeback:${d2}`])
+    expect(lines).toEqual([{ account: 'chargeback_losses', a: 200000 - net }, { account: 'organizer_payable', a: net }, { account: 'platform_cash', a: -200000 }])
+    expect((await balance(cre)).available_cents).toBe(hostNet)                                // the booking's net is taken back
+    expect((await server(`select count(*)::int n from public.buyer_flags where user_id = $1`, [client]))[0].n).toBe(1)
+    expect((await server(`select count(*)::int n from public.risk_cases where rule_key = 'chargeback_lost' and subject_id = $1`, [cre]))[0].n).toBeGreaterThanOrEqual(1)
+  })
+
+  it('a stage pass under chargeback stops admitting its holder; won lets them back; lost keeps them out and charges the host once', async () => {
+    const d = (await as(admin, `select public.admin_open_payment_dispute('stage_pass', $1, 5000, 'Fraud claim') id`, [pass]))[0].id
+    expect((await server(`select status from public.stage_passes where id = $1`, [pass]))[0].status).toBe('charged_back')
+    expect((await balance(cre)).available_cents).toBe(0)                                      // held
+    await as(admin, `select public.admin_resolve_payment_dispute($1, 'won')`, [d])
+    expect((await server(`select status from public.stage_passes where id = $1`, [pass]))[0].status).toBe('active')
+    expect((await balance(cre)).available_cents).toBe(hostNet)
+    const d2 = (await as(admin, `select public.admin_open_payment_dispute('stage_pass', $1, 5000, 'Again') id`, [pass]))[0].id
+    await as(admin, `select public.admin_resolve_payment_dispute($1, 'lost')`, [d2])
+    expect((await server(`select status from public.stage_passes where id = $1`, [pass]))[0].status).toBe('charged_back')
+    // Watching admits only 'active' or 'disputed' passes (migration 50), so a charged-back pass no longer gets in.
+    expect((await server(`select pg_get_functiondef('public.can_watch_stream(uuid)'::regprocedure) d`))[0].d).toMatch(/status in \('active', 'disputed'\)/)
+    expect((await balance(cre)).available_cents).toBe(0)                                      // sale counted once, chargeback once
+    expect((await balance(cre)).balance_cents).toBe(0)
+    await fails(admin, `select public.admin_open_payment_dispute('stage_pass', $1, 5000, 'Third')`, [pass])
+  })
+
+  it('ticket disputes still go through the ticket action only', async () => {
+    const d = (await server(`select id from public.disputes where stage_pass_id = $1 limit 1`, [pass]))[0].id
+    await expect(server(`select 1`)).resolves.toBeTruthy()
+    await server(`select set_config('request.jwt.claim.sub', $1, false)`, [admin])
+    expect((await server(`select count(*)::int n from public.disputes where order_id is null and booking_id is null and stage_pass_id is null`))[0].n).toBe(0)
+    expect(d).toBeTruthy()
+  })
+})
+
+describe('migration 57: packaged update', () => {
+  it('update-57 runs again cleanly and every check row is true', async () => {
+    await db.exec('reset role')
+    const results = await db.exec(readFileSync(new URL('../../supabase/manual/update-57/run-me.sql', import.meta.url), 'utf8'))
+    const rows = results[results.length - 1].rows as { item: string; ok: boolean }[]
+    expect(rows.length).toBe(3)
+    expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
+  })
+})

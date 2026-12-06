@@ -39,6 +39,7 @@ export default function AdminPerformance() {
   return (
     <div className="stack">
       <StreamPanel />
+      <MediaHealthPanel days={days} />
       <Tabs value={days} onChange={setDays} items={[{ id: '1', label: '24 hours' }, { id: '7', label: '7 days' }, { id: '30', label: '30 days' }]} />
       {rows.loading && !rows.data ? <Spinner />
         : rows.error ? <ErrorState message={rows.error} onRetry={rows.reload} />
@@ -64,15 +65,57 @@ export default function AdminPerformance() {
   )
 }
 
+const HEALTH_LABEL: Record<string, string> = {
+  upload_picture: 'Picture uploads', upload_sound: 'Voice note and song uploads', upload_file: 'Chat file uploads', upload_video: 'Video uploads',
+  play_video: 'Videos starting to play', sign_media: 'Media links (signing)',
+}
+const REASON_LABEL: Record<string, string> = { network: 'connection dropped', rejected: 'refused', server: 'service error', offline: 'offline', playback: 'could not play', slow: 'too slow', other: 'other' }
+interface Health { event: string; ok: number; failed: number; fail_rate: number | null; reasons: Record<string, number>; by_net: Record<string, number> }
+
+/** Media health (migration 56): how often uploads, playback and media links worked on real devices, and why they failed. */
+function MediaHealthPanel({ days }: { days: Days }) {
+  const rows = useAsync(async () => {
+    const { data, error } = await supabase.rpc('media_health_summary', { days: Number(days) })
+    if (error) { if (isMissingSchema(error)) return null; throw error }
+    return (data ?? []) as Health[]
+  }, [days])
+  const pct = (v: number | null) => (v == null ? '–' : `${(v * 100).toFixed(v < 0.01 ? 2 : 1)}%`)
+  return (
+    <section className="card stack" style={{ gap: 8 }} aria-labelledby="ap-health">
+      <h2 id="ap-health" className="t-section">Media health</h2>
+      <p className="t-support">Counts from every signed-in device: uploads, videos starting to play and media links, and why the failures happened. A sudden rise in failures usually means R2, Stream or the media function is having trouble.</p>
+      {rows.loading && !rows.data ? <Spinner />
+        : rows.error ? <ErrorState message={rows.error} onRetry={rows.reload} />
+        : rows.data === null ? <p className="notice" role="status">Media health needs database update 56.</p>
+        : !rows.data.length ? <p className="notice" role="status">Nothing reported for this period yet. Counts appear as members upload and watch.</p>
+        : <table className="fin-table">
+            <thead><tr><th scope="col">What</th><th scope="col">Worked</th><th scope="col">Failed</th><th scope="col">Failure rate</th><th scope="col">Why it failed</th></tr></thead>
+            <tbody>{rows.data.map(r => {
+              const alarm = (r.fail_rate ?? 0) >= 0.05 && r.ok + r.failed >= 20
+              const why = Object.entries(r.reasons ?? {}).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${REASON_LABEL[k] ?? k} ${n}`).join(', ')
+              return (
+                <tr key={r.event}>
+                  <th scope="row">{HEALTH_LABEL[r.event] ?? r.event}{r.ok + r.failed < 20 && <span className="t-meta"> (few reports)</span>}</th>
+                  <td>{r.ok}</td><td>{r.failed}</td>
+                  <td className={alarm ? 'mh-alarm' : undefined}>{pct(r.fail_rate)}{alarm && <span className="sr-only"> (high)</span>}</td>
+                  <td className="t-meta">{why || '–'}</td>
+                </tr>
+              )
+            })}</tbody>
+          </table>}
+    </section>
+  )
+}
+
 /**
  * Cloudflare Stream (migration 51): copy existing post and reel videos to Stream in batches, so they play as adaptive HLS.
  * Copies only; the stored originals are never touched. New videos are copied automatically when they are published.
  * "Remove orphans" deletes Stream copies whose post was deleted (more than a day ago).
  */
 /** Moving member media off Supabase Storage (migrations 51 and 52): pictures to R2, videos to Stream. Nothing is deleted. */
-type Progress = { kind: 'pictures' | 'sounds' | 'files' | 'videos'; moved: number; remaining: number; failed: number }
+type Progress = { kind: 'pictures' | 'sounds' | 'files' | 'brand' | 'videos'; moved: number; remaining: number; failed: number }
 type Auto = { enabled: boolean; changed_at: string | null; last_run_at: string | null; last_result: string | null }
-const KIND_LABEL: Record<Progress['kind'], string> = { pictures: 'Pictures on R2', sounds: 'Voice notes and songs on R2', files: 'Chat files on R2', videos: 'Videos on Stream' }
+const KIND_LABEL: Record<Progress['kind'], string> = { pictures: 'Pictures on R2', sounds: 'Voice notes and songs on R2', files: 'Chat files on R2', brand: 'Brand media (hero, billboards, promos, tiles, music catalogue) on R2', videos: 'Videos on Stream' }
 function StreamPanel() {
   const [busy, setBusy] = useState<string | null>(null)
   const [log, setLog] = useState<string[]>([])
@@ -100,7 +143,7 @@ function StreamPanel() {
         const vals = Object.values((what === 'pictures' ? r.pictures : r.videos) ?? {})
         const ok = vals.filter(v => v === 'copied' || v === 'queued').length
         copied += ok; other += vals.length - ok
-        say(`${what === 'pictures' ? 'Pictures, sounds and files' : 'Videos'}: ${copied} copied${other ? `, ${other} set aside or to retry` : ''}${r.more ? '…' : '. Done.'}`)
+        say(`${what === 'pictures' ? 'Pictures, sounds, files and brand media' : 'Videos'}: ${copied} copied${other ? `, ${other} set aside or to retry` : ''}${r.more ? '…' : '. Done.'}`)
         void refresh()
         if (!r.more || !vals.length || ok === 0) break
       }
@@ -119,14 +162,14 @@ function StreamPanel() {
       <h2 id="ap-stream" className="t-section">Media storage (Cloudflare R2 and Stream)</h2>
       <p className="t-support">Everything new goes straight to Cloudflare: pictures, voice notes, songs and chat files to R2, videos to Stream. Supabase Storage no longer receives new files. Existing ones are copied in batches (by hand below, or automatically): each copy is checked by size before Cloudflare serves it, and until then the file is served from Supabase Storage as before. Nothing is deleted from Supabase Storage.</p>
       {progress && <ul className="t-meta" style={{ margin: 0, paddingLeft: 18 }}>
-        {(['pictures', 'sounds', 'files', 'videos'] as const).map(k => { const p = row(k); return p ? <li key={k}>{KIND_LABEL[k]}: {p.moved} copied, {p.remaining} still to copy{p.failed ? `, ${p.failed} set aside (damaged or missing originals)` : ''}</li> : null })}
+        {(['pictures', 'sounds', 'files', 'brand', 'videos'] as const).map(k => { const p = row(k); return p ? <li key={k}>{KIND_LABEL[k]}: {p.moved} copied, {p.remaining} still to copy{p.failed ? `, ${p.failed} set aside (damaged or missing originals)` : ''}</li> : null })}
       </ul>}
       <label className="row" style={{ gap: 10, alignItems: 'center' }}>
         <input type="checkbox" role="switch" aria-checked={Boolean(auto?.enabled)} checked={Boolean(auto?.enabled)} disabled={!auto || Boolean(busy)} onChange={() => void toggleAuto()} />
         <span><b>Copy automatically</b><span className="t-meta" style={{ display: 'block' }}>{auto?.enabled ? 'On: pictures, sounds, files and videos are copied in the background every 5 minutes.' : 'Off: copy with the buttons below.'}{auto?.last_run_at ? ` Last run ${new Date(auto.last_run_at).toLocaleString()}${auto.last_result ? `: ${auto.last_result}` : ''}.` : ''}</span></span>
       </label>
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-        <button className="btn primary" disabled={Boolean(busy)} onClick={() => move('pictures')}>{busy === 'pictures' ? 'Copying to R2…' : 'Copy pictures, sounds and files to R2'}</button>
+        <button className="btn primary" disabled={Boolean(busy)} onClick={() => move('pictures')}>{busy === 'pictures' ? 'Copying to R2…' : 'Copy pictures, sounds, files and brand media to R2'}</button>
         <button className="btn primary" disabled={Boolean(busy)} onClick={() => move('videos')}>{busy === 'videos' ? 'Copying videos…' : 'Copy videos to Stream'}</button>
         {busy && busy !== 'cleanup' && busy !== 'auto' && <button className="btn" onClick={() => { stop.current = true }}>Stop after this batch</button>}
         <button className="btn" disabled={Boolean(busy)} onClick={cleanup}>Remove unused uploads</button>

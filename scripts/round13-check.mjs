@@ -41,7 +41,7 @@ async function open(url, { admin = false, hidden = false } = {}) {
     let body = null; try { body = JSON.parse(r.postData() ?? 'null') } catch {}
     const p = u.pathname
     if (p.startsWith('/storage/v1/object/sign/media')) return json({ signedURL: '/object/sign/media/x?token=t' })
-    if (p.startsWith('/storage/v1/object/public/brand/')) return route.fulfill({ status: 404, headers: h, body: '' })
+    if (/^\/(storage\/v1\/object\/public\/brand|functions\/v1\/brand-media)\//.test(p)) return route.fulfill({ status: 404, headers: h, body: '' })
     if (p.startsWith('/functions/v1/')) { seen.fn.push({ name: p.split('/').pop(), body }); return json({ action: 'https://sandbox.payfast.test/eng/process', method: 'POST', fields: { merchant_id: '1', amount: '199.00', item_name: 'VYBE sponsored post' } }) }
     if (p.startsWith('/rest/v1/rpc/')) {
       const name = p.split('/').pop(); seen.rpc.push({ name, body })

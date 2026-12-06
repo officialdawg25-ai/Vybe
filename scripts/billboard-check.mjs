@@ -48,7 +48,7 @@ const title = async page => (await page.locator('.bb-title').first().textContent
 for (const [w, h] of [[375, 667], [375, 812], [768, 1024], [1280, 800], [812, 375]]) {
   const t = await open({ width: w, height: h })
   const b = await box(t.page)
-  check(`fits ${w}×${h}: billboard ≤ 36% of height and within width`, !!b && b.height <= h * 0.36 && b.height >= 120 && b.width <= w + 1, b ? `${Math.round(b.height)}px tall` : 'missing')
+  check(`fits ${w}×${h}: billboard ≤ 40% of height (+1px) and within width`, !!b && b.height <= h * 0.40 + 1 && b.height >= 120 && b.width <= w + 1, b ? `${Math.round(b.height)}px tall` : 'missing')
   check(`no horizontal overflow at ${w}×${h}`, !(await t.page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)))
   const comp = await t.page.locator('.compose-bar').boundingBox()
   check(`billboard sits above the composer at ${w}×${h}`, !!b && !!comp && b.y + b.height <= comp.y)

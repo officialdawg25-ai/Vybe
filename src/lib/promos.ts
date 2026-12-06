@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { supabase } from './supabase'
+import { brandFileUrl, supabase } from './supabase'
 import { isMissingSchema } from './tickets'
 import { useAsync } from './hooks'
 import type { Place } from './location'
@@ -86,7 +86,7 @@ async function liveSlides(placement: Placement) {
 export const BILLBOARD_REVALIDATE_MS = 5 * 60_000
 /** Slides still inside their dates at `now` (a slide that ends while the page is open drops out at its end time). */
 export const stillRunning = <T extends { ends_at?: string | null }>(slides: T[], now: number) => slides.filter(s => !s.ends_at || Date.parse(s.ends_at) > now)
-export const promoUrl = (path: string) => supabase.storage.from('brand').getPublicUrl(path).data.publicUrl
+export const promoUrl = brandFileUrl
 
 /**
  * Loads everything a placement needs. Each source fails soft: a missing migration or network blip hides that source, never

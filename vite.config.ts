@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import type { Plugin } from 'vite'
+
+// The native layer the newest app has (native-shell.json, also used by the Android build to name its version).
+const NATIVE_SHELL: number = JSON.parse(readFileSync(new URL('./native-shell.json', import.meta.url), 'utf8')).shell
 
 // Each build gets an id. The page carries it (__BUILD_ID__) and the build writes it to /version.json, so an open page (the
 // website or the Android app, which shows the live site) can tell that a newer version was deployed and reload itself.
@@ -12,7 +16,7 @@ const buildVersion = (): Plugin => ({
 
 export default defineConfig({
   plugins: [react(), buildVersion()],
-  define: { __BUILD_ID__: JSON.stringify(BUILD_ID) },
+  define: { __BUILD_ID__: JSON.stringify(BUILD_ID), __NATIVE_SHELL__: JSON.stringify(NATIVE_SHELL) },
   build: {
     target: 'es2022', sourcemap: false,
     // One file for all the icons instead of one per icon: Discover alone pulled in ~20 tiny icon files, each a request that

@@ -259,6 +259,22 @@ const b = {
   await t.ctx.close()
 }
 
+// ---------------------------------------------------------------- 3a. media health: outcomes are counted and reported
+{
+  const optIn = () => { try { sessionStorage.setItem('vybe:media-health', '1') } catch {} }
+  const t = await open(b, `/app/reels?start=${BAD}`, { posts, files, broken: [`${AUTHOR}/broken.webm`], init: optIn, rpc: { record_media_health: () => 1 } })
+  await t.page.waitForSelector('.reel', { timeout: 15000 })
+  await t.page.getByRole('button', { name: 'Turn sound on' }).first().click().catch(() => {})
+  await t.page.waitForSelector('.reel-failed', { timeout: 15000 }).catch(() => {})
+  await t.page.evaluate(() => dispatchEvent(new Event('pagehide')))
+  await t.page.waitForTimeout(800)
+  const sent = t.seen.rpc.filter(x => x.fn === 'record_media_health').flatMap(x => x.args.events ?? [])
+  const has = (e, o, r) => sent.some(x => x.e === e && x.o === o && (!r || x.r === r))
+  check('media health: a video that cannot play is counted as a playback failure, links as signed', has('play_video', 'fail', 'playback') && has('sign_media', 'ok'), sent)
+  check('media health: only counts and coarse buckets leave the device (no paths, URLs or ids)', sent.length > 0 && sent.every(x => Object.keys(x).sort().join() === 'c,d,e,n,o,r') && !JSON.stringify(sent).includes(AUTHOR), sent)
+  await t.ctx.close()
+}
+
 // ---------------------------------------------------------------- 3b. recovery: expired link, offline, slow
 {
   const t = await open(b, `/app/reels?start=${PLAIN}`, { posts, files, failOnce: [`${AUTHOR}/clip.webm`] })

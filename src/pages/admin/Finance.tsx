@@ -90,25 +90,51 @@ function ReferenceSheet({ title, label, hint = 'Only confirm after the money has
   )
 }
 
-interface DisputeR { id: string; status: string; amount_cents: number; reason: string; order_id: string; created_at: string }
+interface DisputeR { id: string; status: string; amount_cents: number; reason: string; order_id: string | null; booking_id: string | null; stage_pass_id: string | null; created_at: string }
+type DisputeKind = 'order' | 'booking' | 'stage_pass'
+const KIND_NAME: Record<DisputeKind, string> = { order: 'Ticket order', booking: 'Booking', stage_pass: 'Stage pass' }
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 function Disputes() {
-  const [order, setOrder] = useState(''), [amount, setAmount] = useState(''), [reason, setReason] = useState('')
-  const list = useAsync(async () => { const { data, error } = await supabase.from('disputes').select('id,status,amount_cents,reason,order_id,created_at').order('created_at', { ascending: false }).limit(100); if (error) throw error; return (data ?? []) as DisputeR[] }, [])
+  const [kind, setKind] = useState<DisputeKind>('order')
+  const [ref, setRef] = useState(''), [amount, setAmount] = useState(''), [reason, setReason] = useState('')
+  const list = useAsync(async () => {
+    let r = await supabase.from('disputes').select('id,status,amount_cents,reason,order_id,booking_id,stage_pass_id,created_at').order('created_at', { ascending: false }).limit(100)
+    if (r.error && /booking_id|stage_pass_id/.test(r.error.message)) r = await supabase.from('disputes').select('id,status,amount_cents,reason,order_id,created_at').order('created_at', { ascending: false }).limit(100) as typeof r
+    if (r.error) throw r.error
+    return ((r.data ?? []) as Partial<DisputeR>[]).map(d => ({ booking_id: null, stage_pass_id: null, ...d }) as DisputeR)
+  }, [])
   const run = async (fn: () => Promise<unknown>, ok: string) => { try { await fn(); toast(ok); list.reload() } catch (e) { toast(errMsg(e)) } }
+  const cents = Math.round(parseFloat(amount) * 100)
+  const open = () => run(async () => {
+    if (kind === 'order') await rpc('open_dispute', { p_order: ref, p_amount: cents, p_reason: reason })
+    else await rpc('admin_open_payment_dispute', { p_kind: kind, p_ref: ref, p_amount: cents, p_reason: reason })
+    setRef(''); setAmount(''); setReason('')
+  }, 'Chargeback recorded')
+  const kindOf = (d: DisputeR): DisputeKind => (d.booking_id ? 'booking' : d.stage_pass_id ? 'stage_pass' : 'order')
+  const resolve = (d: DisputeR, outcome: 'won' | 'lost') => kindOf(d) === 'order'
+    ? rpc('resolve_dispute', { p_dispute: d.id, p_outcome: outcome })
+    : rpc('admin_resolve_payment_dispute', { p_dispute: d.id, p_outcome: outcome })
+  const lostText: Record<DisputeKind, string> = {
+    order: 'Mark as lost? The organizer is debited and the buyer is blocked from purchases.',
+    booking: 'Mark as lost? The creator is debited up to what they earned from this booking, VYBE covers the rest, and the client is flagged. This cannot be undone here.',
+    stage_pass: 'Mark as lost? The pass stays closed, the host is debited up to what they earned from it, VYBE covers the rest, and the buyer is flagged. This cannot be undone here.',
+  }
   return (
     <div className="stack">
       <section className="card" aria-labelledby="od"><h2 id="od" className="t-section">Record a chargeback</h2>
-        <p className="t-meta" style={{ marginBottom: 8 }}>Neither gateway notifies us of chargebacks. When you are told about one, record it here: the buyer’s tickets are voided while it is open.</p>
+        <p className="t-meta" style={{ marginBottom: 8 }}>Neither gateway notifies us of chargebacks. When the provider tells you about one, record it here. While it is open: ticket orders have their tickets voided; a stage pass stops admitting its holder; the creator's money from that booking or pass is held. The outcome is the provider's decision: a lost chargeback cannot be reversed here.</p>
         <div className="row" style={{ flexWrap: 'wrap', alignItems: 'flex-end' }}>
-          <div className="grow"><Field id="d-o" label="Order ID"><input id="d-o" className="input" value={order} onChange={e => setOrder(e.target.value.trim())} /></Field></div>
+          <div style={{ width: 160 }}><Field id="d-k" label="Paid for"><select id="d-k" className="input" value={kind} onChange={e => setKind(e.target.value as DisputeKind)}>
+            {(Object.keys(KIND_NAME) as DisputeKind[]).map(k => <option key={k} value={k}>{KIND_NAME[k]}</option>)}</select></Field></div>
+          <div className="grow"><Field id="d-o" label={`${KIND_NAME[kind]} ID`}><input id="d-o" className="input" value={ref} onChange={e => setRef(e.target.value.trim())} /></Field></div>
           <div style={{ width: 140 }}><Field id="d-a" label="Amount (R)"><input id="d-a" inputMode="decimal" className="input" value={amount} onChange={e => setAmount(e.target.value)} /></Field></div>
           <div className="grow"><Field id="d-r" label="Reason"><input id="d-r" className="input" value={reason} onChange={e => setReason(e.target.value)} /></Field></div>
-          <button className="btn primary" style={{ marginBottom: 16 }} disabled={!order || !amount} onClick={() => run(async () => { await rpc('open_dispute', { p_order: order, p_amount: Math.round(parseFloat(amount) * 100), p_reason: reason }); setOrder(''); setAmount(''); setReason('') }, 'Chargeback recorded')}>Open</button>
+          <button className="btn primary" style={{ marginBottom: 16 }} disabled={!UUID.test(ref) || !(cents > 0)} onClick={open}>Open</button>
         </div></section>
       {list.loading ? <Spinner /> : list.error ? <ErrorState message={list.error} onRetry={list.reload} /> : !list.data?.length ? <Empty title="No chargebacks" /> : (
-        <div className="list">{list.data.map(d => (
-          <div key={d.id} className="item row"><div className="grow"><div className="t-name">{money(d.amount_cents)} · {d.status}</div><div className="t-meta">order {d.order_id.slice(0, 8)} · {d.reason}</div></div>
-            {d.status === 'open' && <><button className="btn sm" onClick={() => run(() => rpc('resolve_dispute', { p_dispute: d.id, p_outcome: 'won' }), 'Marked won — tickets restored')}>We won</button><button className="btn sm danger" onClick={() => confirm('Mark as lost? The organizer is debited and the buyer is blocked from purchases.') && run(() => rpc('resolve_dispute', { p_dispute: d.id, p_outcome: 'lost' }), 'Marked lost')}>We lost</button></>}</div>))}</div>
+        <div className="list">{list.data.map(d => { const k = kindOf(d), id = d.order_id ?? d.booking_id ?? d.stage_pass_id ?? ''; return (
+          <div key={d.id} className="item row"><div className="grow"><div className="t-name">{money(d.amount_cents)} · {d.status}</div><div className="t-meta">{KIND_NAME[k].toLowerCase()} {id.slice(0, 8)} · {d.reason}</div></div>
+            {d.status === 'open' && <><button className="btn sm" onClick={() => run(() => resolve(d, 'won'), k === 'order' ? 'Marked won — tickets restored' : 'Marked won — the money is released')}>We won</button><button className="btn sm danger" onClick={() => confirm(lostText[k]) && run(() => resolve(d, 'lost'), 'Marked lost')}>We lost</button></>}</div>) })}</div>
       )}
     </div>
   )

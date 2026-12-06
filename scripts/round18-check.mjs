@@ -36,6 +36,8 @@ await ctx.route('https://mock.supabase.test/**', route => {
   const obj = (r.headers().accept ?? '').includes('vnd.pgrst.object')
   const p = u.pathname, q = u.searchParams
   let body = null; try { body = JSON.parse(r.postData() ?? 'null') } catch {}
+  // Every file is signed by the media-url function (migration 52), wherever it is stored.
+  if (p === '/functions/v1/media-url' && body?.action === 'sign') return json({ urls: Object.fromEntries(body.paths.map(x => [x, `https://mock.supabase.test/storage/v1/object/sign/media/${x}?token=t`])) })
   if (p.startsWith('/storage/v1/object/sign/media') && r.method() === 'POST' && Array.isArray(body?.paths)) return json(body.paths.map(x => ({ path: x, signedURL: `/object/sign/media/${x}?token=t`, error: null })))
   if (p.startsWith('/storage/v1/object/sign/media/') && r.method() === 'POST') return json({ signedURL: `/object/sign/media/${decodeURIComponent(p.split('/media/')[1])}?token=t` })
   if (p.startsWith('/storage/v1/object/sign/media/')) return route.fulfill({ status: 200, headers: { ...h, 'content-type': 'image/png' }, body: png })

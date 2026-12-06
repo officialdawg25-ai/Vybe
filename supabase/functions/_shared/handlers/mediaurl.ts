@@ -46,7 +46,19 @@ const MIME = /^[a-z]+\/[A-Za-z0-9.+-]{1,100}$/
 const PART = 16 * 1024 * 1024
 type Kind = 'image' | 'audio' | 'file'
 const kindOf = (k: unknown): Kind => (k === 'audio' || k === 'file' ? k : 'image')
-const keyOf = (bucket: string, path: string) => `${bucket === 'attachments' ? 'attachments' : 'media'}/${path}`
+const keyOf = (bucket: string, path: string) => `${bucket === 'attachments' ? 'attachments' : bucket === 'brand' ? 'brand' : 'media'}/${path}`
+/** Brand files (hero, billboard and promo creatives, Discover tile covers, admin music): public, under 'brand/<path>' in R2. */
+export const BRAND_PATH = /^(hero|promo|music|discover)\/(o-[0-9a-f-]{36}\/)?[0-9a-f-]{36}\.(jpg|png|webp|mp4|webm|mp3|m4a|ogg)$/
+export const BRAND_TYPES: Record<string, string> = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', m4a: 'audio/x-m4a', ogg: 'audio/ogg' }
+/** Whether the first bytes of a brand file are the type its name says. */
+export function brandBytesOk(ext: string, first: Uint8Array): boolean {
+  const t = BRAND_TYPES[ext]
+  if (!t) return false
+  const s = sniff(first)
+  if (t.startsWith('image/')) return s?.kind === 'image' && s.mime === t
+  if (t.startsWith('video/')) return s?.kind === 'video' && (t === 'video/webm' ? s.mime === 'video/webm' : s.mime !== 'video/webm')
+  return Boolean(sniffAudio(first)) || (ext === 'm4a' && s?.mime === 'video/mp4')
+}
 const ebml = (b: Uint8Array) => b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3
 const MAX_PATHS = 100
 const STORED_TTL = 3600
@@ -98,14 +110,20 @@ async function copyToR2(deps: Deps, nowMs: number, limit: number): Promise<{ out
   await ensureCors()
   const c = await svc.rpc('r2_copy_candidates', { p_limit: limit })
   if (!c.ok) throw new Error('Could not list files to copy.')
-  const list = (await c.json()) as { bucket: string; path: string; owner: string; content_type: string; bytes: number }[]
+  const list = (await c.json()) as { bucket: string; path: string; owner: string | null; content_type: string; bytes: number }[]
+  if (list.length < limit) {
+    // Then brand media (public creatives and the music catalogue), once members' files are done.
+    const b = await svc.rpc('brand_copy_candidates', { p_limit: limit - list.length })
+    if (b.ok) for (const x of (await b.json()) as { path: string; content_type: string; bytes: number }[]) list.push({ bucket: 'brand', path: x.path, owner: null, content_type: x.content_type, bytes: x.bytes })
+  }
   const out: Record<string, string> = {}
   for (const f of list) {
-    const bucket = f.bucket === 'attachments' ? 'attachments' : 'media'
+    const bucket = f.bucket === 'attachments' ? 'attachments' : f.bucket === 'brand' ? 'brand' : 'media'
+    if (bucket === 'brand' && !BRAND_PATH.test(f.path)) continue
     const src = `/storage/v1/object/authenticated/${bucket}/${f.path.split('/').map(encodeURIComponent).join('/')}`
     const key = keyOf(bucket, f.path)
     try {
-      let size = 0, sha: string | null = null, type = f.content_type
+      let size = 0, sha: string | null = null, type = bucket === 'brand' ? BRAND_TYPES[f.path.split('.').pop()!] : f.content_type
       if (f.bytes > PART) {
         // Big file: in 16 MB parts (multipart upload), each read from storage with a range request.
         const head = await svc.rest(src, { headers: { range: 'bytes=0-63' } })
@@ -134,7 +152,11 @@ async function copyToR2(deps: Deps, nowMs: number, limit: number): Promise<{ out
         if (!got.ok) { await failed(svc, f.path, `Could not read the stored file (${got.status}).`); out[f.path] = 'unreadable'; continue }
         const data = await got.arrayBuffer()
         const first = new Uint8Array(data.slice(0, 64))
-        if (bucket === 'media') {
+        if (bucket === 'brand') {
+          const ext = f.path.split('.').pop()!
+          if (!brandBytesOk(ext, first)) { await failed(svc, f.path, 'The stored file is not the type its name says.'); out[f.path] = 'not the type its name says'; continue }
+          type = BRAND_TYPES[ext]
+        } else if (bucket === 'media') {
           const pic = sniff(first)
           if (pic?.kind === 'image') type = pic.mime
           else if (sniffAudio(first) || ebml(first)) { if (!/^audio\//.test(type)) type = 'audio/mpeg' }
@@ -147,7 +169,9 @@ async function copyToR2(deps: Deps, nowMs: number, limit: number): Promise<{ out
       }
       const check = await deps.fetch(await url('HEAD', key, 60), { method: 'HEAD' })
       if (!check.ok || Number(check.headers.get('content-length')) !== size) { out[f.path] = 'size did not match after copying'; continue }
-      const ins = await svc.rest('/rest/v1/media_objects', { method: 'POST', headers: { prefer: 'resolution=ignore-duplicates' }, body: JSON.stringify({ path: f.path, owner: f.owner, bytes: size, content_type: type, sha256: sha, source: 'copy', bucket }) })
+      const ins = bucket === 'brand'
+        ? await svc.rest('/rest/v1/brand_objects', { method: 'POST', headers: { prefer: 'resolution=ignore-duplicates' }, body: JSON.stringify({ path: f.path, bytes: size, content_type: type, sha256: sha }) })
+        : await svc.rest('/rest/v1/media_objects', { method: 'POST', headers: { prefer: 'resolution=ignore-duplicates' }, body: JSON.stringify({ path: f.path, owner: f.owner, bytes: size, content_type: type, sha256: sha, source: 'copy', bucket }) })
       out[f.path] = ins.ok ? 'copied' : 'copied, not recorded'
     } catch (e) { out[f.path] = `error: ${String((e as Error)?.message ?? e).slice(0, 120)}` }
   }
@@ -409,5 +433,38 @@ export async function handleMediaUrl(req: Request, deps: Deps): Promise<Response
     const d = await deps.fetch(await r2url('DELETE', keyOf(bucket ?? 'media', path), 60), { method: 'DELETE' })
     if (d.ok || d.status === 404) { await svc.rest(`/rest/v1/media_objects?path=eq.${encodeURIComponent(path)}`, { method: 'DELETE' }); removed++ }
   }
+  // R2 copies of brand files an admin removed from the bucket.
+  const bo = await svc.rpc('brand_orphans', { p_limit: limit * 4 })
+  for (const { path } of bo.ok ? ((await bo.json()) as { path: string }[]) : []) {
+    if (!BRAND_PATH.test(path)) continue
+    const d = await deps.fetch(await r2url('DELETE', `brand/${path}`, 60), { method: 'DELETE' })
+    if (d.ok || d.status === 404) { await svc.rest(`/rest/v1/brand_objects?path=eq.${encodeURIComponent(path)}`, { method: 'DELETE' }); removed++ }
+  }
   return json({ removed })
+}
+
+/**
+ * brand-media (public, GET /functions/v1/brand-media/<path>): a brand file for anyone, signed in or not (the auth screen's
+ * hero is shown before sign-in). Redirects to the R2 copy, signed for the hour so browsers and caches reuse one URL, when
+ * the file has been copied and its original is still in the bucket; otherwise to the Supabase public address as before.
+ * Only brand paths are served: members' media never goes through here.
+ */
+export async function handleBrandMedia(req: Request, deps: Deps): Promise<Response> {
+  const cors = { 'access-control-allow-origin': '*' }
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...cors, 'access-control-allow-methods': 'GET, HEAD, OPTIONS', 'access-control-allow-headers': 'range' } })
+  if (req.method !== 'GET' && req.method !== 'HEAD') return json({ error: 'GET only' }, 405)
+  const path = decodeURIComponent(new URL(req.url).pathname.replace(/^.*?\/brand-media\//, ''))
+  if (!BRAND_PATH.test(path)) return new Response('Not found', { status: 404, headers: { ...cors, 'cache-control': 'public, max-age=300' } })
+  const env = deps.env
+  const fallback = `${env.SUPABASE_URL}/storage/v1/object/public/brand/${path}`
+  const to = (location: string, maxAge: number) => new Response(null, { status: 302, headers: { ...cors, location, 'cache-control': `public, max-age=${maxAge}` } })
+  if (need(env, ...R2_SECRETS).length) return to(fallback, 300)
+  const r = await service(deps).rpc('brand_on_r2', { p: path }).catch(() => null)
+  if (!r?.ok || (await r.json()) !== true) return to(fallback, 300)
+  const nowMs = deps.now ? deps.now() : Date.now()
+  const hour = Math.floor(nowMs / 3_600_000) * 3_600_000
+  const { url } = r2Kit(deps, nowMs)
+  // Signed from the start of the hour for two hours: the redirect may be cached until at least an hour before it expires.
+  const left = Math.max(60, Math.floor((hour + 7_200_000 - nowMs) / 1000) - 3600)
+  return to(await url('GET', `brand/${path}`, 7200, { now: hour }), left)
 }

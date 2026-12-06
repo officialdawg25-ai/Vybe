@@ -1,4 +1,4 @@
-import { supabase } from './supabase'
+import { brandFileUrl, supabase } from './supabase'
 import { isMissingSchema } from './tickets'
 import { uploadMedia, uploadSong, validateMedia, mediaPath, discardUploads } from './media'
 import type { PublicProfile } from './types'
@@ -101,7 +101,7 @@ export { validateMedia, mediaPath }
 
 /* ----------------------------------------------------------------- music */
 export interface Track { id: string; title: string; artist: string; artwork_path: string | null; preview_path: string | null; external_url: string | null; saved: boolean; duration_ms?: number | null; genre?: string | null }
-export const brandUrl = (path: string) => supabase.storage.from('brand').getPublicUrl(path).data.publicUrl
+export const brandUrl = brandFileUrl
 export async function musicCatalog(tab: 'foryou' | 'trending' | 'saved', q = ''): Promise<Track[] | null> {
   const { data, error } = await supabase.rpc('music_catalog', { p_tab: tab, p_q: q.trim() || null, p_limit: 60 })
   if (error) { if (isMissingSchema(error)) return null; throw error }

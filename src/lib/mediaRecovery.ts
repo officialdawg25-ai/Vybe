@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { noteMedia } from './mediaHealth'
 
 /**
  * Recovery for one video element, so nothing stays stuck or broken without a way out:
@@ -23,11 +24,12 @@ export function useVideoRecovery(refresh: () => void, opts: { wanted: boolean; s
 
   const retry = () => { setProblem(null); setSlow(false); started.current = false; setAttempt(a => a + 1); doRefresh.current() }
   const onError = () => {
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) { setProblem('offline'); return }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) { if (problem !== 'offline') noteMedia('play_video', false, 'offline'); setProblem('offline'); return }
     if (silentTries.current < 1) { silentTries.current += 1; setAttempt(a => a + 1); doRefresh.current(); return }
+    if (problem !== 'error') noteMedia('play_video', false, 'playback')
     setProblem('error')
   }
-  const onPlaying = () => { started.current = true; silentTries.current = 0; setSlow(false); setProblem(null) }
+  const onPlaying = () => { if (!started.current) noteMedia('play_video', true); started.current = true; silentTries.current = 0; setSlow(false); setProblem(null) }
 
   // Back online after an offline failure: try again by itself.
   useEffect(() => {

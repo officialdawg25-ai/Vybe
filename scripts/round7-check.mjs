@@ -32,6 +32,13 @@ async function open({ url = '/app', width = 390, height = 844, noDisplayColumn =
       if (mode) localStorage.setItem('vybe:data-mode', mode)
     } catch {}
   }, [JSON.stringify(session), sampled, mode])
+  // Pictures go straight to R2 (since migration 52): a signed PUT, then media-url confirms; media-url signs every file.
+  await ctx.route('https://r2.mock.test/**', route => {
+    const r = route.request(), ch = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
+    if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: ch })
+    seen.uploads.push({ path: decodeURIComponent(new URL(r.url()).pathname.replace('/vybe/media/', '')), type: r.headers()['content-type'] ?? '', body: r.postDataBuffer() ?? Buffer.alloc(0) })
+    return route.fulfill({ status: 200, headers: ch, body: '' })
+  })
   await ctx.route('https://mock.supabase.test/**', route => {
     const r = route.request(), u = new URL(r.url()), h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'access-control-expose-headers': 'content-range' }
     if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h })
@@ -47,6 +54,9 @@ async function open({ url = '/app', width = 390, height = 844, noDisplayColumn =
       return json({ Key: 'ok' })
     }
     if (u.pathname === '/rest/v1/rpc/record_client_metrics') { seen.metrics.push({ body: body(), auth: r.headers().authorization ?? '' }); return json(1) }
+    if (u.pathname === '/rest/v1/disputes') return json([{ id: 'dddddddd-0000-4000-8000-000000000001', status: 'open', amount_cents: 200000, reason: 'Not authorised', order_id: null, booking_id: 'bbbbbbbb-1111-4000-8000-000000000001', stage_pass_id: null, created_at: now }])
+    if (['/rest/v1/rpc/admin_open_payment_dispute', '/rest/v1/rpc/admin_resolve_payment_dispute', '/rest/v1/rpc/resolve_dispute', '/rest/v1/rpc/open_dispute'].includes(u.pathname)) { (seen.disputeCalls ??= []).push({ fn: u.pathname.split('/').pop(), args: body() }); return json(null) }
+    if (u.pathname === '/rest/v1/rpc/media_health_summary') return json([{ event: 'play_video', ok: 380, failed: 40, fail_rate: 0.0952, reasons: { playback: 30, offline: 10 }, by_net: { '4g': 0.05 } }, { event: 'upload_picture', ok: 120, failed: 1, fail_rate: 0.0083, reasons: { network: 1 }, by_net: {} }])
     if (u.pathname === '/rest/v1/rpc/client_metrics_summary') { seen.summary++; return json([{ name: 'lcp', route: 'home', mode: 'auto', n: 42, p50: 1810, p75: 2390, p95: 4100 }, { name: 'cls', route: 'home', mode: 'auto', n: 42, p50: 0.01, p75: 0.04, p95: 0.12 }, { name: 'reel_start', route: 'reels', mode: 'saver', n: 3, p50: 900, p75: 1300, p95: 2100 }]) }
     if (u.pathname === '/rest/v1/rpc/my_profile') return json(me)
     if (u.pathname === '/rest/v1/rpc/my_roles' || u.pathname === '/rest/v1/rpc/is_admin') return json(admin)
@@ -61,9 +71,23 @@ async function open({ url = '/app', width = 390, height = 844, noDisplayColumn =
     if (u.pathname === '/rest/v1/posts' && r.method() === 'GET') {
       if ((u.searchParams.get('select') ?? '').startsWith('id,body,created_at')) return json([{ id: photoPost.id, body: 'Two photos', created_at: now, media_path: photoPost.media_path, media_type: 'image', reactions: [{ count: 0 }], post_media: gallery }, videoCell])
       if (u.searchParams.get('id') === 'eq.new-post') return json(obj ? { ...photoPost, id: 'new-post', author: ME, profiles: me } : [])
-      return json(u.searchParams.get('is_reel') || u.searchParams.has('or') || u.searchParams.has('created_at') ? [] : [photoPost])
+      return json(u.searchParams.get('is_reel') === 'eq.true' || u.searchParams.has('or') || u.searchParams.has('created_at') ? [] : [photoPost])
     }
     if (u.pathname.startsWith('/rest/v1/media_assets') && r.method() === 'POST') return json(obj ? { id: 'asset-1' } : [{ id: 'asset-1' }], 201)
+    if (u.pathname === '/functions/v1/media-url') {
+      const b = body() ?? {}
+      if (b.action === 'upload-url') {
+        const path = `${ME}/r2-${crypto.randomUUID()}.${({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' })[b.type] ?? 'bin'}`
+        return json({ url: `https://r2.mock.test/vybe/media/${path}?X-Amz-Signature=x`, path, headers: { 'content-type': b.type } })
+      }
+      if (b.action === 'confirm') return json({ path: b.path })
+      if (b.action === 'discard') { seen.deletes.push(...(b.paths ?? [])); return json({ removed: (b.paths ?? []).length }) }
+      if (b.action === 'sign') {
+        const ps = b.paths ?? []; seen.signed.push(...ps)
+        return json({ urls: Object.fromEntries(ps.map(p => [p, `https://mock.supabase.test/storage/v1/object/sign/media/${p}?token=t`])), expires: {}, processing: [], missing: [] })
+      }
+      return json({ error: 'unknown' }, 400)
+    }
     if (u.pathname.startsWith('/functions/v1/')) return json({ ok: true })
     return json(obj ? null : [])
   })
@@ -183,6 +207,27 @@ console.log(`test photo: 3120×4160 JPEG, ${(photo.length / 1024 / 1024).toFixed
   const text = await t.page.locator('main').innerText().catch(() => '')
   check('Admin → Performance shows p50/p75/p95 per metric, screen and data mode', t.seen.summary > 0 && /Largest content painted/.test(text) && text.includes('2.39 s') && text.includes('0.040') && /Reel start-up/.test(text), text.slice(0, 400))
   check('rows with few samples are marked, not extrapolated', /few samples/.test(text))
+  check('Media health: worked, failed, failure rate and reasons per kind; a high rate stands out', /Media health/.test(text) && /Videos starting to play/.test(text) && text.includes('9.5%') && /could not play 30/.test(text) && await t.page.locator('.mh-alarm').count() === 1, text.slice(0, 1200))
+  await t.ctx.close()
+}
+
+// 7. Admin → Finance → Chargebacks: bookings and stage passes too.
+{
+  const t = await open({ url: '/admin/finance', admin: true, width: 1280, height: 900 })
+  t.page.on('dialog', d => void d.accept())
+  await t.page.getByRole('tab', { name: 'Chargebacks' }).click()
+  await t.page.getByText('booking bbbbbbbb').waitFor({ timeout: 15000 })
+  await t.page.getByLabel('Paid for').selectOption('booking')
+  await t.page.getByLabel('Booking ID').fill('bbbbbbbb-2222-4000-8000-000000000002')
+  await t.page.getByLabel('Amount (R)').fill('1500')
+  await t.page.getByLabel('Reason').fill('Card holder says not authorised')
+  await t.page.getByRole('button', { name: 'Open', exact: true }).click()
+  await t.page.waitForTimeout(600)
+  await t.page.getByRole('button', { name: 'We lost' }).click()
+  await t.page.waitForTimeout(600)
+  const calls = t.seen.disputeCalls ?? []
+  check('a booking chargeback is recorded with its kind, ID and amount in cents', calls.some(c => c.fn === 'admin_open_payment_dispute' && c.args.p_kind === 'booking' && c.args.p_ref === 'bbbbbbbb-2222-4000-8000-000000000002' && c.args.p_amount === 150000), JSON.stringify(calls))
+  check('resolving a booking chargeback uses the booking action, not the ticket one', calls.some(c => c.fn === 'admin_resolve_payment_dispute' && c.args.p_outcome === 'lost') && !calls.some(c => c.fn === 'resolve_dispute'), JSON.stringify(calls))
   await t.ctx.close()
 }
 

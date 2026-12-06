@@ -306,6 +306,36 @@ const UPDATES = [
       ['the automatic switch exists, starts off and is for the server only', "(select count(*) from public.media_move_auto) = 1 and not has_table_privilege('authenticated', 'public.media_move_auto', 'select') and not has_function_privilege('authenticated', 'public.media_auto_set(boolean, uuid, text)', 'execute') and not has_function_privilege('authenticated', 'public.media_worker_ok(text)', 'execute')"],
       ['the copy list covers chat files', "pg_get_functiondef('public.r2_copy_pending()'::regprocedure) like '%attachments%'"],
     ] },
+  { n: 54, file: '20261212000054_chat_device_links.sql', title: 'Automatic secure chat on new devices (approve from another device)',
+    need: ["to_regclass('public.chat_key_events') is not null", 'apply update 14 first.'],
+    checks: [
+      ['new-device requests exist with row security', "to_regclass('public.chat_device_links') is not null and (select relrowsecurity from pg_class where oid = 'public.chat_device_links'::regclass)"],
+      ['members cannot write requests directly', "not has_table_privilege('authenticated', 'public.chat_device_links', 'insert') and not has_table_privilege('authenticated', 'public.chat_device_links', 'update')"],
+      ['only signed-in members can ask, answer and collect', "has_function_privilege('authenticated', 'public.chat_link_request(text, text)', 'execute') and not has_function_privilege('anon', 'public.chat_link_answer(uuid, text)', 'execute') and not has_function_privilege('anon', 'public.chat_link_take(uuid)', 'execute')"],
+      ['linking is recorded in the security activity', "pg_get_constraintdef((select oid from pg_constraint where conname = 'chat_key_events_action_check')) like '%device_linked%'"],
+    ] },
+  { n: 55, file: '20261213000055_brand_media_r2.sql', title: 'Brand media (hero, billboards, promos, tiles, music catalogue) served from Cloudflare R2',
+    need: ["to_regclass('public.media_objects') is not null and to_regprocedure('public.r2_copy_pending()') is not null", 'apply updates 52 and 53 first.'],
+    checks: [
+      ['brand copies are recorded, out of reach of members', "to_regclass('public.brand_objects') is not null and (select relrowsecurity from pg_class where oid = 'public.brand_objects'::regclass) and not has_table_privilege('authenticated', 'public.brand_objects', 'select')"],
+      ['only the server decides where a brand file is served from', "to_regprocedure('public.brand_on_r2(text)') is not null and not has_function_privilege('anon', 'public.brand_on_r2(text)', 'execute')"],
+      ['the copy job can list brand files to copy', "to_regprocedure('public.brand_copy_candidates(integer)') is not null and to_regprocedure('public.brand_orphans(integer)') is not null"],
+      ['the admin progress shows brand media', "pg_get_functiondef('public.media_move_progress()'::regprocedure) like '%brand%'"],
+    ] },
+  { n: 56, file: '20261214000056_media_health.sql', title: 'Media health: upload and playback success and failure counts for admins',
+    need: ["to_regprocedure('public.is_admin()') is not null", 'apply update 1 first.'],
+    checks: [
+      ['media health counters exist with row security', "to_regclass('public.media_health') is not null and (select relrowsecurity from pg_class where oid = 'public.media_health'::regclass)"],
+      ['members can only report through the function', "has_function_privilege('authenticated', 'public.record_media_health(jsonb)', 'execute') and not has_table_privilege('authenticated', 'public.media_health', 'select') and not has_function_privilege('anon', 'public.record_media_health(jsonb)', 'execute')"],
+      ['admins can read the summary', "to_regprocedure('public.media_health_summary(integer)') is not null"],
+    ] },
+  { n: 57, file: '20261215000057_booking_stage_chargebacks.sql', title: 'Chargebacks on bookings and stage passes (held while open; lost ones charged to the creator up to their net)',
+    need: ["to_regclass('public.bookings') is not null and to_regclass('public.stage_passes') is not null", 'apply updates 49 and 50 first.'],
+    checks: [
+      ['chargebacks can be recorded on bookings and stage passes', "exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'disputes' and column_name = 'booking_id') and exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'disputes' and column_name = 'stage_pass_id')"],
+      ['only staff can record and resolve them', "to_regprocedure('public.admin_open_payment_dispute(text, uuid, bigint, text)') is not null and not has_function_privilege('anon', 'public.admin_resolve_payment_dispute(uuid, text, text)', 'execute')"],
+      ['money under an open chargeback is held', "pg_get_functiondef('public.booking_settled(public.bookings, integer)'::regprocedure) like '%disputes%' and pg_get_functiondef('public.stage_settled(public.stage_passes, public.live_streams, integer)'::regprocedure) like '%disputes%'"],
+    ] },
 ]
 
 for (const u of UPDATES) {
