@@ -865,6 +865,30 @@ const firstFrame = async (t, from) => (await t.page.waitForFunction(() => window
   }
 }
 
+// ---------------------------------------------------------------- 10. feed: pull down at the top refreshes (touch only); a short pull does not
+{
+  const feed = Array.from({ length: 4 }, (_, i) => post(`${String(500 + i).padStart(8, '0')}-0000-4000-8000-000000000001`, { body: `Post ${i}`, created_at: new Date(Date.now() - i * 1000).toISOString() }))
+  const t = await open(b, '/app', { posts: feed, files, touch: true })
+  await t.page.waitForSelector('.igp-post, article', { timeout: 15000 }).catch(() => {})
+  await t.page.waitForTimeout(1500)
+  let reads = 0
+  t.page.on('request', r => { if (new URL(r.url()).pathname === '/rest/v1/posts' && r.method() === 'GET') reads++ })
+  const cdp = await t.ctx.newCDPSession(t.page)
+  const drag = async (from, to) => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: from }] })
+    for (let y = from; y <= to; y += 20) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 200, y }] }); await t.page.waitForTimeout(16) }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  }
+  await t.page.evaluate(() => window.scrollTo(0, 0))
+  await drag(300, 380); await t.page.waitForTimeout(1200)
+  check('feed: a short pull does not refresh', reads === 0, { reads })
+  await drag(250, 600); await t.page.waitForTimeout(1500)
+  check('feed: pulling down at the top re-checks the server without blanking the feed', reads >= 1 && await t.page.locator('.spinner').count() === 0, { reads })
+  check('feed: pull indicator is gone after release', await t.page.locator('.feed-pull').count() === 0)
+  check('feed pull: no page errors', t.errors.length === 0, t.errors)
+  await t.ctx.close()
+}
+
 await b.close()
 const failed = results.filter(r => !r.ok)
 writeFileSync(process.env.OUT ?? '/dev/null', JSON.stringify(results, null, 2))

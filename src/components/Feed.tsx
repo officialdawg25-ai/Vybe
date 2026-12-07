@@ -10,6 +10,7 @@ import { PostCard } from './PostCard'
 import { useAds, type AdItem } from './useAds'
 import { adSlot } from '../lib/sponsor'
 import { Empty, ErrorState, Spinner, errMsg } from '../ui'
+import { usePullToRefresh } from '../lib/pullRefresh'
 
 /** Of these post ids, the ones the viewer may still see (RLS decides). Null when the check itself failed. */
 async function stillVisible(ids: string[]): Promise<Set<string> | null> {
@@ -29,7 +30,8 @@ async function stillVisible(ids: string[]): Promise<Set<string> | null> {
  * With a `cacheKey`, coming back to the feed shows the last snapshot (and scroll position) immediately and refreshes from the
  * server in the background; the server's answer replaces the snapshot, keeping older posts only if they are still visible.
  * The next page is fetched before you reach the end (less eagerly on data saver). `refreshOn` names a window event that
- * re-checks the server (e.g. tapping the VYBE logo while already on Home). `prepend` is a post the server just confirmed.
+ * re-checks the server (e.g. tapping the VYBE logo while already on Home); so do pulling down at the top of a cached feed
+ * and returning to the app after five minutes or more (lib/pullRefresh). `prepend` is a post the server just confirmed.
  * `after(i)` renders something (a suggestion rail) after the i-th post.
  */
 export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, ads }: {
@@ -86,6 +88,9 @@ export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, a
   useEffect(() => { if (prepend) setPosts(p => withConfirmed(p, prepend)) }, [prepend])
   useEffect(() => { if (posts.length) markFirstPost() }, [posts.length])
 
+  // Pull down at the top (touch), or come back after a while in the background: re-check without blanking the feed.
+  const { pull, armed } = usePullToRefresh(first, Boolean(cacheKey))
+
   // Re-check the server on request (logo tap on Home), without blanking the feed.
   useEffect(() => {
     if (!refreshOn) return
@@ -127,6 +132,7 @@ export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, a
   if (!posts.length) return <Empty title={empty.title} action={empty.action}>{empty.text}</Empty>
   return (
     <div aria-busy={refreshing || undefined}>
+      {pull > 0 && !refreshing && <div className="feed-pull" style={{ height: pull }} aria-hidden><span className={armed ? 'armed' : ''}>{armed ? 'Release to refresh' : 'Pull to refresh'}</span></div>}
       {refreshing && <div className="feed-refresh" role="status">Checking for new posts…</div>}
       {posts.map((p, i) => (
         <Fragment key={p.id}>
