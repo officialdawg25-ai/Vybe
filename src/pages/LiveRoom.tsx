@@ -71,7 +71,7 @@ export function LiveStage({ s, host, onClose }: { s: LiveRow; host: boolean; onC
   const n = useRef(0)
   const t0 = useRef(0)
   const lastTap = useRef(0)
-  const [phase, setPhase] = useState<'idle' | 'connecting' | 'live' | 'reconnecting' | 'error'>(host ? 'idle' : 'connecting')
+  const [phase, setPhase] = useState<'idle' | 'connecting' | 'live' | 'reconnecting' | 'error' | 'ended'>(host ? 'idle' : 'connecting')
   const [err, setErr] = useState<{ message: string; needsTicket?: boolean } | null>(null)
   const [tiles, setTiles] = useState<TileInfo[]>([])
   const [names, setNames] = useState<Map<string, string>>(new Map())       // identity -> display name, from LiveKit
@@ -196,7 +196,12 @@ export function LiveStage({ s, host, onClose }: { s: LiveRow; host: boolean; onC
       r.on(E.Reconnected, () => setPhase('live'))
       r.on(E.ConnectionQualityChanged, (q, p) => { if (p.identity === r.localParticipant.identity) setNet(q as Net) })
       r.on(E.AudioPlaybackStatusChanged, () => setNeedsTap(!r.canPlaybackAudio))
-      r.on(E.Disconnected, () => { if (room.current === r) { setPhase('idle'); setStage('off') } })
+      r.on(E.Disconnected, (reason?: number) => {
+        if (room.current !== r) return
+        setStage('off')
+        // The host ended it (the room was closed for everyone): say so, never offer a reconnect that cannot work.
+        setPhase(!host && reason === lk.DisconnectReason.ROOM_DELETED ? 'ended' : 'idle')
+      })
       // The host put me on stage (or took me off): the server changed my permissions; start or stop my camera and microphone.
       r.on(E.ParticipantPermissionsChanged, (_prev, p) => {
         if (host || (p && p.identity !== r.localParticipant.identity)) return
@@ -326,7 +331,7 @@ export function LiveStage({ s, host, onClose }: { s: LiveRow; host: boolean; onC
 
   const who = s.profiles.display_name || s.profiles.username
   const isLive = phase === 'live' && (host || hostOnline)
-  const status = phase === 'live' ? (host ? 'LIVE' : hostOnline ? 'LIVE' : 'Waiting for the host') : phase === 'reconnecting' ? 'Reconnecting…' : phase === 'connecting' ? 'Connecting…' : phase === 'error' ? 'Unavailable' : 'Offline'
+  const status = phase === 'live' ? (host ? 'LIVE' : hostOnline ? 'LIVE' : 'Waiting for the host') : phase === 'reconnecting' ? 'Reconnecting…' : phase === 'connecting' ? 'Connecting…' : phase === 'error' ? 'Unavailable' : phase === 'ended' ? 'Ended' : 'Offline'
   const elapsed = s.started_at ? fmtClock(now - Date.parse(s.started_at)) : null
   const layout = `n${Math.min(4, Math.max(1, tiles.length))}`
   const totalVotes = poll ? poll.c.reduce((a, b) => a + b, 0) : 0
@@ -377,6 +382,7 @@ export function LiveStage({ s, host, onClose }: { s: LiveRow; host: boolean; onC
           <p className="lv-fine">Full HD needs a camera and a connection that can keep up. VYBE lowers the quality by itself on a weak connection; Quality shows what is actually being sent.</p>
           <button className="btn primary lg" onClick={() => void connect()}>Go live</button></div>}
         {needsTap && phase === 'live' && <button className="btn lv-sound" onClick={() => void room.current?.startAudio().then(() => setNeedsTap(false))}><Volume2 size={18} aria-hidden /> Tap for sound</button>}
+        {phase === 'ended' && <div className="lv-msg" role="status"><p>The host ended this stream.</p><Link className="btn" to="/app/live">Back to Live</Link></div>}
         {phase === 'idle' && !host && <div className="lv-msg"><p>You’re disconnected.</p><button className="btn" onClick={() => void connect()}>Reconnect</button></div>}
         {phase === 'error' && err && (
           <div className="lv-msg" role="alert"><p>{err.message}</p>
