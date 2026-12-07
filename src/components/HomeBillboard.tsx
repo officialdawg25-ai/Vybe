@@ -127,6 +127,27 @@ function TrendingSlide({ e, city }: { e: TrendingEvent; city: string }) {
   )
 }
 
+/**
+ * A slide's picture or video. Never a dark box: a video is muted through the element itself and started explicitly (so
+ * autoplay rules in browsers and the app's WebView are met). If the video fails it falls back to its poster, and a
+ * picture that fails is hidden, leaving the slide's gradient and copy. Failures are reported once to the console.
+ */
+function BillboardMedia({ src, type, poster, pos, audible }: { src: string; type: PromoSlide['media_type']; poster?: string; pos: string; audible: boolean }) {
+  const [failed, setFailed] = useState(false)
+  const [stillFailed, setStillFailed] = useState(false)
+  const v = useRef<HTMLVideoElement>(null)
+  useEffect(() => {
+    const el = v.current; if (!el) return
+    el.muted = !audible
+    void el.play().catch(() => { if (!el.muted) { el.muted = true; void el.play().catch(() => {}) } })
+  }, [audible, src])
+  const fail = () => { if (!failed) { console.warn('billboard media unavailable', src.split('?')[0]); setFailed(true) } }
+  if (type === 'video' && !failed) return <video ref={v} className="bb-media" src={src} poster={poster} autoPlay loop muted playsInline preload="auto" style={{ objectPosition: pos }} onError={fail} />
+  const still = type === 'video' ? poster : src
+  if (!still || stillFailed) return null
+  return <img className="bb-media" src={still} alt="" style={{ objectPosition: pos }} decoding="async" onError={() => { if (type !== 'video') fail(); setStillFailed(true) }} />
+}
+
 export function SponsoredSlide({ s, audible }: { s: PromoSlide; audible: boolean }) {
   const link = safeLink(s.cta_url)
   const src = s.media_path ? promoUrl(s.media_path) : null
@@ -134,8 +155,7 @@ export function SponsoredSlide({ s, audible }: { s: PromoSlide; audible: boolean
   const pos = `${s.focal_x}% ${s.focal_y}%`
   const body = (
     <>
-      {src && s.media_type === 'image' && <img className="bb-media" src={src} alt="" style={{ objectPosition: pos }} decoding="async" />}
-      {src && s.media_type === 'video' && <video className="bb-media" src={src} poster={poster} autoPlay loop muted={!audible} playsInline preload="metadata" style={{ objectPosition: pos }} />}
+      {src && <BillboardMedia src={src} type={s.media_type} poster={poster} pos={pos} audible={audible} />}
       <span className="bb-shade" aria-hidden />
       <div className="bb-copy">
         <span className={`bb-eyebrow${s.kind === 'house' || s.kind === 'announcement' ? ' bb-house' : ' bb-ad'}`}>{slideLabel(s)}</span>
