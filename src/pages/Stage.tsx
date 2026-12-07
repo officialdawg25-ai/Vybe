@@ -47,12 +47,12 @@ export default function Stage() {
       {s.profiles && <Link to={`/app/u/${s.profiles.username}?tab=work`} className="row card" style={{ gap: 10 }}>
         <Avatar path={s.profiles.avatar_path} name={s.profiles.display_name} /><span className="grow"><span className="t-meta" style={{ display: 'block' }}>Host</span><span className="t-name">{s.profiles.display_name}</span></span>
       </Link>}
-      {isHost ? <HostPanel s={s} sales={passes} reload={d.reload} /> : <FanPanel s={s} passes={passes} returned={Boolean(returned)} checks={checks} cancelled={Boolean(params.get('cancelled'))} reload={d.reload} />}
+      {isHost ? <HostPanel s={s} sales={passes} reload={d.reload} /> : <FanPanel s={s} passes={passes} returned={Boolean(returned)} order={params.get('order')} checks={checks} cancelled={Boolean(params.get('cancelled'))} reload={d.reload} recheck={() => { setChecks(0); d.reload() }} />}
     </div>
   )
 }
 
-function FanPanel({ s, passes, returned, checks, cancelled, reload }: { s: StageRow; passes: Pass[]; returned: boolean; checks: number; cancelled: boolean; reload: () => void }) {
+function FanPanel({ s, passes, returned, order, checks, cancelled, reload, recheck }: { s: StageRow; passes: Pass[]; returned: boolean; order: string | null; checks: number; cancelled: boolean; reload: () => void; recheck: () => void }) {
   const [busy, submit] = useSubmit()
   const [provider, setProvider] = useState<Provider>('payfast')
   const [issue, setIssue] = useState('')
@@ -75,7 +75,13 @@ function FanPanel({ s, passes, returned, checks, cancelled, reload }: { s: Stage
           : <button className="btn ghost" onClick={() => setOpen(true)}>Report a problem</button>)}
       </section>}
       {past.map(p => <p key={p.id} className="notice" style={{ margin: 0 }}>{PASS_LABEL[p.status]}: {money(p.price_cents)}{p.status === 'refunded' && p.refund_ref ? ` (reference ${p.refund_ref})` : ''}{p.status === 'refund_due' ? '. VYBE refunds it to how you paid.' : ''}</p>)}
-      {!held && returned && running && <p className="notice" role="status">{checks < 15 ? 'Confirming your payment with the provider… Your pass appears here when it is confirmed.' : 'The payment hasn’t been confirmed yet. If you were charged, your pass appears here once the provider confirms it; you can also refresh later.'}</p>}
+      {!held && returned && running && (checks < 15
+        ? <p className="notice" role="status">Confirming your payment with the provider… Your pass appears here when it is confirmed.</p>
+        : <div className="notice stack" role="status" style={{ gap: 8 }}>
+            <span>The payment hasn’t been confirmed yet. If you were charged, your pass appears here once the provider confirms it. Don’t pay again: a second payment for the same stage is refunded.</span>
+            {order && /^[0-9a-f-]{36}$/i.test(order) && <span className="t-meta">Order reference: {order.slice(0, 8).toUpperCase()}</span>}
+            <button className="btn" onClick={recheck}>Check again</button>
+          </div>)}
       {!held && cancelled && running && <p className="notice">Payment was cancelled. You can try again.</p>}
       {!held && running && (
         <section className="card stack" style={{ gap: 10 }} aria-labelledby="st-buy">
