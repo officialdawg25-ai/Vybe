@@ -2930,3 +2930,6 @@ html:has(.stg) { overflow: hidden; }
 .nup p { flex: 1; min-width: 0; margin: 0; font-size: .875rem; }
 @media (min-width: 640px) { .nup { left: auto; right: 16px; max-width: 440px; } }
 .mh-alarm { color: var(--danger, #b91c1c); font-weight: 700 }
+
+/* Offline: a thin bar above the bottom navigation; the app stays usable underneath. */
+.conn-banner { position: fixed; left: 0; right: 0; top: var(--sat); z-index: 1100; padding: 6px var(--s4); background: #15131f; color: #fff; font-size: .8rem; text-align: center; }

@@ -11,7 +11,8 @@ export const resist = (dy: number) => (dy <= 0 ? 0 : Math.min(110, dy * 0.5))
 /**
  * Pull-to-refresh on the page itself (the feed scrolls the window): a downward drag that starts at the very top. It ignores
  * drags that start inside a dialog, a horizontal carousel or a text field, and only touches (a mouse never triggers it).
- * Also calls `onRefresh` when the app returns from at least RESUME_REFRESH_MS in the background.
+ * Also calls `onRefresh` when the app returns from at least RESUME_REFRESH_MS in the background, and when the connection
+ * comes back.
  * Returns the current pull distance (for the indicator) and whether a pull is past the trigger.
  */
 export function usePullToRefresh(onRefresh: () => void, enabled = true): { pull: number; armed: boolean } {
@@ -46,7 +47,11 @@ export function usePullToRefresh(onRefresh: () => void, enabled = true): { pull:
     window.addEventListener('touchmove', move, { passive: true })
     window.addEventListener('touchend', end); window.addEventListener('touchcancel', end)
     document.addEventListener('visibilitychange', vis)
+    // Back online after being offline: re-check once (the feed keeps showing what it has meanwhile).
+    const online = () => cb.current()
+    window.addEventListener('online', online)
     return () => {
+      window.removeEventListener('online', online)
       window.removeEventListener('touchstart', start); window.removeEventListener('touchmove', move)
       window.removeEventListener('touchend', end); window.removeEventListener('touchcancel', end)
       document.removeEventListener('visibilitychange', vis)

@@ -47,7 +47,7 @@ export const RECORDER = () => {
 export async function launch() { return chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--autoplay-policy=user-gesture-required'] }) }
 
 export async function open(browser, url, w = {}) {
-  const ctx = await browser.newContext({ viewport: w.viewport ?? { width: 390, height: 844 }, hasTouch: Boolean(w.touch) })
+  const ctx = await browser.newContext({ viewport: w.viewport ?? { width: 390, height: 844 }, hasTouch: Boolean(w.touch), serviceWorkers: w.sw ? 'allow' : 'block' })
   const seen = { rpc: [], inserts: [], deletes: [], media: [] }
   await ctx.addInitScript(s => { try { sessionStorage.setItem('vybe:splash:v1', '1'); localStorage.setItem('sb-mock-auth-token', s) } catch {} }, JSON.stringify(session))
   await ctx.addInitScript(RECORDER)

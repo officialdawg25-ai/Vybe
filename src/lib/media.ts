@@ -2,6 +2,7 @@ import { supabase } from './supabase'
 import { callFunction } from './functions'
 import { UploadError, backoff, queued, tracked, uploadObject, xhrRequest } from './upload'
 import { noteMedia } from './mediaHealth'
+import { OFFLINE_KEYS, isOffline, readJson, writeJson } from './offlineMode'
 import { uploadToStream } from './stream'
 
 /** Progress and cancellation for one upload. `first` lets a cover image jump the upload queue. */
@@ -105,8 +106,22 @@ export async function uploadToR2(uid: string, file: Blob, t: Transfer = {}, kind
 }
 
 const cache = new Map<string, { url: string; exp: number }>()
+// Last signed address per path, kept on the device (bounded) and used ONLY while offline: the service worker serves the
+// picture it already has for that path whatever the address's expiry, so saved pictures show with no connection.
+const LAST_MAX = 800
+let last: Map<string, string> | null = null
+let lastSave: number | undefined
+const lastMap = () => (last ??= new Map(Object.entries(readJson<Record<string, string>>(OFFLINE_KEYS.urls) ?? {})))
+function remember(path: string, url: string) {
+  const m = lastMap(); m.delete(path); m.set(path, url)
+  while (m.size > LAST_MAX) m.delete(m.keys().next().value!)
+  if (typeof window !== 'undefined') { window.clearTimeout(lastSave); lastSave = window.setTimeout(() => writeJson(OFFLINE_KEYS.urls, Object.fromEntries(m)), 1500) }
+}
+const offlineUrl = (path: string) => (isOffline() ? lastMap().get(path) ?? null : null)
+export const forgetOfflineUrls = () => { last = new Map() }
 const inflight = new Map<string, Promise<string | null>>()
 const fresh = (path: string) => { const hit = cache.get(path); return hit && hit.exp > Date.now() + 60_000 ? hit.url : null }
+const keep = (path: string, url: string, exp: number) => { cache.set(path, { url, exp }); remember(path, url) }
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 const TTL = 3600
 
@@ -137,7 +152,7 @@ async function signMany(paths: string[]): Promise<void> {
     try {
       const r = await callFunction<{ urls: Record<string, string>; expires?: Record<string, number>; processing?: string[]; missing?: string[] }>('media-url', { action: 'sign', paths: part })
       noteMedia('sign_media', true)
-      for (const [p, url] of Object.entries(r.urls ?? {})) { cache.set(p, { url, exp: Math.min(r.expires?.[p] ?? Infinity, Date.now() + 2 * TTL * 1000) }); processing.delete(p); missing.delete(p) }
+      for (const [p, url] of Object.entries(r.urls ?? {})) { keep(p, url, Math.min(r.expires?.[p] ?? Infinity, Date.now() + 2 * TTL * 1000)); processing.delete(p); missing.delete(p) }
       for (const p of r.processing ?? []) processing.add(p)
       for (const p of r.missing ?? []) missing.add(p)
     } catch {
@@ -145,7 +160,7 @@ async function signMany(paths: string[]): Promise<void> {
       const stored = part.filter(p => !OFF_STORAGE.test(p))
       if (stored.length) {
         const { data } = await supabase.storage.from('media').createSignedUrls(stored, TTL).catch(() => ({ data: null }))
-        for (const x of data ?? []) if (x.path && x.signedUrl) cache.set(x.path, { url: x.signedUrl, exp: Date.now() + TTL * 1000 })
+        for (const x of data ?? []) if (x.path && x.signedUrl) keep(x.path, x.signedUrl, Date.now() + TTL * 1000)
       }
     }
   }
@@ -168,7 +183,7 @@ async function sign(path: string): Promise<string | null> {
 
 /** Signed URLs are cached per path until shortly before expiry, and concurrent requests for one path share a single call. */
 export async function signedUrl(path: string): Promise<string | null> {
-  const hit = fresh(path)
+  const hit = fresh(path) ?? offlineUrl(path)
   if (hit) return hit
   const pending = inflight.get(path)
   if (pending) return pending
@@ -195,7 +210,7 @@ export async function primeSignedUrls(paths: (string | null | undefined)[]) {
 }
 
 /** Synchronous cache read so already-signed images render on the first paint. */
-export const cachedUrl = (path?: string | null) => (path ? fresh(path) : null)
+export const cachedUrl = (path?: string | null) => (path ? fresh(path) ?? offlineUrl(path) : null)
 
 /* ---------------------------------------------------------------- chat files (any type) */
 export const MAX_FILE_BYTES = 200 * 1024 * 1024
