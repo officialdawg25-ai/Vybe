@@ -79,6 +79,7 @@ export function LiveStage({ s, host, onClose }: { s: LiveRow; host: boolean; onC
   const [chat, setChat] = useState<Chat[]>([])
   const [text, setText] = useState('')
   const [mic, setMic] = useState(true)
+  const [ending, setEnding] = useState(false)
   const [cam, setCam] = useState(true)
   const [facing, setFacing] = useState<'user' | 'environment'>('user')
   const [floaters, setFloaters] = useState<{ k: number; e: string }[]>([])
@@ -278,7 +279,18 @@ export function LiveStage({ s, host, onClose }: { s: LiveRow; host: boolean; onC
   const toggleCam = async () => { await room.current?.localParticipant.setCameraEnabled(!cam); setCam(c => !c) }
   const end = async () => {
     if (!confirm('End this stream for everyone?')) return
-    try { await liveControl(s.id, 'end'); await room.current?.disconnect(); nav('/app/live', { replace: true }); toast('Stream ended') } catch (e) { toast(errMsg(e)) }
+    setEnding(true)
+    try {
+      await liveControl(s.id, 'end')
+      await room.current?.disconnect().catch(() => {}); nav('/app/live', { replace: true }); toast('Stream ended')
+    } catch (e) {
+      // Never trap the host: if the server could not confirm, offer to leave anyway (LiveKit closes the empty room and its
+      // webhook marks the stream ended), or stay and try again.
+      setEnding(false)
+      if (confirm(`${errMsg(e)}\n\nLeave the stream anyway? It closes for viewers once the room is empty.`)) {
+        await room.current?.disconnect().catch(() => {}); nav('/app/live', { replace: true })
+      }
+    }
   }
   const remove = async (c: Chat) => {
     if (!host || c.from === uid || !confirm(`Remove ${c.name} from this stream?`)) return
@@ -411,7 +423,7 @@ export function LiveStage({ s, host, onClose }: { s: LiveRow; host: boolean; onC
             <button className={`lv-btn${mic ? '' : ' off'}`} onClick={toggleMic} aria-pressed={!mic} aria-label={mic ? 'Mute microphone' : 'Unmute microphone'}>{mic ? <Mic size={20} /> : <MicOff size={20} />}</button>
             <button className={`lv-btn${cam ? '' : ' off'}`} onClick={toggleCam} aria-pressed={!cam} aria-label={cam ? 'Turn camera off' : 'Turn camera on'}>{cam ? <Video size={20} /> : <VideoOff size={20} />}</button>
             <button className="lv-btn" onClick={() => void flip()} aria-label="Switch camera"><SwitchCamera size={20} /></button>
-            {host && <button className="lv-btn end" onClick={end} aria-label="End stream">End</button>}
+            {host && <button className="lv-btn end" onClick={end} disabled={ending} aria-busy={ending} aria-label="End stream">{ending ? 'Ending…' : 'End'}</button>}
           </>}
         </div>
       </section>
