@@ -1,0 +1,21 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face{font-family:Inter;src:url(inter.woff2) format('woff2');font-weight:100 900}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{overflow:hidden;background:#000;font-family:Inter,sans-serif;color:#fff;-webkit-font-smoothing:antialiased}
+#stage{position:absolute;left:0;top:0;overflow:hidden}
+.abs{position:absolute}
+.layer{position:absolute;inset:0;display:none}
+.word{display:inline-block;white-space:pre}
+.phone{position:absolute;width:432px;height:898px;border-radius:64px;background:#141320;padding:14px;
+  box-shadow:0 0 0 2px rgba(255,255,255,.12),0 50px 120px rgba(0,0,0,.55)}
+.screen{position:relative;width:100%;height:100%;border-radius:50px;overflow:hidden;background:#fff}
+.screen img{position:absolute;left:0;top:0;width:100%;height:auto;transform-origin:50% 0}
+.notch{position:absolute;top:26px;left:50%;width:110px;height:30px;margin-left:-55px;border-radius:20px;background:#0b0a14;z-index:50}
+.tap{position:absolute;width:90px;height:90px;margin:-45px 0 0 -45px;border-radius:50%;border:4px solid rgba(106,76,255,.9);background:rgba(106,76,255,.18);z-index:60}
+</style></head>
+<body><div id="stage"></div>
+<script src="engine.js"></script>
+<script>document.write(`<script src="${new URLSearchParams(location.search).get('tone')}.js"><\/script>`)</script>
+</body></html>

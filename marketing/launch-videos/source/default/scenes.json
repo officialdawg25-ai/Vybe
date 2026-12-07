@@ -1,0 +1,18 @@
+{
+  "screens": [
+    {"t": 2.0,  "f": "home.png",            "y0": 0,    "y1": 0},
+    {"t": 4.0,  "f": "discover-rail.png",   "y0": 0,    "y1": 0},
+    {"t": 5.35, "f": "category-screen.png", "y0": 0,    "y1": 0},
+    {"t": 6.65, "f": "22-checkout.png",     "y0": 0,    "y1": 60},
+    {"t": 8.0,  "f": "20-event-tiers.png",  "y0": 1690, "y1": 1790},
+    {"t": 9.7,  "f": "22-checkout.png",     "y0": 1958, "y1": 1958}
+  ],
+  "taps": [
+    {"t": 5.0,  "x": 79,  "y": 345},
+    {"t": 6.3,  "x": 110, "y": 760},
+    {"t": 9.2,  "x": 323, "y": 215},
+    {"t": 11.1, "x": 202, "y": 840}
+  ],
+  "s5": {"FEED": "04-memory-stickers.png", "MEM": "10-memory-viewer.png", "CHAT": "secure-chat.png"},
+  "s5y": [0, 0, 0]
+}
