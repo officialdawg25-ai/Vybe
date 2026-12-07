@@ -383,6 +383,20 @@ select public.media_auto_set(true, null, 'https://ukgtcungmisthtmknxni.supabase.
       ['every live billboard file exists in storage', "not exists (select 1 from public.promo_slides s where s.status = 'live' and s.media_path is not null and not exists (select 1 from storage.objects o where o.bucket_id = 'brand' and o.name = s.media_path))",
         "(select 'live slides: ' || count(*) || ', with media: ' || count(media_path) || ', video: ' || count(*) filter (where media_type = 'video') || ', file missing: ' || count(*) filter (where media_path is not null and not exists (select 1 from storage.objects o where o.bucket_id = 'brand' and o.name = media_path)) || ', on R2: ' || count(*) filter (where media_path is not null and public.brand_on_r2(media_path)) from public.promo_slides where status = 'live')"],
     ] },
+  // Read-only, aggregates only: does any payment gateway reach us at all, and where did the one stage order stop?
+  { n: 61, sql: `select 1;`,
+    title: 'Diagnose payment notifications and the stage order flow (read-only)',
+    need: ["to_regclass('public.payment_notifications') is not null and to_regclass('public.stage_orders') is not null", 'apply updates 28 and 50 first.'],
+    checks: [
+      ['gateway notifications have ever arrived', "exists (select 1 from public.payment_notifications)",
+        "(select coalesce(string_agg(provider || '/' || outcome || '/' || coalesce(order_kind, 'other') || ': ' || n || ' (last ' || to_char(last, 'YYYY-MM-DD') || ')', ', '), 'none ever') from (select provider, outcome, order_kind, count(*) n, max(last_seen_at) last from public.payment_notifications group by 1, 2, 3) x)"],
+      ['ticket orders get paid', "exists (select 1 from public.orders where status = 'paid')",
+        "(select coalesce(string_agg(status || ': ' || n, ', '), 'no orders') from (select status, count(*) n from public.orders group by status) x)"],
+      ['stage orders reached a gateway', "not exists (select 1 from public.stage_orders where provider is null)",
+        "(select coalesce(string_agg(coalesce(provider, 'no provider') || ' ' || status || ' ' || total_cents || 'c, made ' || to_char(created_at, 'YYYY-MM-DD HH24:MI') || ', expires ' || coalesce(to_char(expires_at, 'YYYY-MM-DD HH24:MI'), '-'), '; '), 'none') from public.stage_orders)"],
+      ['paid stages started and ended normally', "true",
+        "(select coalesce(string_agg(status || ', ' || price_cents || 'c, started ' || coalesce(to_char(started_at, 'YYYY-MM-DD HH24:MI'), 'never') || ', ended ' || coalesce(ended_reason, '-') || ', host on camera ' || (host_published_at is not null), '; '), 'none') from public.live_streams where access = 'paid')"],
+    ] },
 ]
 
 for (const u of UPDATES) {
