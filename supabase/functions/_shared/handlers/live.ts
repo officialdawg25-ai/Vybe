@@ -75,7 +75,12 @@ export async function handleLiveControl(req: Request, deps: Deps): Promise<Respo
 
   if (action === 'end') {
     const r = await user.rpc('end_my_stream', { sid: stream_id })
-    if (!r.ok) return json({ error: await dbError(r, 'Could not end the stream.') }, 400)
+    if (!r.ok) {
+      // Ending is idempotent: a stream that is already over (LiveKit closed the room, or an earlier tap got through) is a
+      // success, and the room is still closed so nobody is left in it. Anything else is a real failure.
+      const st = ((await (await user.rest(`/rest/v1/live_streams?id=eq.${stream_id}&host=eq.${me.id}&select=status`)).json().catch(() => [])) as { status: string }[])[0]?.status
+      if (st !== 'ended' && st !== 'cancelled') return json({ error: await dbError(r, 'Could not end the stream.') }, 400)
+    }
     await roomService(deps, 'DeleteRoom', { room }, room).catch(() => null)
     return json({ ok: true })
   }

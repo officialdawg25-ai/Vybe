@@ -1,3 +1,4 @@
+import { isOffline, readJson, writeJson } from './offlineMode'
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { brandFileUrl, supabase } from './supabase'
 import { isMissingSchema } from './tickets'
@@ -111,20 +112,30 @@ export function prefetchBillboard(place: Place, placement: Placement) {
   if (!early.has(k)) early.set(k, loadSources(place, placement))
 }
 
+const BILLBOARD_KEY = 'vybe:billboard:v1'
+interface BillboardData { settings: ReturnType<typeof normaliseSettings>; slides: PromoSlide[]; trending: TrendingEvent[]; at: number }
+
 export function useBillboard(place: Place, placement: Placement = 'home') {
   const r = useAsync(async () => {
     const k = sourceKey(place, placement), pre = early.get(k)
     early.delete(k)
+    // The last billboard shown is kept on the device: with no connection it is shown again (its pictures come from the
+    // service worker's cache) instead of waiting on requests that cannot succeed.
+    const saved = readJson<BillboardData>(`${BILLBOARD_KEY}:${placement}`)
+    if (saved && isOffline()) return saved
     const [cfg, slides, trend] = await (pre ?? loadSources(place, placement))
+    if ([cfg, slides, trend].some(x => x.error) && saved) return saved
     for (const x of [cfg, slides, trend]) if (x.error && !isMissingSchema(x.error)) console.warn('billboard source unavailable', x.error.message)
     const settings = normaliseSettings(cfg.data)
     const now = Date.now()
-    return {
+    const out: BillboardData = {
       settings,
       slides: ((slides.data ?? []) as PromoSlide[]).filter(s => !!safeLink(s.cta_url)),
       trending: (Array.isArray(trend.data) ? trend.data : []) as TrendingEvent[],
       at: now,
     }
+    if (![cfg, slides, trend].some(x => x.error)) writeJson(`${BILLBOARD_KEY}:${placement}`, out)
+    return out
   }, [place.lat, place.lng, placement])
   // Fresh campaigns without a reload: re-check every few minutes while the page is visible, and on return to the tab.
   const [tick, setTick] = useState(0)

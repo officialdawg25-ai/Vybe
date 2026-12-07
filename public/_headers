@@ -31,3 +31,6 @@
   Cache-Control: no-cache
 /version.json
   Cache-Control: no-store
+# The service worker must always be checked, so a new version takes over on the next visit.
+/sw.js
+  Cache-Control: no-cache

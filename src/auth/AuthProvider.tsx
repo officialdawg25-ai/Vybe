@@ -6,6 +6,7 @@ import { rememberSlot } from '../lib/slot'
 import { publishProfile } from '../lib/liveProfiles'
 import { learnAvatar, resetIdentity } from '../lib/identity'
 import { clearFeeds } from '../lib/feedCache'
+import { isOffline } from '../lib/offlineMode'
 import type { Profile } from '../lib/types'
 import { Spinner } from '../ui'
 
@@ -59,6 +60,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         void import('../lib/posts').then(m => m.prefetchFirstPage(uid)).catch(() => {})
       } else if (data.session && /^\/app\/discover\/?$/.test(path)) void import('../pages/Discover').catch(() => {})
       else if (data.session && /^\/app\/reels\/?$/.test(path)) void import('../pages/Reels').catch(() => {})
+      // Offline: open on what this device already has; the profile loads in the background (its requests would only retry).
+      if (data.session && isOffline()) { setLoading(false); void load(data.session.user.id); return }
       await load(data.session?.user.id)
       setLoading(false)
     })

@@ -153,7 +153,7 @@ const b = {
   await t.ctx.close()
 }
 
-// ---------------------------------------------------------------- 2. tap a feed video → Reels at the same post and moment; Back returns
+// ---------------------------------------------------------------- 2. tap a feed video → the post-video viewer in place, same moment; Back returns
 {
   const t = await open(b, `/app/posts/${PLAIN}`, { posts, files })
   await t.page.waitForSelector('.igp-slide video', { timeout: 15000 })
@@ -161,19 +161,21 @@ const b = {
   const buttons = await t.page.$$eval('.igp-slide button', bs => bs.map(x => x.getAttribute('aria-label')))
   check('feed video (no song): no expand icon, a sound button for its own audio, progress line present', !buttons.includes('Open video full screen') && buttons.some(l => /sound/.test(l)) && await t.page.locator('.igp-progress').count() === 1, buttons)
   const box = await t.page.locator('.igp-slide video').boundingBox()
+  const tappedAt = await t.page.evaluate(() => document.querySelector('.igp-slide video').currentTime)
   await t.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
-  await t.page.waitForURL(/\/app\/videos\?start=/, { timeout: 3000 }).catch(() => {})
-  const u = new URL(t.page.url())
-  // A feed post's video opens in the post-video player (feed videos only), never among reels.
-  check('feed video: single tap opens it in the feed-video player', u.pathname === '/app/videos' && u.searchParams.get('start') === PLAIN, t.page.url())
-  await t.page.waitForSelector('.reel video', { timeout: 10000 })
-  await t.page.waitForTimeout(1500)
-  const st = await t.page.evaluate(() => document.querySelector('.reel video').currentTime)
-  check('Videos: continues from the moment it was tapped', u.searchParams.get('t') && Math.abs(st - Number(u.searchParams.get('t'))) < 2.5, { t: u.searchParams.get('t'), now: st })
-  const label = await t.page.locator('.reel').first().getAttribute('aria-label')
-  check('Videos: the tapped (non-reel) video post opens first', label === 'Reel by Thandi' && await t.page.locator('.reel').count() >= 1)
+  // A feed post's video opens in place in the post-video viewer: no navigation, never Reels.
+  const pvv = t.page.locator('.pvv[role="dialog"]')
+  await pvv.waitFor({ timeout: 4000 }).catch(() => {})
+  check('feed video: single tap opens the post-video viewer in place (no navigation, not Reels)', await pvv.count() === 1 && new URL(t.page.url()).pathname === `/app/posts/${PLAIN}` && await t.page.locator('.reel').count() === 0, t.page.url())
+  await t.page.waitForSelector('.pvv video', { timeout: 10000 }).catch(() => {})
+  check('post-video viewer: native controls (play, pause, seek, volume, full screen)', await t.page.locator('.pvv video[controls]').count() === 1)
+  await t.page.waitForFunction(() => { const v = document.querySelector('.pvv video'); return v && !v.paused && v.currentTime > 0 }, null, { timeout: 10000 }).catch(() => {})
+  const st = await t.page.evaluate(() => document.querySelector('.pvv video')?.currentTime ?? -1)
+  check('post-video viewer: plays, continuing from the moment it was tapped', st > 0 && Math.abs(st - tappedAt) < 3, { tappedAt, now: st })
+  check('post-video viewer: no loading spinner once playing', await t.page.locator('.pvv .pv-spin').count() === 0)
+  check('post-video viewer: the feed copy pauses underneath', await t.page.evaluate(() => document.querySelector('.igp-slide video')?.paused ?? true))
   await t.page.goBack(); await t.page.waitForTimeout(800)
-  check('Back returns to the post', new URL(t.page.url()).pathname === `/app/posts/${PLAIN}`, t.page.url())
+  check('post-video viewer: Back closes it and stays on the post', await pvv.count() === 0 && new URL(t.page.url()).pathname === `/app/posts/${PLAIN}`, t.page.url())
   // double tap still likes, does not navigate
   await t.page.waitForSelector('.igp-slide video', { timeout: 10000 })
   const b2 = await t.page.locator('.igp-slide video').boundingBox()
@@ -484,6 +486,9 @@ for (const [pid, n] of [[TALL, 1], [WIDE, 1], [GALLERY, 3]]) {
     check('viewer: arrow moves to the next photo', c1 === '1/3' && await t.page.locator('.pv-count').textContent() === '2/3')
   }
   const img = t.page.locator('.pv-stage img'); await img.waitFor({ timeout: 5000 })
+  check('viewer: a picture is on screen at once (the display copy while the original loads), never a blank screen', await img.count() === 1)
+  await t.page.waitForSelector('.pv-stage img[data-quality="original"]', { timeout: 8000 }).catch(() => {})
+  check('viewer: the spinner is gone once the photo shows', await t.page.locator('.pv-stage .pv-spin').count() === 0)
   const ib = await img.boundingBox()
   await t.page.mouse.dblclick(ib.x + ib.width / 2, ib.y + ib.height / 2); await t.page.waitForTimeout(300)
   const zoom = await img.evaluate(e => e.style.transform)
@@ -797,7 +802,7 @@ const firstFrame = async (t, from) => (await t.page.waitForFunction(() => window
   await t.ctx.close()
 }
 {
-  // f) Home → tap a video → Reels → Back: the feed comes back at the same scroll position
+  // f) Home → tap a video → the post-video viewer → Back: the feed is still at the same scroll position
   const feed = [...Array.from({ length: 6 }, (_, i) => post(`${String(300 + i).padStart(8, '0')}-0000-4000-8000-000000000001`, { body: `Post number ${i} with some words`, created_at: new Date(Date.now() - i * 1000).toISOString() })),
     post(PLAIN, { media: [V], created_at: new Date(Date.now() - 10000).toISOString() })]
   const t = await open(b, '/app', { posts: feed, files })
@@ -808,12 +813,79 @@ const firstFrame = async (t, from) => (await t.page.waitForFunction(() => window
     const y0 = await t.page.evaluate(() => window.scrollY)
     const bb = await vid.boundingBox()
     await t.page.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2)
-    await t.page.waitForURL(/\/app\/reels/, { timeout: 4000 }).catch(() => {})
+    await t.page.locator('.pvv[role="dialog"]').waitFor({ timeout: 4000 }).catch(() => {})
+    check('Home: a feed video opens the post-video viewer, not Reels', await t.page.locator('.pvv[role="dialog"]').count() === 1 && new URL(t.page.url()).pathname === '/app')
     await t.page.waitForTimeout(800)
     await t.page.goBack(); await t.page.waitForTimeout(1200)
     const y1 = await t.page.evaluate(() => window.scrollY)
-    check('Back from Reels restores the Home feed scroll position', y0 > 100 && Math.abs(y1 - y0) < 60, { before: Math.round(y0), after: Math.round(y1) })
-  } else check('Back from Reels restores the Home feed scroll position', false, 'Home feed did not render the video post in the mock')
+    check('Back from the post-video viewer keeps the Home feed scroll position', y0 > 100 && Math.abs(y1 - y0) < 60, { before: Math.round(y0), after: Math.round(y1) })
+  } else check('Back from the post-video viewer keeps the Home feed scroll position', false, 'Home feed did not render the video post in the mock')
+  await t.ctx.close()
+}
+
+// ---------------------------------------------------------------- 9. viewers never show a blank screen: slow original, missing photo, broken video
+{
+  const SLOW = '90000001-0000-4000-8000-000000000001', GONE = '90000002-0000-4000-8000-000000000001', BADV = '90000003-0000-4000-8000-000000000001'
+  const vposts = [
+    post(SLOW, { media: [{ path: `${AUTHOR}/portrait.jpg`, type: 'image', display_path: `${AUTHOR}/square.jpg` }] }),
+    post(GONE, { media: [{ path: `${AUTHOR}/gone.jpg`, type: 'image' }] }),
+    post(BADV, { media: [{ path: `${AUTHOR}/broken.webm`, type: 'video' }] }),
+  ]
+  const vfiles = { ...files, [`${AUTHOR}/gone.jpg`]: 'missing' }
+  {
+    const t = await open(b, `/app/posts/${SLOW}`, { posts: vposts, files: vfiles, delay: { [`${AUTHOR}/portrait.jpg`]: 4000 } })
+    await t.page.waitForSelector('.igp-slide img', { timeout: 15000 }); await t.page.waitForTimeout(800)
+    await t.page.locator('.igp-slide img').first().click()
+    await t.page.waitForSelector('.pv-stage img', { timeout: 1500 }).catch(() => {})
+    const q0 = await t.page.locator('.pv-stage img').getAttribute('data-quality').catch(() => null)
+    check('photo viewer, slow original: the display copy shows at once', q0 === 'preview', q0)
+    await t.page.waitForSelector('.pv-stage img[data-quality="original"]', { timeout: 10000 }).catch(() => {})
+    const src = await t.page.locator('.pv-stage img').getAttribute('src').catch(() => '')
+    check('photo viewer, slow original: then upgrades to the original', /portrait\.jpg/.test(src ?? ''), src?.split('?')[0])
+    check('photo viewer, slow original: no page errors', t.errors.length === 0, t.errors)
+    await t.ctx.close()
+  }
+  {
+    const t = await open(b, `/app/posts/${GONE}`, { posts: vposts, files: vfiles, broken: [`${AUTHOR}/gone.jpg`] })
+    await t.page.waitForSelector('.igp-media', { timeout: 15000 }); await t.page.waitForTimeout(800)
+    const m = await t.page.locator('.igp-media').boundingBox()
+    await t.page.mouse.click(m.x + m.width / 2, m.y + m.height / 2)
+    await t.page.waitForSelector('.pv [role="alert"]', { timeout: 8000 }).catch(() => {})
+    check('photo viewer, missing file: says so with Try again (no blank screen)', await t.page.locator('.pv [role="alert"] button').count() === 1, await t.page.locator('.pv').innerText().catch(() => ''))
+    await t.ctx.close()
+  }
+  {
+    const t = await open(b, `/app/posts/${BADV}`, { posts: vposts, files: vfiles, broken: [`${AUTHOR}/broken.webm`] })
+    await t.page.waitForSelector('.igp-media', { timeout: 15000 }); await t.page.waitForTimeout(1500)
+    const m = await t.page.locator('.igp-media').boundingBox()
+    await t.page.mouse.click(m.x + 20, m.y + 20)
+    await t.page.waitForSelector('.pvv [role="alert"]', { timeout: 8000 }).catch(() => {})
+    check('post-video viewer, broken file: says so with Try again (no blank screen)', await t.page.locator('.pvv [role="alert"] button').count() === 1, await t.page.locator('.pvv').innerText().catch(() => 'no viewer'))
+    await t.ctx.close()
+  }
+}
+
+// ---------------------------------------------------------------- 10. feed: pull down at the top refreshes (touch only); a short pull does not
+{
+  const feed = Array.from({ length: 4 }, (_, i) => post(`${String(500 + i).padStart(8, '0')}-0000-4000-8000-000000000001`, { body: `Post ${i}`, created_at: new Date(Date.now() - i * 1000).toISOString() }))
+  const t = await open(b, '/app', { posts: feed, files, touch: true })
+  await t.page.waitForSelector('.igp-post, article', { timeout: 15000 }).catch(() => {})
+  await t.page.waitForTimeout(1500)
+  let reads = 0
+  t.page.on('request', r => { if (new URL(r.url()).pathname === '/rest/v1/posts' && r.method() === 'GET') reads++ })
+  const cdp = await t.ctx.newCDPSession(t.page)
+  const drag = async (from, to) => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: from }] })
+    for (let y = from; y <= to; y += 20) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 200, y }] }); await t.page.waitForTimeout(16) }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  }
+  await t.page.evaluate(() => window.scrollTo(0, 0))
+  await drag(300, 380); await t.page.waitForTimeout(1200)
+  check('feed: a short pull does not refresh', reads === 0, { reads })
+  await drag(250, 600); await t.page.waitForTimeout(1500)
+  check('feed: pulling down at the top re-checks the server without blanking the feed', reads >= 1 && await t.page.locator('.spinner').count() === 0, { reads })
+  check('feed: pull indicator is gone after release', await t.page.locator('.feed-pull').count() === 0)
+  check('feed pull: no page errors', t.errors.length === 0, t.errors)
   await t.ctx.close()
 }
 

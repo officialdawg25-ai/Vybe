@@ -23,7 +23,7 @@ interface World {
   order?: Record<string, unknown>; refund?: Record<string, unknown> | null; claim?: Record<string, unknown> | null; stream?: Record<string, unknown>[]
   users?: Record<string, { id: string; email: string }>; gate?: { ok: boolean; body: unknown; status?: number }; isAdmin?: boolean; canFinance?: boolean; orgRole?: string | null
   payfastValidate?: string; payfastRefund?: { status: number; body: unknown }; ozowApi?: { status: number; body: unknown } | null; ipCount?: number; account?: Record<string, unknown> | null
-  event?: Record<string, unknown>; noteId?: number | null
+  event?: Record<string, unknown>; noteId?: number | null; rpcFail?: string[]
 }
 /** A tiny fake of Supabase (Auth + PostgREST + RPC) and of the gateways, recording every call. */
 function fake(w: World = {}) {
@@ -36,6 +36,7 @@ function fake(w: World = {}) {
     if (url.endsWith('/auth/v1/user')) { const t = (headers.authorization ?? '').replace('Bearer ', ''); const u = w.users?.[t]; return u ? ok({ ...u, user_metadata: { username: 'alice' } }) : ok({ msg: 'bad jwt' }, 401) }
     if (url.includes('/rest/v1/rpc/')) {
       const fn = url.split('/rpc/')[1]
+      if (w.rpcFail?.includes(fn)) return ok({ message: 'Nothing to end' }, 400)
       if (fn === 'call_token_gate') return w.gate?.ok ? ok(w.gate.body) : ok(w.gate?.body ?? { message: 'This call has ended' }, w.gate?.status ?? 400)
       if (fn === 'live_token_gate') return w.gate?.ok ? ok(w.gate.body) : ok(w.gate?.body ?? { message: 'This stream is not available' }, w.gate?.status ?? 400)
       if (fn === 'refund_claim') return ok(w.claim ?? null)
@@ -315,6 +316,14 @@ describe('livekit', () => {
     expect((await handleLiveControl(authed('tok', { stream_id: SID, action: 'ban', user_id: user.other.id }), b.deps)).status).toBe(200)
     expect(JSON.parse(b.calls.find(c => c.url.endsWith('/RemoveParticipant'))!.body)).toEqual({ room: 'room-abc', identity: user.other.id })
     const n = fake({ users: user, stream: [] }); expect((await handleLiveControl(authed('tok', { stream_id: SID, action: 'end' }), n.deps)).status).toBe(403); expect(n.rpcs('end_my_stream')).toHaveLength(0)
+  })
+  it('ending is idempotent: a stream that is already over still closes the room; a live one that fails reports it', async () => {
+    const done = fake({ users: user, stream: [{ room: 'room-abc', status: 'ended' }], rpcFail: ['end_my_stream'] })
+    expect((await handleLiveControl(authed('tok', { stream_id: SID, action: 'end' }), done.deps)).status).toBe(200)
+    expect(done.calls.some(c => c.url.endsWith('/DeleteRoom'))).toBe(true)
+    const stuck = fake({ users: user, stream: [{ room: 'room-abc', status: 'live' }], rpcFail: ['end_my_stream'] })
+    const r = await handleLiveControl(authed('tok', { stream_id: SID, action: 'end' }), stuck.deps)
+    expect(r.status).toBe(400); expect(stuck.calls.some(c => c.url.endsWith('/DeleteRoom'))).toBe(false)
   })
   it('a guest on stage may publish camera and microphone only, and the room is not created by them', async () => {
     const f = fake({ users: user, gate: gate('guest') })

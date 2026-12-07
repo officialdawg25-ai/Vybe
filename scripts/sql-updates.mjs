@@ -362,6 +362,41 @@ select public.media_auto_set(true, null, 'https://ukgtcungmisthtmknxni.supabase.
       ['R2 and Stream are both set up for it', "coalesce((select last_result not like '%not set up%' from public.media_move_auto where id), false)"],
       ['its last run had no errors', "coalesce((select last_result ~ '^[0-9]+ files copied · [0-9]+ videos sent$' from public.media_move_auto where id), false)"],
     ] },
+  // Read-only diagnostics for the native overhaul audit: changes nothing and reads only counts (no names, emails or amounts per
+  // person). "ok" is true when that area looks healthy; "detail" carries the counts behind it.
+  { n: 60, sql: `select 1;`,
+    title: 'Diagnose stage passes, live endings and billboard media (read-only)',
+    need: ["to_regclass('public.stage_orders') is not null and to_regclass('public.brand_objects') is not null", 'apply updates 50 and 55 first.'],
+    checks: [
+      ['every paid stage order has a pass', "not exists (select 1 from public.stage_orders o where o.status = 'paid' and not exists (select 1 from public.stage_passes p where p.order_id = o.id))",
+        "(select coalesce(string_agg(status || ': ' || n, ', ' order by status), 'no stage orders') from (select status, count(*) n from public.stage_orders group by status) x)"],
+      ['passes of paid orders are active', "not exists (select 1 from public.stage_passes p where p.status = 'refund_due')",
+        "(select coalesce(string_agg(status || ': ' || n, ', ' order by status), 'no passes') from (select status, count(*) n from public.stage_passes group by status) x)"],
+      ['no pending stage order older than an hour', "not exists (select 1 from public.stage_orders where status = 'pending' and created_at < now() - interval '1 hour')",
+        "(select 'pending > 1h: ' || count(*) from public.stage_orders where status = 'pending' and created_at < now() - interval '1 hour')"],
+      ['stage payment notifications were all settled', "not exists (select 1 from public.payment_notifications n join public.stage_orders o on o.id::text = n.order_ref where n.outcome not in ('fulfilled', 'closed', 'ignored'))",
+        "(select coalesce(string_agg(outcome || ': ' || n, ', ' order by outcome), 'no stage notifications') from (select n.outcome, count(*) n from public.payment_notifications n join public.stage_orders o on o.id::text = n.order_ref group by n.outcome) x)"],
+      ['no paid stage the holder cannot enter', "not exists (select 1 from public.stage_passes p join public.live_streams s on s.id = p.stream_id where p.status in ('active', 'disputed') and s.access <> 'paid')",
+        "(select 'stages by status: ' || coalesce(string_agg(status || ' ' || n, ', ' order by status), 'none') from (select status, count(*) n from public.live_streams where access = 'paid' group by status) x)"],
+      ['no stream left live for over 12 hours', "not exists (select 1 from public.live_streams where status = 'live' and coalesce(started_at, created_at) < now() - interval '12 hours')",
+        "(select 'live now: ' || count(*) filter (where status = 'live') || ', live > 12h: ' || count(*) filter (where status = 'live' and coalesce(started_at, created_at) < now() - interval '12 hours') || ', ended by host: ' || count(*) filter (where ended_reason = 'host') || ', ended other: ' || count(*) filter (where status = 'ended' and ended_reason is distinct from 'host') from public.live_streams)"],
+      ['every live billboard file exists in storage', "not exists (select 1 from public.promo_slides s where s.status = 'live' and s.media_path is not null and not exists (select 1 from storage.objects o where o.bucket_id = 'brand' and o.name = s.media_path))",
+        "(select 'live slides: ' || count(*) || ', with media: ' || count(media_path) || ', video: ' || count(*) filter (where media_type = 'video') || ', file missing: ' || count(*) filter (where media_path is not null and not exists (select 1 from storage.objects o where o.bucket_id = 'brand' and o.name = media_path)) || ', on R2: ' || count(*) filter (where media_path is not null and public.brand_on_r2(media_path)) from public.promo_slides where status = 'live')"],
+    ] },
+  // Read-only, aggregates only: does any payment gateway reach us at all, and where did the one stage order stop?
+  { n: 61, sql: `select 1;`,
+    title: 'Diagnose payment notifications and the stage order flow (read-only)',
+    need: ["to_regclass('public.payment_notifications') is not null and to_regclass('public.stage_orders') is not null", 'apply updates 28 and 50 first.'],
+    checks: [
+      ['gateway notifications have ever arrived', "exists (select 1 from public.payment_notifications)",
+        "(select coalesce(string_agg(provider || '/' || outcome || '/' || coalesce(order_kind, 'other') || ': ' || n || ' (last ' || to_char(last, 'YYYY-MM-DD') || ')', ', '), 'none ever') from (select provider, outcome, order_kind, count(*) n, max(last_seen_at) last from public.payment_notifications group by 1, 2, 3) x)"],
+      ['ticket orders get paid', "exists (select 1 from public.orders where status = 'paid')",
+        "(select coalesce(string_agg(status || ': ' || n, ', '), 'no orders') from (select status, count(*) n from public.orders group by status) x)"],
+      ['stage orders reached a gateway', "not exists (select 1 from public.stage_orders where provider is null)",
+        "(select coalesce(string_agg(coalesce(provider, 'no provider') || ' ' || status || ' ' || total_cents || 'c, made ' || to_char(created_at, 'YYYY-MM-DD HH24:MI') || ', expires ' || coalesce(to_char(expires_at, 'YYYY-MM-DD HH24:MI'), '-'), '; '), 'none') from public.stage_orders)"],
+      ['paid stages started and ended normally', "true",
+        "(select coalesce(string_agg(status || ', ' || price_cents || 'c, started ' || coalesce(to_char(started_at, 'YYYY-MM-DD HH24:MI'), 'never') || ', ended ' || coalesce(ended_reason, '-') || ', host on camera ' || (host_published_at is not null), '; '), 'none') from public.live_streams where access = 'paid')"],
+    ] },
 ]
 
 for (const u of UPDATES) {
@@ -383,9 +418,11 @@ ${body}
 
 commit;
 
-select item, ok from (values
+${u.checks.some(c => c[2]) ? `select item, ok, detail from (values
+${u.checks.map(([i, c, d]) => `  ('${i}', ${c}, ${d ?? "''"}::text)`).join(',\n')}
+) as v(item, ok, detail);` : `select item, ok from (values
 ${u.checks.map(([i, c]) => `  ('${i}', ${c})`).join(',\n')}
-) as v(item, ok);
+) as v(item, ok);`}
 -- END OF MIGRATION ${u.n}
 `
   mkdirSync(new URL(`../supabase/manual/update-${u.n}/`, import.meta.url), { recursive: true })

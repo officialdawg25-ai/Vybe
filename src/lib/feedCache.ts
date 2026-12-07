@@ -1,22 +1,37 @@
 import { currentPolicy } from './dataMode'
 import type { Post } from './types'
+import { OFFLINE_KEYS, clearOfflineData, readJson, writeJson } from './offlineMode'
+import { forgetOfflineUrls } from './media'
 import { currentVideoQuality, pickContext, pickVideoPath } from './videoQuality'
 
 /**
- * In-memory snapshots of feeds, so going back to Home shows what was there at once (and where you were) while the server is
- * asked for what is new. Never persisted: nothing survives a reload or sign-out, and every snapshot is keyed by account.
- * The server stays authoritative — a snapshot is only ever shown until its refresh arrives, then reconciled with it.
+ * Snapshots of feeds, so going back to Home shows what was there at once (and where you were) while the server is asked for
+ * what is new. Every snapshot is keyed by account. Only the Home feed ("home:" keys, its first DISK_KEPT posts) is also kept
+ * on the device, so the app opens with posts already seen, including with no connection; it is removed on sign-out
+ * (clearFeeds). The server stays authoritative: a snapshot is only shown until its refresh arrives, then reconciled with it.
  */
 export interface FeedSnapshot { posts: Post[]; done: boolean; scrollY: number }
 const store = new Map<string, FeedSnapshot>()
 const MAX_KEPT = 120          // posts kept per feed; older ones are fetched again when scrolled to
 
-export const readFeed = (key?: string) => (key ? store.get(key) : undefined)
+const DISK_KEPT = 30
+const onDisk = (key: string) => key.startsWith('home:')
+
+export function readFeed(key?: string): FeedSnapshot | undefined {
+  if (!key) return undefined
+  const hit = store.get(key)
+  if (hit || !onDisk(key)) return hit
+  // From the device (a fresh app start): shown at the top, never at an old scroll position.
+  const disk = readJson<Record<string, { posts: Post[] }>>(OFFLINE_KEYS.feed)?.[key]
+  return disk?.posts?.length ? { posts: disk.posts, done: false, scrollY: 0 } : undefined
+}
 export function writeFeed(key: string | undefined, snap: FeedSnapshot) {
   if (!key) return
   store.set(key, { ...snap, posts: snap.posts.slice(0, MAX_KEPT), done: snap.done && snap.posts.length <= MAX_KEPT })
+  // One account's Home feed on the device at a time (the signed-in one).
+  if (onDisk(key) && snap.posts.length) writeJson(OFFLINE_KEYS.feed, { [key]: { posts: snap.posts.slice(0, DISK_KEPT) } })
 }
-export const clearFeeds = () => store.clear()
+export function clearFeeds() { store.clear(); clearOfflineData(); forgetOfflineUrls() }
 
 /**
  * A fresh first page from the server, followed by the older posts we already had that the server says are still visible.

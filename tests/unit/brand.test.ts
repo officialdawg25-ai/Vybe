@@ -10,6 +10,16 @@ describe('splash decision', () => {
   it('plays the full sequence on a first visit to the entry route', () => expect(splashMode(base)).toBe('full'))
   it('plays a short version for a returning visitor in a new session', () => expect(splashMode({ ...base, seenEver: true })).toBe('short'))
   it('never replays within a session', () => expect(splashMode({ ...base, seenEver: true, seenThisSession: true })).toBe('none'))
+  it('app shell: finishes the native V into the wordmark on a cold start at /app, even when signed in', () => {
+    expect(splashMode({ ...base, path: '/app', native: true })).toBe('full')
+    expect(splashMode({ ...base, path: '/app', native: true, seenEver: true, signedInHint: true })).toBe('short')
+    expect(splashMode({ ...base, path: '/app', native: true, seenEver: true, seenThisSession: true })).toBe('none')
+    expect(splashMode({ ...base, path: '/app', native: true, reducedMotion: true })).toBe('reduced')
+  })
+  it('app shell: deep links still open without delay; the web /app never shows it', () => {
+    expect(splashMode({ ...base, path: '/app/posts/x', native: true })).toBe('none')
+    expect(splashMode({ ...base, path: '/app' })).toBe('none')
+  })
   it('skips returning signed-in users', () => expect(splashMode({ ...base, seenEver: true, signedInHint: true })).toBe('none'))
   it('never delays deep links, auth routes or the app', () => {
     for (const path of ['/signin', '/signup', '/reset', '/app', '/app/plans/1', '/privacy']) expect(splashMode({ ...base, path })).toBe('none')

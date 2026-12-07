@@ -10,10 +10,19 @@ export interface SplashInput {
   /** The user was signed in last time (localStorage hint kept by SplashGate). */
   signedInHint: boolean
   reducedMotion: boolean
+  /** Running inside the Android/iOS app shell, which opens at /app behind its own static splash (the lone V). */
+  native?: boolean
 }
 
 export function splashMode(i: SplashInput): SplashMode {
-  // Only the public entry route ever shows it: deep links, auth redirects and expired sessions are never delayed.
+  // The app shell starts at /app behind a static splash of the lone V: the entrance finishes it into the wordmark on each
+  // cold start (once per app session, short for returning users), so the V never appears on its own and then cuts away.
+  if (i.native && (i.path === '/app' || i.path === '/app/')) {
+    if (i.seenThisSession) return 'none'
+    if (i.reducedMotion) return 'reduced'
+    return i.seenEver ? 'short' : 'full'
+  }
+  // On the web only the public entry route shows it: deep links, auth redirects and expired sessions are never delayed.
   if (i.path !== '/') return 'none'
   if (i.seenThisSession) return 'none'
   if (i.seenEver && i.signedInHint) return 'none'
@@ -31,6 +40,7 @@ const safe = <T,>(f: () => T, fallback: T): T => { try { return f() } catch { re
 export function readSplashInput(path: string): SplashInput {
   return {
     path,
+    native: safe(() => Boolean((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()), false),
     seenEver: safe(() => localStorage.getItem(SEEN_KEY) === '1', false),
     seenThisSession: safe(() => sessionStorage.getItem(SEEN_KEY) === '1', false),
     signedInHint: safe(() => localStorage.getItem(HINT_KEY) === '1', false),

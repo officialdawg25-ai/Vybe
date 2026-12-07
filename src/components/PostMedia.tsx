@@ -3,6 +3,7 @@ import { hlsMode, isStreamPath, useHlsAttach, useStreamSource } from '../lib/str
 import { Play, RotateCcw, Volume2, VolumeX } from 'lucide-react'
 import { useSigned, useSignedState } from '../ui'
 import { MediaViewer } from './MediaViewer'
+import { PostVideoViewer } from './PostVideoViewer'
 import { Emoji } from './Emoji'
 import { problemText, useVideoRecovery } from '../lib/mediaRecovery'
 import { markCopyBroken, noteStall, pickContext, pickVideoPath, useBrokenVersion, useStalledLow, useVideoQuality } from '../lib/videoQuality'
@@ -19,7 +20,7 @@ export interface Item { path: string; type: 'image' | 'video'; poster_path?: str
 
 /**
  * Edge-to-edge media at its original proportions (photos from their phone-sized display copy unless the device is set to High quality). One item shows uncropped; several swipe horizontally with a counter and dots.
- * Double-tap likes, a single tap opens (photo viewer / Reels). Videos play silently while on screen and pause when scrolled away.
+ * Double-tap likes, a single tap opens (photo viewer, or the post-video viewer in place; a reel opens in Reels). Videos play silently while on screen and pause when scrolled away.
  */
 /** Only one feed video plays at a time: starting one pauses the previous (less decoding, less data, less battery). */
 let playing: HTMLVideoElement | null = null
@@ -28,7 +29,8 @@ const claim = (v: HTMLVideoElement) => { if (playing && playing !== v && !playin
 /**
  * `silent`: the post has its own song, so its videos never add their sound on top.
  * `onClock`: receives the video on screen (or null for a photo) so the post's song can follow it (lib/feedSound).
- * `onOpenVideo`: a single tap on a video (or its expand button) opens it full screen in Reels at the same moment.
+ * `onOpenVideo`: for a reel, a single tap on its video opens it in Reels at the same moment. Without it, a post's videos open
+ *   in place in the post-video viewer (components/PostVideoViewer), starting from the same moment, with no navigation.
  * A single tap on a photo opens the photo viewer; a double tap anywhere likes.
  */
 export function PostMedia({ items, onDoubleTap, liked, silent = false, onClock, onOpenVideo }: {
@@ -38,6 +40,7 @@ export function PostMedia({ items, onDoubleTap, liked, silent = false, onClock, 
   const [i, setI] = useState(0)
   const [burst, setBurst] = useState(0)
   const [viewer, setViewer] = useState<number | null>(null)
+  const [video, setVideo] = useState<{ k: number; t: number } | null>(null)
   const [els, setEls] = useState<Record<number, HTMLVideoElement | null>>({})
   const track = useRef<HTMLDivElement>(null)
   const last = useRef<{ t: number; x: number; y: number } | null>(null)
@@ -50,9 +53,14 @@ export function PostMedia({ items, onDoubleTap, liked, silent = false, onClock, 
   if (!items.length) return null
 
   const photos = items.filter(it => it.type === 'image')
+  const videos = items.filter(it => it.type === 'video')
   const open = (k: number) => {
     const it = items[k]; if (!it) return
-    if (it.type === 'video') { if (onOpenVideo) onOpenVideo(k, els[k]?.currentTime ?? 0) }
+    if (it.type === 'video') {
+      const t = els[k]?.currentTime ?? 0
+      if (onOpenVideo) onOpenVideo(k, t)
+      else { els[k]?.pause(); setVideo({ k: videos.indexOf(it), t }) }
+    }
     else setViewer(photos.indexOf(it))
   }
   const tap = (e: React.PointerEvent) => {
@@ -82,12 +90,13 @@ export function PostMedia({ items, onDoubleTap, liked, silent = false, onClock, 
       style={{ aspectRatio: String(clamped) }}>
       <div ref={track} className={many ? 'igp-track many' : 'igp-track'} onScroll={many ? onScroll : undefined}>
         {items.map((it, k) => <Slide key={it.path} item={it} first={k === 0} many={many} active={k === i} onRatio={r => { if (k === 0) { known.set(it.path, r); setRatio(r) } }} silent={silent}
-          onVideo={v => setEl(k, v)} onOpen={() => open(k)} canOpen={it.type === 'image' || Boolean(onOpenVideo)} />)}
+          onVideo={v => setEl(k, v)} onOpen={() => open(k)} />)}
       </div>
       {many && <span className="igp-count" aria-hidden>{i + 1}/{items.length}</span>}
       {burst > 0 && <span key={burst} className="igp-burst" aria-hidden><Emoji k="heart" /></span>}
       {many && <div className="igp-dots" aria-hidden>{items.map((_, k) => <i key={k} className={k === i ? 'on' : ''} />)}</div>}
-      {viewer !== null && photos.length > 0 && <MediaViewer paths={photos.map(p => p.path)} start={viewer} onClose={() => setViewer(null)} />}
+      {viewer !== null && photos.length > 0 && <MediaViewer paths={photos.map(p => p.path)} previews={photos.map(p => shownPath(p, false))} start={viewer} onClose={() => setViewer(null)} />}
+      {video !== null && videos.length > 0 && <PostVideoViewer items={videos} start={video.k} startTime={video.t} onClose={() => setVideo(null)} />}
     </div>
   )
 }
@@ -102,7 +111,7 @@ const stop = { onClick: (e: React.MouseEvent) => e.stopPropagation(), onPointerU
  */
 function Slide({ item, first, many, active, onRatio, silent, onVideo, onOpen }: {
   item: Item; first: boolean; many: boolean; active: boolean; onRatio: (r: number) => void; silent: boolean
-  onVideo: (v: HTMLVideoElement | null) => void; onOpen: () => void; canOpen?: boolean
+  onVideo: (v: HTMLVideoElement | null) => void; onOpen: () => void
 }) {
   const policy = usePolicy()
   // Photos: the phone-sized copy unless High quality. Videos: the original or its smaller copy (lib/videoQuality).
