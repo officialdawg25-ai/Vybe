@@ -22,7 +22,6 @@ const NAV = [
   { to: '/app', end: true, icon: Home, label: t('nav.home') },
   { to: '/app/discover', icon: Compass, label: t('nav.discover') },
   { to: '/app/reels', icon: Clapperboard, label: t('nav.reels') },
-  { to: '/app/stage', icon: Radio, label: 'VYBE STAGE · Live now' },
   { to: '/app/friends', icon: Users, label: t('nav.friends') },
   { to: '/app/plans', icon: CalendarDays, label: t('nav.plans') },
   { to: '/app/communities', icon: UsersRound, label: t('nav.communities') },

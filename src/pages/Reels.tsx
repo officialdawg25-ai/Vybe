@@ -18,6 +18,7 @@ import { fmtMs, filterCss, readReelEdit, songUrl, type StudioSong } from '../lib
 import { useVideoSong } from '../lib/syncAudio'
 import { problemText, useVideoRecovery } from '../lib/mediaRecovery'
 import { reelFit } from '../lib/reelFit'
+import StageLive from './StageLive'
 import { markCopyBroken, noteStall, pickContext, pickVideoPath, setVideoQuality, useBrokenVersion, useStalledLow, useVideoQuality } from '../lib/videoQuality'
 import { brandUrl } from '../lib/social'
 import { ReportSheet } from '../components/Report'
@@ -33,14 +34,55 @@ const count = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` 
  * plays and the rest pause. Sound is one switch for every reel. Likes, comments (text, voice or video notes), sharing and
  * saving are the same records as posts, so counts and privacy follow the post rules.
  */
+type FeedId = 'foryou' | 'friends' | 'stage'
+
+/**
+ * The entertainment screen: three feeds behind one set of tabs, For you, Friends and VYBE STAGE (who is live now).
+ * For you and Friends each keep their own list, place and loaded pages when you switch away and back; only the visible
+ * one plays. VYBE STAGE joins a broadcast only while its tab is open (a live room never runs in the background), and
+ * remembers which broadcast you were on. The tab is in the address (?feed=friends / ?feed=stage), so Back and links work.
+ */
 export default function Reels({ mode = 'reels' }: { mode?: 'reels' | 'videos' }) {
-  const { uid } = useAuth()
   const nav = useNavigate()
   useChromeless()
   // 'reels': reels only. 'videos': the videos people posted to the feed, never reels (opened by tapping a feed video).
   const videos = mode === 'videos'
+  const [params, setParams] = useSearchParams()
+  const asked = params.get('feed')
+  const feed: FeedId = asked === 'friends' ? 'friends' : asked === 'stage' && !videos ? 'stage' : 'foryou'
+  const [opened, setOpened] = useState<Set<FeedId>>(() => new Set([feed]))
+  useEffect(() => { setOpened(o => (o.has(feed) ? o : new Set([...o, feed]))) }, [feed])
+  useEffect(() => { document.title = feed === 'stage' ? 'VYBE STAGE · Live now' : `${videos ? 'Videos' : 'Reels'} · VYBE` }, [videos, feed])
+  const choose = (f: FeedId) => {
+    if (f === feed) return
+    const next = new URLSearchParams(params)
+    if (f === 'foryou') next.delete('feed'); else next.set('feed', f)
+    setParams(next, { replace: true })
+  }
+  const TABS: [FeedId, string][] = videos ? [['foryou', 'For you'], ['friends', 'Friends']] : [['foryou', 'For you'], ['friends', 'Friends'], ['stage', 'VYBE STAGE']]
+  return (
+    <div className={`reels${feed === 'stage' ? ' on-stage' : ''}`}>
+      <header className="reels-top">
+        <h1 className="sr-only">{videos ? 'Videos' : 'Watch'}</h1>
+        <div className="reels-tabs" role="tablist" aria-label={videos ? 'Videos feed' : 'Choose a feed'}>
+          {TABS.map(([id, l]) => <button key={id} role="tab" id={`rt-${id}`} aria-controls={`rf-${id}`} aria-selected={feed === id} className={feed === id ? 'on' : ''} onClick={() => choose(id)}>
+            {id === 'stage' && <span className="reels-live-dot" aria-hidden />}{l}</button>)}
+        </div>
+        {videos
+          ? <button type="button" className="reels-cam" aria-label="Close videos" onClick={() => (history.length > 1 ? nav(-1) : nav('/app'))}><X size={24} /></button>
+          : feed === 'stage' ? null
+          : <Link to="/app/reels/new" className="reels-cam" aria-label="Create a reel"><Camera size={24} /></Link>}
+      </header>
+      {(['foryou', 'friends'] as const).map(f => opened.has(f) && <ReelFeed key={f} feed={f} visible={feed === f} videos={videos} />)}
+      {feed === 'stage' && <div id="rf-stage" role="tabpanel" aria-labelledby="rt-stage" className="reels-feed"><StageLive embedded /></div>}
+    </div>
+  )
+}
+
+function ReelFeed({ feed, visible, videos }: { feed: 'foryou' | 'friends'; visible: boolean; videos: boolean }) {
+  const { uid } = useAuth()
+  const nav = useNavigate()
   const kind = videos ? { videos: true } : { reels: true }
-  useEffect(() => { document.title = `${videos ? 'Videos' : 'Reels'} · VYBE` }, [videos])
   const [items, setItems] = useState<Post[]>([])
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [err, setErr] = useState('')
@@ -52,14 +94,12 @@ export default function Reels({ mode = 'reels' }: { mode?: 'reels' | 'videos' })
   const list = useRef<HTMLDivElement>(null)
   const policy = usePolicy()
   const [playingId, setPlayingId] = useState<string | null>(null)        // the reel that has actually started
-  const [feed, setFeed] = useState<'foryou' | 'friends'>('foryou')
   const [menu, setMenu] = useState<Post | null>(null)
   const friends = useRef<string[] | null>(null)
   // Opened from a suggested reel on Home, or from a video tapped in the feed (any post with a video, not only reels): that
   // video plays first (from `t` seconds when given), then the usual list follows. Back returns to where it was opened.
   const [params] = useSearchParams()
-  const start = params.get('start')
-  const startAt = Number(params.get('t')) || 0
+  const [{ start, startAt }] = useState(() => ({ start: params.get('start'), startAt: Number(params.get('t')) || 0 }))
 
   const load = useCallback(async (cursor?: string) => {
     if (loading.current) return
@@ -102,17 +142,8 @@ export default function Reels({ mode = 'reels' }: { mode?: 'reels' | 'videos' })
   const patch = (p: Post) => setItems(x => x.map(y => (y.id === p.id ? p : y)))
 
   return (
-    <div className="reels" onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); go(1) } else if (e.key === 'ArrowUp') { e.preventDefault(); go(-1) } }}>
-      <header className="reels-top">
-        <h1 className="sr-only">{videos ? 'Videos' : 'Reels'}</h1>
-        <div className="reels-tabs" role="tablist" aria-label={videos ? 'Videos feed' : 'Reels feed'}>
-          <button role="tab" aria-selected={feed === 'foryou'} className={feed === 'foryou' ? 'on' : ''} onClick={() => setFeed('foryou')}>For you</button>
-          <button role="tab" aria-selected={feed === 'friends'} className={feed === 'friends' ? 'on' : ''} onClick={() => setFeed('friends')}>Friends</button>
-        </div>
-        {videos
-          ? <button type="button" className="reels-cam" aria-label="Close videos" onClick={() => (history.length > 1 ? nav(-1) : nav('/app'))}><X size={24} /></button>
-          : <Link to="/app/reels/new" className="reels-cam" aria-label="Create a reel"><Camera size={24} /></Link>}
-      </header>
+    <div id={`rf-${feed}`} role="tabpanel" aria-labelledby={`rt-${feed}`} className="reels-feed" hidden={!visible}
+      onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); go(1) } else if (e.key === 'ArrowUp') { e.preventDefault(); go(-1) } }}>
       {state === 'loading' ? <div className="reels-msg"><Spinner /></div>
         : state === 'error' ? <div className="reels-msg"><ErrorState message={err} onRetry={() => { setState('loading'); void load() }} /></div>
         : !items.length ? <div className="reels-msg">{videos
@@ -123,7 +154,7 @@ export default function Reels({ mode = 'reels' }: { mode?: 'reels' | 'videos' })
             {/* Only the reel on screen holds a video element, plus the ones either side once it is playing (so on a slow link
                 they never compete with it for bandwidth; skipped on constrained devices). The rest are posters, so scrolling
                 far never piles up players or downloads. */}
-            {items.map((p, i) => <Reel key={p.id} post={p} startAt={p.id === start ? startAt : 0} active={i === active} near={near.has(p.id)} onStarted={() => setPlayingId(p.id)} muted={muted} setMuted={setMuted} onChange={patch} onComments={() => setComments(p)} onMore={() => setMenu(p)} onEnded={() => { if (i === active && i < items.length - 1) go(1) }} onRemoved={() => setItems(x => x.filter(y => y.id !== p.id))} />)}
+            {items.map((p, i) => <Reel key={p.id} post={p} startAt={p.id === start ? startAt : 0} active={visible && i === active} near={visible && near.has(p.id)} onStarted={() => setPlayingId(p.id)} muted={muted} setMuted={setMuted} onChange={patch} onComments={() => setComments(p)} onMore={() => setMenu(p)} onEnded={() => { if (visible && i === active && i < items.length - 1) go(1) }} onRemoved={() => setItems(x => x.filter(y => y.id !== p.id))} />)}
             {!more && <div className="reels-end">You’re all caught up.</div>}
           </div>
         )}

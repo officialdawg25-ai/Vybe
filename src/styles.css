@@ -1604,7 +1604,7 @@ html.wizard-open .bottomnav { display: none; }
 .boundary.compact { margin: 8vh auto; }
 .boundary h2 { margin: 0; font-size: 1.3rem; font-weight: 800; }
 .boundary p { margin: 0; color: var(--text-2); }
-html:has(.lv) .bottomnav, html:has(.reel-new) .bottomnav { display: none; }
+html:has(.lv):not(:has(.stg-embed)) .bottomnav, html:has(.reel-new) .bottomnav { display: none; }
 html:has(.lv) { overflow: hidden; }
 
 /* While a voice note is recording it needs the whole toolbar: the video-note button steps aside. */
@@ -2738,7 +2738,7 @@ html.nav-collapsed .bottomnav-handle { bottom: calc(14px + var(--sab)); color: v
 .cmt-composer, .ep-save, .tix-bar, .cmts.dock .cmt-composer { transition: bottom .22s ease; }
 @media (prefers-reduced-motion: reduce) { .bottomnav, .bottomnav-handle, .cmt-composer, .ep-save, .tix-bar { transition: none; } }
 @media (min-width: 900px) { .bottomnav-handle { display: none; } }
-html.wizard-open .bottomnav-handle, html.map-open .bottomnav-handle, html:has(.lv) .bottomnav-handle, html:has(.reel-new) .bottomnav-handle { display: none; }
+html.wizard-open .bottomnav-handle, html.map-open .bottomnav-handle, html:has(.lv):not(:has(.stg-embed)) .bottomnav-handle, html:has(.reel-new) .bottomnav-handle { display: none; }
 @media print { .bottomnav-handle { display: none; } }
 /* Screens with their own bar along the bottom (chat, docked comment box, save and ticket bars) keep their send/save buttons clear. */
 html:has(.dm) .bottomnav-handle, html:has(.cmts.dock) .bottomnav-handle, html:has(.ep-save) .bottomnav-handle, html:has(.tix-bar) .bottomnav-handle { display: none; }
@@ -2907,7 +2907,7 @@ html:has(.door) .bottomnav-handle { display: none; }   /* the door screen keeps 
 .stg-nav { position: fixed; z-index: 45; right: 10px; top: 50%; transform: translateY(-50%); display: grid; justify-items: center; gap: 6px; padding: 6px 4px; border-radius: 999px; background: rgba(0,0,0,.35); font-size: .75rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .stg-nav button { width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: #fff; cursor: pointer; }
 .stg-nav button:disabled { opacity: .35; cursor: default; }
-html:has(.stg) .bottomnav, html:has(.stg) .bottomnav-handle { display: none; }
+html:has(.stg:not(.stg-embed)) .bottomnav, html:has(.stg:not(.stg-embed)) .bottomnav-handle { display: none; }
 html:has(.stg) { overflow: hidden; }
 .stg .lv-chat, .stg [role="dialog"] { touch-action: pan-y; }
 
@@ -2978,3 +2978,15 @@ html:has(.stg) { overflow: hidden; }
 .opp-entry { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; min-height: 40px; padding: 6px 14px; border-radius: var(--r-pill);
   background: radial-gradient(140% 220% at 0% 0%, #6a4cff 0%, #2a1a7a 60%, #0e0b22 100%); color: #fff; font-weight: 700; text-decoration: none; }
 .opp-entry span { font-weight: 500; opacity: .8; font-size: .85rem; }
+
+/* ---------------------------------------------------------------- Watch: For you · Friends · VYBE STAGE in one screen */
+.reels-feed { height: 100%; }
+.reels-feed[hidden] { display: none; }
+.reels-live-dot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: #ff3b5c; vertical-align: .18em; box-shadow: 0 0 0 3px rgba(255,59,92,.25); }
+@media (prefers-reduced-motion: no-preference) { .reels-tabs button:not(.on) .reels-live-dot { animation: live-pulse 1.6s ease-in-out infinite; } }
+@keyframes live-pulse { 50% { opacity: .35; } }
+.stg.stg-embed { position: absolute; inset: 0; z-index: 1; }
+.stg-embed .stg-nav { position: absolute; }
+.reels.on-stage .reels-top { background: linear-gradient(180deg, rgba(7,6,13,.85), transparent); }
+.stg-embed .lv { position: absolute; z-index: 1; }
+.stg-embed .lv-top { top: calc(44px + var(--sat)); }
