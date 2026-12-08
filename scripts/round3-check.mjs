@@ -127,7 +127,7 @@ await t.ctx.close()
 
 // ---------------------------------------------------------------- reels
 t = await open({ url: '/app/reels' })
-check('Reels is in the main navigation', await t.page.locator('.bottomnav').getByRole('link', { name: 'Reels' }).isVisible())
+check('Watch (Reels) is in the main navigation', await t.page.locator('.bottomnav').getByRole('link', { name: 'Watch' }).isVisible())
 check('reels fill the screen, one at a time, with like, comment, share and save', await t.page.locator('.reel').count() === 2 && await t.page.getByRole('button', { name: 'Like' }).first().isVisible() && await t.page.getByRole('button', { name: /Comments/ }).first().isVisible() && await t.page.getByRole('button', { name: 'Share' }).first().isVisible())
 const rect = await t.page.locator('.reel').first().boundingBox()
 check('a reel is full height above the tab bar', rect && rect.height >= 844 - 60 - 4, JSON.stringify(rect))

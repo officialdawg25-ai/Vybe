@@ -16,7 +16,10 @@ const COLS = 'id,host,title,status,access,event_id,started_at,profiles:host(user
  * ones, and friends-only ones from friends); a broadcast that ends drops out of the list by itself. Your own broadcast is not
  * listed here (you watch it from the host screen), so joining never signs you in twice.
  */
-export default function StageLive() {
+/** The broadcast last watched here, so switching feeds and coming back returns to it while it is still live. */
+let lastWatched: string | null = null
+
+export default function StageLive({ embedded = false }: { embedded?: boolean }) {
   const { uid } = useAuth()
   const nav = useNavigate()
   useChromeless()
@@ -25,7 +28,7 @@ export default function StageLive() {
   const [err, setErr] = useState('')
   const [at, setAt] = useState(0)
   const [going, setGoing] = useState(false)
-  const current = useRef<string | null>(null)
+  const current = useRef<string | null>(lastWatched)
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.from('live_streams').select(COLS).eq('status', 'live').order('started_at', { ascending: false }).limit(50)
@@ -44,7 +47,7 @@ export default function StageLive() {
     const ch = supabase.channel('stage-live').on('postgres_changes', { event: '*', schema: 'public', table: 'live_streams' }, () => void load()).subscribe()
     return () => { void supabase.removeChannel(ch) }
   }, [load])
-  useEffect(() => { current.current = rows?.[at]?.id ?? null }, [rows, at])
+  useEffect(() => { if (rows) { current.current = rows[at]?.id ?? null; lastWatched = current.current } }, [rows, at])
 
   const total = rows?.length ?? 0
   const go = useCallback((d: number) => setAt(i => Math.min(Math.max(i + d, 0), Math.max(total - 1, 0))), [total])
@@ -76,13 +79,13 @@ export default function StageLive() {
   const close = () => (history.length > 1 ? nav(-1) : nav('/app'))
 
   if (rows === null) {
-    return <div className="stg stg-msg">{err ? <ErrorState message={err} onRetry={() => void load()} /> : <Spinner />}</div>
+    return <div className={`stg stg-msg${embedded ? ' stg-embed' : ''}`}>{err ? <ErrorState message={err} onRetry={() => void load()} /> : <Spinner />}</div>
   }
   const s = rows[at]
   if (!s) {
     return (
-      <div className="stg stg-msg">
-        <button className="stg-x" aria-label="Close VYBE STAGE" onClick={close}><X size={22} /></button>
+      <div className={`stg stg-msg${embedded ? ' stg-embed' : ''}`}>
+        {!embedded && <button className="stg-x" aria-label="Close VYBE STAGE" onClick={close}><X size={22} /></button>}
         <Empty title="Nobody is live right now" action={<div className="row" style={{ justifyContent: 'center', flexWrap: 'wrap' }}>
           <button className="btn primary" onClick={() => setGoing(true)}><Radio size={18} aria-hidden /> Go live</button>
           <Link className="btn" to="/app/live">Coming up</Link>
@@ -94,8 +97,8 @@ export default function StageLive() {
     )
   }
   return (
-    <div className="stg" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} onWheel={onWheel}>
-      <h1 className="sr-only">VYBE STAGE: live now</h1>
+    <div className={`stg${embedded ? ' stg-embed' : ''}`} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} onWheel={onWheel}>
+      {!embedded && <h1 className="sr-only">VYBE STAGE: live now</h1>}
       {/* One broadcast at a time: changing screens leaves the previous room before joining the next. */}
       <LiveStage key={s.id} s={s} host={false} onClose={close} />
       {total > 1 && (
