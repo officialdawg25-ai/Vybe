@@ -111,6 +111,7 @@ export async function open(browser, url, w = {}) {
     }
     if (p === '/rest/v1/saves' || p === '/rest/v1/reactions') { if (r.method() === 'POST') seen.inserts.push({ table: p, ...body() }); if (r.method() === 'DELETE') seen.deletes.push({ table: p, q: u.search }); return json([], 201) }
     if (p === '/rest/v1/profiles') return json(obj ? me : [me])
+    if (p.startsWith('/rest/v1/') && r.method() !== 'GET') (seen.writes ??= []).push({ table: p.slice('/rest/v1/'.length), method: r.method(), body: body(), q: u.search })
     if (w.tables && p.startsWith('/rest/v1/') && w.tables[p.slice('/rest/v1/'.length)]) { const rows = w.tables[p.slice('/rest/v1/'.length)]; return json(obj ? rows[0] ?? null : rows) }
     return json(obj ? null : [])
   })

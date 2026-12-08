@@ -12,7 +12,7 @@ Status key: **VERIFIED** (read in the code/migrations named) · **PARTIAL** (exi
 | Supabase project `cywttshtpktsynfopznj` | `ukgtcungmisthtmknxni` in `src/lib/supabase.ts` and every workflow; the brief's ref appears nowhere | **BLOCKED**: owner to confirm. Nothing will be pointed at another project. |
 | Hosting on Cloudflare Pages | Cloudflare **Workers** (`wrangler`, `deploy.yml`, `vybe.officialdawg25.workers.dev`) | **VERIFIED**: plan uses Workers. |
 | Branch `foundation/greenfield-v1` | Not on the remote | **VERIFIED**: work goes on `claude/opportunities-*` branches off `main`. |
-| Main nav: Home, Discover, Friends, Plans, Communities, Opportunities, Profile | `src/Shell.tsx` NAV: Home, Discover, Reels, VYBE STAGE, Friends, Plans, Communities; Profile via the avatar menu | **Decision needed**: adding Opportunities makes 8 icons on the phone bar. Removing Reels/Stage would be "redesigning unrelated areas". |
+| Main nav: Home, Discover, Friends, Plans, Communities, Opportunities, Profile | `src/Shell.tsx` NAV: Home, Discover, Reels, VYBE STAGE, Friends, Plans, Communities; Profile via the avatar menu | **Decided (owner, 2026-12-08):** Opportunities lives inside Discover, not in the main navigation. |
 
 ## 1. What already exists and will be extended (not duplicated)
 
@@ -52,7 +52,7 @@ Status key: **VERIFIED** (read in the code/migrations named) · **PARTIAL** (exi
 
 ## 3. Security and trust risks found
 
-1. **Paid badge vs verification.** `verified_until` is set by buying "VYBE Verified". Showing it on Opportunities as if identity or business were checked would break the rule "never sell fake verification". Proposal: Opportunities shows a *separate* trust layer (organisation domain/registration checked by an admin, payment history on VYBE), and labels the paid badge for what it is. **Decision needed.**
+1. **Paid badge vs verification.** `verified_until` is set by buying "VYBE Verified". **Decided (owner, 2026-12-08):** no separate trust mark; Opportunities shows the same marks as the rest of VYBE (the VYBE Verified tick on people, the admin-set "Verified by VYBE" mark on organisations), with their existing labels. Nothing on Opportunities describes the tick as an identity or business check.
 2. **Applying requires Creator HQ.** `opportunity_apply` rejects people without `creator_profiles`. Fine for creative gigs; for volunteering/jobs the seeker may not be a "creator". Proposal: allow any member, keep portfolio optional.
 3. **Opportunity read policy** lets every signed-in user read every open opportunity. Correct for a marketplace, but new private/invite-only visibility must go into this policy, not only the UI.
 4. **No payment on Opportunities today.** "Compensation" is text. Any paid flow must go through `bookings` → `booking_orders` → verified ITN → `fulfill_booking_order`. No escrow is claimed; the existing settlement hold is a payout delay, not escrow, and is labelled that way.
@@ -80,3 +80,17 @@ Status key: **VERIFIED** (read in the code/migrations named) · **PARTIAL** (exi
 - **Phase 8, hardening.** Public share pages with Worker-rendered meta tags, load tests on the RPCs, accessibility pass, retention rules.
 
 Every phase: typecheck, unit tests, PGlite RLS tests, browser check against the mocked backend; nothing reported as working before its flow is exercised end to end.
+
+## 6. Phase 1 status (branch `claude/opportunities-1796741028`)
+
+| Item | Status | Evidence |
+|---|---|---|
+| Migration 58 `20261216000058_opportunities.sql` (packaged as `supabase/manual/update-62`): personal publishers, categories A–J, kinds, work mode, budget range + currency, country, openings, requirements, start date, visibility, lifecycle, `opportunity_saves`, explore/get/mine reads, apply without Creator HQ, personal publishers review, reports on opportunities, any org admin can edit | **VERIFIED** (test database) | `tests/db/rls.test.ts` "migration 58" (8 tests) + packaged update; full suite 452/452. Also fixes a 46 defect: a second admin could not edit another admin's post. |
+| Not yet in production | **BLOCKED** (owner) | Runs only through "Apply database update" → update 62, after merge. Until then the new screens show an error state on production. |
+| Discover → Opportunities hub (`/app/discover/opportunities`): Explore (search, category, where, city, paid only, paging), Publish (7 steps, draft or publish, as yourself or an organisation you manage, edit), Applications, My opportunities (status actions, applicants, share), Saved, People (the old Industry directory) | **VERIFIED** (browser, mocked backend) | `scripts/opportunities-check.mjs` 29/29; phone width, no sideways scroll, no page errors |
+| Discover entry: shortcut under the filters + band of newest opportunities; main navigation unchanged | **VERIFIED** | same check: nav links unchanged, Discover stays active |
+| Shareable link `/app/discover/opportunities/:id` with save, share, report, apply | **VERIFIED** (signed-in) | same check. Signed-out pages with search-engine tags: **PROPOSED** (phase 8). |
+| `/app/industry` links redirect to the matching tab; notifications open the opportunity | **VERIFIED** | same check; `src/pages/Notifications.tsx` |
+| Unit tests: categories/kinds match the database, money formatting, step checks | **VERIFIED** | `tests/unit/opportunities.test.ts`; 376/376 |
+| Org Portal keeps its quick form (now links to the full publisher) | Existing | `src/components/OrgOpportunities.tsx` |
+| Sharing as a feed post pointing at the record, For You ranking, screening questions, engagement workspaces, offers through bookings | **PROPOSED** (phases 2–6) | |
