@@ -5229,3 +5229,124 @@ describe('update 58: the Copy automatically switch', () => {
     expect(sql).not.toMatch(/\bdelete\b|\bdrop\b|\btruncate\b/i)
   })
 })
+
+describe('migration 58: VYBE OPPORTUNITIES foundation', () => {
+  let org = '', owner = '', admin2 = '', editor = '', me = '', seeker = '', other = '', blocked = '', orgOpp = '', mine = '', app = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const explore = async (who: string, args = '') => (await as(who, `select public.opportunities_explore(${args}) d`))[0].d as any[]
+  const NEW = `insert into public.opportunities (organization_id, kind, title, description, compensation, category, work_mode, budget_min_cents, budget_max_cents, city, status)`
+
+  it('setup: apply 58 (twice); an organisation with owner, second admin and editor; members without Creator HQ', async () => {
+    const before = (await server(`select id from public.opportunities limit 1`))[0]?.id
+    await db.exec(migration('20261216000058_opportunities.sql'))
+    await db.exec(migration('20261216000058_opportunities.sql'))
+    if (before) expect((await server(`select category, published_at is not null p from public.opportunities where id = $1`, [before]))[0]).toEqual({ category: 'performance', p: true })   // migration 46's gig was backfilled
+    owner = await mk('m58owner'); admin2 = await mk('m58admin'); editor = await mk('m58editor'); me = await mk('m58me'); seeker = await mk('m58seeker'); other = await mk('m58other'); blocked = await mk('m58blocked')
+    org = (await as(owner, `insert into public.organizations (name, slug, kind, created_by) values ('Venue 58', 'venue-58', 'business', auth.uid()) returning id`))[0].id
+    await server(`insert into public.organization_members (organization_id, user_id, role, status) values ($1, $2, 'admin', 'active'), ($1, $3, 'editor', 'active')`, [org, admin2, editor])
+    await as(blocked, `insert into public.blocks (blocker, blocked) values (auth.uid(), $1)`, [me])
+  })
+
+  it('organisation posts: owners/admins only, any admin can edit, created_by is always the caller', async () => {
+    await fails(editor, `${NEW} values ($1, 'gig', 'Friday residency', 'Two sets every Friday night.', 'paid', 'performance', 'onsite', 150000, 300000, 'Cape Town', 'open')`, [org])
+    orgOpp = (await as(owner, `insert into public.opportunities (organization_id, created_by, kind, title, description, compensation, budget_min_cents, budget_max_cents, city) values ($1, $2, 'gig', 'Friday residency', 'Two sets every Friday night.', 'paid', 150000, 300000, 'Cape Town') returning id, created_by, category, currency, work_mode, published_at is not null p`, [org, other]))[0] as any
+    expect(orgOpp).toMatchObject({ created_by: owner, category: 'performance', currency: 'ZAR', work_mode: 'onsite', p: true })   // spoofed author ignored, defaults filled
+    orgOpp = (orgOpp as any).id
+    expect(await as(admin2, `update public.opportunities set title = 'Friday residency (summer)' where id = $1 returning title`, [orgOpp])).toEqual([{ title: 'Friday residency (summer)' }])
+    expect(await as(editor, `update public.opportunities set title = 'x' where id = $1 returning 1`, [orgOpp])).toEqual([])
+  })
+
+  it('personal posts: anyone can publish their own; drafts are private; bad values are refused', async () => {
+    await fails(me, `${NEW} values (null, 'job', 'Video editor', 'Cut a 3-minute music video.', 'unpaid', 'jobs', 'remote', 100000, null, '', 'open')`)   // unpaid with a budget
+    await fails(me, `${NEW} values (null, 'job', 'Video editor', 'Cut a 3-minute music video.', 'paid', 'jobs', 'remote', 300000, 100000, '', 'open')`)   // max < min
+    await fails(me, `${NEW} values (null, 'job', 'Video editor', 'Cut a 3-minute music video.', 'paid', 'astrology', 'remote', null, null, '', 'open')`)
+    await fails(me, `${NEW} values (null, 'job', 'Video editor', 'Cut a 3-minute music video.', 'paid', 'jobs', 'remote', null, null, '', 'closed')`)   // must start as draft or open
+    await fails(me, `insert into public.opportunities (kind, title, description, compensation, currency) values ('job', 'Video editor', 'Cut a 3-minute music video.', 'paid', 'rand')`)
+    mine = (await as(me, `${NEW} values (null, 'job', 'Video editor', 'Cut a 3-minute music video.', 'paid', 'jobs', 'remote', 200000, 400000, '', 'draft') returning id`))[0].id
+    expect(await as(seeker, `select 1 from public.opportunities where id = $1`, [mine])).toEqual([])
+    expect(await as(seeker, `update public.opportunities set title = 'hijack' where id = $1 returning 1`, [mine])).toEqual([])
+    expect((await as(me, `select published_at from public.opportunities where id = $1`, [mine]))[0].published_at).toBeNull()
+    await as(me, `update public.opportunities set status = 'open' where id = $1`, [mine])
+    expect((await as(seeker, `select published_at is not null p, remote from public.opportunities where id = $1`, [mine]))[0]).toEqual({ p: true, remote: true })
+    await fails(me, `update public.opportunities set status = 'draft' where id = $1`, [mine])
+  })
+
+  it('explore: open public ones, filters, blocked publishers hidden, unlisted only by link', async () => {
+    const ids = (r: any[]) => r.map(x => x.id)
+    expect(ids(await explore(seeker))).toEqual(expect.arrayContaining([mine, orgOpp]))
+    expect(ids(await explore(seeker, `'jobs'`))).toContain(mine)
+    expect(ids(await explore(seeker, `'jobs'`))).not.toContain(orgOpp)
+    expect(ids(await explore(seeker, `null, 'friday'`))).toEqual([orgOpp])
+    expect(ids(await explore(seeker, `null, null, 'cape'`))).toEqual([orgOpp])
+    expect(ids(await explore(seeker, `null, null, null, 'remote'`))).toContain(mine)
+    expect(ids(await explore(seeker, `null, null, null, 'remote'`))).not.toContain(orgOpp)
+    expect(ids(await explore(blocked))).not.toContain(mine)
+    expect(await as(blocked, `select public.opportunity_get($1) d`, [mine])).toEqual([{ d: null }])
+    const card = (await explore(seeker)).find(x => x.id === orgOpp)
+    expect(card).toMatchObject({ organization: { name: 'Venue 58', verified: false }, can_manage: false, saved: false, my_application: null, application_counts: null })
+    await as(me, `update public.opportunities set visibility = 'unlisted' where id = $1`, [mine])
+    expect(ids(await explore(seeker))).not.toContain(mine)
+    expect((await as(seeker, `select public.opportunity_get($1) d`, [mine]))[0].d.id).toBe(mine)
+    await as(me, `update public.opportunities set visibility = 'public' where id = $1`, [mine])
+    await fails(null, `select public.opportunities_explore()`)
+  })
+
+  it('applying without Creator HQ; not to your own; not across a block; the personal publisher is notified', async () => {
+    await fails(me, `select public.opportunity_apply($1, 'Applying to my own post.')`, [mine])
+    await fails(admin2, `select public.opportunity_apply($1, 'Applying to my own venue.')`, [orgOpp])
+    await fails(editor, `select public.opportunity_apply($1, 'Applying to my own venue.')`, [orgOpp])
+    await fails(blocked, `select public.opportunity_apply($1, 'I edit videos for a living.')`, [mine])
+    app = (await as(seeker, `select public.opportunity_apply($1, 'I edit videos for a living.') id`, [mine]))[0].id
+    expect((await server(`select count(*)::int n from public.notifications where user_id = $1 and type = 'opportunity_application'`, [me]))[0].n).toBe(1)
+    expect((await as(me, `select message from public.opportunity_applications where id = $1`, [app]))[0].message).toBe('I edit videos for a living.')
+    expect(await as(other, `select 1 from public.opportunity_applications where id = $1`, [app])).toEqual([])
+    await fails(other, `select public.opportunity_review($1, 'accepted')`, [app])
+    await as(me, `select public.opportunity_review($1, 'shortlisted')`, [app])
+    const mineList = (await as(me, `select public.my_opportunities() d`))[0].d as any[]
+    expect(mineList.find(x => x.id === mine)).toMatchObject({ can_manage: true, application_counts: { shortlisted: 1 } })
+    expect(((await as(owner, `select public.my_opportunities() d`))[0].d as any[]).map(x => x.id)).toContain(orgOpp)
+    expect(((await as(editor, `select public.my_opportunities() d`))[0].d as any[]).map(x => x.id)).not.toContain(orgOpp)
+    expect((await as(seeker, `select public.opportunity_get($1) d`, [mine]))[0].d.my_application).toEqual({ id: app, status: 'shortlisted' })
+  })
+
+  it('lifecycle: paused stops applications and hides it from others; applicants still see it; archived is final', async () => {
+    await as(me, `update public.opportunities set status = 'paused' where id = $1`, [mine])
+    await fails(other, `select public.opportunity_apply($1, 'Is this still going?')`, [mine])
+    expect(await as(other, `select 1 from public.opportunities where id = $1`, [mine])).toEqual([])
+    expect(await as(seeker, `select 1 from public.opportunities where id = $1`, [mine])).toEqual([{ '?column?': 1 }])
+    await as(me, `update public.opportunities set status = 'filled' where id = $1`, [mine])
+    await as(me, `update public.opportunities set status = 'archived' where id = $1`, [mine])
+    await fails(me, `update public.opportunities set status = 'open' where id = $1`, [mine])
+    expect(((await as(me, `select public.my_opportunities(true) d`))[0].d as any[]).map(x => x.id)).toEqual([mine])
+    expect(((await as(me, `select public.my_opportunities() d`))[0].d as any[]).map(x => x.id)).not.toContain(mine)
+  })
+
+  it('saves: private to you, only for opportunities you can see; the saved list keeps closed ones', async () => {
+    await fails(other, `insert into public.opportunity_saves (opportunity_id) values ($1)`, [mine])   // archived, not visible to them
+    await as(other, `insert into public.opportunity_saves (opportunity_id) values ($1)`, [orgOpp])
+    await fails(other, `insert into public.opportunity_saves (opportunity_id, user_id) values ($1, $2)`, [orgOpp, seeker])
+    expect(await as(seeker, `select 1 from public.opportunity_saves where opportunity_id = $1`, [orgOpp])).toEqual([])
+    expect((await explore(other, `null, null, null, null, false, true`)).map(x => x.id)).toEqual([orgOpp])
+    expect((await explore(other)).find(x => x.id === orgOpp).saved).toBe(true)
+    await as(owner, `update public.opportunities set status = 'closed' where id = $1`, [orgOpp])
+    expect((await explore(other)).map(x => x.id)).not.toContain(orgOpp)
+    await as(other, `delete from public.opportunity_saves where opportunity_id = $1`, [orgOpp])
+    expect(await explore(other, `null, null, null, null, false, true`)).toEqual([])
+  })
+
+  it('opportunities can be reported', async () => {
+    await as(other, `insert into public.reports (reporter, entity_type, entity_id, reason) values (auth.uid(), 'opportunity', $1, 'Asks for a fee to apply')`, [orgOpp])
+    expect((await server(`select count(*)::int n from public.reports where entity_type = 'opportunity'`))[0].n).toBe(1)
+  })
+})
+
+describe('migration 58: packaged update', () => {
+  it('update-62 runs again cleanly and every check row is true', async () => {
+    await db.exec('reset role')
+    const results = await db.exec(readFileSync(new URL('../../supabase/manual/update-62/run-me.sql', import.meta.url), 'utf8'))
+    const rows = results[results.length - 1].rows as { item: string; ok: boolean }[]
+    expect(rows.length).toBe(4)
+    expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
+  })
+})

@@ -27,7 +27,7 @@ const TEXT: Record<string, string> = {
   payout_update: 'updated your payout',
   org_rsvp: 'is going to your organisation’s event',
   org_follow: 'followed your organisation’s page',
-  opportunity_application: 'applied to your organisation’s opportunity',
+  opportunity_application: 'applied to your opportunity',
   application_update: 'updated your application',
   credit_confirmed: 'confirmed your career credit',
   split_invite: 'offered you a royalty split on a release',
@@ -42,8 +42,8 @@ function href(n: N, actor?: PublicProfile | null) {
   if (n.type === 'security') return '/app/settings/chat-security'
   if (n.type === 'campaign') return '/org'
   if (n.type === 'sponsorship') return '/app/boost'
-  if (n.type === 'opportunity_application') return '/org'
-  if (n.type === 'application_update') return '/app/industry?tab=applications'
+  if (n.type === 'opportunity_application') return n.entity_id ? `/app/discover/opportunities/${n.entity_id}` : '/app/discover/opportunities?tab=mine'
+  if (n.type === 'application_update') return n.entity_id ? `/app/discover/opportunities/${n.entity_id}` : '/app/discover/opportunities?tab=applications'
   if (n.type === 'credit_confirmed') return '/app/hq?tab=career'
   if (n.entity_type === 'music_release') return `/app/music/r/${n.entity_id}`
   if (n.entity_type === 'booking') return `/app/bookings/${n.entity_id}`

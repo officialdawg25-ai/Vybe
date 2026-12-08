@@ -397,6 +397,14 @@ select public.media_auto_set(true, null, 'https://ukgtcungmisthtmknxni.supabase.
       ['paid stages started and ended normally', "true",
         "(select coalesce(string_agg(status || ', ' || price_cents || 'c, started ' || coalesce(to_char(started_at, 'YYYY-MM-DD HH24:MI'), 'never') || ', ended ' || coalesce(ended_reason, '-') || ', host on camera ' || (host_published_at is not null), '; '), 'none') from public.live_streams where access = 'paid')"],
     ] },
+  { n: 62, file: '20261216000058_opportunities.sql', title: 'VYBE OPPORTUNITIES foundation: personal posts, categories, budgets, lifecycle, saves (migration 58)',
+    need: ["to_regclass('public.opportunity_applications') is not null", 'apply migration 46 (supabase/manual/update-46) first.'],
+    checks: [
+      ['opportunities have categories, budgets and a lifecycle', "exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'opportunities' and column_name = 'category' and is_nullable = 'NO') and pg_get_constraintdef((select oid from pg_constraint where conname = 'opportunities_status_check')) like '%archived%'"],
+      ['saved opportunities are private', "(select relrowsecurity from pg_class where oid = 'public.opportunity_saves'::regclass) and not has_table_privilege('anon', 'public.opportunity_saves', 'select')"],
+      ['reads run as the caller and need sign-in', "has_function_privilege('authenticated', 'public.opportunities_explore(text,text,text,text,boolean,boolean,timestamptz,integer)', 'execute') and not has_function_privilege('anon', 'public.opportunities_explore(text,text,text,text,boolean,boolean,timestamptz,integer)', 'execute') and not (select prosecdef from pg_proc where oid = 'public.opp_json(public.opportunities)'::regprocedure)"],
+      ['opportunities can be reported', "pg_get_constraintdef((select oid from pg_constraint where conname = 'reports_entity_type_check')) like '%opportunity%'"],
+    ] },
 ]
 
 for (const u of UPDATES) {

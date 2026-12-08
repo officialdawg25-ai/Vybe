@@ -33,7 +33,7 @@ export default function Industry() {
 
 const discLabel = (all: Discipline[], s: string) => all.find(d => d.slug === s)?.label ?? s
 
-function Directory({ all }: { all: Discipline[] }) {
+export function Directory({ all }: { all: Discipline[] }) {
   const [f, setF] = useState({ discipline: '', city: '', open_to: '', q: '' })
   const [applied, setApplied] = useState(f)
   const [extra, setExtra] = useState<DirectoryEntry[]>([])

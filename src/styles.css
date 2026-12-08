@@ -2933,3 +2933,48 @@ html:has(.stg) { overflow: hidden; }
 
 /* Offline: a thin bar above the bottom navigation; the app stays usable underneath. */
 .conn-banner { position: fixed; left: 0; right: 0; top: var(--sat); z-index: 1100; padding: 6px var(--s4); background: #15131f; color: #fff; font-size: .8rem; text-align: center; }
+
+/* ---------------------------------------------------------------- VYBE OPPORTUNITIES (Discover → Opportunities) */
+.opp-back { display: inline-flex; align-items: center; gap: 4px; text-decoration: none; }
+.opp-head .t-title { margin-top: 4px; }
+.opp-cats { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.opp-cats::-webkit-scrollbar { display: none; }
+.opp-cats .chip { flex: none; white-space: nowrap; }
+.opp-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.opp-card { border: 1px solid var(--line); border-radius: 18px; padding: 14px; display: grid; gap: 10px; background: var(--surface);
+  box-shadow: inset 3px 0 0 var(--brand); }
+.opp-card-main { color: inherit; text-decoration: none; display: grid; gap: 4px; min-width: 0; }
+.opp-cat { font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--brand-strong); }
+.opp-title { font-size: 1.05rem; overflow-wrap: anywhere; }
+.opp-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: .85rem; opacity: .8; }
+.opp-meta span { display: inline-flex; align-items: center; gap: 4px; }
+.opp-pub { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: inherit; text-decoration: none; font-size: .9rem; }
+.opp-hero { display: grid; gap: 10px; padding: 18px; border-radius: 22px; color: #fff;
+  background: radial-gradient(120% 140% at 0% 0%, #6a4cff 0%, #2a1a7a 45%, #0e0b22 100%); }
+.opp-hero .opp-cat { color: #d9d1ff; }
+.opp-hero .t-title { color: #fff; overflow-wrap: anywhere; }
+.opp-hero .opp-pub, .opp-hero .icon-btn { color: #fff; }
+.opp-facts { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: .9rem; }
+.opp-facts span { display: inline-flex; align-items: center; gap: 6px; }
+.opp-hero .tag { background: rgba(255,255,255,.16); color: #fff; }
+.opp-steps { list-style: none; margin: 0; padding: 0; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.opp-steps::-webkit-scrollbar { display: none; }
+.opp-steps button { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 12px; border-radius: var(--r-pill);
+  border: 1px solid var(--line); background: var(--surface); color: inherit; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.opp-steps button span { font-weight: 500; }
+.opp-steps button.on { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
+.opp-steps button.done { border-color: var(--brand); color: var(--brand-strong); }
+.opp-review { display: grid; gap: 8px; margin: 0; }
+.opp-review div { display: grid; grid-template-columns: minmax(110px, 30%) 1fr; gap: 8px; }
+.opp-review dd { margin: 0; overflow-wrap: anywhere; }
+.opp-rail { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; padding: 2px 0 6px; scroll-snap-type: x mandatory; }
+.opp-rail::-webkit-scrollbar { display: none; }
+.opp-tile { flex: none; width: 210px; min-height: 120px; scroll-snap-align: start; display: grid; align-content: start; gap: 6px; padding: 14px;
+  border-radius: 18px; border: 1px solid var(--line); background: var(--surface); color: inherit; text-decoration: none; }
+.opp-tile b { line-height: 1.25; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.opp-tile span:not(.opp-cat) { font-size: .85rem; opacity: .8; }
+.opp-tile-cta { color: #fff; border: 0; background: radial-gradient(120% 140% at 0% 0%, #6a4cff 0%, #2a1a7a 55%, #0e0b22 100%); }
+.opp-tile-cta span { opacity: .85; }
+.opp-entry { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; min-height: 40px; padding: 6px 14px; border-radius: var(--r-pill);
+  background: radial-gradient(140% 220% at 0% 0%, #6a4cff 0%, #2a1a7a 60%, #0e0b22 100%); color: #fff; font-weight: 700; text-decoration: none; }
+.opp-entry span { font-weight: 500; opacity: .8; font-size: .85rem; }

@@ -27,7 +27,8 @@ const PostPage = lazy(() => import('./pages/PostPage'))
 const OrderPage = lazy(() => import('./pages/Orders'))
 const Earnings = lazy(() => import('./pages/Earnings'))
 const CreatorHQ = lazy(() => import('./pages/CreatorHQ'))
-const Industry = lazy(() => import('./pages/Industry'))
+const Opportunities = lazy(() => import('./pages/Opportunities'))
+const OpportunityPage = lazy(() => import('./pages/Opportunities').then(m => ({ default: m.OpportunityPage })))
 const ReleasePage = lazy(() => import('./pages/Release'))
 const Book = lazy(() => import('./pages/Book'))
 const Bookings = lazy(() => import('./pages/Bookings'))
@@ -152,6 +153,12 @@ function BrandPage() {
   )
 }
 
+/** VYBE INDUSTRY now lives in Discover → Opportunities; old links (and their tabs) still land in the right place. */
+function IndustryRedirect() {
+  const tab = new URLSearchParams(window.location.search).get('tab')
+  return <Navigate to={`/app/discover/opportunities?tab=${tab === 'applications' ? 'applications' : tab === 'opportunities' ? 'explore' : 'people'}`} replace />
+}
+
 export function App() {
   useTheme()
   return (
@@ -177,6 +184,8 @@ export function App() {
           <Route index element={<Home />} />
           <Route path="discover" element={<Discover />} />
           <Route path="discover/c/:id" element={<DiscoverCategory />} />
+          <Route path="discover/opportunities" element={<Opportunities />} />
+          <Route path="discover/opportunities/:id" element={<OpportunityPage />} />
           <Route path="search" element={<Search />} />
           <Route path="friends" element={<Friends />} />
           <Route path="plans" element={<Plans />} />
@@ -223,7 +232,7 @@ export function App() {
           <Route path="orders/:id/receipt" element={<Receipt />} />
           <Route path="earnings" element={<Earnings />} />
           <Route path="hq" element={<CreatorHQ />} />
-          <Route path="industry" element={<Industry />} />
+          <Route path="industry" element={<IndustryRedirect />} />
           <Route path="organizations" element={<Navigate to="/org" replace />} />
           <Route path="admin" element={<Navigate to="/admin" replace />} />
         </Route>

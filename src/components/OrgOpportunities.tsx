@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync, useSubmit } from '../lib/hooks'
 import { httpsUrl, listDisciplines } from '../lib/creator'
-import { APP_STATUS, COMPENSATION, INDUSTRY_ROLES, OPP_KINDS, applicationsFor, getIndustryRoles, label, orgOpportunities, postOpportunity, review, setIndustryRoles, setOpportunityStatus, type Compensation, type NewOpportunity, type OppKind, type Opportunity } from '../lib/industry'
+import { APP_STATUS, COMPENSATION, INDUSTRY_ROLES, OPP_KINDS, applicationsFor, getIndustryRoles, label, orgOpportunities, postOpportunity, review, setIndustryRoles, setOpportunityStatus, type Compensation, type NewOpportunity, type OppKind } from '../lib/industry'
 import { Empty, ErrorState, Field, Spinner, errMsg, toast } from '../ui'
 
 /** Organisation portal → Opportunities: industry roles, posting opportunities and reviewing applications (owners/admins). */
@@ -17,6 +17,7 @@ export function OrgOpportunities({ orgId }: { orgId: string }) {
       <IndustryRoles orgId={orgId} />
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         <h2 className="t-section grow">Opportunities</h2>
+        <Link className="btn" to="/app/discover/opportunities?tab=publish">Full publisher</Link>
         {!posting && <button className="btn primary" onClick={() => setPosting(true)}>Post an opportunity</button>}
       </div>
       {posting && <PostForm orgId={orgId} onDone={() => { setPosting(false); list.reload() }} onCancel={() => setPosting(false)} />}
@@ -25,11 +26,11 @@ export function OrgOpportunities({ orgId }: { orgId: string }) {
           <li key={o.id} className="item stack" style={{ gap: 8 }}>
             <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
               <span className="grow" style={{ minWidth: 0 }}><span className="t-name">{o.title}</span>
-                <span className="t-meta" style={{ display: 'block' }}>{label(OPP_KINDS, o.kind)} · {label(COMPENSATION, o.compensation)} · {o.status === 'open' ? 'open' : 'closed'}{o.deadline ? ` · until ${new Date(o.deadline).toLocaleDateString()}` : ''}</span></span>
+                <span className="t-meta" style={{ display: 'block' }}>{label(OPP_KINDS, o.kind)} · {label(COMPENSATION, o.compensation)} · {o.status}{o.deadline ? ` · until ${new Date(o.deadline).toLocaleDateString()}` : ''}</span></span>
               <button className="btn sm" onClick={() => setOpenId(openId === o.id ? null : o.id)} aria-expanded={openId === o.id}>Applications</button>
               <button className="btn sm ghost" disabled={busy} onClick={() => submit(async () => { try { await setOpportunityStatus(o.id, o.status === 'open' ? 'closed' : 'open'); list.reload() } catch (e) { toast(errMsg(e)) } })}>{o.status === 'open' ? 'Close' : 'Reopen'}</button>
             </div>
-            {openId === o.id && <Applications o={o} />}
+            {openId === o.id && <ApplicationsList oppId={o.id} />}
           </li>))}</ul>
       )}
     </div>
@@ -88,8 +89,9 @@ function PostForm({ orgId, onDone, onCancel }: { orgId: string; onDone: () => vo
   )
 }
 
-function Applications({ o }: { o: Opportunity }) {
-  const list = useAsync(() => applicationsFor(o.id), [o.id])
+/** Applications to one opportunity, for the people who manage it (organisation owners/admins, or the person who posted it). */
+export function ApplicationsList({ oppId }: { oppId: string }) {
+  const list = useAsync(() => applicationsFor(oppId), [oppId])
   const [busy, submit] = useSubmit()
   if (list.loading) return <Spinner />
   if (list.error) return <ErrorState message={list.error} onRetry={list.reload} />
@@ -98,7 +100,7 @@ function Applications({ o }: { o: Opportunity }) {
   return (
     <ul className="list">{list.data!.map(a => (
       <li key={a.id} className="card stack" style={{ gap: 6 }}>
-        <span className="t-name">{a.person ? <Link to={`/app/u/${a.person.username}?tab=work`}>{a.person.display_name}</Link> : 'A creator'} <span className="t-meta">· {APP_STATUS[a.status]}</span></span>
+        <span className="t-name">{a.person ? <Link to={`/app/u/${a.person.username}?tab=work`}>{a.person.display_name}</Link> : 'An applicant'} <span className="t-meta">· {APP_STATUS[a.status]}</span></span>
         <p style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{a.message}</p>
         {a.items.length > 0 && <div className="chips">{a.items.map(i => i.kind === 'link' && i.url && httpsUrl(i.url) ? <a key={i.id} className="chip" href={i.url} target="_blank" rel="noopener noreferrer nofollow">{i.title}</a> : i.kind === 'post' ? <Link key={i.id} className="chip" to={`/app/posts/${i.post_id}`}>{i.title}</Link> : <Link key={i.id} className="chip" to={`/app/u/${a.person?.username}?tab=work`}>{i.title}</Link>)}</div>}
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
