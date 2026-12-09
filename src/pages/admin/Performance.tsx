@@ -39,6 +39,7 @@ export default function AdminPerformance() {
   return (
     <div className="stack">
       <StreamPanel />
+      <ScreenActivity />
       <MediaHealthPanel days={days} />
       <Tabs value={days} onChange={setDays} items={[{ id: '1', label: '24 hours' }, { id: '7', label: '7 days' }, { id: '30', label: '30 days' }]} />
       {rows.loading && !rows.data ? <Spinner />
@@ -62,6 +63,34 @@ export default function AdminPerformance() {
             )
           })}
     </div>
+  )
+}
+
+/** Screen activity (migration 75): anonymous daily tallies per screen and action. No person, device or post is recorded. */
+function ScreenActivity() {
+  const [days, setDays] = useState('14')
+  const r = useAsync(async () => {
+    const { data, error } = await supabase.rpc('ui_counts_summary', { p_days: Number(days) })
+    if (error) { if (isMissingSchema(error)) return null; throw error }
+    return (data ?? []) as { screen: string; action: string; n: number }[]
+  }, [days])
+  const by = new Map<string, { action: string; n: number }[]>()
+  for (const x of r.data ?? []) by.set(x.screen, [...(by.get(x.screen) ?? []), x])
+  return (
+    <section className="card stack" style={{ gap: 8 }} aria-labelledby="ap-ui">
+      <div className="row between"><h2 id="ap-ui" className="t-section">Screen activity</h2>
+        <select className="input" style={{ width: 'auto' }} value={days} onChange={e => setDays(e.target.value)} aria-label="Period"><option value="1">24 hours</option><option value="14">14 days</option><option value="90">90 days</option></select></div>
+      <p className="t-meta">How often each action happened. Anonymous totals only: no person, device or post is stored.</p>
+      {r.loading && !r.data ? <Spinner /> : r.error ? <ErrorState message={r.error} onRetry={r.reload} />
+        : r.data === null ? <p className="notice" role="status">Needs database update 79.</p>
+        : !by.size ? <p className="t-meta">Nothing recorded yet for this period.</p>
+        : [...by].map(([screen, rows]) => (
+          <table key={screen} className="fin-table">
+            <caption className="t-name" style={{ textAlign: 'left' }}>{screen}</caption>
+            <thead><tr><th scope="col">Action</th><th scope="col">Times</th></tr></thead>
+            <tbody>{rows.map(x => <tr key={x.action}><th scope="row">{x.action.replace(/_/g, ' ')}</th><td>{x.n.toLocaleString()}</td></tr>)}</tbody>
+          </table>))}
+    </section>
   )
 }
 

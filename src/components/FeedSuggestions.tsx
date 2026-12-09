@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CalendarDays, Play, Radio, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
@@ -19,6 +19,7 @@ import { eventRails, homeMix, whyText, type RankedEvent } from '../lib/eventRank
 import { home as recapsHome, type Card as RecapCard } from '../lib/recaps'
 import { explore as exploreOpps, budgetText, CATEGORIES, label as oppLabel, type Opp } from '../lib/opportunities'
 import { RecapTile } from './discover/DiscoverRails'
+import { learn, ui } from '../lib/engagement'
 
 /**
  * Suggestion rails dropped between Home posts, the way other feeds mix in "Suggested for you":
@@ -104,7 +105,17 @@ export async function railsWithContent(kinds: SuggestionKind[], uid: string): Pr
 export function FeedSuggestion({ kind }: { kind: SuggestionKind }) {
   const [gone, setGone] = useState(false)
   if (gone) return null
-  const hide = () => { snooze(kind); setGone(true) }
+  const hide = () => { snooze(kind); setGone(true); learn('rail', kind, -2); ui('home', `rail_hide_${kind}`) }
+  // Opening anything in a rail teaches Home that this kind is welcome (lib/engagement); counted once per rail per visit.
+  const opened = useRef(false)
+  const onOpen = (e: React.MouseEvent) => {
+    if (opened.current || !(e.target as HTMLElement).closest('a')) return
+    opened.current = true; learn('rail', kind, 1); ui('home', `rail_open_${kind}`)
+  }
+  return <div onClickCapture={onOpen} className="fsug-wrap">{rail(kind, hide)}</div>
+}
+
+function rail(kind: SuggestionKind, hide: () => void) {
   switch (kind) {
     case 'people': return <PeopleRail hide={hide} />
     case 'reels': return <ReelsRail hide={hide} />

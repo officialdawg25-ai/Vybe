@@ -16,6 +16,7 @@ import { Marquee } from './Marquee'
 import { SPONSORED_LABEL, hideAd, trackAd, whyAd, type AdInfo, type Why } from '../lib/sponsor'
 import { ReportSheet } from './Report'
 import { hidePost, mutePerson, notInterested } from '../lib/feedPrefs'
+import { learn, onScreen, ui, view } from '../lib/engagement'
 import { VerifiedBadge } from './VerifiedBadge'
 import { useLiveProfiles } from '../lib/liveProfiles'
 import { setFeedClock, useFeedSong } from '../lib/feedSound'
@@ -61,6 +62,18 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
         title: post.music_title, artist: post.music_artist, artwork: post.track?.artwork_path ? brandUrl(post.track.artwork_path) : null }
     : null), [songSrc, post.music_path, post.music_start_ms, post.music_title, post.music_artist, post.track?.artwork_path])
   const sound = useFeedSong(post.id, song)
+  // A view (migration 75): most of the post on screen for at least a second. Measured on this device only; one number per
+  // post per visit goes to the server, which counts a person once a day and never the author.
+  useEffect(() => {
+    const node = sound.ref.current
+    if (!node || ad || post.author === uid || typeof IntersectionObserver !== 'function') return
+    let since = 0, total = 0
+    const stop = () => { if (since) { total += performance.now() - since; since = 0 } }
+    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting && e.intersectionRatio >= 0.6) since ||= performance.now(); else stop() }, { threshold: [0, 0.6] })
+    io.observe(node)
+    const off = onScreen(() => view(post.id, total + (since ? performance.now() - since : 0)))
+    return () => { off(); io.disconnect(); stop(); view(post.id, total) }
+  }, [post.id, post.author, uid, ad]) // eslint-disable-line react-hooks/exhaustive-deps
   const navigate = useNavigate()
   // An impression counts only once at least half of a sponsored post has been on screen for a full second (the database also
   // caps it at three a day per member).
@@ -99,6 +112,7 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
   // Optimistic toggles with rollback on failure.
   const setLike = async (want: boolean) => {
     if (want === liked) return
+    if (want && post.author !== uid) learn('creator', post.author, 1)          // a like teaches the feed (migration 75)
     const prev = post
     playSound(want ? 'like' : 'unlike')
     onChange({ ...post, mine_reaction: want ? [{ user_id: uid! }] : [], reactions: [{ count: Math.max(0, likes + (want ? 1 : -1)) }] })
@@ -212,9 +226,9 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
             {post.music_url && <a className="btn" href={post.music_url} target="_blank" rel="noopener noreferrer nofollow ugc" onClick={() => setMenu(false)}><ExternalLink size={18} aria-hidden /> Listen to {post.music_title ?? 'the song'}</a>}
             {!mine && !post.org && <button className="btn" onClick={() => { setMenu(false); void follow() }} disabled={!canFollow}>{following.has(post.author) ? 'Following' : 'Follow'}</button>}
             {!mine && !ad && onHidden && <>
-              <button className="btn" onClick={() => void feedAct(() => notInterested(uid!, post.id), 'Got it. You’ll see fewer posts like this.', onHidden)}>Not interested</button>
-              <button className="btn" onClick={() => void feedAct(() => hidePost(uid!, post.id), 'Post hidden. You won’t see it again.', onHidden)}>Hide post</button>
-              {onMuted && !post.org && <button className="btn" onClick={() => void feedAct(() => mutePerson(uid!, post.author), `Muted @${author.username}. They aren’t told.`, () => onMuted(post.author))}>Mute @{author.username}</button>}
+              <button className="btn" onClick={() => void feedAct(async () => { await notInterested(uid!, post.id); learn('creator', post.author, -2); ui('home', 'not_interested') }, 'Got it. You’ll see fewer posts like this.', onHidden)}>Not interested</button>
+              <button className="btn" onClick={() => void feedAct(async () => { await hidePost(uid!, post.id); ui('home', 'hide_post') }, 'Post hidden. You won’t see it again.', onHidden)}>Hide post</button>
+              {onMuted && !post.org && <button className="btn" onClick={() => void feedAct(async () => { await mutePerson(uid!, post.author); ui('home', 'mute') }, `Muted @${author.username}. They aren’t told.`, () => onMuted(post.author))}>Mute @{author.username}</button>}
             </>}
             {!mine && <button className="btn" onClick={() => { setMenu(false); setReport(true) }}>{ad ? 'Report ad' : 'Report post'}</button>}
             <button className="btn ghost" onClick={() => setMenu(false)}>Close</button>

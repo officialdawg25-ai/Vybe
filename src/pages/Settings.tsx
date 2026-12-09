@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { myAffinity, setLearning } from '../lib/engagement'
 import { Collapse } from '../components/Collapse'
 import { Link, useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
@@ -140,6 +141,7 @@ export default function Settings() {
         </label>
       </section>
       <DataChoice />
+      <FeedLearning />
       <section aria-labelledby="s-blocked">
         <h2 id="s-blocked" className="t-section">Blocked accounts</h2>
         {blocked.loading ? <Spinner /> : !blocked.data?.length ? <p className="t-support" style={{ marginTop: 8 }}>You haven't blocked anyone.</p> : (
@@ -183,6 +185,37 @@ function DataChoice() {
         ))}
       </div>
       {mode === 'auto' && (p.saver || p.lowEnd) && <p className="t-meta" style={{ marginTop: 8 }}>Right now this works as {p.saver ? 'Data saver (your browser asked to save data or the connection is slow)' : 'Device saver (this device has little memory)'}.</p>}
+    </section>
+  )
+}
+
+const RAIL_NAME: Record<string, string> = { people: 'People to follow', reels: 'Reels', memories: 'Memories', plans: 'Plans near you', artists: 'Artists', communities: 'Communities',
+  live: 'Upcoming lives', trending: 'Trending events', recaps: 'Recaps', opportunities: 'Opportunities' }
+/** What VYBE learned from your taps (migration 75): only you can see it; switching it off also forgets it. */
+function FeedLearning() {
+  const a = useAsync(() => myAffinity(true), [])
+  const [busy, setBusy] = useState(false)
+  const flip = async (on: boolean) => { setBusy(true); try { await setLearning(on); await a.reload() } catch (e) { toast(errMsg(e)) } finally { setBusy(false) } }
+  const d = a.data
+  const rails = d ? Object.entries(d.rails).filter(([, v]) => Math.abs(v) >= 0.25).sort((x, y) => y[1] - x[1]) : []
+  const more = d?.creators.filter(c => c.score > 0).slice(0, 5) ?? [], less = d?.creators.filter(c => c.score < 0).slice(0, 5) ?? []
+  return (
+    <section aria-labelledby="s-learn">
+      <h2 id="s-learn" className="t-section" style={{ marginBottom: 4 }}>Your feed</h2>
+      <p className="t-meta" style={{ marginBottom: 10 }}>VYBE learns from what you open, hide, like and watch to the end, so Home and Reels show more of what you enjoy. Only you can see this. It fades over a few weeks.</p>
+      {a.loading ? <Spinner /> : !d ? <p className="t-meta">Not available yet.</p> : <>
+        <label className="row" style={{ minHeight: 44 }}>
+          <input type="checkbox" checked={!d.off} disabled={busy} onChange={e => void flip(e.target.checked)} /> <span>Learn from what I tap and watch</span>
+        </label>
+        {d.off ? <p className="t-meta">Off. Nothing is learned, and what was learned before has been forgotten.</p>
+          : !rails.length && !more.length && !less.length ? <p className="t-meta">Nothing learned yet.</p>
+          : <dl className="learn-list">
+              {rails.length > 0 && <div><dt>On Home</dt><dd>{rails.map(([k, v]) => `${RAIL_NAME[k] ?? k} ${v > 0 ? 'more' : 'less'}`).join(' · ')}</dd></div>}
+              {more.length > 0 && <div><dt>More from</dt><dd>{more.map(c => `@${c.username ?? '…'}`).join(', ')}</dd></div>}
+              {less.length > 0 && <div><dt>Less from</dt><dd>{less.map(c => `@${c.username ?? '…'}`).join(', ')}</dd></div>}
+            </dl>}
+        {!d.off && (rails.length > 0 || more.length > 0 || less.length > 0) && <button className="btn sm" disabled={busy} onClick={async () => { await flip(false); await flip(true); toast('Forgotten. VYBE starts learning again from now.') }}>Forget what VYBE learned</button>}
+      </>}
     </section>
   )
 }

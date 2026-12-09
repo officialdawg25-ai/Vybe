@@ -6768,3 +6768,60 @@ describe('migration 74: one explainable event ranking', () => {
     await expect(as(null, `select public.trending_events()`)).rejects.toThrow()
   })
 })
+
+describe('migration 75: views, learning and screen analytics', () => {
+  let a = '', b = '', c = '', admin = '', pub = '', priv = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n, display_name: n })])).rows[0].id
+  const rec = (who: string, ev: unknown[]) => as(who, `select public.record_engagement($1::jsonb) as n`, [JSON.stringify(ev)]).then(r => r[0].n as number)
+  const ins = async (who: string, id: string) => (await as(who, `select public.post_insights($1) as i`, [id]))[0].i
+  it('setup: apply 75 (twice)', async () => {
+    await db.exec(migration('20270101000075_engagement.sql'))
+    await db.exec(migration('20270101000075_engagement.sql'))
+    a = await mk('en75a'); b = await mk('en75b'); c = await mk('en75c'); admin = await mk('en75admin')
+    await db.query(`insert into public.staff (user_id, role) values ($1, 'admin')`, [admin])
+    pub = (await as(a, `insert into public.posts (author, body) values (auth.uid(), 'public reel') returning id`))[0].id
+    priv = (await as(a, `insert into public.posts (author, body, visibility) values (auth.uid(), 'friends only', 'friends') returning id`))[0].id
+  })
+  it('a view counts once per person per day, only for posts they may see, never your own', async () => {
+    expect(await rec(b, [{ t: 'view', p: pub, ms: 4000 }, { t: 'view', p: pub, ms: 9000, c: true }, { t: 'view', p: pub, ms: 300 }])).toBe(2)
+    expect(await rec(b, [{ t: 'view', p: priv, ms: 5000 }])).toBe(0)                 // not friends: cannot see it, not counted
+    expect(await rec(a, [{ t: 'view', p: pub, ms: 5000 }])).toBe(0)                  // your own views do not count
+    await rec(c, [{ t: 'view', p: pub, ms: 2000 }])
+    expect(await ins(a, pub)).toMatchObject({ views: 2, completes: 1, watch_ms: 11000, viewers_7d: 2 })
+    expect(await ins(b, pub)).toBeNull()                                              // only the creator sees numbers
+    await expect(as(b, `select * from public.post_views`)).rejects.toThrow(/permission denied/)
+    await expect(as(a, `select * from public.post_view_totals`)).rejects.toThrow(/permission denied/)
+    await expect(as(b, `insert into public.post_view_totals (post_id, views) values ($1, 1000)`, [pub])).rejects.toThrow(/permission denied/)
+  })
+  it('learning is private, decays, is capped, and stops when switched off', async () => {
+    await rec(b, [{ t: 'learn', k: 'rail', key: 'trending', d: 1 }, { t: 'learn', k: 'rail', key: 'trending', d: 99 }, { t: 'learn', k: 'creator', key: a, d: 2 }, { t: 'learn', k: 'rail', key: "x'; drop", d: 1 }])
+    const m = (await as(b, `select public.my_feed_affinity() as m`))[0].m
+    expect(m.off).toBe(false)
+    expect(m.rails.trending).toBeCloseTo(4, 1)                                       // a single event moves at most 3
+    expect(m.creators[0]).toMatchObject({ id: a, username: 'en75a' })
+    expect(Object.keys(m.rails)).toEqual(['trending'])
+    expect(await as(c, `select * from public.feed_affinity`)).toHaveLength(0)         // nobody else's
+    await db.query(`update public.feed_affinity set updated_at = now() - interval '21 days' where key = 'trending'`)
+    expect((await as(b, `select public.my_feed_affinity() as m`))[0].m.rails.trending).toBeCloseTo(2, 1)   // half-life 21 days
+    await expect(as(b, `insert into public.feed_affinity (kind, key, score) values ('rail', 'people', 20)`)).rejects.toThrow(/permission denied/)
+    await as(b, `select public.set_feed_learning(false)`)
+    expect(await rec(b, [{ t: 'learn', k: 'rail', key: 'people', d: 2 }])).toBe(0)
+    const off = (await as(b, `select public.my_feed_affinity() as m`))[0].m
+    expect(off).toMatchObject({ off: true, rails: {}, creators: [] })                 // switching off also forgets
+    await as(b, `select public.set_feed_learning(true)`)
+    expect(await rec(b, [{ t: 'learn', k: 'rail', key: 'people', d: 2 }])).toBe(1)
+  })
+  it('screen analytics are anonymous counts with a fixed vocabulary, readable by admins only', async () => {
+    await rec(b, [{ t: 'ui', s: 'recaps', a: 'create_open' }, { t: 'ui', s: 'recaps', a: 'create_open' }, { t: 'ui', s: 'nowhere', a: 'x_y' }, { t: 'ui', s: 'home', a: 'Has Spaces' }])
+    const rows = (await as(admin, `select public.ui_counts_summary(7) as s`))[0].s as { screen: string; action: string; n: number }[]
+    expect(rows).toEqual([{ screen: 'recaps', action: 'create_open', n: 2 }])
+    expect(Object.keys((await db.query(`select * from public.ui_counts limit 1`)).rows[0] as object).sort()).toEqual(['action', 'day', 'n', 'screen'])   // no user, no device
+    await expect(as(b, `select public.ui_counts_summary(7)`)).rejects.toThrow(/forbidden/)
+    await expect(as(b, `select * from public.ui_counts`)).rejects.toThrow(/permission denied/)
+  })
+  it('a daily quota caps how much one account can write; visitors write nothing', async () => {
+    await db.query(`update public.client_metric_quota set n = 600 where user_id = $1`, [c])
+    expect(await rec(c, [{ t: 'ui', s: 'home', a: 'rail_open' }])).toBe(0)
+    await expect(as(null, `select public.record_engagement('[]'::jsonb)`)).rejects.toThrow()
+  })
+})

@@ -542,6 +542,16 @@ select public.media_auto_set(true, null, 'https://ukgtcungmisthtmknxni.supabase.
       ['the scoring helper stays internal', "not has_function_privilege('authenticated', 'public.event_scores(double precision, double precision, double precision)', 'execute')"],
       ['trending uses the new ranking', "pg_get_functiondef('public.trending_events(double precision, double precision, double precision, integer)'::regprocedure) like '%event_scores%'"],
     ] },
+  { n: 79, file: '20270101000075_engagement.sql', title: 'Views, learning from taps, and anonymous screen analytics (migration 75)',
+    need: ["to_regclass('public.client_metric_quota') is not null", 'apply the earlier updates first.'],
+    checks: [
+      ['views are private to the server', "not has_table_privilege('authenticated', 'public.post_views', 'select') and not has_table_privilege('anon', 'public.post_views', 'select')"],
+      ['view totals are private to the server', "not has_table_privilege('authenticated', 'public.post_view_totals', 'select')"],
+      ['what VYBE learned is visible only to its owner', "(select relrowsecurity from pg_class where oid = 'public.feed_affinity'::regclass) and exists (select 1 from pg_policies where tablename = 'feed_affinity' and policyname = 'feed_affinity_own_select')"],
+      ['nobody writes learning directly', "not has_table_privilege('authenticated', 'public.feed_affinity', 'insert') and not has_table_privilege('authenticated', 'public.feed_affinity', 'update')"],
+      ['screen counts hold no user', "not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'ui_counts' and column_name not in ('day', 'screen', 'action', 'n'))"],
+      ['visitors cannot record', "not has_function_privilege('anon', 'public.record_engagement(jsonb)', 'execute')"],
+    ] },
 ]
 
 for (const u of UPDATES) {

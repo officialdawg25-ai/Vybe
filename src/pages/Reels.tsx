@@ -1,3 +1,4 @@
+import { insights, learn, myAffinity, onScreen, personalise, ui, view } from '../lib/engagement'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { hlsMode, isStreamPath, primeStream, useHlsAttach, useStreamSource } from '../lib/stream'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
@@ -130,8 +131,10 @@ function ReelFeed({ feed, visible, videos }: { feed: 'foryou' | 'friends'; visib
       const scope = feed === 'friends' ? { authors: friends.current!.slice(0, 300) } : {}
       const opened = !cursor && start
       const [all, found, prefs] = await Promise.all([fetchPosts({ uid: uid!, ...kind, cursor, ...scope }), opened ? fetchPosts({ uid: uid!, ids: [start] }).catch(() => null) : Promise.resolve([]), feedPrefs(uid!).catch(() => null)])
-      // What the viewer hid, said they're not interested in, or muted never comes back (migration 73).
-      const rows = prefs ? allowed(all, prefs) : all
+      // What the viewer hid, said they're not interested in, or muted never comes back (migration 73); creators they
+      // finish move up a little and ones they keep skipping move down within the page (migration 75, lib/engagement).
+      const aff = feed === 'foryou' ? await myAffinity().catch(() => null) : null
+      const rows = personalise(prefs ? allowed(all, prefs) : all, aff?.creators)
       // The opened video belongs to this list only (a reel never opens among feed videos, nor a feed video among reels).
       const first = (found ?? []).filter(p => videoOf(p) && Boolean((p as { is_reel?: boolean }).is_reel) === !videos)
       if (opened && !first.length) toast(found ? 'That video isn’t available any more.' : `Couldn’t open that video. Showing ${videos ? 'videos' : 'reels'} instead.`)
@@ -230,6 +233,22 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onBlock
     return () => ro.disconnect()
   }, [vidEl, dims])
   const [full, setFull] = useState(false)
+  // Views and learning (lib/engagement): time on screen while this reel is the active one, and whether it was watched to
+  // the end. Finishing a creator's reel nudges them up for this viewer; leaving within two seconds nudges them down.
+  const seen = useRef<{ at: number; done: boolean } | null>(null)
+  useEffect(() => {
+    if (!active) return
+    seen.current = { at: performance.now(), done: false }
+    const off = post.author === uid ? () => {} : onScreen(() => { const s = seen.current; if (s) view(post.id, performance.now() - s.at, s.done) })
+    return () => {
+      off()
+      const s = seen.current; seen.current = null
+      if (!s || post.author === uid) return
+      const ms = performance.now() - s.at
+      view(post.id, ms, s.done)
+      if (s.done) learn('creator', post.author, 0.5); else if (ms < 2000) learn('creator', post.author, -0.3)
+    }
+  }, [active, post.id, post.author, uid])
   const resumed = useRef(false)
   const [burst, setBurst] = useState(0)
   const [pct, setPct] = useState(0)
@@ -329,6 +348,7 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onBlock
 
   const setLike = async (want: boolean) => {
     if (want === liked) return
+    if (want && post.author !== uid) learn('creator', post.author, 1)          // a like teaches the feed (migration 75)
     const prev = post
     playSound(want ? 'like' : 'unlike')
     onChange({ ...post, mine_reaction: want ? [{ user_id: uid! }] : [], reactions: [{ count: Math.max(0, likes + (want ? 1 : -1)) }] })
@@ -349,13 +369,14 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onBlock
   const openProfile = () => {
     // Back from the profile returns to this reel, at the same moment.
     setParams(x => { const n = new URLSearchParams(x); n.set('start', post.id); n.set('t', String(Math.floor(v.current?.currentTime ?? 0))); return n }, { replace: true })
+    ui('reels', 'swipe_profile')
     nav(`/app/u/${author.username}`)
   }
   const press = (e: React.PointerEvent) => {
     if (e.button > 0) return
     held.current = false; swallow.current = false
     gesture.current = { x: e.clientX, y: e.clientY, moved: false }
-    holdT.current = window.setTimeout(() => { if (gesture.current && !gesture.current.moved) { held.current = true; swallow.current = true; navigator.vibrate?.(12); onComments() } }, 520)
+    holdT.current = window.setTimeout(() => { if (gesture.current && !gesture.current.moved) { held.current = true; swallow.current = true; navigator.vibrate?.(12); ui('reels', 'hold_comments'); onComments() } }, 520)
   }
   const move = (e: React.PointerEvent) => {
     const g = gesture.current
@@ -374,7 +395,7 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onBlock
   const tap = () => {
     if (swallow.current) { swallow.current = false; held.current = false; return }
     const now = Date.now()
-    if (now - lastTap.current < 300) { lastTap.current = 0; setBurst(b => b + 1); void setLike(true); return }
+    if (now - lastTap.current < 300) { lastTap.current = 0; setBurst(b => b + 1); ui('reels', 'double_tap_like'); void setLike(true); return }
     lastTap.current = now
     setTimeout(() => { if (lastTap.current === now) setPaused(p => !p) }, 300)
   }
@@ -397,6 +418,7 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onBlock
           onTimeUpdate={e => {
             const el = e.currentTarget
             rec.mark(el.currentTime)
+            if (seen.current && el.duration && el.currentTime / el.duration > 0.9) seen.current.done = true
             if (trim && el.currentTime * 1000 >= trim[1] && prefs.autoNext) { el.pause(); if (active) onEnded() }
             else if (trim && (el.currentTime * 1000 >= trim[1] || el.currentTime * 1000 < trim[0] - 300)) el.currentTime = trim[0] / 1000
             const a = trim ? trim[0] / 1000 : 0, b = trim ? trim[1] / 1000 : el.duration
@@ -505,7 +527,7 @@ function ReelMenu({ post, onClose, onRemoved, onChange, onComments }: { post: Po
     toast(following.data ? `Unfollowed ${who}` : `Following ${who}`); following.reload()
   })
   const hide = act(async () => { await hidePost(uid!, post.id); toast('Hidden. You won’t see this reel again.'); onRemoved('post') })
-  const less = act(async () => { await notInterested(uid!, post.id); toast(`Got it. You’ll see less like this from ${who}.`); onRemoved('post') })
+  const less = act(async () => { await notInterested(uid!, post.id); learn('creator', post.author, -2); ui('reels', 'not_interested'); toast(`Got it. You’ll see less like this from ${who}.`); onRemoved('post') })
   const mute = act(async () => { await mutePerson(uid!, post.author); toast(`Muted ${who}. They aren’t told; unmute from their profile menu.`); onRemoved('author') })
   const block = act(async () => {
     const { error } = await supabase.from('blocks').insert({ blocker: uid, blocked: post.author })
@@ -547,7 +569,7 @@ function ReelMenu({ post, onClose, onRemoved, onChange, onComments }: { post: Po
         <div><dt>Posted</dt><dd>{new Date(post.created_at).toLocaleDateString()}</dd></div>
         <div><dt>Who can see it</dt><dd>{VIS_LABEL[post.visibility] ?? post.visibility}</dd></div>
       </dl>
-      <p className="t-meta">VYBE doesn’t count views per reel yet, so none are shown.</p>
+      <ReelViews post={post.id} />
     </StudioSheet>
   )
   return (
@@ -648,5 +670,24 @@ function EditCaption({ post, onClose, onSaved }: { post: Post; onClose: () => vo
         <button className="btn ghost" onClick={onClose}>Cancel</button>
       </div>
     </StudioSheet>
+  )
+}
+
+/** Views from migration 75: a person counts once a day; your own plays never count. Only the creator sees these. */
+function ReelViews({ post }: { post: string }) {
+  const r = useAsync(() => insights(post), [post])
+  if (r.loading) return <p className="t-meta">Loading views…</p>
+  if (!r.data) return <p className="t-meta">Views aren’t available yet.</p>
+  const d = r.data
+  return (
+    <>
+      <dl className="reel-insights">
+        <div><dt>Views</dt><dd>{d.views.toLocaleString()}</dd></div>
+        <div><dt>Watched to the end</dt><dd>{d.views ? `${Math.round((d.completes / d.views) * 100)}%` : '–'}</dd></div>
+        <div><dt>People, last 7 days</dt><dd>{d.viewers_7d.toLocaleString()}</dd></div>
+        <div><dt>Average watch</dt><dd>{d.views ? `${(d.watch_ms / d.views / 1000).toFixed(1)} s` : '–'}</dd></div>
+      </dl>
+      <p className="t-meta">A view is someone watching for at least a second; each person counts once a day.</p>
+    </>
   )
 }

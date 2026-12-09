@@ -19,6 +19,7 @@ import { ReportSheet } from '../components/Report'
 import { RecapTile } from '../components/discover/DiscoverRails'
 import { supabase } from '../lib/supabase'
 import { Avatar, Empty, ErrorState, Field, Sheet, Spinner, Tabs, errMsg, toast, useSigned, useSignedState } from '../ui'
+import { ui } from '../lib/engagement'
 
 const dateText = (d: string) => new Date(d).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 const dayText = (d: string) => new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
@@ -40,7 +41,7 @@ export default function Recaps() {
   const [making, setMaking] = useState(params.get('new') === '1')
   useEffect(() => { document.title = 'Recaps · VYBE' }, [])
   const data = useAsync(() => home(), [])
-  const go = (t: HubTab) => setParams(t === 'public' ? {} : { tab: t }, { replace: true })
+  const go = (t: HubTab) => { ui('recaps', `tab_${t}`); setParams(t === 'public' ? {} : { tab: t }, { replace: true }) }
   return (
     <div className="stack rcp" style={{ gap: 14 }}>
       <header className="rcp-head">
@@ -48,7 +49,7 @@ export default function Recaps() {
           <h1 className="t-title"><Clapperboard size={22} aria-hidden /> Recaps</h1>
           <p className="t-support">One experience. Different perspectives. One shared story.</p>
         </div>
-        <button className="btn primary" onClick={() => setMaking(true)}><Plus size={16} aria-hidden /> Create a recap</button>
+        <button className="btn primary" onClick={() => { ui('recaps', 'create_open'); setMaking(true) }}><Plus size={16} aria-hidden /> Create a recap</button>
       </header>
       <Tabs value={tab} onChange={go} items={HUB_TABS} />
       {tab === 'plan' ? <StudioPlan /> : data.loading ? <Spinner /> : data.error ? <ErrorState message={data.error} onRetry={data.reload} />
@@ -196,8 +197,9 @@ function CreateWizard({ onClose, onJoin, event, stream = null }: { onClose: () =
       // Only once the server has answered with the new recap: then the draft is cleared and the recap opens.
       const x = await getExperience(id)
       try { sessionStorage.removeItem(DRAFT_KEY) } catch { /* nothing kept */ }
+      ui('recaps', 'create_done')
       nav(`/app/recaps/${x?.short_code ?? id}`)
-    } catch (e) { setErr(errMsg(e)) }
+    } catch (e) { ui('recaps', 'create_failed'); setErr(errMsg(e)) }
   })
 
   const CHOICES: { id: Source | 'attended'; title: string; hint: string; show: boolean }[] = [
@@ -219,7 +221,7 @@ function CreateWizard({ onClose, onJoin, event, stream = null }: { onClose: () =
             <h3 className="rcw-q">What would you like to bring back to life?</h3>
             {loadingChoices ? <Spinner /> : CHOICES.filter(c => c.show).map(c => (
               <button key={c.id} type="button" className={`cp-opt${d.source === c.id ? ' on' : ''}`} aria-pressed={d.source === c.id}
-                onClick={() => { if (c.id === 'attended') return onJoin(); set({ source: c.id }); setErr(''); setStep(1) }}>
+                onClick={() => { ui('recaps', `create_pick_${c.id}`); if (c.id === 'attended') return onJoin(); set({ source: c.id }); setErr(''); setStep(1) }}>
                 <span className="grow"><b>{c.title}</b><span className="t-meta" style={{ display: 'block' }}>{c.hint}</span></span><ChevronRight size={18} aria-hidden />
               </button>))}
           </div>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { ui } from '../lib/engagement'
 import { Collapse } from '../components/Collapse'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { Flame, LocateFixed, Radio, Search, Ticket } from 'lucide-react'
@@ -152,7 +153,7 @@ function TrendingView({ scope }: { scope: Scope }) {
     <>
       {tabs.length > 0 && (
         <div className="chips d-rail-chips" role="group" aria-label="Kind of trend">
-          {(['all', ...tabs] as (RailKind | 'all')[]).map(k => <button key={k} type="button" className="chip" aria-pressed={tab === k} onClick={() => setTab(k)}>{k === 'all' ? 'All' : RAIL_LABEL[k]}</button>)}
+          {(['all', ...tabs] as (RailKind | 'all')[]).map(k => <button key={k} type="button" className="chip" aria-pressed={tab === k} onClick={() => { ui('trending', `tab_${k}`); setTab(k) }}>{k === 'all' ? 'All' : RAIL_LABEL[k]}</button>)}
         </div>)}
       <p className="d-note">{tab === 'friends' ? 'Plans your friends said they’re going to.' : tab === 'popular' ? 'The most people going and holding tickets.' : tab === 'momentum' ? 'More people joined this week than before.' : hot ? `${hot} ${hot === 1 ? 'plan is' : 'plans are'} picking up: counted from different people saying they’re going or buying tickets in the last 7 days.` : 'Nothing is picking up this week yet, so these are the soonest plans.'}</p>
       <ol className="poster-grid" style={{ listStyle: 'none', padding: 0 }}>{shown.map(t => <li key={t.id}><TrendPoster t={t} /></li>)}</ol>
