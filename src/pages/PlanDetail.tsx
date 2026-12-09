@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { EventRecapLink } from '../components/EventRecap'
 import { ArrowLeft, Bookmark, BookmarkCheck, CalendarPlus, ExternalLink, Globe, ImagePlus, MapPin, Share2, Ticket, UsersRound } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
@@ -240,6 +241,7 @@ export default function PlanDetail() {
       <div className="row" style={{ flexWrap: 'wrap', marginBottom: 24 }}>
         <button className="btn sm" onClick={share}><Share2 size={16} aria-hidden /> Share link</button>
         <ShareToFeed e={e} />
+        {!isDraft && <EventRecapLink eventId={e.id} canManage={canManage} />}
         {isHost && !cancelled && <><button className="btn sm" onClick={() => setInviting(true)}>Invite friends</button><button className="btn sm" onClick={() => setEditing(true)}>Edit</button><button className="btn sm danger" onClick={cancelPlan}>Cancel plan</button></>}
         {isHost && <button className="btn ghost sm danger" onClick={del}>Delete</button>}
         {!isHost && <button className="btn ghost sm" onClick={() => setReporting(true)}>Report</button>}

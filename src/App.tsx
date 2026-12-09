@@ -28,6 +28,9 @@ const OrderPage = lazy(() => import('./pages/Orders'))
 const Earnings = lazy(() => import('./pages/Earnings'))
 const CreatorHQ = lazy(() => import('./pages/CreatorHQ'))
 const Opportunities = lazy(() => import('./pages/Opportunities'))
+const Recaps = lazy(() => import('./pages/Recaps'))
+const RecapPage = lazy(() => import('./pages/Recaps').then(m => ({ default: m.RecapPage })))
+const RecapPlayer = lazy(() => import('./pages/Recaps').then(m => ({ default: m.RecapPlayer })))
 const OpportunityPage = lazy(() => import('./pages/Opportunities').then(m => ({ default: m.OpportunityPage })))
 const ReleasePage = lazy(() => import('./pages/Release'))
 const Book = lazy(() => import('./pages/Book'))
@@ -226,6 +229,9 @@ export function App() {
           <Route path="scans/:eventId" element={<ScanInvestigation />} />
           <Route path="media" element={<MediaPage />} />
           <Route path="reels" element={<Reels key="reels" />} />
+          <Route path="recaps" element={<Recaps />} />
+          <Route path="recaps/:key" element={<RecapPage />} />
+          <Route path="recaps/:key/play" element={<RecapPlayer />} />
           <Route path="videos" element={<Reels key="videos" mode="videos" />} />
           <Route path="orders/:id" element={<OrderPage />} />
           <Route path="orders/:id/receipt" element={<Receipt />} />

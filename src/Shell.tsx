@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Bell, Download, ChevronDown, ChevronUp, Clapperboard, Wallet, Sparkles, Briefcase, Ticket, CalendarDays, CalendarCheck, Compass, Home, LogOut, MessageCircle, Radio, Search, Settings, Shield, Building2, Users, UsersRound } from 'lucide-react'
+import { Bell, Download, ChevronDown, ChevronUp, Clapperboard, SquarePlay, Wallet, Sparkles, Briefcase, Ticket, CalendarDays, CalendarCheck, Compass, Home, LogOut, MessageCircle, Radio, Search, Settings, Shield, Building2, Users, UsersRound } from 'lucide-react'
 import { useAuth } from './auth/AuthProvider'
 import { configProblem, configured, supabase } from './lib/supabase'
 import { signOutThisTab } from './lib/session'
@@ -21,7 +21,8 @@ import { isNative } from './lib/native'
 const NAV = [
   { to: '/app', end: true, icon: Home, label: t('nav.home') },
   { to: '/app/discover', icon: Compass, label: t('nav.discover') },
-  { to: '/app/reels', icon: Clapperboard, label: t('nav.reels') },
+  { to: '/app/reels', icon: SquarePlay, label: t('nav.reels') },
+  { to: '/app/recaps', icon: Clapperboard, label: t('nav.recaps') },
   { to: '/app/friends', icon: Users, label: t('nav.friends') },
   { to: '/app/plans', icon: CalendarDays, label: t('nav.plans') },
   { to: '/app/communities', icon: UsersRound, label: t('nav.communities') },
