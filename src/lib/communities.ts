@@ -160,6 +160,14 @@ export function auditText(r: AuditRow): string {
     case 'resource.removed': return `removed “${d.title}” from resources`
     case 'showcase.added': return 'added a post to the showcase'
     case 'showcase.removed': return 'took a post out of the showcase'
+    case 'mission.created': return `set the mission “${d.title}”`
+    case 'mission.archived': return `ended the mission “${d.title}”`
+    case 'mission.confirmed': return `confirmed ${who('user')}’s mission`
+    case 'mission.declined': return `declined ${who('user')}’s mission claim`
+    case 'plan.created': return `created the plan “${d.name}”`
+    case 'plan.updated': return `changed the plan “${d.name}”`
+    case 'plan.gifted': return `gave ${who('user')} a plan`
+    case 'plan.revoked': return `took a plan back from ${who('user')}`
     default: return r.action
   }
 }
@@ -250,3 +258,58 @@ export function byDay(items: CalendarItem[]): [string, CalendarItem[]][] {
 }
 /** True for a well-formed https link (the database refuses anything else). */
 export const isHttps = (u: string) => /^https:\/\/[^\s/$.?#][^\s]*$/i.test(u.trim())
+
+/* ---------------------------------------------------------------- Phases 5, 6 and 8 (migration 71, update 75) */
+
+export type MissionKind = 'posts' | 'comments' | 'event_going' | 'challenge_entry' | 'poll_votes' | 'tasks_done' | 'custom'
+export const MISSION_KINDS: { id: MissionKind; label: string; unit: string }[] = [
+  { id: 'posts', label: 'Post in the community', unit: 'posts' },
+  { id: 'comments', label: 'Comment on posts', unit: 'comments' },
+  { id: 'event_going', label: 'Go to events', unit: 'events' },
+  { id: 'challenge_entry', label: 'Enter challenges', unit: 'entries' },
+  { id: 'poll_votes', label: 'Vote in polls', unit: 'polls' },
+  { id: 'tasks_done', label: 'Finish project tasks', unit: 'tasks' },
+  { id: 'custom', label: 'Something else (a moderator confirms it)', unit: 'confirmed' },
+]
+export interface Mission {
+  id: string; title: string; description: string; kind: MissionKind; target: number; badge: string; starts_at: string; ends_at: string
+  state: 'soon' | 'open' | 'ended'; by: Person; can_manage: boolean; mine: number; my_claim: 'pending' | 'approved' | 'declined' | null; completed: number
+  claims: { user: Person; note: string; created_at: string }[] | null
+}
+export interface Missions { can_set: boolean; items: Mission[]; my_badges: string[] }
+export const missions = (community: string) => rpc<Missions | null>('community_missions_list', { p_community: community })
+export const createMission = (community: string, m: { title: string; kind: MissionKind; target: number; endsAt: string; description?: string; badge?: string; startsAt?: string | null }) =>
+  rpc<string>('mission_create', { p_community: community, p_title: m.title, p_kind: m.kind, p_target: m.target, p_ends_at: m.endsAt, p_description: m.description ?? '', p_badge: m.badge ?? '', p_starts_at: m.startsAt ?? null })
+export const endMission = (id: string) => rpc<void>('mission_archive', { p_mission: id })
+export const claimMission = (id: string, note: string) => rpc<void>('mission_claim', { p_mission: id, p_note: note })
+export const reviewMission = (id: string, user: string, approve: boolean) => rpc<void>('mission_review', { p_mission: id, p_user: user, p_approve: approve })
+
+export interface Insights {
+  days: number; members: number; joined: number; left: number; pending: number; posts: number; posts_before: number; comments: number; reactions: number; active: number
+  daily: { day: string; posts: number; comments: number }[]; hours: { hour: number; posts: number }[]
+  top: (Person & { posts: number; comments: number })[]; spaces: { id: string; name: string; posts: number }[]
+  events: { upcoming: number; going: number }; together: { poll_votes: number; challenge_entries: number; tasks_done: number }
+}
+export const insights = (community: string, days = 28) => rpc<Insights | null>('community_insights', { p_community: community, p_days: days })
+
+export type PlanStatus = 'draft' | 'submitted' | 'approved' | 'declined' | 'retired'
+export interface CommunityPlan {
+  id: string; name: string; description: string; price_cents: number; currency: string; period_days: 30 | 90 | 365; benefits: string[]; status: PlanStatus; on_sale: boolean
+  review_note: string | null; spaces: { id: string; name: string }[]; mine: { source: 'gift' | 'payment'; ends_at: string | null } | null
+  holders: (Person & { source: 'gift' | 'payment'; ends_at: string | null })[] | null
+}
+export const communityPlans = (community: string) => rpc<{ can_edit: boolean; items: CommunityPlan[] } | null>('community_plans_list', { p_community: community })
+export const savePlan = (community: string, id: string | null, patch: Partial<{ name: string; description: string; price_cents: number; period_days: number; benefits: string[]; space_ids: string[]; status: 'submitted' | 'retired' }>) =>
+  rpc<string>('community_plan_save', { p_community: community, p_plan: id, p_patch: patch })
+export const giftPlan = (plan: string, user: string, days: number | null) => rpc<void>('community_plan_gift', { p_plan: plan, p_user: user, p_days: days })
+export const revokePlan = (plan: string, user: string) => rpc<void>('community_plan_revoke', { p_plan: plan, p_user: user })
+export const planQueue = () => rpc<(Pick<CommunityPlan, 'id' | 'name' | 'description' | 'price_cents' | 'currency' | 'period_days' | 'benefits'> & { updated_at: string; community: { id: string; name: string } })[] | null>('community_plans_review_queue')
+export const reviewPlan = (plan: string, approve: boolean, note: string | null) => rpc<void>('community_plan_review', { p_plan: plan, p_approve: approve, p_note: note })
+
+/** "R49 / 30 days" (amounts are whole cents; ZAR shows as R). */
+export function planPrice(p: Pick<CommunityPlan, 'price_cents' | 'currency' | 'period_days'>) {
+  const amount = (p.price_cents / 100).toLocaleString('en-ZA', { minimumFractionDigits: p.price_cents % 100 ? 2 : 0, maximumFractionDigits: 2 })
+  return `${p.currency === 'ZAR' ? 'R' : `${p.currency} `}${amount} / ${p.period_days} days`
+}
+/** Percentage change from the previous period, or null when there was nothing to compare with. */
+export const change = (now: number, before: number) => (before > 0 ? Math.round(((now - before) / before) * 100) : null)

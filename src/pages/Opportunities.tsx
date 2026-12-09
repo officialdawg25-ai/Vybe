@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { AssistDraft } from '../components/AssistDraft'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, BadgeCheck, Bookmark, BookmarkCheck, Briefcase, Flag, MapPin, Search, Share2 } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
@@ -221,6 +222,8 @@ function ApplyBox({ o, onDone }: { o: Opp; onDone: () => void }) {
     <section className="card stack" style={{ gap: 10 }} aria-labelledby="ap-h">
       <h2 id="ap-h" className="t-section">Apply</h2>
       <Field id="ap-msg" label="Your message" hint={`${msg.length}/2000`}><textarea id="ap-msg" className="input" rows={5} maxLength={2000} value={msg} onChange={e => setMsg(e.target.value)} /></Field>
+      <div className="wh-row"><AssistDraft task="opportunity_cover" id={o.id} label="Draft my note" title="Draft a cover note" notes
+        notesLabel="About you" notesHint="Your experience, what you’d bring, when you’re free. Only what you write here is used." onUse={t => setMsg(t.slice(0, 2000))} /></div>
       {usable.length > 0
         ? <fieldset className="hq-fieldset"><legend className="t-name">Attach portfolio items (optional, up to 6)</legend>
             <div className="chips">{usable.map(i => <button key={i.id} type="button" className={`chip${picked.includes(i.id) ? ' on' : ''}`} aria-pressed={picked.includes(i.id)} onClick={() => setPicked(picked.includes(i.id) ? picked.filter(x => x !== i.id) : picked.length < 6 ? [...picked, i.id] : picked)}>{i.title}</button>)}</div>
@@ -379,6 +382,8 @@ function Publish({ editId }: { editId: string | null }) {
           <h2 className="t-section">The basics</h2>
           <Field id="pb-t" label="Title" hint={`${d.title.length}/120`}><input id="pb-t" className="input" maxLength={120} value={d.title} onChange={e => set({ title: e.target.value })} /></Field>
           <Field id="pb-d" label="Description" hint={`What it is, who it’s for, what happens next. ${d.description.length}/4000`}><textarea id="pb-d" className="input" rows={7} maxLength={4000} value={d.description} onChange={e => set({ description: e.target.value })} /></Field>
+          <div className="wh-row"><AssistDraft task="opportunity_brief" label="Structure from notes" title="Write the brief" notes
+            notesLabel="Your notes" notesHint="Rough notes are fine: what it is, who you need, where, when, pay." onUse={t => set({ description: t.slice(0, 4000) })} /></div>
         </>}
         {step === 2 && <>
           <h2 className="t-section">Who you’re looking for</h2>

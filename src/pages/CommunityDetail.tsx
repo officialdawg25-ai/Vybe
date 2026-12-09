@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
-  Archive, Bell, BellOff, BookOpen, CalendarDays, ChevronLeft, Clapperboard, FolderKanban, Hash, Lock, Megaphone, MessagesSquare, Plus, Radio,
+  Archive, BarChart3, Bell, BellOff, BookOpen, CalendarDays, ChevronLeft, Clapperboard, FolderKanban, Hash, Lock, Megaphone, MessagesSquare, Plus, Radio,
   Settings2, Share2, Sparkles, Users, Wrench,
 } from 'lucide-react'
 import { CommunityManage } from '../components/CommunityManage'
 import { CommunityTogether } from '../components/CommunityTogether'
+import { CommunityInsights } from '../components/CommunityInsights'
 import { artStyle, useArtwork } from '../lib/imgCache'
 import { useChromeless } from '../lib/chrome'
 import { supabase } from '../lib/supabase'
@@ -25,7 +26,7 @@ import { Avatar, Empty, ErrorState, Field, Sheet, Spinner, errMsg, toast } from 
 import type { Community, Post } from '../lib/types'
 import { PUBLIC_ORIGIN } from '../lib/native'
 
-type Tab = 'overview' | 'spaces' | 'activity' | 'together' | 'experiences' | 'members' | 'manage'
+type Tab = 'overview' | 'spaces' | 'activity' | 'together' | 'experiences' | 'members' | 'insights' | 'manage'
 export const KIND_ICON: Record<SpaceKind, typeof Hash> = { discussion: MessagesSquare, live: Radio, collaboration: Wrench, learning: BookOpen, event: CalendarDays, project: FolderKanban }
 const dayTime = (d: string) => new Date(d).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 const ago = (d: string) => { const m = Math.round((Date.now() - new Date(d).getTime()) / 60000); return m < 60 ? `${Math.max(1, m)}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d` }
@@ -59,6 +60,7 @@ export default function CommunityDetail() {
     { id: 'together', label: 'Together', icon: Sparkles, show: member },
     { id: 'experiences', label: 'Experiences', icon: CalendarDays, show: !locked },
     { id: 'members', label: 'Members', icon: Users, show: !locked, badge: c.requests ?? 0 },
+    { id: 'insights', label: 'Insights', icon: BarChart3, show: p.manage || p.moderate },
     { id: 'manage', label: 'Manage', icon: Settings2, show: p.manage },
   ]
   const visible = tabs.filter(t => t.show)
@@ -116,6 +118,7 @@ export default function CommunityDetail() {
             : tab === 'together' ? <CommunityTogether c={c} />
             : tab === 'experiences' ? <Experiences c={c} />
             : tab === 'members' ? <Members c={c} onChanged={h.reload} />
+            : tab === 'insights' ? <CommunityInsights c={c} />
             : <Manage c={c} onChanged={h.reload} />}
         </div>
       </div>

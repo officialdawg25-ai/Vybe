@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
-  BarChart3, BookMarked, CalendarDays, Check, ChevronLeft, ChevronRight, ExternalLink, FolderKanban, Pin, PinOff, Plus, Sparkles, Trash2, Trophy,
+  BarChart3, BookMarked, CalendarDays, Check, Crown, Target, ChevronLeft, ChevronRight, ExternalLink, FolderKanban, Pin, PinOff, Plus, Sparkles, Trash2, Trophy,
 } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync, useSubmit } from '../lib/hooks'
@@ -12,6 +12,7 @@ import {
   type CalendarItem, type Challenge, type Home, type Poll, type Project, type ProjectStatus,
 } from '../lib/communities'
 import { Feed } from './Feed'
+import { MissionsPart, PlansPart } from './CommunityMissions'
 import { Avatar, ErrorState, Field, Sheet, Spinner, errMsg, toast } from '../ui'
 import type { Post } from '../lib/types'
 
@@ -19,11 +20,11 @@ import type { Post } from '../lib/types'
  * Communities Phase 4 (migration 69): what members do together. Every rule (who may start a poll, set a challenge, add a
  * resource, pick a winner or feature a post) is checked by the database; the buttons shown here only mirror those rules.
  */
-type Part = 'calendar' | 'polls' | 'challenges' | 'projects' | 'resources' | 'showcase'
+type Part = 'calendar' | 'missions' | 'polls' | 'challenges' | 'projects' | 'resources' | 'showcase' | 'plans'
 const PARTS: { id: Part; label: string; icon: typeof Trophy }[] = [
-  { id: 'calendar', label: 'Calendar', icon: CalendarDays }, { id: 'polls', label: 'Polls', icon: BarChart3 },
+  { id: 'calendar', label: 'Calendar', icon: CalendarDays }, { id: 'missions', label: 'Missions', icon: Target }, { id: 'polls', label: 'Polls', icon: BarChart3 },
   { id: 'challenges', label: 'Challenges', icon: Trophy }, { id: 'projects', label: 'Projects', icon: FolderKanban },
-  { id: 'resources', label: 'Resources', icon: BookMarked }, { id: 'showcase', label: 'Showcase', icon: Sparkles },
+  { id: 'resources', label: 'Resources', icon: BookMarked }, { id: 'showcase', label: 'Showcase', icon: Sparkles }, { id: 'plans', label: 'Plans', icon: Crown },
 ]
 const when = (d: string) => new Date(d).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 const dateOnly = (d: string) => new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
@@ -48,6 +49,8 @@ export function CommunityTogether({ c }: { c: Home }) {
           : part === 'challenges' ? <Challenges c={c} />
           : part === 'projects' ? <Projects c={c} />
           : part === 'resources' ? <Resources c={c} />
+          : part === 'missions' ? <MissionsPart c={c} />
+          : part === 'plans' ? <PlansPart c={c} />
           : <ShowcasePart c={c} />}
       </div>
     </div>

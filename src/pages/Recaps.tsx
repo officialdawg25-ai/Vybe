@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { AssistDraft } from '../components/AssistDraft'
+import type { RecapDraft } from '../lib/intelligence'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft, Check, ChevronLeft, ChevronRight, Clapperboard, EyeOff, Flag, ImagePlus, Lock, Pause, Play, Plus, Share2, Sparkles, ThumbsDown, ThumbsUp, Trash2, Users, X,
@@ -636,6 +638,15 @@ function Settings({ e, onChange }: { e: Experience; onChange: () => void }) {
       <form className="stack" style={{ gap: 8 }} onSubmit={save}>
         <Field label="Title" id="rcp-st"><input id="rcp-st" className="input" value={title} onChange={ev => setTitle(ev.target.value)} maxLength={120} /></Field>
         <Field label="Story note" id="rcp-sn"><textarea id="rcp-sn" className="input" value={note} onChange={ev => setNote(ev.target.value)} maxLength={1000} rows={3} /></Field>
+        <div className="wh-row">
+          <AssistDraft<RecapDraft> task="recap_story" id={e.id} label="Suggest title & story" title="Recap Director"
+            useLabel="Use title & story" onUse={d => { if (d.title) setTitle(d.title); if (d.story_note) setNote(d.story_note) }}
+            show={d => <div className="stack" style={{ gap: 6 }}>
+              {d.title && <p><b>{d.title}</b></p>}
+              {d.story_note && <p>{d.story_note}</p>}
+              {d.chapters.length > 0 && <p className="t-meta">Chapter ideas: {d.chapters.join(' · ')}</p>}
+            </div>} />
+        </div>
         {creator && <>
           <Field label="How people collaborate" id="rcp-sm"><select id="rcp-sm" className="input" value={mode} onChange={ev => setMode(ev.target.value as Mode)}>{MODES.map(m => <option key={m.id} value={m.id}>{m.label}: {m.hint}</option>)}</select></Field>
           <Field label="Who can find it" id="rcp-sv"><select id="rcp-sv" className="input" value={vis} onChange={ev => setVis(ev.target.value as Visibility)}>{VISIBILITY.map(v => <option key={v.id} value={v.id}>{v.label}: {v.hint}</option>)}</select></Field>

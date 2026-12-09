@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { AssistDraft } from '../components/AssistDraft'
 import { Link, useSearchParams } from 'react-router-dom'
 import { BadgeCheck, ExternalLink, Trash2, ArrowUp, ArrowDown } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
@@ -129,6 +130,8 @@ function Overview({ c, all, onSaved }: { c: CreatorProfile; all: Discipline[]; o
         <h2 id="hq-id" className="t-section">Creator identity</h2>
         <Field id="hq-h" label="Headline"><input id="hq-h" className="input" maxLength={120} value={headline} onChange={e => setHeadline(e.target.value)} /></Field>
         <Field id="hq-a" label="About" hint={`${about.length}/2000`}><textarea id="hq-a" className="input" rows={6} maxLength={2000} value={about} onChange={e => setAbout(e.target.value)} /></Field>
+        <div className="wh-row"><AssistDraft task="artist_bio" label="Write a press bio" title="Press bio" notes notesLabel="Your notes"
+          notesHint="Where you’re from, your sound, releases, shows, collaborators. Only what you write here is used." useLabel="Use as About" onUse={t => setAbout(t.slice(0, 2000))} /></div>
         {mine.loading || picked === null ? <Spinner /> : <DisciplinePicker all={all} picked={picked} onChange={setPicked} />}
       </section>
       <section className="stack" style={{ gap: 14 }} aria-labelledby="hq-open">
@@ -337,6 +340,8 @@ function AddPortfolio({ all, sort, onClose, onAdded }: { all: Discipline[]; sort
       {kind === 'link' && <Field id="pf-url" label="Link" hint="https:// only"><input id="pf-url" className="input" inputMode="url" placeholder="https://" value={url} onChange={e => setUrl(e.target.value)} /></Field>}
       <Field id="pf-title" label="Title"><input id="pf-title" className="input" maxLength={120} value={title} onChange={e => setTitle(e.target.value)} /></Field>
       <Field id="pf-desc" label="Description (optional)"><textarea id="pf-desc" className="input" rows={3} maxLength={1000} value={description} onChange={e => setDescription(e.target.value)} /></Field>
+      <div className="wh-row"><AssistDraft task="artist_release" label="Write release notes" title="Release notes" notes notesLabel="About the release"
+        notesHint="Title, what it is, who worked on it, when it’s out. Only what you write here is used." useLabel="Use as description" onUse={t => setDescription(t.slice(0, 1000))} /></div>
       <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
         <Field id="pf-disc" label="Discipline"><select id="pf-disc" className="input" value={discipline} onChange={e => setDiscipline(e.target.value)}><option value="">—</option>{all.map(d => <option key={d.slug} value={d.slug}>{d.label}</option>)}</select></Field>
         <Field id="pf-vis" label="Who can see it"><VisibilityPicker id="pf-vis" value={vis} onChange={setVis} /></Field>

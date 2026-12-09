@@ -499,6 +499,32 @@ select public.media_auto_set(true, null, 'https://ukgtcungmisthtmknxni.supabase.
       ['visitors cannot call the functions', "not has_function_privilege('anon', 'public.community_calendar(uuid,timestamptz,timestamptz)', 'execute')"],
       ['only members create things', "(select prosrc from pg_proc where proname = 'cx_can') like '%cx_member%'"],
     ] },
+  { n: 74, file: '20261228000070_ai_bank_billion.sql', title: 'VYBE credit bank holds up to one billion credits (migration 70)',
+    need: ["to_regclass('public.ai_bank_ledger') is not null", 'apply update 72 (supabase/manual/update-72) first.'],
+    checks: [
+      ['the bank amounts are 64-bit', "(select data_type from information_schema.columns where table_schema = 'public' and table_name = 'ai_bank_ledger' and column_name = 'neurons') = 'bigint' and pg_get_function_result('public.ai_bank_balance()'::regprocedure) = 'bigint'"],
+      ['the bank is capped at one billion credits, not unlimited', "exists (select 1 from pg_constraint where conname = 'ai_settings_bank_max_billion')"],
+      ['the cap is a billion credits now', "(select bank_max >= 1000000000::bigint * neurons_per_credit or bank_max <> 100000 from public.ai_settings)"],
+      ['bank-funded work still stays inside the free 10,000', "(select prosrc from pg_proc where proname = 'ai_reserve') like '%s.daily_cap + case when v_funded%'"],
+    ] },
+  { n: 75, file: '20261229000071_community_missions_insights_plans.sql', title: 'Communities Phases 5, 6 and 8: missions, insights, membership plans not on sale (migration 71)',
+    need: ["to_regprocedure('public.cx_can(uuid,text)') is not null", 'apply update 73 (supabase/manual/update-73) first.'],
+    checks: [
+      ['members cannot write missions or plans directly', "not has_table_privilege('authenticated', 'public.community_missions', 'insert') and not has_table_privilege('authenticated', 'public.community_plans', 'update')"],
+      ['nobody can give themselves a plan', "not has_table_privilege('authenticated', 'public.community_plan_members', 'insert')"],
+      ['no plan is on sale', "not exists (select 1 from public.community_plans where on_sale)"],
+      ['insights are for staff of the community', "(select prosrc from pg_proc where proname = 'community_insights') like '%cx_can(p_community, ''manage'')%'"],
+      ['visitors cannot call the functions', "not has_function_privilege('anon', 'public.community_insights(uuid,integer)', 'execute')"],
+    ] },
+  { n: 76, file: '20261230000072_intelligence_phases.sql', title: 'VYBE Intelligence Phases 3–7: drafting helpers, report labels, Discover matching (migration 72)',
+    need: ["to_regprocedure('public.ai_worker_ok(text)') is not null and to_regprocedure('public.cx_can(uuid,text)') is not null", 'apply updates 70 and 73 (supabase/manual/update-70, update-73) first.'],
+    checks: [
+      ['new features are listed', "(select count(*) from public.ai_features where key in ('recap_director','community_assist','opportunity_assist','artist_assist','report_triage','discover_embed')) = 6"],
+      ['context needs the Worker key', "(select prosrc from pg_proc where proname = 'ai_ctx') like '%ai_worker_ok(p_key)%'"],
+      ['members cannot read embeddings', "not has_table_privilege('authenticated', 'public.ai_embeddings', 'select')"],
+      ['report labels are read-only to staff', "not has_table_privilege('authenticated', 'public.report_triage', 'insert') and exists (select 1 from pg_policies where tablename = 'report_triage' and policyname = 'report_triage_staff')"],
+      ['visitors cannot call the functions', "not has_function_privilege('anon', 'public.discover_matches(text,integer)', 'execute')"],
+    ] },
 ]
 
 for (const u of UPDATES) {

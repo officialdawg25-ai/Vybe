@@ -3261,10 +3261,10 @@ html:has(.rcp-player) .bottomnav, html:has(.rcp-player) .bottomnav-handle, html:
 .fr-card-act { display: flex; align-items: center; margin-top: 4px; min-height: 32px; }
 .fr-card-link { display: inline-flex; align-items: center; gap: 3px; color: var(--text); font-weight: 600; text-decoration: none; font-size: .95rem; }
 .fr-card-add { position: absolute; right: 10px; bottom: 10px; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: #fff; color: #111; cursor: pointer; box-shadow: 0 4px 14px rgba(0, 0, 0, .25); }
-.fr-card-sent { position: absolute; right: 10px; bottom: 10px; padding: 6px 12px; border-radius: var(--r-pill); background: rgba(0, 0, 0, .6); color: #fff; font-size: .8rem; font-weight: 600; backdrop-filter: blur(6px); }
+.fr-card-add.sent { background: var(--brand); color: var(--on-brand); cursor: default; }
 
 /* Writing help (VYBE Intelligence) */
-.wh-row { display: flex; justify-content: flex-end; margin-top: 4px; }
+.wh-row { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .wh-btn { gap: 6px; }
 .wh-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .wh-result { white-space: pre-wrap; padding: 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); max-height: 40vh; overflow: auto; }
@@ -3320,3 +3320,23 @@ html:has(.rcp-player) .bottomnav, html:has(.rcp-player) .bottomnav-handle, html:
 .cxt-head { width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .cxt-who { display: inline-flex; align-items: center; gap: 6px; cursor: default; padding: 3px 10px 3px 3px; }
 .cxt-who .avatar-wrap { width: 24px; height: 24px; flex: none; }
+/* Discover people as rails (like Discover) */
+.ppl-body .d-sec + .d-sec { margin-top: var(--s5, 24px); }
+.ppl-tile { width: 180px; }
+.ppl-art { display: block; aspect-ratio: 1; width: 100%; border-radius: 0; }
+.ppl-more { position: absolute; top: 8px; right: 8px; z-index: 2; display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .5); color: #fff; cursor: pointer; backdrop-filter: blur(6px); }
+.cxt-badge { display: inline-flex; align-items: center; gap: 6px; cursor: default; background: var(--brand-soft); border-color: transparent; color: var(--brand-strong); font-weight: 600; }
+.cxt-benefits { margin: 0; padding-left: 1.2em; display: grid; gap: 2px; color: var(--text-2); }
+/* Community insights (Phase 6) */
+.cxi-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; }
+.cxi-tiles > div { display: grid; gap: 2px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface); min-width: 0; }
+.cxi-tiles dt { font-size: .8rem; color: var(--text-2); }
+.cxi-tiles dd { margin: 0; font-size: 1.4rem; font-weight: 800; }
+.cxi-tiles.small { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.cxi-tiles.small dd { font-size: 1.1rem; }
+.cxi-bars { display: flex; align-items: flex-end; gap: 2px; height: 96px; padding: 6px; border: 1px solid var(--line); border-radius: var(--r-m); }
+.cxi-bars > span { flex: 1; min-height: 2px; border-radius: 2px 2px 0 0; background: var(--brand); opacity: .85; }
+@media (min-width: 720px) { .cxi-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.cxi-tiles dd.cxi-sub { font-size: .8rem; font-weight: 400; }
+.triage-pill { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text); font-weight: 600; }
+.triage-pill.p-high { background: var(--danger); color: #fff; }

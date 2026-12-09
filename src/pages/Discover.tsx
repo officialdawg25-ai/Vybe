@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Collapse } from '../components/Collapse'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { Briefcase, Flame, LocateFixed, Radio, Search, Ticket, Clapperboard } from 'lucide-react'
@@ -21,6 +21,7 @@ import { prefetchBillboard } from '../lib/promos'
 import { useAsync, useSubmit } from '../lib/hooks'
 import { budgetText, explore as exploreOpportunities, type Opp } from '../lib/opportunities'
 import { supabase } from '../lib/supabase'
+import { discoverMatches } from '../lib/intelligence'
 import { Avatar, Empty, ErrorState, Spinner, errMsg, toast, useSigned } from '../ui'
 import { OrgRail, OrgTile } from '../components/discover/OrgRail'
 import type { Community, PublicProfile } from '../lib/types'
@@ -212,6 +213,18 @@ function Rail({ title, to, children }: { title: string; to?: () => void; childre
   )
 }
 
+/** Rows for the member's matches, in match order. Null when they have no embedding yet. */
+async function pickedFor<T extends { id: string }>(kind: 'profile' | 'community', table: string, cols: string): Promise<T[] | null> {
+  const m = await discoverMatches(kind, 12)
+  if (!m?.length) return null
+  let q = supabase.from(table).select(cols).in('id', m.map(x => x.id))
+  if (kind === 'community') q = q.eq('visibility', 'public')
+  const { data, error } = await q
+  if (error) return null
+  const rows = new Map(((data ?? []) as unknown as T[]).map(r => [r.id, r]))
+  return m.map(x => rows.get(x.id)).filter((r): r is T => !!r)
+}
+
 function ForYou({ scope, topic, placeName, setMode }: { scope: Scope; topic: string; placeName: string; setMode: (m: string) => void }) {
   const { uid, profile } = useAuth()
   const mine = profile?.interests ?? []
@@ -225,13 +238,19 @@ function ForYou({ scope, topic, placeName, setMode }: { scope: Scope; topic: str
     return { followed, friends, soon, live, orgs, upgraded: soon !== null }
   }, [key])
 
+  const matched = useRef({ communities: false, people: false })
   const circle = useAsync(async () => {
     const [rels, mem] = await Promise.all([loadRelations(uid!), supabase.from('community_members').select('community_id').eq('user_id', uid!)])
     if (mem.error) throw mem.error
     return { rels, joined: new Set((mem.data ?? []).map(r => r.community_id)) }
   }, [uid])
+  // "Picked for you" (VYBE Intelligence): matches from the member's own profile embedding, when one exists.
+  // Without one (or with a topic picked) the usual interest rules apply.
   const communities = useAsync(async () => {
     if (!circle.data) return [] as Community[]
+    const picked = topic ? null : await pickedFor<Community>('community', 'communities', '*')
+    if (picked?.length) { matched.current.communities = true; return picked.filter(c => !circle.data!.joined.has(c.id)).slice(0, 8) }
+    matched.current.communities = false
     let query = supabase.from('communities').select('*').eq('visibility', 'public').order('created_at', { ascending: false }).limit(40)
     if (topic) query = query.contains('topics', [topic])
     const { data, error } = await query
@@ -240,6 +259,9 @@ function ForYou({ scope, topic, placeName, setMode }: { scope: Scope; topic: str
   }, [uid, topic, circle.data])
   const people = useAsync(async () => {
     if (!circle.data) return [] as Person[]
+    const picked = topic ? null : await pickedFor<Person>('profile', 'profiles', 'id,username,display_name,avatar_path,interests,bio')
+    if (picked?.length) { matched.current.people = true; return picked.filter(p => !circle.data!.rels.has(p.id)).slice(0, 8) }
+    matched.current.people = false
     let query = supabase.from('profiles').select('id,username,display_name,avatar_path,interests,bio').neq('id', uid!).limit(60)
     if (topic) query = query.contains('interests', [topic]); else if (mine.length) query = query.overlaps('interests', mine)
     const { data, error } = await query
@@ -281,13 +303,13 @@ function ForYou({ scope, topic, placeName, setMode }: { scope: Scope; topic: str
       <OrgRail title="Organisers" kinds={ORGANISERS} seeAll={() => setMode('artists')} />
       {(communities.data?.length ?? 0) > 0 && (
         <section aria-labelledby="d-comms" className="d-sec">
-          <div className="row between"><h2 id="d-comms" className="t-section">Communities to join</h2><button className="linklike t-meta" onClick={() => setMode('communities')}>See all</button></div>
+          <div className="row between"><h2 id="d-comms" className="t-section">{matched.current.communities ? 'Communities picked for you' : 'Communities to join'}</h2><button className="linklike t-meta" onClick={() => setMode('communities')}>See all</button></div>
           <ul className="hscroll org-rail">{communities.data!.map(c => <li key={c.id}><CommunityCard c={c} mine={topic ? [topic] : mine} onJoined={circle.reload} /></li>)}</ul>
         </section>
       )}
       {(people.data?.length ?? 0) > 0 && (
         <section aria-labelledby="d-people" className="d-sec">
-          <div className="row between"><h2 id="d-people" className="t-section">{mine.length ? 'People who share your interests' : 'People to meet'}</h2><Link to="/app/people" className="t-meta">See all</Link></div>
+          <div className="row between"><h2 id="d-people" className="t-section">{matched.current.people ? 'People picked for you' : mine.length ? 'People who share your interests' : 'People to meet'}</h2><Link to="/app/people" className="t-meta">See all</Link></div>
           <ul className="hscroll people" aria-label="Suggested people">
             {people.data!.map(p => (
               <li key={p.id} className="person">

@@ -152,3 +152,18 @@ Cloudflare plan. ZAR↔USD rate and payment-provider fees are **not verified** h
 - Shows the member's remaining help (including saved), and honest "resting" and "switched off" states.
 
 **Neurons are VYBE's only — what that needs.** The free 10,000 Neurons a day belong to the Cloudflare **account**, not to a Worker. The account also holds other projects' Workers (`ai-pulse-grow-source-ingestion`, `institutional-ai-terminal`). The first was inspected and does not call Workers AI; the second's code could not be read through the API. VYBE's ledger enforces VYBE's own 7,000 cap, but it cannot stop another Worker in the same account from using the shared 10,000. The only way to make the Neurons strictly VYBE's is a **Cloudflare account used only by VYBE** (move the `vybe` and `vybe-intelligence` Workers there, or remove AI bindings from other projects in this account).
+
+## Built: Phases 3–7
+
+All of these draft or label only. A person reviews every draft and decides; nothing is posted, sent, published or actioned by the model. Every request is reserved and settled in the ledger like writing help, and the Worker reads context with the member's own session (`ai_ctx`), so it can only see what that member may see. Context is checked **before** anything is reserved, so a refused request spends nothing.
+
+| Phase | Feature | Where | Pool |
+|---|---|---|---|
+| 3 | Recap Director: suggested title, story note and chapter ideas from the recap's details and accepted captions | Recap studio → Settings → "Suggest title & story" (managers only) | member |
+| 4 | Discover matching: `bge-m3` embeddings of public bios, interests, community and opportunity descriptions (never posts or chats); "picked for you" people and communities | Admin → Intelligence → "Update Discover matching" (batches of 16); Discover → For you | system (bank) |
+| 5 | Community assistant: rules, welcome post, weekly digest | Manage community; new community post (admins / announcers) | member |
+| 5 | Opportunity helper: structure a brief from notes; draft a cover note from the applicant's own notes | Publish an opportunity; apply | member |
+| 6 | Report triage: a suggested label and priority on open reports | Admin → Moderation → "Label with AI" | system (bank) |
+| 7 | Artist assistant: press bio, release notes from the artist's notes | Creator HQ | member |
+
+Members without an embedding keep the usual interest-based suggestions. Embeddings are deleted when the thing they describe is gone or no longer public. Migration 72 / update 76; Worker endpoints `POST /v1/assist` and `POST /v1/embed`.

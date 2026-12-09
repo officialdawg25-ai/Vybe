@@ -106,7 +106,7 @@ const rpc = (o = {}) => ({
   await page.getByRole('button', { name: 'Add Kagiso as a friend' }).click()
   await page.waitForTimeout(300)
   check('Add friend sends a request as me', seen.inserts.some(i => i.table === undefined && i.requester === ME && i.addressee === id(20)) || (seen.writes ?? []).some(w => w.table === 'friendships' && w.method === 'POST' && w.body?.addressee === id(20)))
-  check('the card then says Request sent', (await page.locator('.fr-card', { hasText: 'Kagiso' }).innerText()).includes('Request sent'))
+  check('the add button turns into a tick, with no pop-up message', await page.getByRole('img', { name: 'Friend request sent to Kagiso' }).count() === 1 && await page.getByRole('button', { name: 'Add Kagiso as a friend' }).count() === 0 && await page.getByText('Friend request sent', { exact: true }).count() === 0)
   await page.getByRole('button', { name: 'Not interested in Ayanda' }).click()
   await page.waitForTimeout(300)
   check('Not interested is remembered by the database', seen.rpc.some(r => r.fn === 'dismiss_suggestion' && r.args?.p_target === id(21)) && await page.locator('.fr-card', { hasText: 'Ayanda' }).count() === 0)

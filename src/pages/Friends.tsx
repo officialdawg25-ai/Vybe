@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowRight, ArrowUpRight, Search, Star, UserMinus, UserPlus, X } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, Check, Search, Star, UserMinus, UserPlus, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync, useSubmit } from '../lib/hooks'
 import {
@@ -179,7 +179,7 @@ function Discover({ uid, onChanged }: { uid: string; onChanged: () => void }) {
   const list = useAsync(() => suggestions(), [uid])
   const [state, setState] = useState<Record<string, 'sent' | 'hidden'>>({})
   const [busy, run] = useSubmit()
-  const add = (s: Suggested) => run(async () => { try { await sendRequest(uid, s.id); setState(x => ({ ...x, [s.id]: 'sent' })); toast('Friend request sent'); onChanged() } catch (e) { toast(errMsg(e)) } })
+  const add = (s: Suggested) => run(async () => { try { await sendRequest(uid, s.id); setState(x => ({ ...x, [s.id]: 'sent' })); onChanged() } catch (e) { toast(errMsg(e)) } })
   const hide = (s: Suggested) => run(async () => { try { await dismiss(s.id); setState(x => ({ ...x, [s.id]: 'hidden' })) } catch (e) { toast(errMsg(e)) } })
   const rows = (list.data ?? []).filter(s => state[s.id] !== 'hidden')
   return (
@@ -196,7 +196,7 @@ function Discover({ uid, onChanged }: { uid: string; onChanged: () => void }) {
               <div className="fr-card-art">
                 <Link to={`/app/u/${s.username}`} aria-label={`${personName(s)}’s profile`} tabIndex={-1}><Portrait p={s} /></Link>
                 <button className="fr-card-x" aria-label={`Not interested in ${personName(s)}`} disabled={busy} onClick={() => hide(s)}><X size={16} /></button>
-                {state[s.id] === 'sent' ? <span className="fr-card-sent">Request sent</span>
+                {state[s.id] === 'sent' ? <span className="fr-card-add sent" role="img" aria-label={`Friend request sent to ${personName(s)}`}><Check size={18} aria-hidden /></span>
                   : <button className="fr-card-add" disabled={busy} aria-label={`Add ${personName(s)} as a friend`} onClick={() => add(s)}><UserPlus size={18} aria-hidden /></button>}
               </div>
               <strong className="fr-card-name clamp-1">{personName(s)}</strong>

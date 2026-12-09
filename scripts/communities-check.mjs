@@ -289,6 +289,57 @@ const base = (role = 'moderator', o = {}) => ({
   await old.ctx.close()
 }
 
+// 8. Missions, membership plans (not on sale) and insights (migration 71)
+{
+  const day = n => iso(now + 86400e3 * n)
+  const rpc = base('owner', {
+    community_missions_list: () => ({ can_set: true, my_badges: ['Patch maker'], items: [
+      { id: 'mi1', title: 'Post three works in progress', description: '', kind: 'posts', target: 3, badge: 'Patch maker', starts_at: day(-2), ends_at: day(5), state: 'open', by: P[1], can_manage: true, mine: 2, my_claim: null, completed: 4, claims: null },
+      { id: 'mi2', title: 'Teach a workshop', description: '', kind: 'custom', target: 1, badge: '', starts_at: day(-2), ends_at: day(20), state: 'open', by: P[1], can_manage: true, mine: 0, my_claim: null, completed: 0,
+        claims: [{ user: P[2], note: 'Ran the basics session', created_at: day(-1) }] }] }),
+    mission_review: () => null,
+    community_plans_list: () => ({ can_edit: true, items: [{ id: 'pl1', name: 'Supporter', description: 'Back the club', price_cents: 4900, currency: 'ZAR', period_days: 30, benefits: ['Monthly Q&A'],
+      status: 'draft', on_sale: false, review_note: null, spaces: [{ id: 'sp9', name: 'Backstage' }], mine: null, holders: [] }] }),
+    community_plan_save: () => 'pl1',
+    community_insights: () => ({ days: 28, members: 42, joined: 6, left: 1, pending: 2, posts: 30, posts_before: 20, comments: 55, reactions: 120, active: 17,
+      daily: Array.from({ length: 29 }, (_, i) => ({ day: day(i - 28).slice(0, 10), posts: i % 3, comments: i % 4 })), hours: [{ hour: 19, posts: 12 }, { hour: 9, posts: 3 }],
+      top: [{ ...P[2], posts: 9, comments: 14 }], spaces: [{ id: SID, name: 'Studio', posts: 12 }], events: { upcoming: 1, going: 8 }, together: { poll_votes: 11, challenge_entries: 3, tasks_done: 5 } }),
+  })
+  const { page, ctx, seen, errors } = await open(browser, `/app/communities/${CID}?tab=together&part=missions`, { rpc })
+  await page.waitForSelector('text=Post three works in progress')
+  check('missions show your counted progress and how many finished', await page.locator('.cxt-progress[aria-valuenow="2"][aria-valuemax="3"]').count() === 1 && await page.getByText(/You: 2 of 3 posts/).count() === 1 && await page.getByText(/4 members have done it/).count() === 1)
+  check('earned badges are shown', await page.locator('.cxt-badge', { hasText: 'Patch maker' }).count() === 1)
+  await page.getByRole('button', { name: 'Confirm Jordan' }).click()
+  await page.waitForTimeout(200)
+  check('a moderator confirms a custom mission claim through mission_review', seen.rpc.some(r => r.fn === 'mission_review' && r.args.p_mission === 'mi2' && r.args.p_approve === true))
+  const v1 = await scan(page)
+  check('no accessibility problems (missions)', v1.length === 0, v1.join(' | '))
+  await shot(page, 'together-missions')
+  await page.getByRole('tab', { name: 'Plans' }).click()
+  await page.waitForSelector('text=Supporter')
+  check('plans say plainly that nothing is on sale', await page.getByText(/Paid membership isn’t on sale yet: no payment can be taken/).count() === 1 && await page.getByText('R49 / 30 days').count() === 1 && await page.getByText('Access to “Backstage”').count() === 1)
+  check('there is no buy or subscribe button anywhere', await page.getByRole('button', { name: /buy|subscribe|pay|checkout/i }).count() === 0)
+  await page.getByRole('button', { name: 'Send for review' }).click()
+  await page.waitForTimeout(200)
+  check('Send for review goes to VYBE through community_plan_save', seen.rpc.some(r => r.fn === 'community_plan_save' && r.args.p_patch?.status === 'submitted'))
+  await shot(page, 'together-plans')
+  await page.goto(`${page.url().split('/app/')[0]}/app/communities/${CID}?tab=insights`)
+  await page.waitForSelector('.cxi-tiles')
+  const tiles = await page.locator('.cxi-tiles').first().innerText()
+  check('insights show the database’s counts, with the change against the period before', tiles.includes('42') && tiles.includes('+6 joined') && tiles.includes('+50% on the 28 days before') && tiles.includes('17'), tiles.replace(/\n/g, ' | '))
+  check('insights show the daily chart and the busiest hour', await page.locator('.cxi-bars > span').count() === 29 && await page.getByText('Most posts go up around 19:00 UTC.').count() === 1)
+  check('no sideways scroll (insights, phone)', await overflow(page) <= 0)
+  const v2 = await scan(page)
+  check('no accessibility problems (insights)', v2.length === 0, v2.join(' | '))
+  await shot(page, 'community-insights')
+  check('no page errors (missions, plans, insights)', errors.length === 0, errors.join(' | '))
+  await ctx.close()
+  const m = await open(browser, `/app/communities/${CID}`, { rpc: base('member') })
+  await m.page.waitForSelector('.cxh-nav')
+  check('ordinary members don’t get Insights', !(await m.page.locator('.cxh-nav-item').allInnerTexts()).some(t => t.startsWith('Insights')))
+  await m.ctx.close()
+}
+
 await browser.close()
 console.log(failures ? `\n${failures} check(s) failed` : '\nAll communities checks passed')
 process.exit(failures ? 1 : 0)

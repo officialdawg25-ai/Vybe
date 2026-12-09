@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { AssistDraft } from './AssistDraft'
 import { Camera, Globe2, Lock, ShieldCheck, Users } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useSubmit } from '../lib/hooks'
@@ -53,6 +54,7 @@ export function CommunityManage({ c, uid, onClose, onSaved }: { c: Community; ui
           <Field id="cm-name" label="Name"><input id="cm-name" className="input" value={name} maxLength={80} onChange={e => setName(e.target.value)} /></Field>
           <Field id="cm-desc" label="About"><textarea id="cm-desc" className="textarea" rows={4} value={description} maxLength={1000} onChange={e => setDescription(e.target.value)} /></Field>
           <Field id="cm-rules" label="Community rules"><textarea id="cm-rules" className="textarea" rows={4} value={rules} maxLength={2000} onChange={e => setRules(e.target.value)} /></Field>
+          <div className="wh-row"><AssistDraft task="community_rules" id={c.id} label="Draft rules" title="Draft community rules" useLabel="Use these rules" onUse={t => setRules(t.slice(0, 2000))} /></div>
           <fieldset className="cm-opts"><legend className="t-name">Who can join</legend>
             <button type="button" className={`cp-opt${visibility === 'public' ? ' on' : ''}`} aria-pressed={visibility === 'public'} onClick={() => setVisibility('public')}><Globe2 size={20} aria-hidden /><span className="grow"><b>Public</b><span className="t-meta" style={{ display: 'block' }}>Anyone can join and see posts and plans</span></span></button>
             <button type="button" className={`cp-opt${visibility === 'private' ? ' on' : ''}`} aria-pressed={visibility === 'private'} onClick={() => setVisibility('private')}><Lock size={20} aria-hidden /><span className="grow"><b>Private</b><span className="t-meta" style={{ display: 'block' }}>People ask to join; you approve them</span></span></button>
