@@ -38,10 +38,13 @@ export function shuffled<T>(list: T[], rand = Math.random): T[] {
   return a
 }
 
-/** Suggestion rails on Home are kept sparse: at most this many per visit. */
-export const RAILS_PER_VISIT = 4
+/** Suggestion rails on Home are kept sparse: at most this many per visit (after the 4th post, then every 8). */
+export const RAILS_PER_VISIT = 6
 /** After which post (0-based) the n-th rail goes: after the 4th post, then every 8 posts, so posts always lead. */
 export const railSlot = (index: number) => (index >= 3 && (index - 3) % 8 === 0 ? (index - 3) / 8 : -1)
-/** This visit's order of rails: every kind the reader has not hidden, shuffled. Home places the first few that have content. */
-export const pickRails = <T extends string>(kinds: T[], hidden: Set<string>, rand = Math.random) =>
-  shuffled(kinds.filter(k => !hidden.has(k)), rand)
+/** This visit's order of rails: every kind the reader has not hidden, in a weighted random order (a kind with weight 3
+ *  tends to come before one with weight 1, but any kind can lead). Home places the first few that have content. */
+export const pickRails = <T extends string>(kinds: T[], hidden: Set<string>, rand = Math.random, weights: Partial<Record<T, number>> = {}) =>
+  kinds.filter(k => !hidden.has(k))
+    .map(k => ({ k, key: Math.pow(rand() || 1e-9, 1 / Math.max(0.1, weights[k] ?? 1)) }))   // Efraimidis–Spirakis weighted shuffle
+    .sort((a, b) => b.key - a.key).map(x => x.k)

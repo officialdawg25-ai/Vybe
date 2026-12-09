@@ -6694,3 +6694,77 @@ describe('migration 73: the viewer’s own content controls', () => {
     await expect(as(null, `select * from public.feed_prefs`)).rejects.toThrow(/permission denied/)
   })
 })
+
+describe('migration 74: one explainable event ranking', () => {
+  let admin = '', viewer = '', host = '', pal = '', big = '', small = '', sybil = ''
+  const fans: string[] = [], newbies: string[] = []
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n, display_name: n })])).rows[0].id
+  const going = (ev: string, u: string) => db.query(`insert into public.event_rsvps (event_id, user_id, status) values ($1, $2, 'going') on conflict do nothing`, [ev, u])
+  type Row = { id: string; title: string; trending: boolean; going: number; why: { code: string; n?: number }[] }
+  const trend = async (who = viewer) => (await as(who, `select public.trending_events(-22.56, 17.08, 30, 20) as t`))[0].t as Row[]
+  const rails = async (who = viewer) => (await as(who, `select public.event_rails(-22.56, 17.08, 30, 10) as r`))[0].r as Record<'popular' | 'trending' | 'momentum' | 'friends' | 'recommended', { title: string; friends: number; hot: boolean; why: { code: string; n?: number }[] }[]>
+  it('setup: apply 74 (twice)', async () => {
+    await db.exec(migration('20261231000074_event_ranking.sql'))
+    await db.exec(migration('20261231000074_event_ranking.sql'))
+    admin = await mk('er74admin'); viewer = await mk('er74viewer'); host = await mk('er74host'); pal = await mk('er74pal')
+    for (let i = 0; i < 4; i++) fans.push(await mk(`er74fan${i}`))
+    for (let i = 0; i < 5; i++) newbies.push(await mk(`er74new${i}`))
+    await db.query(`insert into public.staff (user_id, role) values ($1, 'admin')`, [admin])
+    // everyone but the brand-new accounts joined a month ago
+    await db.query(`update public.profiles set created_at = now() - interval '30 days' where id <> all($1::uuid[])`, [newbies])
+    const ev = async (title: string, days: number) => (await as(host, `insert into public.events (host, title, starts_at, timezone, visibility, lat, lng, city) values (auth.uid(), $1, now() + make_interval(days => $2), 'UTC', 'public', -22.56, 17.08, 'Windhoek') returning id`, [title, days]))[0].id
+    big = await ev('Big night', 5); small = await ev('Small gathering', 20); sybil = await ev('Sybil party', 6)
+    for (const f of fans) await going(big, f)
+    for (const n of newbies) { await going(big, n); await going(sybil, n) }
+    await db.query(`insert into public.friendships (requester, addressee, status) values ($1, $2, 'accepted')`, [viewer, pal])
+    await going(small, pal)
+  })
+  it('trending counts people with established accounts, and says why', async () => {
+    const list = await trend()
+    const b = list.find(x => x.title === 'Big night')!
+    expect(b.trending).toBe(true)
+    expect(b.going).toBe(9)                                                               // the card still shows every RSVP
+    expect(b.why.find(w => w.code === 'trending')?.n).toBe(4)                             // but only the four real accounts count
+    expect(list.find(x => x.title === 'Sybil party')?.trending).toBe(false)              // five day-old accounts are not a trend
+    expect(list.findIndex(x => x.title === 'Big night')).toBeLessThan(list.findIndex(x => x.title === 'Sybil party'))
+    expect((await trend(host)).some(x => [big, small, sybil].includes(x.id))).toBe(false)   // never your own
+  })
+  it('event_rails splits the same candidates: popular, trending, momentum, friends, recommended', async () => {
+    const r = await rails()
+    expect(r.trending.map(x => x.title)).toEqual(['Big night'])
+    expect(r.momentum.map(x => x.title)).toEqual(['Big night'])
+    expect(r.friends.map(x => [x.title, x.friends])).toEqual([['Small gathering', 1]])
+    expect(r.friends[0].why[0]).toEqual({ code: 'friends_going', n: 1 })
+    expect(r.popular[0].title).toBe('Big night')
+    expect(r.recommended.map(x => x.title)).toEqual(expect.arrayContaining(['Big night', 'Small gathering', 'Sybil party']))
+    // the pal's friend list is not the viewer's
+    expect((await rails(fans[0])).friends).toEqual([])
+  })
+  it('a muted or blocked host disappears from every list', async () => {
+    await as(viewer, `insert into public.feed_prefs (kind, target_id) values ('mute', $1)`, [host])
+    expect((await trend()).some(x => [big, small, sybil].includes(x.id))).toBe(false)
+    expect(Object.values(await rails()).flat().some(x => ['Big night', 'Small gathering', 'Sybil party'].includes(x.title))).toBe(false)
+    await as(viewer, `delete from public.feed_prefs where kind = 'mute'`)
+    await db.query(`insert into public.blocks (blocker, blocked) values ($1, $2)`, [host, viewer])
+    expect((await trend()).some(x => [big, small, sybil].includes(x.id))).toBe(false)
+    await db.query(`delete from public.blocks where blocker = $1`, [host])
+    expect((await trend()).some(x => x.id === big)).toBe(true)
+  })
+  it('weights: everyone reads them, only admins change them, values are clamped and take effect', async () => {
+    expect((await as(viewer, `select public.event_ranking_settings() as s`))[0].s).toMatchObject({ friends: 4, min_unique: 3, min_account_days: 3 })
+    await expect(as(viewer, `select public.save_event_ranking_settings('{"friends": 9}'::jsonb)`)).rejects.toThrow(/forbidden/)
+    const v = (await as(admin, `select public.save_event_ranking_settings('{"friends": 99, "min_unique": 0, "min_account_days": 999}'::jsonb) as v`))[0].v
+    expect(v).toMatchObject({ friends: 10, min_unique: 1, min_account_days: 60, going: 1 })
+    expect((await trend()).find(x => x.title === 'Big night')?.trending).toBe(false)     // nobody is 60 days old: nothing counts
+    await as(admin, `select public.save_event_ranking_settings('{"min_unique": 5, "min_account_days": 0}'::jsonb)`)
+    expect((await trend()).find(x => x.title === 'Sybil party')?.trending).toBe(true)    // with the age rule off, five new accounts would count
+    await as(admin, `select public.save_event_ranking_settings('{}'::jsonb)`)
+    expect((await trend()).find(x => x.title === 'Sybil party')?.trending).toBe(false)
+    expect((await as(admin, `select count(*)::int n from public.audit_log where action = 'event_ranking.settings'`))[0].n).toBeGreaterThanOrEqual(3)
+  })
+  it('the scoring helper is internal; signed-out callers get nothing', async () => {
+    await expect(as(viewer, `select * from public.event_scores(null, null, 100)`)).rejects.toThrow(/permission denied/)
+    await expect(as(null, `select public.event_rails()`)).rejects.toThrow()
+    await expect(as(null, `select public.trending_events()`)).rejects.toThrow()
+  })
+})

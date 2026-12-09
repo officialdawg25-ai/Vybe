@@ -83,7 +83,7 @@ function Circle({ uid, ov, loading, searching, onChanged, onDiscover }: { uid: s
         <ul className="fr-grid">{ov.circle.slice(0, 6).map(f => (
           <li key={f.id}><Link to={`/app/u/${f.username}`} className="fr-tile">
             <Portrait p={f} />
-            <span className="fr-tile-name clamp-1">{personName(f)}{f.close && <Star size={13} fill="currentColor" aria-label="Close friend" className="fr-star" />}</span>
+            <span className="fr-tile-name"><span className="clamp-1">{personName(f)}</span>{f.close && <Star size={13} fill="currentColor" aria-label="Close friend" className="fr-star" />}</span>
             <span className="fr-tile-meta">{friendsSince(f.since)}</span>
           </Link></li>))}</ul>
       </section>}

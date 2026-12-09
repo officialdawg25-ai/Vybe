@@ -16,6 +16,8 @@ import {
   version, vote, myStreams, createFromLive, shareToReels, myReels, reelable, type MyStream, type Asset, type Card, type Experience, type Member, type Mode, type State, type Visibility,
 } from '../lib/recaps'
 import { ReportSheet } from '../components/Report'
+import { RecapTile } from '../components/discover/DiscoverRails'
+import { supabase } from '../lib/supabase'
 import { Avatar, Empty, ErrorState, Field, Sheet, Spinner, Tabs, errMsg, toast, useSigned, useSignedState } from '../ui'
 
 const dateText = (d: string) => new Date(d).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -23,35 +25,101 @@ const dayText = (d: string) => new Date(d).toLocaleDateString(undefined, { day: 
 const timeText = (d: string) => new Date(d).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
 const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
 
-type HubTab = 'mine' | 'join' | 'public' | 'plan'
-const HUB_TABS: { id: HubTab; label: string }[] = [{ id: 'mine', label: 'Yours' }, { id: 'join', label: 'Join' }, { id: 'public', label: 'Public' }, { id: 'plan', label: 'Studio plan' }]
+type HubTab = 'public' | 'mine' | 'join' | 'plan'
+const HUB_TABS: { id: HubTab; label: string }[] = [{ id: 'public', label: 'Public' }, { id: 'mine', label: 'Yours' }, { id: 'join', label: 'Join' }, { id: 'plan', label: 'Studio plans' }]
+type Kind = 'event' | 'live' | 'community' | 'manual'
+const KIND_LABEL: [Kind, string][] = [['event', 'Events'], ['live', 'Live & VYBE Stage'], ['community', 'Communities'], ['manual', 'Personal']]
 
-/** Recaps: one experience, different perspectives, one shared story. */
+/**
+ * Recaps: one experience, different perspectives, one shared story. It opens straight on public recaps (something to
+ * watch); your own, the ones you can join and Studio plans sit in the same bar, and starting a recap is the one bold action.
+ */
 export default function Recaps() {
   const [params, setParams] = useSearchParams()
-  const tab = (HUB_TABS.some(t => t.id === params.get('tab')) ? params.get('tab') : 'mine') as HubTab
+  const tab = (HUB_TABS.some(t => t.id === params.get('tab')) ? params.get('tab') : 'public') as HubTab
   const [making, setMaking] = useState(params.get('new') === '1')
   useEffect(() => { document.title = 'Recaps · VYBE' }, [])
   const data = useAsync(() => home(), [])
+  const go = (t: HubTab) => setParams(t === 'public' ? {} : { tab: t }, { replace: true })
   return (
-    <div className="stack rcp" style={{ gap: 16 }}>
+    <div className="stack rcp" style={{ gap: 14 }}>
       <header className="rcp-head">
         <div>
           <h1 className="t-title"><Clapperboard size={22} aria-hidden /> Recaps</h1>
           <p className="t-support">One experience. Different perspectives. One shared story.</p>
         </div>
-        <button className="btn primary" onClick={() => setMaking(true)}><Plus size={16} aria-hidden /> New recap</button>
+        <button className="btn primary" onClick={() => setMaking(true)}><Plus size={16} aria-hidden /> Create a recap</button>
       </header>
-      <Tabs value={tab} onChange={t => setParams({ tab: t }, { replace: true })} items={HUB_TABS} />
-      {tab === 'plan' ? <StudioPlan /> : data.loading ? <Spinner /> : data.error ? <ErrorState message={data.error} onRetry={data.reload} /> : (() => {
-        const list = tab === 'mine' ? data.data!.mine : tab === 'join' ? data.data!.suggested : data.data!.public
-        if (!list.length) return tab === 'mine'
-          ? <Empty title="No recaps yet" action={<button className="btn primary" onClick={() => setMaking(true)}>Start one</button>}>Start a recap for something you are doing, or join one from an event you went to.</Empty>
-          : tab === 'join' ? <Empty title="Nothing to join right now">When an event you registered for, bought a ticket to or checked in at starts a recap, it shows up here.</Empty>
-          : <Empty title="No public recaps yet">Published recaps their creators made public show up here.</Empty>
-        return <div className="rcp-grid">{list.map(c => <RecapCard key={c.id} c={c} />)}</div>
-      })()}
-      {making && <CreateSheet onClose={() => setMaking(false)} event={params.get('event')} stream={params.get('stream')} />}
+      <Tabs value={tab} onChange={go} items={HUB_TABS} />
+      {tab === 'plan' ? <StudioPlan /> : data.loading ? <Spinner /> : data.error ? <ErrorState message={data.error} onRetry={data.reload} />
+        : tab === 'public' ? <PublicRecaps list={data.data!.public} onCreate={() => setMaking(true)} />
+        : tab === 'mine' ? <YourRecaps list={data.data!.mine} onCreate={() => setMaking(true)} />
+        : <JoinRecaps list={data.data!.suggested} />}
+      {making && <CreateWizard onClose={() => setMaking(false)} onJoin={() => { setMaking(false); go('join') }} event={params.get('event')} stream={params.get('stream')} />}
+    </div>
+  )
+}
+
+function KindChips({ list, value, onChange }: { list: Card[]; value: Kind | ''; onChange: (k: Kind | '') => void }) {
+  const present = KIND_LABEL.filter(([k]) => list.some(c => c.source === k))
+  if (present.length < 2) return null
+  return (
+    <div className="chips d-rail-chips" role="group" aria-label="Kind of recap">
+      {[['', 'All'] as [Kind | '', string], ...present].map(([k, l]) => <button key={k || 'all'} type="button" className="chip" aria-pressed={value === k} onClick={() => onChange(k)}>{l}</button>)}
+    </div>
+  )
+}
+
+/** Public recaps first: the newest one large, the rest as a wall of covers. Only what creators made public is here. */
+function PublicRecaps({ list, onCreate }: { list: Card[]; onCreate: () => void }) {
+  const [kind, setKind] = useState<Kind | ''>('')
+  if (!list.length) return <Empty title="No public recaps yet" action={<button className="btn primary" onClick={onCreate}>Create the first one</button>}>When people publish a recap for everyone, it shows up here to watch.</Empty>
+  const shown = kind ? list.filter(c => c.source === kind) : list
+  const [lead, ...rest] = shown
+  return (
+    <div className="stack" style={{ gap: 12 }}>
+      <KindChips list={list} value={kind} onChange={setKind} />
+      {lead && <RecapFeature c={lead} />}
+      {rest.length > 0 && <div className="rcp-wall">{rest.map(c => <RecapTile key={c.id} c={c} />)}</div>}
+    </div>
+  )
+}
+
+function RecapFeature({ c }: { c: Card }) {
+  const cover = useSigned(c.recap.cover_path ? (/\/stream-[0-9a-f]{32}$/.test(c.recap.cover_path) ? `${c.recap.cover_path}.jpg` : c.recap.cover_path) : null)
+  return (
+    <Link to={`/app/recaps/${c.short_code}`} className="rcp-feature" style={cover ? { backgroundImage: `url("${cover}")` } : undefined}>
+      {!cover && <Clapperboard size={40} aria-hidden />}
+      <span className="rcp-feature-copy">
+        <span className="rcp-feature-kind">{KIND_LABEL.find(([k]) => k === c.source)?.[1] ?? 'Recap'} · {dayText(c.starts_at)}</span>
+        <strong>{c.title}</strong>
+        <span><Users size={14} aria-hidden /> {contributorLine(c.preview, c.contributors)}</span>
+        <span className="rcp-feature-play"><Play size={16} aria-hidden /> Watch</span>
+      </span>
+    </Link>
+  )
+}
+
+const VIS_LABEL: Record<string, string> = Object.fromEntries(VISIBILITY.map(v => [v.id, v.label]))
+
+function YourRecaps({ list, onCreate }: { list: Card[]; onCreate: () => void }) {
+  if (!list.length) return <Empty title="No recaps yet" action={<button className="btn primary" onClick={onCreate}>Create a recap</button>}>Start a recap for something you are doing, or join one from an event you went to.</Empty>
+  const running = list.filter(c => c.state !== 'published' && c.state !== 'preserved')
+  const done = list.filter(c => c.state === 'published' || c.state === 'preserved')
+  const group = (title: string, rows: Card[]) => rows.length > 0 && (
+    <section className="stack" style={{ gap: 8 }} aria-label={title}>
+      <h2 className="t-section">{title}</h2>
+      <div className="rcp-grid">{rows.map(c => <RecapCard key={c.id} c={c} showVisibility />)}</div>
+    </section>)
+  return <div className="stack" style={{ gap: 16 }}>{group('In progress', running)}{group('Published and kept', done)}</div>
+}
+
+function JoinRecaps({ list }: { list: Card[] }) {
+  if (!list.length) return <Empty title="Nothing to join right now">When an event you registered for, bought a ticket to or checked in at starts a recap, or a community you’re in starts one, it shows up here.</Empty>
+  return (
+    <div className="stack" style={{ gap: 10 }}>
+      <p className="t-support" style={{ margin: 0 }}>Recaps from things you went to or belong to. Open one to add your photos and videos; you can remove anything you add.</p>
+      <div className="rcp-grid">{list.map(c => <RecapCard key={c.id} c={c} join />)}</div>
     </div>
   )
 }
@@ -60,116 +128,228 @@ function StateChip({ s }: { s: State }) {
   return <span className={`rcp-state rcp-state-${s}`}>{s === 'happening' && <span className="rcp-dot" aria-hidden />}{stateLabel(s)}</span>
 }
 
-function RecapCard({ c }: { c: Card }) {
+function RecapCard({ c, showVisibility, join }: { c: Card; showVisibility?: boolean; join?: boolean }) {
   const cover = useSigned(c.recap.cover_path ? (/\/stream-[0-9a-f]{32}$/.test(c.recap.cover_path) ? `${c.recap.cover_path}.jpg` : c.recap.cover_path) : null)
+  const status = c.my_status === 'invited' ? 'You are invited' : c.my_status === 'requested' ? 'Asked to join' : c.my_status === 'active' ? 'You’re in' : null
   return (
     <Link to={`/app/recaps/${c.short_code}`} className="rcp-card">
       <div className="rcp-cover" style={cover ? { backgroundImage: `url("${cover}")` } : undefined}>{!cover && <Clapperboard size={28} aria-hidden />}<StateChip s={c.state} /></div>
       <div className="rcp-card-body">
         <strong className="rcp-card-title">{c.title}</strong>
-        <span className="t-meta">{dayText(c.starts_at)}{c.my_status === 'invited' ? ' · You are invited' : c.my_status === 'requested' ? ' · Asked to join' : ''}</span>
+        <span className="t-meta">{dayText(c.starts_at)}{showVisibility ? ` · ${VIS_LABEL[c.visibility] ?? c.visibility}` : ''}{status ? ` · ${status}` : ''}</span>
         <span className="t-meta rcp-people"><Users size={14} aria-hidden /> {contributorLine(c.preview, c.contributors)}</span>
+        {join && c.my_status !== 'active' && <span className="rcp-join-cta">{c.my_status === 'requested' ? 'Waiting for the organiser' : 'Open to join'} <ChevronRight size={14} aria-hidden /></span>}
       </div>
     </Link>
   )
 }
 
-function CreateSheet({ onClose, event, stream = null }: { onClose: () => void; event: string | null; stream?: string | null }) {
+// ---------------------------------------------------------------- create: three steps
+type Source = 'event' | 'live' | 'community' | 'manual'
+interface Draft { source: Source | null; event: string; stream: string; community: string; title: string; description: string; starts: string; ends: string; vis: Visibility; mode: Mode }
+const DRAFT_KEY = 'vybe:recap-draft'
+
+/**
+ * Create a recap in three steps: what it is (only kinds you can actually start), the details that kind needs (picking an
+ * existing event, stream or community instead of retyping it), then a review. Creating publishes nothing: the recap
+ * collects photos and videos, and you publish it from the Studio. The answers survive Back and closing the sheet.
+ */
+function CreateWizard({ onClose, onJoin, event, stream = null }: { onClose: () => void; onJoin: () => void; event: string | null; stream?: string | null }) {
   const { uid } = useAuth()
   const nav = useNavigate()
-  const events = useAsync(() => (uid ? myEvents(uid) : Promise.resolve([])), [uid])
-  const [source, setSource] = useState<'manual' | 'event' | 'live'>(event ? 'event' : stream ? 'live' : 'manual')
-  const streams = useAsync(() => (source === 'live' ? myStreams() : Promise.resolve([] as MyStream[])), [source])
-  const [st, setSt] = useState(stream ?? '')
-  const [ev, setEv] = useState(event ?? '')
-  const [title, setTitle] = useState('')
   const now = new Date()
-  const [starts, setStarts] = useState(localInput(now))
-  const [ends, setEnds] = useState(localInput(new Date(now.getTime() + 4 * 3600_000)))
-  const [vis, setVis] = useState<Visibility>('participants')
-  const [mode, setMode] = useState<Mode>('async')
+  const blank: Draft = { source: event ? 'event' : stream ? 'live' : null, event: event ?? '', stream: stream ?? '', community: '', title: '', description: '',
+    starts: localInput(now), ends: localInput(new Date(now.getTime() + 4 * 3600_000)), vis: 'participants', mode: 'async' }
+  const [d, setD] = useState<Draft>(() => { if (event || stream) return blank; try { return { ...blank, ...JSON.parse(sessionStorage.getItem(DRAFT_KEY) ?? '{}') } } catch { return blank } })
+  const [step, setStep] = useState(d.source ? 1 : 0)
+  useEffect(() => { try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify(d)) } catch { /* this visit only */ } }, [d])
+  const set = (p: Partial<Draft>) => setD(x => ({ ...x, ...p }))
+  const events = useAsync(() => (uid ? myEvents(uid) : Promise.resolve([])), [uid])
+  const streams = useAsync(() => myStreams().catch(() => [] as MyStream[]), [])
+  const communities = useAsync(async () => {
+    const { data, error } = await supabase.from('community_members').select('role, communities!inner(id,name)').eq('user_id', uid!).in('role', ['owner', 'admin', 'moderator']).eq('status', 'active')
+    if (error) return []
+    return ((data ?? []) as unknown as { communities: { id: string; name: string } }[]).map(r => r.communities)
+  }, [uid])
   const [busy, run] = useSubmit()
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    void run(async () => {
-      try {
-        const id = source === 'live' ? await createFromLive(st, vis, mode) : await create(source === 'event'
-          ? { source: 'event', event: ev, title: title || undefined, visibility: vis, mode }
-          : { source: 'manual', title, starts: new Date(starts).toISOString(), ends: new Date(ends).toISOString(), visibility: vis, mode })
-        const x = await getExperience(id)
-        nav(`/app/recaps/${x?.short_code ?? id}`)
-      } catch (err) { toast(errMsg(err)) }
-    })
+  const [err, setErr] = useState('')
+
+  const picked = d.source === 'event' ? events.data?.find(x => x.id === d.event) : null
+  const pickedStream = d.source === 'live' ? streams.data?.find(x => x.id === d.stream) : null
+  const pickedCommunity = d.source === 'community' ? communities.data?.find(x => x.id === d.community) : null
+  const name = d.source === 'event' ? (d.title || picked?.title || '') : d.source === 'live' ? (pickedStream?.title ?? '') : d.title
+  const problem = (): string | null => {
+    if (d.source === 'event' && !d.event) return 'Choose the event'
+    if (d.source === 'live' && !d.stream) return 'Choose the live or Stage session'
+    if (d.source === 'community' && !d.community) return 'Choose the community'
+    if ((d.source === 'manual' || d.source === 'community') && d.title.trim().length < 2) return 'Give it a name'
+    if ((d.source === 'manual' || d.source === 'community') && (!d.starts || !d.ends || new Date(d.ends) <= new Date(d.starts))) return 'Set when it starts and ends (the end after the start)'
+    return null
   }
+  const next = () => { const p = step === 1 ? problem() : null; if (p) { setErr(p); return } setErr(''); setStep(s => s + 1) }
+  const submit = () => void run(async () => {
+    setErr('')
+    try {
+      const id = d.source === 'live' ? await createFromLive(d.stream, d.vis, d.mode)
+        : d.source === 'event' ? await create({ source: 'event', event: d.event, title: d.title.trim() || undefined, description: d.description.trim(), visibility: d.vis, mode: d.mode })
+        : await create({ source: d.source as 'manual' | 'community', community: d.source === 'community' ? d.community : null, title: d.title.trim(), description: d.description.trim(), starts: new Date(d.starts).toISOString(), ends: new Date(d.ends).toISOString(), visibility: d.vis, mode: d.mode })
+      // Only once the server has answered with the new recap: then the draft is cleared and the recap opens.
+      const x = await getExperience(id)
+      try { sessionStorage.removeItem(DRAFT_KEY) } catch { /* nothing kept */ }
+      nav(`/app/recaps/${x?.short_code ?? id}`)
+    } catch (e) { setErr(errMsg(e)) }
+  })
+
+  const CHOICES: { id: Source | 'attended'; title: string; hint: string; show: boolean }[] = [
+    { id: 'event', title: 'An event I organised', hint: 'Everyone who registered, bought a ticket or checked in can add to it', show: (events.data?.length ?? 0) > 0 || d.source === 'event' },
+    { id: 'live', title: 'A live or VYBE Stage session', hint: 'People who watched or came on stage add their own clips; nothing is recorded', show: (streams.data?.length ?? 0) > 0 || d.source === 'live' },
+    { id: 'community', title: 'A community experience', hint: 'For a community you run; its members can join', show: (communities.data?.length ?? 0) > 0 },
+    { id: 'manual', title: 'Something I’m doing with people', hint: 'A trip, a birthday, a graduation: you invite who you want', show: true },
+    { id: 'attended', title: 'An event I went to', hint: 'Join the organiser’s recap and add your perspective', show: true },
+  ]
+  const loadingChoices = events.loading || streams.loading || communities.loading
   return (
-    <Sheet title="New recap" onClose={onClose}>
-      <form className="stack" style={{ gap: 12 }} onSubmit={submit}>
-        <div className="seg" role="radiogroup" aria-label="What is it for">
-          <button type="button" role="radio" aria-checked={source === 'manual'} className={`chip${source === 'manual' ? ' on' : ''}`} onClick={() => setSource('manual')}>Something you are doing</button>
-          <button type="button" role="radio" aria-checked={source === 'event'} className={`chip${source === 'event' ? ' on' : ''}`} onClick={() => setSource('event')}>An event you organise</button>
-          <button type="button" role="radio" aria-checked={source === 'live'} className={`chip${source === 'live' ? ' on' : ''}`} onClick={() => setSource('live')}>A live or Stage you hosted</button>
-        </div>
-        {source === 'live' ? (
-          <Field label="Stream" id="rcp-st" hint="People who watched, came on stage or bought a Stage pass can join. Nothing from the stream is recorded: everyone adds their own clips.">
-            {streams.loading ? <Spinner /> : streams.error ? <ErrorState message={streams.error} onRetry={streams.reload} />
-              : (streams.data ?? []).length === 0 ? <p className="t-support">No streams from the last 60 days without a recap. Go live first, then make its recap here.</p>
-              : <select id="rcp-st" className="input" value={st} onChange={e => setSt(e.target.value)} required>
-                  <option value="">Choose a stream</option>
-                  {(streams.data ?? []).map(x => <option key={x.id} value={x.id}>{x.title} · {x.access === 'paid' ? 'Stage' : 'Live'} · {dayText(x.started_at)}{x.status === 'live' ? ' (live now)' : ''}</option>)}
-                </select>}
-          </Field>
-        ) : source === 'event' ? (
-          <Field label="Event" id="rcp-ev" hint="Everyone who registered, bought a ticket or checked in can join it.">
-            {events.loading ? <Spinner /> : <select id="rcp-ev" className="input" value={ev} onChange={e => setEv(e.target.value)} required>
-              <option value="">Choose an event</option>
-              {(events.data ?? []).map(x => <option key={x.id} value={x.id}>{x.title} · {dayText(x.starts_at)}</option>)}
-            </select>}
-          </Field>
-        ) : <>
-          <Field label="Name" id="rcp-title"><input id="rcp-title" className="input" value={title} onChange={e => setTitle(e.target.value)} maxLength={120} required placeholder="Sam's 30th, road trip, graduation…" /></Field>
-          <div className="row" style={{ gap: 8 }}>
-            <Field label="Starts" id="rcp-s"><input id="rcp-s" className="input" type="datetime-local" value={starts} onChange={e => setStarts(e.target.value)} required /></Field>
-            <Field label="Ends" id="rcp-e"><input id="rcp-e" className="input" type="datetime-local" value={ends} onChange={e => setEnds(e.target.value)} required /></Field>
+    <Sheet title="Create a recap" onClose={onClose}>
+      <div className="rcw">
+        <ol className="rcw-steps" aria-label="Steps">
+          {['What', 'Details', 'Review'].map((l, i) => <li key={l} className={i === step ? 'on' : i < step ? 'done' : ''} aria-current={i === step ? 'step' : undefined}><span>{i < step ? <Check size={12} aria-hidden /> : i + 1}</span>{l}</li>)}
+        </ol>
+        {step === 0 && (
+          <div className="stack" style={{ gap: 10 }}>
+            <h3 className="rcw-q">What would you like to bring back to life?</h3>
+            {loadingChoices ? <Spinner /> : CHOICES.filter(c => c.show).map(c => (
+              <button key={c.id} type="button" className={`cp-opt${d.source === c.id ? ' on' : ''}`} aria-pressed={d.source === c.id}
+                onClick={() => { if (c.id === 'attended') return onJoin(); set({ source: c.id }); setErr(''); setStep(1) }}>
+                <span className="grow"><b>{c.title}</b><span className="t-meta" style={{ display: 'block' }}>{c.hint}</span></span><ChevronRight size={18} aria-hidden />
+              </button>))}
           </div>
-        </>}
-        <Field label="Who can find it" id="rcp-vis"><select id="rcp-vis" className="input" value={vis} onChange={e => setVis(e.target.value as Visibility)}>
-          {VISIBILITY.map(v => <option key={v.id} value={v.id}>{v.label}: {v.hint}</option>)}</select></Field>
-        <Field label="How people collaborate" id="rcp-mode"><select id="rcp-mode" className="input" value={mode} onChange={e => setMode(e.target.value as Mode)}>
-          {MODES.map(m => <option key={m.id} value={m.id}>{m.label}: {m.hint}</option>)}</select></Field>
-        <button className="btn primary" disabled={busy || (source === 'event' && !ev) || (source === 'live' && !st)}>{busy ? 'Creating…' : 'Create recap'}</button>
-      </form>
+        )}
+        {step === 1 && (
+          <div className="stack" style={{ gap: 12 }}>
+            {d.source === 'event' && <>
+              <Field label="Which event?" id="rcw-ev">
+                {events.loading ? <Spinner /> : <select id="rcw-ev" className="input" value={d.event} onChange={e => set({ event: e.target.value })}>
+                  <option value="">Choose an event</option>
+                  {(events.data ?? []).map(x => <option key={x.id} value={x.id}>{x.title} · {dayText(x.starts_at)}</option>)}
+                </select>}
+              </Field>
+              <Field label="Recap title (optional)" id="rcw-t" hint="Leave empty to use the event’s name"><input id="rcw-t" className="input" value={d.title} onChange={e => set({ title: e.target.value })} maxLength={120} placeholder={picked?.title ?? ''} /></Field>
+            </>}
+            {d.source === 'live' && (
+              <Field label="Which session?" id="rcw-st" hint="Streams from the last 60 days without a recap. Nothing from the stream is recorded: viewers and guests add their own photos and clips.">
+                {streams.loading ? <Spinner /> : !(streams.data ?? []).length ? <p className="t-support">No streams from the last 60 days without a recap. Go live first, then make its recap here.</p>
+                  : <select id="rcw-st" className="input" value={d.stream} onChange={e => set({ stream: e.target.value })}>
+                    <option value="">Choose a session</option>
+                    {(streams.data ?? []).map(x => <option key={x.id} value={x.id}>{x.title} · {x.access === 'paid' ? 'Stage' : 'Live'} · {dayText(x.started_at)}{x.status === 'live' ? ' (live now)' : ''}</option>)}
+                  </select>}
+              </Field>)}
+            {d.source === 'community' && (
+              <Field label="Which community?" id="rcw-cm">
+                <select id="rcw-cm" className="input" value={d.community} onChange={e => set({ community: e.target.value })}>
+                  <option value="">Choose a community</option>
+                  {(communities.data ?? []).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </select>
+              </Field>)}
+            {(d.source === 'manual' || d.source === 'community') && <>
+              <Field label="Name" id="rcw-n"><input id="rcw-n" className="input" value={d.title} onChange={e => set({ title: e.target.value })} maxLength={120} placeholder="Sam’s 30th, road trip, graduation…" /></Field>
+              <div className="row rcw-dates" style={{ gap: 8 }}>
+                <Field label="Starts" id="rcw-s"><input id="rcw-s" className="input" type="datetime-local" value={d.starts} onChange={e => set({ starts: e.target.value })} /></Field>
+                <Field label="Ends" id="rcw-e"><input id="rcw-e" className="input" type="datetime-local" value={d.ends} onChange={e => set({ ends: e.target.value })} /></Field>
+              </div>
+            </>}
+            {d.source !== 'live' && <Field label="A line about it (optional)" id="rcw-d"><textarea id="rcw-d" className="input" rows={2} maxLength={500} value={d.description} onChange={e => set({ description: e.target.value })} /></Field>}
+            <fieldset className="cm-opts"><legend className="t-name">Who can find it</legend>
+              {VISIBILITY.map(v => <button key={v.id} type="button" className={`cp-opt${d.vis === v.id ? ' on' : ''}`} aria-pressed={d.vis === v.id} onClick={() => set({ vis: v.id })}><span className="grow"><b>{v.label}</b><span className="t-meta" style={{ display: 'block' }}>{v.hint}</span></span></button>)}
+            </fieldset>
+            <Field label="How people add to it" id="rcw-m"><select id="rcw-m" className="input" value={d.mode} onChange={e => set({ mode: e.target.value as Mode })}>
+              {MODES.map(m => <option key={m.id} value={m.id}>{m.label}: {m.hint}</option>)}</select></Field>
+          </div>
+        )}
+        {step === 2 && (
+          <div className="stack" style={{ gap: 10 }}>
+            <div className="rcw-preview">
+              <span className="rcw-preview-art"><Clapperboard size={30} aria-hidden /></span>
+              <div className="stack" style={{ gap: 2, minWidth: 0 }}>
+                <strong className="clamp-2">{name || 'Untitled recap'}</strong>
+                <span className="t-meta">{d.source === 'event' ? `Event: ${picked?.title ?? ''}` : d.source === 'live' ? `Session: ${pickedStream?.title ?? ''}` : d.source === 'community' ? `Community: ${pickedCommunity?.name ?? ''}` : 'With the people you invite'}</span>
+                {(d.source === 'manual' || d.source === 'community') && <span className="t-meta">{dateText(new Date(d.starts).toISOString())} – {dateText(new Date(d.ends).toISOString())}</span>}
+              </div>
+            </div>
+            <dl className="rcw-review">
+              <div><dt>Who can find it</dt><dd>{VIS_LABEL[d.vis]}</dd></div>
+              <div><dt>How people add to it</dt><dd>{MODES.find(m => m.id === d.mode)?.label}</dd></div>
+              {d.description.trim() && <div><dt>About</dt><dd>{d.description.trim()}</dd></div>}
+            </dl>
+            <p className="t-meta" style={{ margin: 0 }}>Creating it publishes nothing. People add photos and videos first; you publish the recap from its Studio when it’s ready.</p>
+          </div>
+        )}
+        {err && <p className="cp-problem" role="alert">{err}</p>}
+        {step > 0 && (
+          <div className="row rcw-nav" style={{ gap: 8 }}>
+            <button type="button" className="btn ghost" onClick={() => { setErr(''); setStep(s => s - 1) }}><ChevronLeft size={16} aria-hidden /> Back</button>
+            {step < 2 ? <button type="button" className="btn primary grow" onClick={next}>Continue</button>
+              : <button type="button" className="btn primary grow" disabled={busy} onClick={submit}>{busy ? 'Creating…' : 'Create recap'}</button>}
+          </div>
+        )}
+      </div>
     </Sheet>
   )
 }
 
+/** Studio plans: your plan first (what it gives you and how much of it you use), then the plans side by side. */
 function StudioPlan() {
   const s = useAsync(() => myStudio(), [])
+  const compare = useRef<HTMLDivElement>(null)
   if (s.loading) return <Spinner />
   if (s.error) return <ErrorState message={s.error} onRetry={s.reload} />
   const d = s.data!
+  // The comparison is the paid plans side by side; the free plan is what everyone starts on, shown as "Your plan" above.
+  const tiers = (d.tiers ?? []).filter(t => t.price_cents !== 0)
+  const used = d.active_experiences, cap = d.plan.limits.active_experiences
+  const row = (k: string, l: (n: number) => string) => (t: { limits: Record<string, number> }) => t.limits[k] != null ? l(t.limits[k]) : null
+  const ROWS: [string, (t: { limits: Record<string, number> }) => string | null][] = [
+    ['Open recaps', row('active_experiences', n => n.toLocaleString())],
+    ['Photos and videos each', row('assets_per_recap', n => n.toLocaleString())],
+    ['People each', row('members_per_experience', n => n.toLocaleString())],
+    ['AI credits / 30 days', row('ai_credits', n => n.toLocaleString())],
+  ]
+  const rows = ROWS.filter(([, f]) => tiers.some(t => f(t) != null) || f(d.plan) != null)
+  const better = tiers.some(t => t.id !== d.plan.id && t.active && (t.limits.active_experiences ?? 0) > (cap ?? 0))
   return (
-    <div className="stack" style={{ gap: 12 }}>
-      <div className="card rcp-plan-now">
-        <strong>Your plan: {d.plan.name}</strong>
-        <span className="t-meta">{d.until ? `Until ${dayText(d.until)}` : 'Always included'} · {d.active_experiences} of {d.plan.limits.active_experiences} open recaps</span>
-        <p className="t-support">Joining, contributing, watching and keeping every recap you are part of is always free. Plans only change how many recaps you run and how big they can be.</p>
-      </div>
-      <div className="rcp-tiers">
-        {d.tiers.map(t => (
-          <div key={t.id} className={`card rcp-tier${t.id === d.plan.id ? ' on' : ''}`}>
-            <strong>{t.name}</strong>
-            <span className="rcp-price">{priceText(t.price_cents)}</span>
-            <p className="t-meta">{t.description}</p>
-            <ul className="t-meta">
-              <li>{t.limits.active_experiences} open recaps</li>
-              <li>{t.limits.assets_per_recap?.toLocaleString()} photos and videos each</li>
-              <li>{t.limits.members_per_experience?.toLocaleString()} people each</li>
-            </ul>
-            {t.id === d.plan.id ? <span className="t-meta"><Check size={14} aria-hidden /> Current</span>
-              : <span className="t-meta">{t.active ? 'Ask VYBE to upgrade' : 'Not on sale yet'}</span>}
+    <div className="stack" style={{ gap: 16 }}>
+      <section className="card rcp-plan-now" aria-labelledby="rcp-now">
+        <span className="t-meta">Your plan</span>
+        <strong id="rcp-now" className="rcp-plan-name">{d.plan.name}</strong>
+        <span className="t-meta">{d.until ? `Active until ${dayText(d.until)}` : 'Always included'}</span>
+        {cap != null && <div className="rcp-usage" aria-label={`${used} of ${cap} open recaps used`}>
+          <span>{used} of {cap} open recaps</span>
+          <span className="rcp-usage-bar" aria-hidden><span style={{ width: `${Math.min(100, Math.round((used / Math.max(1, cap)) * 100))}%` }} /></span>
+        </div>}
+        <ul className="rcp-plan-perks t-meta">{rows.map(([l, f]) => { const v = f(d.plan); return v ? <li key={l}><Check size={14} aria-hidden /> {v} {l.toLowerCase()}</li> : null })}</ul>
+        <p className="t-support" style={{ margin: 0 }}>Joining, contributing, watching and keeping every recap you are part of is always free. Plans only change how many recaps you run and how big they can be.</p>
+        {tiers.some(t => t.id !== d.plan.id) && <button className="btn primary" onClick={() => compare.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{better ? 'Upgrade plan' : 'Compare plans'}</button>}
+      </section>
+      {tiers.length > 0 && (
+        <section ref={compare} aria-labelledby="rcp-cmp" className="stack" style={{ gap: 8 }}>
+          <h2 id="rcp-cmp" className="t-section">Studio plans</h2>
+          <div className="rcp-compare" role="list">
+            {tiers.map(t => {
+              const on = t.id === d.plan.id
+              return (
+                <div key={t.id} role="listitem" className={`rcp-tier${on ? ' on' : ''}`} aria-current={on ? 'true' : undefined}>
+                  {on && <span className="rcp-tier-flag">Your plan</span>}
+                  <strong>{t.name}</strong>
+                  <span className="rcp-price">{priceText(t.price_cents)}</span>
+                  <p className="t-meta">{t.description}</p>
+                  <dl>{rows.map(([l, f]) => <div key={l}><dt>{l}</dt><dd>{f(t) ?? '—'}</dd></div>)}</dl>
+                  <span className="rcp-tier-foot">{on ? <><Check size={14} aria-hidden /> Current</> : t.active ? 'Ask VYBE to switch you' : 'Not on sale yet'}</span>
+                </div>
+              )
+            })}
           </div>
-        ))}
-      </div>
+          <p className="t-meta">Prices are per 30 days in rand. Nothing is charged from this page.</p>
+        </section>
+      )}
     </div>
   )
 }

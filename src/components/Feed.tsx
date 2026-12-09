@@ -35,7 +35,7 @@ async function stillVisible(ids: string[]): Promise<Set<string> | null> {
  * and returning to the app after five minutes or more (lib/pullRefresh). `prepend` is a post the server just confirmed.
  * `after(i)` renders something (a suggestion rail) after the i-th post.
  */
-export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, ads }: {
+export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, ads, hidden }: {
   load: (cursor?: string) => Promise<Post[]>
   deps: unknown[]
   prepend?: Post | null
@@ -45,7 +45,11 @@ export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, a
   after?: (index: number) => ReactNode
   /** Show this member's boosted posts (clearly labelled "Sponsored") at fixed slots between posts. */
   ads?: 'home' | 'discover'
+  /** Posts the reader hid, said they're not interested in, or whose author they muted (lib/feedPrefs): kept out of view. */
+  hidden?: (p: Post) => boolean
 }) {
+  // Hidden or muted from a post's menu during this visit: gone straight away (the server keeps it for next time).
+  const [gone, setGone] = useState<{ ids: Set<string>; authors: Set<string> }>({ ids: new Set(), authors: new Set() })
   const snap = readFeed(cacheKey)
   const [posts, setPosts] = useState<Post[]>(() => withConfirmed(snap?.posts ?? [], prepend))
   const [loading, setLoading] = useState(!snap)
@@ -145,9 +149,11 @@ export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, a
       {refreshing && <div className="feed-refresh" role="status">Checking for new posts…</div>}
       {posts.map((p, i) => (
         <Fragment key={p.id}>
-          <PostCard post={p}
+          {!(hidden?.(p) || gone.ids.has(p.id) || gone.authors.has(p.author)) && <PostCard post={p}
             onChange={n => setPosts(cur => cur.map(x => (x.id === n.id ? n : x)))}
-            onDeleted={id => setPosts(cur => cur.filter(x => x.id !== id))} />
+            onDeleted={id => setPosts(cur => cur.filter(x => x.id !== id))}
+            onHidden={() => setGone(g => ({ ...g, ids: new Set(g.ids).add(p.id) }))}
+            onMuted={a => setGone(g => ({ ...g, authors: new Set(g.authors).add(a) }))} />}
           {after?.(i)}
           {(() => {
             const k = adSlot(i)

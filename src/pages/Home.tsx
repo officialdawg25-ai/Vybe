@@ -7,7 +7,7 @@ import { MemoryRail } from '../components/MemoryRail'
 import { GoLiveSheet, LiveNow } from '../components/LiveNow'
 import { usePlace } from '../lib/location'
 import { Feed } from '../components/Feed'
-import { FeedSuggestion, SUGGESTION_KINDS, railsWithContent, setSuggestionPlace, snoozedKinds } from '../components/FeedSuggestions'
+import { FeedSuggestion, RAIL_WEIGHTS, SUGGESTION_KINDS, railsWithContent, setSuggestionPlace, snoozedKinds } from '../components/FeedSuggestions'
 import { DEFAULT_CITY } from '../lib/cities'
 import { fetchPosts, friendIds, savedIds, takeFirstPage } from '../lib/posts'
 import { RAILS_PER_VISIT, friendsAndMe, pickRails, railSlot } from '../lib/feeds'
@@ -17,6 +17,7 @@ import { formatEventTime } from '../lib/format'
 import { Avatar, ErrorState, Spinner, Tabs } from '../ui'
 import type { Post } from '../lib/types'
 import { POSTED_EVENT } from '../lib/publisher'
+import { allowed, feedPrefs } from '../lib/feedPrefs'
 
 /** Fired by the header logo / Home tab when tapped while already on Home: re-check the server for new posts. */
 export const HOME_REFRESH = 'vybe:home-refresh'
@@ -48,7 +49,7 @@ export default function Home() {
   // A few suggestion rails between "For you" posts: every kind is checked at once and the first few (random order, each
   // kind once, hidden kinds left out) that have enough content take the slots, so a slot is never left empty while
   // another kind has something to show.
-  const [order] = useState(() => pickRails(SUGGESTION_KINDS, snoozedKinds()))
+  const [order] = useState(() => pickRails(SUGGESTION_KINDS, snoozedKinds(), Math.random, RAIL_WEIGHTS))
   // Distance ranking only from a place the member chose or has on their profile, never Discover's default city.
   const real = place === DEFAULT_CITY ? null : place
   // Checked once the browser is idle after Home opens (at most ~2 s), so the first posts and their pictures go first.
@@ -66,6 +67,9 @@ export default function Home() {
   const between = useMemo(() => (i: number) => { const k = rails.data?.[railSlot(i)]; return k ? <FeedSuggestion key={`sug-${k}`} kind={k} /> : null }, [rails.data])
 
   const friends = useAsync(() => friendIds(uid!), [uid])
+  // The reader's own Hide / Not interested / Mute (migration 73): applied as posts are shown, so paging is unaffected.
+  const prefs = useAsync(() => feedPrefs(uid!).catch(() => null), [uid])
+  const hidden = useMemo(() => (prefs.data ? (p: Post) => !allowed([p], prefs.data!).length : undefined), [prefs.data])
 
   // Only the Friends tab depends on the friend list; tying every tab to it fetched the feed twice on each visit.
   const friendDep = tab === 'friends' ? friends.data : null
@@ -111,7 +115,7 @@ export default function Home() {
         {friends.loading && tab === 'friends' ? <Spinner /> : friends.error && tab === 'friends' ? <ErrorState message={friends.error} onRetry={friends.reload} /> : (
           <Feed key={tab} load={load} deps={[tab, friendDep]} empty={empty[tab]}
             cacheKey={`home:${uid}:${tab}`} refreshOn={HOME_REFRESH} prepend={tab === 'all' || tab === 'friends' ? posted : null}
-            after={tab === 'all' ? between : undefined} ads={tab === 'all' ? 'home' : undefined} />
+            after={tab === 'all' ? between : undefined} ads={tab === 'all' ? 'home' : undefined} hidden={tab === 'saved' ? undefined : hidden} />
         )}
       </section>
       <aside className="col-side" aria-label="Your plans and shortcuts">
