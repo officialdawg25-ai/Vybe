@@ -156,7 +156,7 @@ async function clef(d: ScanDeps, model: string, name: 'clef-flash' | 'clef-omni'
 const unchecked = (source: Source, why: string): Signal => ({ source, model: 'size-check', verdict: 'review', categories: [why], neurons: 0 })
 const failed = (source: Source, why: string): Signal => ({ source, model: 'fetch', verdict: 'error', categories: [], neurons: 0, note: why })
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 200)
-const sourceOf = (type: string): Source => (type === 'video' ? 'video' : type === 'audio' ? 'audio' : 'image')
+const sourceOf = (type: string): Source => (type === 'video' ? 'video' : type === 'audio' || type === 'song' ? 'audio' : 'image')
 
 /** Check one claimed item. Returns its signals, or an item-level error (the database then retries and, later, a person). */
 export async function scanItem(d: ScanDeps, item: ClaimItem, t: Thresholds): Promise<{ type: string; id: string; signals: Signal[]; error?: string }> {
@@ -183,7 +183,7 @@ export async function scanItem(d: ScanDeps, item: ClaimItem, t: Thresholds): Pro
         if (kind === 'mp4' || kind === 'webm') signals.push(await clef(d, MODELS.omni, 'clef-omni', { state: STATE(text ? `A video, captioned: ${JSON.stringify(text.slice(0, 500))}` : 'A video.'), videos: [`data:${MIME[kind]};base64,${toBase64(f.bytes)}`] }, t, 'video', RATES.omni))
         else signals.push(unchecked('video', 'format_not_checkable'))
       } else {
-        signals.push(await voice(d, f.bytes, t))
+        signals.push(await voice(d, f.bytes, t, m.type === 'song'))
       }
     }
   }
@@ -211,8 +211,11 @@ async function streamVideo(d: ScanDeps, at: { mp4?: string; poster: string; dura
   return [await clef(d, MODELS.flash, 'clef-flash', { state: STATE(`Four frames from a ${Math.round(dur)}-second video${cap}.`), images: frames }, t, 'video', RATES.flash, { never_safe: true, note: 'frames only' })]
 }
 
-/** A voice clip: transcribed, then the text checks. The signal is the worst of them, as one "audio" result. */
-async function voice(d: ScanDeps, bytes: Uint8Array, t: Thresholds): Promise<Signal> {
+/**
+ * A voice clip or an uploaded song: transcribed, then the text checks. The signal is the worst of them, as one "audio" result.
+ * A voice clip with no speech goes to a person; a song with no words is instrumental, so there is nothing to read.
+ */
+async function voice(d: ScanDeps, bytes: Uint8Array, t: Thresholds, song = false): Promise<Signal> {
   let transcript = '', minutes = Math.max(1, bytes.length / (120 * 1024))
   try {
     const r = (await d.ai(MODELS.whisper, { audio: toBase64(bytes), vad_filter: true })) as { text?: unknown; transcription_info?: { duration?: unknown } }
@@ -222,7 +225,8 @@ async function voice(d: ScanDeps, bytes: Uint8Array, t: Thresholds): Promise<Sig
     if (Number.isFinite(s) && s > 0) minutes = s / 60
   } catch (e) { return failed('audio', errText(e)) }
   const cost = Math.ceil(minutes * RATES.whisperMin)
-  if (!transcript) return { source: 'audio', model: 'whisper+text', verdict: 'review', categories: ['no_speech_to_check'], neurons: cost }
+  if (!transcript) return song ? { source: 'audio', model: 'whisper', verdict: 'safe', categories: ['instrumental'], neurons: cost }
+    : { source: 'audio', model: 'whisper+text', verdict: 'review', categories: ['no_speech_to_check'], neurons: cost }
   const s = await textSignals(d, transcript, t, 'audio')
   const order: Verdict[] = ['block', 'error', 'review', 'safe']
   const worst = order.find(v => s.some(x => x.verdict === v)) ?? 'error'

@@ -266,6 +266,26 @@ describe('safety scanner', () => {
     expect(runs[0].input.images[0]).toMatch(/^data:image\/png;base64,/)
     expect((await scanItem(deps({ urls: null }).d, post(null, [{ path: 'u/a.png', type: 'image' }]), T)).error).toBeTruthy()
   })
+  it('a song: its words are read like text; an instrumental passes; a voice clip with no speech goes to a person', async () => {
+    const MP3 = new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0])
+    const urls = { items: { 'u/song.mp3': { kind: 'file', url: 'https://r2/song.mp3' }, 'u/voice.mp3': { kind: 'file', url: 'https://r2/voice.mp3' } }, processing: [] }
+    const run = async (words: string, media: { path: string; type: string }[], guard?: unknown) => {
+      const { d, runs } = deps({ urls, files: { 'https://r2/song.mp3': MP3, 'https://r2/voice.mp3': MP3 }, guard })
+      const ai = d.ai
+      d.ai = async (model, input) => (model.includes('whisper') ? { text: words, transcription_info: { duration: 120 } } : ai(model, input))
+      return { r: await scanItem(d, post(null, media), T), runs }
+    }
+    const lyrics = await run('la la love', [{ path: 'u/song.mp3', type: 'song' }])
+    expect(lyrics.r.signals).toHaveLength(1)
+    expect(lyrics.r.signals[0]).toMatchObject({ source: 'audio', verdict: 'safe' })
+    const hateful = await run('some words', [{ path: 'u/song.mp3', type: 'song' }], { response: 'unsafe\nS10', usage: { prompt_tokens: 100, completion_tokens: 3 } })
+    expect(hateful.r.signals[0]).toMatchObject({ source: 'audio', verdict: 'block' })
+    const instrumental = await run('', [{ path: 'u/song.mp3', type: 'song' }])
+    expect(instrumental.r.signals[0]).toMatchObject({ source: 'audio', verdict: 'safe', categories: ['instrumental'] })
+    expect(instrumental.r.signals[0].neurons).toBeGreaterThan(0)
+    const silent = await run('', [{ path: 'u/voice.mp3', type: 'audio' }])
+    expect(silent.r.signals[0]).toMatchObject({ verdict: 'review', categories: ['no_speech_to_check'] })
+  })
   it('a long video is only sampled, so it can block or go to a person, never pass', async () => {
     const urls = { items: { 'u/stream-x': { kind: 'stream', mp4: 'https://s/t/downloads/default.mp4', poster: 'https://s/t/thumbnails/thumbnail.jpg', duration: 180 } }, processing: [] }
     const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2])

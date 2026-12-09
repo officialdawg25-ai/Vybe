@@ -4,8 +4,8 @@ import { useAsync } from '../../lib/hooks'
 import { Empty, ErrorState, Spinner, errMsg, toast } from '../../ui'
 import { timeAgo } from '../../lib/format'
 import {
-  ACTION_LABEL, MOD_REASONS, appealDecide, appealQueue, modDecide, modQueue, reasonLabel, safetySettings, setSafetySettings,
-  type AccountAction, type AppealRow, type CaseRow, type ItemAction,
+  ACTION_LABEL, MOD_REASONS, appealDecide, appealQueue, modDecide, modQueue, reasonLabel, safetyBank, safetySettings, setSafetySettings,
+  type AccountAction, type AppealRow, type CaseRow, type ItemAction, type SafetySettings,
 } from '../../lib/safety'
 
 const WHY: Record<CaseRow['reason'], string> = {
@@ -149,6 +149,7 @@ export function SafetySettingsCard({ admin }: { admin: boolean }) {
         <span>Check every new post and comment before anyone else sees it</span>
       </label>
       <p className="t-meta">{d.screen_new ? 'On. Waiting items are checked by VYBE Intelligence; anything it can’t clear waits for a person here.' : 'Off. New posts publish straight away; reports still open cases here.'}</p>
+      {d.bank_overflow !== undefined && <BankOverflow d={d} admin={admin} busy={busy} set={set} />}
       <dl className="learn-list">
         <div><dt>Legal contact</dt><dd>{d.legal_contact || 'Not set'}</dd></div>
         <div><dt>Reports that limit an item</dt><dd>{d.report_limit} people in 24 hours</dd></div>
@@ -156,5 +157,36 @@ export function SafetySettingsCard({ admin }: { admin: boolean }) {
       </dl>
       {!admin && <p className="t-meta">Only admins change these.</p>}
     </section>
+  )
+}
+
+/**
+ * Screening past the free daily Neurons, paid from the credit bank (migration 79). Off by default: the bank records free
+ * capacity VYBE didn't use, and Cloudflare doesn't carry that over, so this is real usage above the free allowance.
+ */
+function BankOverflow({ d, admin, busy, set }: { d: SafetySettings; admin: boolean; busy: boolean; set: (p: Partial<SafetySettings>) => Promise<void> }) {
+  const bank = useAsync(safetyBank, [])
+  const [max, setMax] = useState(String(d.bank_overflow_max ?? 20000))
+  const n = (x: number) => new Intl.NumberFormat().format(Math.round(x))
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      <label className="row" style={{ minHeight: 44 }}>
+        <input type="checkbox" checked={Boolean(d.bank_overflow)} disabled={!admin || busy} onChange={e => {
+          if (e.target.checked && !confirm('When today’s free 10,000 Neurons are used up, screening will keep checking posts with banked credits, up to the daily ceiling below.\n\nCloudflare bills Neurons above the free 10,000 a day on the Workers Paid plan. On the free plan those checks are refused, and the posts wait for a person.\n\nSwitch on?')) return
+          void set({ bank_overflow: e.target.checked })
+        }} />
+        <span>When the free daily Neurons run out, keep checking with banked credits</span>
+      </label>
+      <p className="t-meta">{d.bank_overflow
+        ? 'On. Past the free 10,000 a day, checks are paid from the bank and recorded there. Cloudflare may bill this usage.'
+        : 'Off. When the free daily Neurons run out, new posts wait until the next day or until a person clears them.'}</p>
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <label className="t-meta row" style={{ gap: 6 }} htmlFor="sf-bank-max">Daily ceiling (Neurons)
+          <input id="sf-bank-max" className="input" style={{ width: 130 }} inputMode="numeric" value={max} disabled={!admin || busy} onChange={e => setMax(e.target.value.replace(/\D/g, ''))} />
+        </label>
+        <button className="btn sm" disabled={!admin || busy || Number(max) === d.bank_overflow_max || Number(max) > 1000000} onClick={() => void set({ bank_overflow_max: Number(max) })}>Save ceiling</button>
+      </div>
+      {bank.data && <p className="t-meta">Bank: {n(bank.data.balance)} Neurons available · screening used {n(bank.data.today)} today, {n(bank.data.last_30_days)} in 30 days.</p>}
+    </div>
   )
 }

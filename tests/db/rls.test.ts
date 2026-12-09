@@ -7215,3 +7215,88 @@ describe('updates 83-84: switching screening on, then checking it works', () => 
     await db.query(`update public.safety_settings set screen_new = false`)
   })
 })
+
+describe('migration 79: banked credits for screening, songs checked, protections for members under 18', () => {
+  let a = '', b = '', kid = '', key = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n })])).rows[0].id
+  const st = async (id: string) => (await db.query<{ s: string }>(`select moderation_state s from public.posts where id = $1`, [id])).rows[0].s
+
+  it('applies twice; an uploaded song is part of what gets checked', async () => {
+    await db.exec(migration('20270105000079_safety_bank_songs_minors.sql'))
+    await db.exec(migration('20270105000079_safety_bank_songs_minors.sql'))
+    a = await mk('sb79a'); b = await mk('sb79b'); kid = await mk('sb79kid'); key = 'k'.repeat(40)
+    await db.query(`insert into storage.objects (bucket_id, name, metadata) values ('media', $1, '{"mimetype":"audio/mpeg"}')`, [`${a}/track.mp3`])
+    await db.query(`update public.safety_settings set screen_new = true`)
+    const p = (await as(a, `insert into public.posts (author, body, music_path, music_title) values (auth.uid(), 'my new song', $1, 'Track') returning id`, [`${a}/track.mp3`]))[0].id
+    const cl = (await as(null, `select public.mod_claim($1, $2, 1) as c`, [key, p]))[0].c
+    expect(cl.items[0].media).toEqual([{ path: `${a}/track.mp3`, type: 'song' }])
+    expect((await db.query<{ r: string[] }>(`select public.mod_scan_paths($1, $2) as r`, [key, [`${a}/track.mp3`]])).rows[0].r).toEqual([`${a}/track.mp3`])
+    // the song must be checked too: text alone is not enough
+    await as(null, `select public.mod_verdict($1, $2::jsonb)`, [key, JSON.stringify([{ type: 'post', id: p, signals: [{ source: 'text', model: 'm', verdict: 'safe' }] }])])
+    expect(await st(p)).toBe('pending')
+    await db.query(`update public.moderation_queue set leased_until = null where entity_id = $1`, [p])
+    await as(null, `select public.mod_claim($1, $2, 1)`, [key, p])
+    await as(null, `select public.mod_verdict($1, $2::jsonb)`, [key, JSON.stringify([{ type: 'post', id: p, signals: [{ source: 'text', model: 'm', verdict: 'safe' }, { source: 'audio', model: 'whisper', verdict: 'safe', categories: ['instrumental'] }] }])])
+    expect(await st(p)).toBe('published')
+  })
+
+  it('past the free daily Neurons, screening waits unless an admin lets it use the bank, within the ceiling, and records what it used', async () => {
+    const today = (await db.query<{ d: string }>(`select (now() at time zone 'utc')::date::text d`)).rows[0].d
+    const lim = (await db.query<{ n: number }>(`select daily_cap + reserve n from public.ai_settings`)).rows[0].n
+    await db.query(`insert into public.ai_budget_days (day) values ($1) on conflict (day) do nothing`, [today])
+    await db.query(`update public.ai_budget_days set used = $2, held = 0 where day = $1`, [today, lim])
+    const p = (await as(a, `insert into public.posts (author, body) values (auth.uid(), 'over budget') returning id`))[0].id
+    const claim = async () => (await as(null, `select public.mod_claim($1, $2, 1) as c`, [key, p]))[0].c
+    expect(await claim()).toMatchObject({ items: [], reason: 'budget' })                   // switched off: it waits
+    await db.query(`update public.safety_settings set bank_overflow = true, bank_overflow_max = 20000`)
+    const bal = (await db.query<{ n: number }>(`select public.ai_bank_balance() - public.ai_bank_held() n`)).rows[0].n
+    if (Number(bal) < 1000) await db.query(`insert into public.ai_bank_ledger (kind, neurons, day, note) values ('adjust', 50000, $1, 'test credit')`, [today])
+    const c = await claim()
+    expect(c.items.map((i: any) => i.id)).toEqual([p])
+    const before = Number((await db.query<{ n: number }>(`select public.ai_bank_balance() n`)).rows[0].n)
+    await as(null, `select public.mod_verdict($1, $2::jsonb)`, [key, JSON.stringify([{ type: 'post', id: p, signals: [{ source: 'text', model: 'm', verdict: 'safe', neurons: 300 }] }])])
+    expect(await st(p)).toBe('published')
+    expect(Number((await db.query<{ n: number }>(`select public.ai_bank_balance() n`)).rows[0].n)).toBe(before - 300)
+    const w = (await db.query(`select kind, neurons, feature from public.ai_bank_ledger where feature = 'screening' order by id desc limit 1`)).rows[0]
+    expect(w).toMatchObject({ kind: 'withdraw', neurons: -300, feature: 'screening' })
+    // the ceiling holds
+    await db.query(`update public.safety_settings set bank_overflow_max = 100`)
+    const q = (await as(a, `insert into public.posts (author, body) values (auth.uid(), 'over the ceiling') returning id`))[0].id
+    expect((await as(null, `select public.mod_claim($1, $2, 1) as c`, [key, q]))[0].c).toMatchObject({ reason: 'budget' })
+    // only admins switch it, and the bank summary is staff-only
+    await expect(as(a, `select public.safety_settings_set('{"bank_overflow": true}'::jsonb)`)).rejects.toThrow(/forbidden/)
+    expect((await as(a, `select public.safety_bank() as x`))[0].x).toBeNull()
+    await db.query(`update public.safety_settings set bank_overflow = false, bank_overflow_max = 20000, screen_new = false`)
+    await db.query(`update public.ai_budget_days set used = 0 where day = $1`, [today])
+  })
+
+  it('a member under 18: friends-only messages and follows whatever they send, no limited posts, not recommended', async () => {
+    const born = new Date(Date.now() - 15 * 365.25 * 86400e3).toISOString().slice(0, 10)
+    await as(kid, `insert into public.profile_private (user_id, birth_date) values (auth.uid(), $1) on conflict (user_id) do update set birth_date = excluded.birth_date`, [born])
+    expect((await db.query(`select dm_policy, follow_policy from public.profiles where id = $1`, [kid])).rows[0]).toEqual({ dm_policy: 'friends', follow_policy: 'friends' })
+    await as(kid, `update public.profiles set dm_policy = 'everyone', follow_policy = 'everyone' where id = auth.uid()`)
+    expect((await db.query(`select dm_policy, follow_policy from public.profiles where id = $1`, [kid])).rows[0]).toEqual({ dm_policy: 'friends', follow_policy: 'friends' })
+    expect((await as(kid, `select public.is_minor(auth.uid()) as m`))[0].m).toBe(true)
+    expect((await as(a, `select public.is_minor(auth.uid()) as m`))[0].m).toBe(false)
+    await expect(as(a, `select public.start_dm($1)`, [kid])).rejects.toThrow(/only accepts messages from friends/)
+    // a limited (allowed but sensitive) post: adults see it, the member under 18 does not
+    const lp = (await as(b, `insert into public.posts (author, body) values (auth.uid(), 'sensitive but allowed') returning id`))[0].id
+    await db.query(`select set_config('vybe.moderating', 'on', false)`)
+    await db.query(`update public.posts set moderation_state = 'limited' where id = $1`, [lp])
+    await db.query(`select set_config('vybe.moderating', '', false)`)
+    expect(await as(a, `select id from public.posts where id = $1`, [lp])).toHaveLength(1)
+    expect(await as(kid, `select id from public.posts where id = $1`, [lp])).toHaveLength(0)
+    // never suggested to people who aren't their friends
+    await db.query(`update public.profiles set onboarded_at = now(), bio = 'I like drawing' where id = $1`, [kid])
+    const sug = (await as(a, `select public.people_suggestions(100) as s`))[0].s
+    expect(sug.map((x: any) => x.id)).not.toContain(kid)
+    expect((await db.query(`select count(*)::int n from public.ai_embed_source() where kind = 'profile' and id = $1`, [kid])).rows[0].n).toBe(0)
+  })
+  it('supabase/manual/update-85/run-me.sql runs again cleanly on a database that has it, and every check row is true', async () => {
+    await db.exec('reset role')
+    const results = await db.exec(readFileSync(new URL('../../supabase/manual/update-85/run-me.sql', import.meta.url), 'utf8'))
+    const rows = results[results.length - 1].rows as { item: string; ok: boolean }[]
+    expect(rows.length).toBe(6)
+    expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
+  })
+})

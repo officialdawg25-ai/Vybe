@@ -619,6 +619,16 @@ update public.safety_settings set screen_new = true;`,
       ['the budget for today still has room', "coalesce((select b.used + b.held < s.daily_cap + s.reserve from public.ai_budget_days b, public.ai_settings s where b.day = (now() at time zone 'utc')::date), true)",
         "coalesce((select b.used || ' used + ' || b.held || ' held of ' || (s.daily_cap + s.reserve) || ', refused ' || b.refused from public.ai_budget_days b, public.ai_settings s where b.day = (now() at time zone 'utc')::date), 'nothing used today')"],
     ] },
+  { n: 85, file: '20270105000079_safety_bank_songs_minors.sql', title: 'Banked credits for screening (off until an admin turns it on), songs checked, stricter defaults for members under 18 (migration 79)',
+    need: ["to_regprocedure('public.post_extras(uuid[])') is not null", 'apply update 82 first.'],
+    checks: [
+      ['screening past the free Neurons starts off', "not (select bank_overflow from public.safety_settings)"],
+      ['spending past the free Neurons is drawn from the bank', "position('ai_bank_ledger' in pg_get_functiondef('public.mod_verdict(text, jsonb)'::regprocedure)) > 0"],
+      ['songs are checked', "position('music_path' in pg_get_functiondef('public.mod_post_media(uuid)'::regprocedure)) > 0"],
+      ['members under 18 get friends-only messages and follows', "to_regprocedure('public.is_minor(uuid)') is not null and exists (select 1 from pg_trigger where tgname = 'minor_profile' and tgrelid = 'public.profiles'::regclass and not tgisinternal)"],
+      ['limited posts are kept from members under 18', "position('is_minor' in pg_get_functiondef('public.can_view_post(public.posts)'::regprocedure)) > 0"],
+      ['the bank report is for staff only', "not has_function_privilege('anon', 'public.safety_bank()', 'execute')"],
+    ] },
 ]
 
 for (const u of UPDATES) {
