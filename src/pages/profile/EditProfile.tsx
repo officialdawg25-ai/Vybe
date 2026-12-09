@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Collapse } from '../../components/Collapse'
+import { WriteHelp } from '../../components/WriteHelp'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft, Plus, Trash2, X } from 'lucide-react'
 import { useAuth } from '../../auth/AuthProvider'
@@ -81,6 +82,7 @@ export default function EditProfile() {
         <Field id="ep-name" label="Name" hint={nameHint(nameLockedUntil(profile))}><input id="ep-name" className="input" value={name} maxLength={60} disabled={Boolean(nameLockedUntil(profile))} onChange={e => setName(e.target.value)} /></Field>
         <Field id="ep-user" label="Handle" hint="Your handle is permanent for now."><input id="ep-user" className="input" value={`@${profile.username}`} disabled /></Field>
         <Field id="ep-bio" label="Bio" hint={`${bio.length}/500`}><textarea id="ep-bio" className="textarea" value={bio} maxLength={500} onChange={e => setBio(e.target.value)} /></Field>
+        {bio.trim().length > 0 && <div className="wh-row"><WriteHelp value={bio} onChange={setBio} context="bio" max={500} /></div>}
       </Card>
 
       <Card id="about" title="About you" vis={d.visibility.about} onVis={v => setVis('about', v)}>

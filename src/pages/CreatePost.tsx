@@ -18,6 +18,7 @@ import { VideoEditor } from '../components/studio/VideoEditor'
 import { clock, editColumns, type VideoEdit } from '../lib/videoEdit'
 import { fmtMs } from '../lib/studio'
 import { publish } from '../lib/publisher'
+import { WriteHelp } from '../components/WriteHelp'
 import { publishProblem } from '../lib/postRules'
 import type { PublicProfile } from '../lib/types'
 
@@ -318,6 +319,7 @@ export default function CreatePost() {
             <button className={`cp-chip${feeling ? ' on' : ''}`} onClick={() => setView('feeling')}><Smile size={18} aria-hidden /> Feeling/activity</button>
           </div>
           <textarea ref={area} className="cp-text" aria-label="What's on your mind?" placeholder="What's on your mind?" value={body} maxLength={5000} onChange={e => setBody(e.target.value)} rows={3} />
+          {body.trim().length > 0 && <div className="wh-row"><WriteHelp value={body} onChange={setBody} context={communityId ? 'community' : 'post'} max={5000} /></div>}
           {song && (
             <div className="cp-song">
               <TrackArt path={song.artwork_path} /><span className="grow" style={{ minWidth: 0 }}><span className="t-name clamp-1" style={{ display: 'block' }}>{song.title}</span><span className="t-meta clamp-1" style={{ display: 'block' }}>{song.artist}{song.start_ms ? ` · from ${fmtMs(song.start_ms)}` : ''}</span></span>

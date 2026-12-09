@@ -9,6 +9,7 @@ import { withPostSelect } from '../lib/posts'
 import { publishProblem } from '../lib/postRules'
 import { playSound } from '../lib/sounds'
 import type { Post } from '../lib/types'
+import { WriteHelp } from './WriteHelp'
 
 export function Composer({ communityId, spaceId, canAnnounce = false, eventId, organizationId, placeholder = "What's on your mind?", flat = false, onPosted }: { communityId?: string; spaceId?: string; canAnnounce?: boolean; eventId?: string; organizationId?: string; placeholder?: string; flat?: boolean; onPosted: (p: Post) => void }) {
   const { uid, profile } = useAuth()
@@ -59,6 +60,7 @@ export function Composer({ communityId, spaceId, canAnnounce = false, eventId, o
         <Avatar path={profile?.avatar_path} name={profile?.display_name || profile?.username || '?'} />
         <div className="grow stack" style={{ gap: 8 }}>
           <textarea className="textarea" aria-label={placeholder} placeholder={placeholder} value={body} onChange={e => setBody(e.target.value)} maxLength={5000} style={{ minHeight: 72 }} />
+          {body.trim().length > 0 && <div className="wh-row"><WriteHelp value={body} onChange={setBody} context="post" max={5000} /></div>}
           {preview && (
             <div className="post-media" style={{ position: 'relative' }}>
               {file?.type.startsWith('video') ? <video src={preview} controls /> : <img src={preview} alt="Selected upload preview" />}

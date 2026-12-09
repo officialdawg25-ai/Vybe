@@ -12,6 +12,7 @@ import { Collapse } from './Collapse'
 import { Choice, Wizard } from './Wizard'
 import { useCategories } from '../lib/discover'
 import { placeDetails, searchPlaces, useMapsConfigured, type Suggestion } from '../lib/maps'
+import { WriteHelp } from './WriteHelp'
 
 const ZONES: string[] = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone') ?? ['UTC']
 
@@ -122,7 +123,7 @@ export function PlanForm({ initial, communityId, organizationId, onSaved, onCanc
             </Collapse>
           </> },
           { id: 'about', phase: 'The idea', title: 'Tell people more', hint: 'What should they expect? What should they bring?', optional: !description, body:
-            <Field id="p-desc" label="Description"><textarea id="p-desc" className="textarea" rows={6} value={description} maxLength={4000} onChange={e => setDescription(e.target.value)} /></Field> },
+            <><Field id="p-desc" label="Description"><textarea id="p-desc" className="textarea" rows={6} value={description} maxLength={4000} onChange={e => setDescription(e.target.value)} /></Field>{description.trim().length > 0 && <div className="wh-row"><WriteHelp value={description} onChange={setDescription} context="event" max={4000} /></div>}</> },
           { id: 'format', phase: 'When & where', title: 'How will people join?', body:
             <Choice label="Format" value={format} onChange={setFormat} options={[
               { value: 'in_person', title: 'In person', text: 'Everyone meets at a place', icon: <MapPin size={22} /> },
