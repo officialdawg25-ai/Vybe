@@ -574,6 +574,17 @@ select public.media_auto_set(true, null, 'https://ukgtcungmisthtmknxni.supabase.
       ['a file added to a published post sends it back to its check', "exists (select 1 from pg_trigger where tgname = 'mod_media' and tgrelid = 'public.post_media'::regclass and not tgisinternal)"],
       ['claim and verdict count every shown file', "position('mod_post_media' in pg_get_functiondef('public.mod_claim(text, uuid, integer)'::regprocedure)) > 0 and position('mod_post_media' in pg_get_functiondef('public.mod_verdict(text, jsonb)'::regprocedure)) > 0"],
     ] },
+  { n: 82, file: '20270104000078_home_innovations.sql', title: 'Home: polls, ripples, updates, time capsules and more reactions, all inside the safety check (migration 78)',
+    need: ["to_regprocedure('public.mod_scan_paths(text, text[])') is not null", 'apply update 81 first.'],
+    checks: [
+      ['the new reactions are allowed', "pg_get_constraintdef((select oid from pg_constraint where conname = 'reactions_kind_check')) like '%made_my_day%'"],
+      ['votes and quiz answers are private', "not has_table_privilege('authenticated', 'public.post_poll_votes', 'select') and not has_table_privilege('authenticated', 'public.post_poll_answers', 'select') and not has_table_privilege('anon', 'public.post_poll_votes', 'select')"],
+      ['polls, ripples and updates cannot be changed after posting', "exists (select 1 from pg_trigger where tgname = 'post_links' and tgrelid = 'public.posts'::regclass and not tgisinternal) and not has_column_privilege('authenticated', 'public.posts', 'poll', 'update')"],
+      ['a time capsule stays hidden until it opens', "position('release_at' in pg_get_functiondef('public.can_view_post(public.posts)'::regprocedure)) > 0"],
+      ['the scanner reads poll text too', "position('mod_post_text' in pg_get_functiondef('public.mod_claim(text, uuid, integer)'::regprocedure)) > 0 and position('mod_post_text' in pg_get_functiondef('public.mod_verdict(text, jsonb)'::regprocedure)) > 0"],
+      ['the community digest reads only published posts', "position('moderation_state' in pg_get_functiondef('public.ai_ctx(text, text, uuid)'::regprocedure)) > 0"],
+      ['ripple and update notices wait for publishing', "position('published' in pg_get_functiondef('public.trg_post_links_notify()'::regprocedure)) > 0"],
+    ] },
 ]
 
 for (const u of UPDATES) {
