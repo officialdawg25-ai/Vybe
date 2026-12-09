@@ -98,6 +98,8 @@ export async function open(browser, url, w = {}) {
       const fn = p.slice('/rest/v1/rpc/'.length); seen.rpc.push({ fn, args: body() })
       if (fn === 'my_profile') return json(me)
       if ((fn === 'is_admin' || fn === 'is_staff') && !w.rpc?.[fn]) return json(false)
+      // w.rpcError: answer like PostgREST does for a function the database does not have yet (or any other error)
+      if (w.rpcError?.[fn]) return json(w.rpcError[fn], w.rpcError[fn].status ?? 404)
       if (w.rpc?.[fn]) return json(w.rpc[fn](body()))
       return json(null)
     }

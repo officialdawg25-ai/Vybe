@@ -422,6 +422,15 @@ select public.media_auto_set(true, null, 'https://ukgtcungmisthtmknxni.supabase.
       ['a reel can only point at a clip its author added', "exists (select 1 from pg_trigger where tgname = 'post_recap_link' and tgrelid = 'public.posts'::regclass)"],
       ['the sharing functions exist', "to_regprocedure('public.recap_asset_to_reel(uuid,text,text)') is not null and to_regprocedure('public.experience_create_from_live(uuid,text,text)') is not null"],
     ] },
+  { n: 65, file: '20261219000061_communities_spaces.sql', title: 'VYBE Communities: eight roles, membership through functions, Spaces, discussions (migration 61)',
+    need: ["to_regclass('public.experiences') is not null", 'apply update 63 (supabase/manual/update-63) first. Deploy the app first: it switches membership to the new functions.'],
+    checks: [
+      ['members can only change membership through the functions', "not has_table_privilege('authenticated', 'public.community_members', 'insert') and not has_table_privilege('authenticated', 'public.community_members', 'update') and not has_table_privilege('authenticated', 'public.community_members', 'delete')"],
+      ['eight roles and bans', "pg_get_constraintdef((select oid from pg_constraint where conname = 'community_members_role_check')) like '%guest%' and pg_get_constraintdef((select oid from pg_constraint where conname = 'community_members_status_check')) like '%banned%'"],
+      ['Spaces exist with row security on', "(select bool_and(relrowsecurity) from pg_class where oid in ('public.community_spaces'::regclass, 'public.space_members'::regclass, 'public.space_reads'::regclass))"],
+      ['posts in a Space are visible only inside it', "pg_get_functiondef('public.can_view_post(public.posts)'::regprocedure) like '%space_role%'"],
+      ['the community functions exist', "to_regprocedure('public.community_join(uuid)') is not null and to_regprocedure('public.community_transfer(uuid,uuid)') is not null and to_regprocedure('public.space_create(uuid,text,text,text,text,text,integer)') is not null"],
+    ] },
 ]
 
 for (const u of UPDATES) {

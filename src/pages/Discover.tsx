@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Collapse } from '../components/Collapse'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { Briefcase, Flame, LocateFixed, Radio, Search, Ticket, Clapperboard } from 'lucide-react'
+import { joinCommunity } from '../lib/communities'
 import { useAuth } from '../auth/AuthProvider'
 import { FriendButton } from '../components/FriendButton'
 import { CategoryRail, type Tile } from '../components/discover/CategoryRail'
@@ -337,9 +338,9 @@ function CommunityCard({ c, mine, onJoined, joined: already }: { c: Community; m
   const [busy, submit] = useSubmit()
   const [joined, setJoined] = useState(false)
   const join = () => submit(async () => {
-    const { error } = await supabase.from('community_members').insert({ community_id: c.id, user_id: uid })
-    if (error && error.code !== '23505') return toast(errMsg(error))
-    setJoined(true); toast(`Joined ${c.name}`); onJoined()
+    let s: 'active' | 'pending'
+    try { s = await joinCommunity(c.id, uid!) } catch (e) { return toast(errMsg(e)) }
+    setJoined(true); toast(s === 'pending' ? `Asked to join ${c.name}` : `Joined ${c.name}`); onJoined()
   })
   const shared = sharedInterests(mine, c.topics)
   const cover = useSigned(c.cover_path)

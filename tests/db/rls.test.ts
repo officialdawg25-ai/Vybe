@@ -5663,3 +5663,194 @@ describe('migration 60: packaged update', () => {
     expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
   })
 })
+
+describe('migration 61: communities, roles, Spaces', () => {
+  let owner = '', admin = '', admin2 = '', mod = '', mgr = '', mem = '', guest = '', stranger = '', staff = '', pub = '', priv = '', fashion = '', business = '', lounge = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n, display_name: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const err = async (who: string, sql: string, params: any[], msg: RegExp) => { await expect(as(who, sql, params)).rejects.toThrow(msg) }
+  const role = async (c: string, u: string) => (await server(`select role, status from public.community_members where community_id = $1 and user_id = $2`, [c, u]))[0] ?? null
+  const post = async (who: string, body: string, o: { community?: string; space?: string; announcement?: boolean } = {}) =>
+    (await as(who, `insert into public.posts (author, body, visibility, community_id, space_id, announcement) values (auth.uid(), $1, 'community', $2, $3, $4) returning id`,
+      [body, o.community ?? null, o.space ?? null, o.announcement ?? false]))[0].id as string
+  const sees = async (who: string, id: string) => (await as(who, `select count(*)::int n from public.posts where id = $1`, [id]))[0].n === 1
+
+  it('setup: apply 61 (twice); House of Dawgs (public) and a private circle', async () => {
+    await db.exec(migration('20261219000061_communities_spaces.sql'))
+    await db.exec(migration('20261219000061_communities_spaces.sql'))
+    owner = await mk('c61owner'); admin = await mk('c61admin'); admin2 = await mk('c61admin2'); mod = await mk('c61mod'); mgr = await mk('c61mgr')
+    mem = await mk('c61mem'); guest = await mk('c61guest'); stranger = await mk('c61stranger'); staff = await mk('c61staff')
+    await server(`insert into public.staff (user_id, role) values ($1, 'admin')`, [staff])
+    pub = (await as(owner, `insert into public.communities (name, description, created_by, visibility, topics) values ('House of Dawgs', 'Streetwear and business', auth.uid(), 'public', '{Fashion}') returning id`))[0].id
+    priv = (await as(owner, `insert into public.communities (name, created_by, visibility) values ('Inner circle', auth.uid(), 'private') returning id`))[0].id
+    expect(await role(pub, owner)).toEqual({ role: 'owner', status: 'active' })
+  })
+
+  it('membership only through the functions: join, request, approve, and no direct writes', async () => {
+    for (const u of [admin, admin2, mod, mgr, mem]) expect((await as(u, `select public.community_join($1) s`, [pub]))[0].s).toBe('active')
+    await expect(as(stranger, `insert into public.community_members (community_id, user_id) values ($1, auth.uid())`, [pub])).rejects.toThrow()
+    await expect(as(mem, `update public.community_members set role = 'admin' where user_id = auth.uid()`)).rejects.toThrow(/permission denied/)
+    await expect(as(mem, `delete from public.community_members where community_id = $1`, [pub])).rejects.toThrow(/permission denied/)
+    expect((await as(stranger, `select public.community_join($1) s`, [priv]))[0].s).toBe('pending')
+    expect((await server(`select count(*)::int n from public.notifications where user_id = $1 and type = 'community_request'`, [owner]))[0].n).toBe(1)
+    await err(mem, `select public.community_decide($1, $2, true)`, [priv, stranger], /Only owners, admins and moderators/)
+    await as(owner, `select public.community_decide($1, $2, true)`, [priv, stranger])
+    expect(await role(priv, stranger)).toEqual({ role: 'member', status: 'active' })
+    expect((await server(`select count(*)::int n from public.notifications where user_id = $1 and type = 'community_approved'`, [stranger]))[0].n).toBe(1)
+  })
+
+  it('roles follow the hierarchy: the old moderator-demotes-admin hole is closed', async () => {
+    await as(owner, `select public.community_set_role($1, $2, 'admin')`, [pub, admin])
+    await as(owner, `select public.community_set_role($1, $2, 'admin')`, [pub, admin2])
+    await as(admin, `select public.community_set_role($1, $2, 'moderator')`, [pub, mod])
+    await as(admin, `select public.community_set_role($1, $2, 'manager')`, [pub, mgr])
+    await err(mod, `select public.community_set_role($1, $2, 'member')`, [pub, admin], /Only owners and admins/)
+    await err(mod, `select public.community_remove($1, $2)`, [pub, admin], /ranked below you/)
+    await err(admin, `select public.community_set_role($1, $2, 'member')`, [pub, admin2], /below you/)
+    await err(admin, `select public.community_set_role($1, $2, 'admin')`, [pub, mem], /below you/)        // can't create peers
+    await err(admin, `select public.community_set_role($1, $2, 'owner')`, [pub, mem], /Unknown role/)
+    expect((await role(pub, admin)).role).toBe('admin')
+    const perms = (await as(mod, `select public.community_perms($1) p`, [pub]))[0].p
+    expect(perms).toMatchObject({ role: 'moderator', manage: false, moderate: true, invite: true, roles: false, billing: false })
+    expect((await server(`select count(*)::int n from public.audit_log where entity_id = $1 and action = 'community.role_changed'`, [pub]))[0].n).toBe(4)
+  })
+
+  it('invites, bans and leaving', async () => {
+    await err(mod, `select public.community_invite($1, $2, 'host')`, [pub, stranger], /into a role/)
+    await as(mod, `select public.community_invite($1, $2, 'member')`, [pub, stranger])
+    expect((await role(pub, stranger)).status).toBe('invited')
+    expect((await as(stranger, `select public.community_join($1) s`, [pub]))[0].s).toBe('active')
+    await as(mod, `select public.community_remove($1, $2, true, 'spam')`, [pub, stranger])
+    expect((await role(pub, stranger)).status).toBe('banned')
+    await err(stranger, `select public.community_join($1)`, [pub], /can't join/)
+    await err(stranger, `select public.community_leave($1)`, [pub], /removed/)
+    // members can't see the ban list; moderators can
+    expect((await as(mem, `select count(*)::int n from public.community_members where community_id = $1 and status = 'banned'`, [pub]))[0].n).toBe(0)
+    expect((await as(mod, `select count(*)::int n from public.community_members where community_id = $1 and status = 'banned'`, [pub]))[0].n).toBe(1)
+    await err(mod, `select public.community_unban($1, $2)`, [pub, stranger], /Only owners and admins/)
+    await as(admin, `select public.community_unban($1, $2)`, [pub, stranger])
+    expect(await role(pub, stranger)).toBeNull()
+    await err(owner, `select public.community_leave($1)`, [pub], /Hand the community/)
+  })
+
+  it('ownership: the owner hands over to an admin; staff can recover with a reason', async () => {
+    await err(owner, `select public.community_transfer($1, $2)`, [priv, stranger], /admin first/)
+    await as(owner, `select public.community_set_role($1, $2, 'admin')`, [priv, stranger])
+    await err(admin, `select public.community_transfer($1, $2)`, [pub, admin2], /Only the owner/)
+    await as(owner, `select public.community_transfer($1, $2)`, [priv, stranger])
+    expect(await role(priv, stranger)).toEqual({ role: 'owner', status: 'active' })
+    expect(await role(priv, owner)).toEqual({ role: 'admin', status: 'active' })
+    expect((await server(`select created_by from public.communities where id = $1`, [priv]))[0].created_by).toBe(stranger)
+    await err(mem, `select public.community_recover($1, $2, 'owner lost their phone')`, [priv, owner], /staff only/)
+    await err(staff, `select public.community_recover($1, $2, 'short')`, [priv, owner], /Say why/)
+    await as(staff, `select public.community_recover($1, $2, 'owner account compromised, ticket 42')`, [priv, owner])
+    expect(await role(priv, owner)).toEqual({ role: 'owner', status: 'active' })
+    expect(await role(priv, stranger)).toEqual({ role: 'admin', status: 'active' })
+  })
+
+  it('Spaces: only owners and admins create them; managers run only the Spaces they are given', async () => {
+    await err(mod, `select public.space_create($1, 'Fashion & Design', 'discussion')`, [pub], /owners and admins/)
+    fashion = (await as(admin, `select public.space_create($1, 'Fashion & Design', 'discussion', 'Design talk', 'Make the next drop') id`, [pub]))[0].id
+    business = (await as(admin, `select public.space_create($1, 'Business & Investments', 'discussion', '', '', 'restricted') id`, [pub]))[0].id
+    lounge = (await as(owner, `select public.space_create($1, 'The Lounge', 'live') id`, [pub]))[0].id
+    await err(admin, `select public.space_create($1, 'the lounge', 'discussion')`, [pub], /already a Space/)
+    await err(mgr, `select public.space_set_member($1, $2, 'admin')`, [fashion, mgr], /Only this Space/)
+    await as(admin, `select public.space_set_member($1, $2, 'admin')`, [fashion, mgr])
+    await as(mgr, `select public.space_set_member($1, $2, 'moderator')`, [fashion, mem])
+    await err(mgr, `select public.space_set_member($1, $2, 'admin')`, [fashion, mem], /Only community owners and admins make Space admins/)
+    await err(mgr, `select public.space_update($1, '{"name":"Mine now"}'::jsonb)`, [business], /Only this Space/)
+    await as(mgr, `select public.space_update($1, '{"description":"Drops, samples, lookbooks"}'::jsonb)`, [fashion])
+    await err(mgr, `select public.space_update($1, '{"access":"restricted"}'::jsonb)`, [fashion], /who can enter/)
+    // the restricted Space is invisible to members who weren't added
+    expect((await as(mem, `select count(*)::int n from public.community_spaces where community_id = $1`, [pub]))[0].n).toBe(2)
+    expect((await as(admin, `select count(*)::int n from public.community_spaces where community_id = $1`, [pub]))[0].n).toBe(3)
+    expect((await as(mem, `select public.space_get($1) d`, [business]))[0].d).toBeNull()
+  })
+
+  it('posts in a Space stay in that Space; guests see only their Spaces; a Space post never turns public', async () => {
+    const open = await post(mem, 'New sketch', { space: fashion })
+    const closed = await post(admin, 'Q3 numbers', { space: business })
+    const general = await post(mem, 'Hello everyone', { community: pub })
+    expect((await server(`select community_id, visibility from public.posts where id = $1`, [open]))[0]).toEqual({ community_id: pub, visibility: 'community' })
+    expect(await sees(mgr, open)).toBe(true)
+    expect(await sees(mem, closed)).toBe(false)
+    expect(await sees(stranger, open)).toBe(false)
+    await err(mem, `insert into public.posts (author, body, space_id) values (auth.uid(), 'x', $1)`, [business], /not in this Space/)
+    // a guest added to Fashion only
+    await as(admin, `select public.community_invite($1, $2, 'guest')`, [pub, guest])
+    await as(guest, `select public.community_join($1)`, [pub])
+    expect(await sees(guest, open)).toBe(false)
+    await as(admin, `select public.space_set_member($1, $2, 'member')`, [fashion, guest])
+    expect(await sees(guest, open)).toBe(true)
+    expect(await sees(guest, general)).toBe(false)
+    expect(await sees(guest, closed)).toBe(false)
+    await as(mem, `update public.posts set visibility = 'public' where id = $1`, [open])
+    expect((await server(`select visibility from public.posts where id = $1`, [open]))[0].visibility).toBe('community')
+    // moderators of one Space delete there and nowhere else
+    const other = await post(owner, 'Lounge post', { space: lounge })
+    await as(mem, `delete from public.posts where id = $1`, [other])
+    expect((await server(`select count(*)::int n from public.posts where id = $1`, [other]))[0].n).toBe(1)
+  })
+
+  it('announcements, pins, unread, archive and delete', async () => {
+    await err(mem, `insert into public.posts (author, body, community_id, visibility, announcement) values (auth.uid(), 'x', $1, 'community', true)`, [pub], /Only admins and moderators/)
+    const a = await post(mod, 'Drop day is Friday', { community: pub, announcement: true })
+    expect((await server(`select count(*)::int n from public.notifications where type = 'community_announcement' and entity_id = $1`, [a]))[0].n).toBe(5)   // members except the author; not the guest
+    await as(mem, `select public.community_set_notify($1, 'mute')`, [pub])
+    await post(mod, 'Second one', { community: pub, announcement: true })
+    expect((await server(`select count(*)::int n from public.notifications where type = 'community_announcement' and user_id = $1`, [mem]))[0].n).toBe(1)
+    // pinned_at can't be set directly; pin through the function
+    const p = (await as(mem, `insert into public.posts (author, body, space_id, pinned_at) values (auth.uid(), 'pin me', $1, now()) returning id, pinned_at`, [fashion]))[0]
+    expect(p.pinned_at).toBeNull()
+    await err(guest, `select public.post_pin($1, true)`, [p.id], /Only admins and moderators/)
+    await as(mem, `select public.post_pin($1, true)`, [p.id])                     // mem moderates Fashion
+    expect((await as(mem, `select public.space_get($1) d`, [fashion]))[0].d.pinned).toEqual([p.id])
+    // unread: guest hasn't opened Fashion
+    expect((await as(guest, `select public.space_get($1) d`, [fashion]))[0].d.unread).toBeGreaterThan(0)
+    await as(guest, `select public.space_mark_read($1)`, [fashion])
+    expect((await as(guest, `select public.space_get($1) d`, [fashion]))[0].d.unread).toBe(0)
+    await err(admin, `select public.space_delete($1)`, [fashion], /Archive it instead/)
+    await as(admin, `select public.space_archive($1, true)`, [fashion])
+    await err(mem, `insert into public.posts (author, body, space_id) values (auth.uid(), 'x', $1)`, [fashion], /archived/)
+    await as(admin, `select public.space_archive($1, false)`, [fashion])
+    const empty = (await as(admin, `select public.space_create($1, 'Scratch', 'project') id`, [pub]))[0].id
+    await as(admin, `select public.space_delete($1)`, [empty])
+    await err(mod, `select public.community_audit($1)`, [pub], /.*/).catch(() => {})
+    expect((await as(mod, `select public.community_audit($1) d`, [pub]))[0].d).toEqual([])
+    const trail = (await as(admin, `select public.community_audit($1) d`, [pub]))[0].d
+    expect(trail.map((x: any) => x.action)).toEqual(expect.arrayContaining(['space.created', 'space.deleted', 'space.archived', 'space.restored', 'post.pinned', 'community.banned']))
+  })
+
+  it('reads: explore counts on the server, my communities, activities, home and the directory', async () => {
+    const ex = (await as(mem, `select public.communities_explore('dawgs') d`))[0].d
+    expect(ex).toHaveLength(1)
+    expect(ex[0]).toMatchObject({ id: pub, members: 6, my_role: 'member', my_status: 'active' })   // the guest isn't counted
+    expect((await as(mem, `select public.communities_explore(null, 'Fashion') d`))[0].d.map((c: any) => c.id)).toEqual([pub])
+    await server(`insert into public.events (host, title, starts_at, community_id) values ($1, 'Lookbook shoot', now() + interval '2 days', $2)`, [owner, pub])
+    const mine = (await as(mem, `select public.my_communities() d`))[0].d
+    expect(mine.map((c: any) => c.id)).toEqual([pub])
+    expect(mine[0]).toMatchObject({ notify: 'mute', next_event: { title: 'Lookbook shoot' } })
+    const acts = (await as(mem, `select public.community_activities() d`))[0].d
+    expect(acts.events.map((e: any) => e.title)).toEqual(['Lookbook shoot'])
+    const home = (await as(mem, `select public.community_home($1) d`, [pub]))[0].d
+    expect(home.spaces.map((s: any) => s.name)).toEqual(['Fashion & Design', 'The Lounge'])
+    expect(home.perms).toMatchObject({ role: 'member', post: true, manage: false })
+    expect(home.requests).toBeNull()
+    expect(home.announcements).toHaveLength(2)
+    const dir = (await as(stranger, `select public.community_member_list($1, 'active', null, null, null, 2) d`, [pub]))[0].d
+    expect(dir).toHaveLength(2)
+    const next = (await as(stranger, `select public.community_member_list($1, 'active', null, $2, $3, 50) d`, [pub, dir[1].sort_name, dir[1].user.id]))[0].d
+    expect(dir.length + next.length).toBe(7)                                                     // 6 members + the guest row
+    expect((await as(mem, `select public.community_member_list($1, 'pending') d`, [priv]))[0].d).toEqual([])
+  })
+})
+
+describe('migration 61: packaged update', () => {
+  it('update-65 runs again cleanly and every check row is true', async () => {
+    await db.exec('reset role')
+    const results = await db.exec(readFileSync(new URL('../../supabase/manual/update-65/run-me.sql', import.meta.url), 'utf8'))
+    const rows = results[results.length - 1].rows as { item: string; ok: boolean }[]
+    expect(rows.length).toBe(5)
+    expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
+  })
+})

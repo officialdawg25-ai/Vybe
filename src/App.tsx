@@ -19,6 +19,7 @@ const Plans = lazy(() => import('./pages/Plans'))
 const PlanDetail = lazy(() => import('./pages/PlanDetail'))
 const Communities = lazy(() => import('./pages/Communities'))
 const CommunityDetail = lazy(() => import('./pages/CommunityDetail'))
+const CommunitySpace = lazy(() => import('./pages/CommunitySpace'))
 const Messages = lazy(() => import('./pages/Messages'))
 const Notifications = lazy(() => import('./pages/Notifications'))
 const ProfilePage = lazy(() => import('./pages/ProfilePage'))
@@ -225,6 +226,7 @@ export function App() {
           <Route path="boost/:postId" element={<BoostPost />} />
           <Route path="communities" element={<Communities />} />
           <Route path="communities/:id" element={<CommunityDetail />} />
+          <Route path="communities/:id/spaces/:spaceId" element={<CommunitySpace />} />
           <Route path="messages" element={<Messages />} />
           <Route path="messages/:id" element={<Messages />} />
           <Route path="notifications" element={<Notifications />} />
