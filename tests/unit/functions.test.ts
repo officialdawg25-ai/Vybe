@@ -283,6 +283,11 @@ describe('livekit', () => {
     expect(create.url.startsWith('https://demo.livekit.cloud')).toBe(true)
     expect((await verifyJwt(create.headers.authorization.replace('Bearer ', ''), ENV.LIVEKIT_API_SECRET!) as { video: { roomAdmin: boolean } }).video.roomAdmin).toBe(true)
   })
+  it('a Space room is capped at the Space participant limit (host included)', async () => {
+    const f = fake({ users: user, gate: { ok: true, body: { ...gate('host').body, limit: 25 } } })
+    await handleLiveToken(authed('tok', { stream_id: SID, publish: true }), f.deps)
+    expect(JSON.parse(f.calls.find(c => c.url.endsWith('/CreateRoom'))!.body)).toMatchObject({ max_participants: 25 })
+  })
   it('asks the database (as the user) and passes its refusal back without minting anything', async () => {
     const f = fake({ users: user, gate: { ok: false, status: 400, body: { message: 'You need a ticket for this event to watch' } } })
     const r = await handleLiveToken(authed('tok', { stream_id: SID }), f.deps)
