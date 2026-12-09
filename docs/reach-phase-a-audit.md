@@ -82,3 +82,9 @@ Hosting: Cloudflare Workers (not Pages). Status key: **VERIFIED** (evidence name
 3. **VYBE+ v1 as prepaid periods without auto-renew:** yes/no. Prices R39.99 / R399.99 as starting values, editable by admins.
 4. **Provider apps** for Meta, TikTok, Google (YouTube) and a model key for the AI assistant. **BLOCKED**
 5. **Production database changes** still go through "Apply database update" (update 62 for Opportunities is pending).
+
+## Owner decisions (2026-12-08)
+
+- VYBE+ inside the native apps: **store billing** (Google Play / App Store). BLOCKED until the owner creates the store products; web checkout stays hidden in the native apps until then.
+- VYBE+ pricing: **prepaid, no auto-renew**. 30 days for R39.99, or 365 days for R399.99.
+- REACH: **fixed-price packages** for now (no auction or bidding).
