@@ -104,7 +104,9 @@ function OppCard({ o, onSavedChange }: { o: Opp; onSavedChange?: (s: boolean) =>
 // ---------------------------------------------------------------- explore
 
 function Explore() {
-  const [f, setF] = useState<ExploreFilter>({})
+  const [params] = useSearchParams()
+  // Discover's Opportunities rail opens here on the category that was chosen there.
+  const [f, setF] = useState<ExploreFilter>(() => { const c = params.get('category'); return c && CATEGORIES.some(([k]) => k === c) ? { category: c } : {} })
   const [q, setQ] = useState('')
   const list = useAsync(() => explore(f), [JSON.stringify(f)])
   const [more, setMore] = useState<Opp[]>([])

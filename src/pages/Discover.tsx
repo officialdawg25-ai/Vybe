@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Collapse } from '../components/Collapse'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
-import { Briefcase, Flame, LocateFixed, Radio, Search, Ticket, Clapperboard } from 'lucide-react'
+import { Flame, LocateFixed, Radio, Search, Ticket } from 'lucide-react'
 import { joinCommunity } from '../lib/communities'
 import { useAuth } from '../auth/AuthProvider'
 import { FriendButton } from '../components/FriendButton'
@@ -19,11 +19,11 @@ import { buildTiles, useTileMedia } from '../lib/tiles'
 import { isMissingSchema } from '../lib/tickets'
 import { prefetchBillboard } from '../lib/promos'
 import { useAsync, useSubmit } from '../lib/hooks'
-import { budgetText, explore as exploreOpportunities, type Opp } from '../lib/opportunities'
 import { supabase } from '../lib/supabase'
 import { discoverMatches } from '../lib/intelligence'
 import { Avatar, Empty, ErrorState, Spinner, errMsg, toast, useSigned } from '../ui'
 import { OrgRail, OrgTile } from '../components/discover/OrgRail'
+import { OpportunityRail, RecapRail } from '../components/discover/DiscoverRails'
 import type { Community, PublicProfile } from '../lib/types'
 
 export { rangeBounds }
@@ -92,11 +92,8 @@ export default function Discover() {
           <div className="dfilters" role="tablist" aria-label="Show">
             {FILTERS.map(f => <button key={f.id} role="tab" type="button" className="dfilter" aria-selected={filter === f.id} onClick={() => setF(f.id)}>{f.id === 'trending' && <Flame size={14} aria-hidden />}{f.label}</button>)}
           </div>
-          <Link to="/app/discover/opportunities" className="opp-entry"><Briefcase size={16} aria-hidden /> Opportunities <span>Gigs, brand deals, jobs</span></Link>
-          <Link to="/app/recaps?tab=public" className="opp-entry"><Clapperboard size={16} aria-hidden /> Recaps <span>Shared stories from events</span></Link>
         </header>
         <CategoryRail tiles={tiles} />
-        {filter === 'foryou' && <OpportunitiesBand />}
         <h2 className="sr-only" aria-live="polite">{FILTERS.find(f => f.id === filter)!.label}</h2>
         {body}
       </div>
@@ -301,6 +298,9 @@ function ForYou({ scope, topic, placeName, setMode }: { scope: Scope; topic: str
       <OrgRail title="Artists" kinds={ARTISTS} seeAll={() => setMode('artists')} />
       <OrgRail title="Venues" kinds={VENUES} seeAll={() => setMode('artists')} />
       <OrgRail title="Organisers" kinds={ORGANISERS} seeAll={() => setMode('artists')} />
+      {/* People first (who), then what you can do with them (opportunities), then proof of real experiences (recaps). */}
+      <OpportunityRail />
+      <RecapRail />
       {(communities.data?.length ?? 0) > 0 && (
         <section aria-labelledby="d-comms" className="d-sec">
           <div className="row between"><h2 id="d-comms" className="t-section">{matched.current.communities ? 'Communities picked for you' : 'Communities to join'}</h2><button className="linklike t-meta" onClick={() => setMode('communities')}>See all</button></div>
@@ -388,25 +388,3 @@ function CommunityCard({ c, mine, onJoined, joined: already }: { c: Community; m
  * Opportunities live inside Discover (not in the main navigation): a band with the newest open ones and the way in.
  * The entry stays even if the list can't load, so the hub is always reachable.
  */
-function OpportunitiesBand() {
-  const list = useAsync(() => exploreOpportunities({}).catch(() => [] as Opp[]), [])
-  const items = (list.data ?? []).slice(0, 8)
-  return (
-    <section className="d-sec opp-band" aria-labelledby="d-opps">
-      <div className="row between"><h2 id="d-opps" className="t-section">Opportunities</h2><Link to="/app/discover/opportunities" className="t-meta">See all</Link></div>
-      <div className="opp-rail">
-        <Link to="/app/discover/opportunities" className="opp-tile opp-tile-cta">
-          <Briefcase size={22} aria-hidden />
-          <b>Gigs, brand deals, jobs and more</b>
-          <span>Find work or publish an opportunity</span>
-        </Link>
-        {items.map(o => (
-          <Link key={o.id} to={`/app/discover/opportunities/${o.id}`} className="opp-tile">
-            <span className="opp-cat">{o.organization?.name ?? o.publisher?.display_name ?? ''}</span>
-            <b>{o.title}</b>
-            <span>{o.work_mode === 'remote' ? 'Remote' : o.city || 'In person'}{budgetText(o) ? ` · ${budgetText(o)}` : ''}</span>
-          </Link>))}
-      </div>
-    </section>
-  )
-}

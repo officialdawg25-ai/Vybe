@@ -38,7 +38,7 @@ const base = (e = exp()) => ({
 
 // 1. Navigation: Recaps in Stage's old slot, Watch kept, no Stage item
 {
-  const { page, ctx, errors } = await open(browser, '/app/recaps', { rpc: base() })
+  const { page, ctx, errors } = await open(browser, '/app/recaps?tab=mine', { rpc: base() })
   await page.waitForSelector('.rcp-card')
   const nav = await page.locator('#bottomnav a').evaluateAll(as => as.map(a => [a.getAttribute('href'), a.getAttribute('aria-label') ?? a.textContent.trim()]))
   const hrefs = nav.map(n => n[0])
@@ -52,7 +52,7 @@ const base = (e = exp()) => ({
   await page.getByRole('tab', { name: 'Join' }).click()
   await page.waitForSelector('text=Jazz night')
   check('Join lists experiences you can join', true)
-  await page.getByRole('tab', { name: 'Studio plan' }).click()
+  await page.getByRole('tab', { name: 'Studio plans' }).click()
   await page.waitForSelector('.rcp-tier')
   const tiers = await page.locator('.rcp-tier').allInnerTexts()
   check('plans come from data: Starter R49, Plus R99, Pro R199, Organiser on request', tiers.some(t => t.includes('R49 / 30 days')) && tiers.some(t => t.includes('R99')) && tiers.some(t => t.includes('R199')) && tiers.some(t => t.includes('Priced with you')))
@@ -66,9 +66,11 @@ const base = (e = exp()) => ({
 // 2. Create a recap
 {
   const { page, ctx, seen, errors } = await open(browser, '/app/recaps', { rpc: base() })
-  await page.getByRole('button', { name: 'New recap' }).click()
-  await page.fill('#rcp-title', 'Road trip')
-  await page.selectOption('#rcp-mode', 'contention')
+  await page.getByRole('button', { name: 'Create a recap' }).click()
+  await page.getByRole('button', { name: /Something I’m doing/ }).click()
+  await page.fill('#rcw-n', 'Road trip')
+  await page.selectOption('#rcw-m', 'contention')
+  await page.getByRole('button', { name: 'Continue' }).click()
   await page.getByRole('button', { name: 'Create recap' }).click()
   await page.waitForURL(/\/app\/recaps\/k3y5c0de12/)
   const c = seen.rpc.find(r => r.fn === 'experience_create')
@@ -192,9 +194,10 @@ const base = (e = exp()) => ({
 {
   const STREAM = '5e5e5e5e-0000-4000-8000-000000000001'
   const { page, ctx, seen, errors } = await open(browser, `/app/recaps?new=1&stream=${STREAM}`, { rpc: { ...base(), my_streams_for_recap: () => [{ id: STREAM, title: 'Late night set', status: 'ended', access: 'paid', started_at: iso(now - 3 * 3600e3), ended_at: iso(now - 3600e3) }], experience_create_from_live: () => X } })
-  await page.waitForSelector('#rcp-st')
-  check('the stream option is chosen and lists your Stage', (await page.locator('#rcp-st option').nth(1).innerText()).includes('Late night set · Stage'))
+  await page.waitForSelector('#rcw-st')
+  check('the stream option is chosen and lists your Stage', (await page.locator('#rcw-st option').nth(1).innerText()).includes('Late night set · Stage') && await page.locator('#rcw-st').inputValue() === STREAM)
   check('it says nothing is recorded', (await page.locator('.sheet').innerText()).includes('Nothing from the stream is recorded'))
+  await page.getByRole('button', { name: 'Continue' }).click()
   await page.getByRole('button', { name: 'Create recap' }).click()
   await page.waitForTimeout(500)
   check('create from live calls the database with the stream', seen.rpc.some(r => r.fn === 'experience_create_from_live' && r.args?.p_stream === STREAM))
