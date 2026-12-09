@@ -7079,3 +7079,24 @@ describe('migration 77: the scanner reads only what it is checking', () => {
     await db.query(`update public.safety_settings set screen_new = false`)
   })
 })
+
+describe('updates 83-84: switching screening on, then checking it works', () => {
+  it('update 83 turns screening on only when the scanner can run, and every check row is true; 84 reads it back', async () => {
+    await db.exec('reset role')
+    const run = (n: number) => db.exec(readFileSync(new URL(`../../supabase/manual/update-${n}/run-me.sql`, import.meta.url), 'utf8'))
+    await db.query(`update public.ai_settings set enabled = false`)
+    await expect(run(83)).rejects.toThrow(/VYBE Intelligence is switched off/)
+    await db.exec('rollback').catch(() => {})
+    expect((await db.query<{ s: boolean }>(`select screen_new s from public.safety_settings`)).rows[0].s).toBe(false)
+    await db.query(`update public.ai_settings set enabled = true`)
+    const r83 = await run(83)
+    const rows = r83[r83.length - 1].rows as { item: string; ok: boolean }[]
+    expect(rows.length).toBe(5)
+    expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
+    const r84 = await run(84)
+    const rows84 = r84[r84.length - 1].rows as { item: string; ok: boolean; detail: string }[]
+    expect(rows84.length).toBe(4)
+    expect(rows84.find(r => r.item === 'screening is on')?.ok).toBe(true)
+    await db.query(`update public.safety_settings set screen_new = false`)
+  })
+})

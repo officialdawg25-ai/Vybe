@@ -574,6 +574,40 @@ select public.media_auto_set(true, null, 'https://ukgtcungmisthtmknxni.supabase.
       ['a file added to a published post sends it back to its check', "exists (select 1 from pg_trigger where tgname = 'mod_media' and tgrelid = 'public.post_media'::regclass and not tgisinternal)"],
       ['claim and verdict count every shown file', "position('mod_post_media' in pg_get_functiondef('public.mod_claim(text, uuid, integer)'::regprocedure)) > 0 and position('mod_post_media' in pg_get_functiondef('public.mod_verdict(text, jsonb)'::regprocedure)) > 0"],
     ] },
+  // The owner's instruction: every new post and comment, text-only ones from established accounts included, waits for its
+  // check (fail closed). Switched on only after updates 80-81, the media-scan function and the Worker self-test were verified.
+  { n: 83, sql: `do $$ begin
+  if not coalesce((select enabled from public.ai_settings), false) then
+    raise exception 'Stopped before changing anything: VYBE Intelligence is switched off, so nothing would ever be checked.';
+  end if;
+  if not exists (select 1 from vybe_private.workers where name = 'ai' and char_length(key) >= 32) then
+    raise exception 'Stopped before changing anything: the Worker key is not set, so the scanner cannot claim anything.';
+  end if;
+end $$;
+update public.safety_settings set screen_new = true;`,
+    title: 'Switch screening on: every new post and comment waits for its check',
+    need: ["to_regprocedure('public.mod_scan_paths(text, text[])') is not null", 'apply update 81 first.'],
+    checks: [
+      ['screening is on', "(select screen_new from public.safety_settings)"],
+      ['VYBE Intelligence is on, with a daily budget', "coalesce((select enabled and daily_cap + reserve > 0 from public.ai_settings), false)",
+        "(select 'cap ' || daily_cap || ' + reserve ' || reserve || ' neurons a day' from public.ai_settings)"],
+      ['the Worker key is set', "exists (select 1 from vybe_private.workers where name = 'ai' and char_length(key) >= 32)"],
+      ['the Worker can claim and report without a member session', "has_function_privilege('anon', 'public.mod_claim(text, uuid, integer)', 'execute') and has_function_privilege('anon', 'public.mod_verdict(text, jsonb)', 'execute')"],
+      ['anything the check cannot clear goes to a person', "(select max_attempts from public.safety_settings) between 1 and 10"],
+    ] },
+  // Read-only: changes nothing. Run it any time to confirm the scanner is really picking up what waits.
+  { n: 84, sql: `select 1;`,
+    title: 'Check that screening is working (read-only)',
+    need: ["to_regclass('public.moderation_queue') is not null", 'apply update 80 first.'],
+    checks: [
+      ['screening is on', "coalesce((select screen_new from public.safety_settings), false)"],
+      ['nothing has waited 10 minutes without being looked at', "not exists (select 1 from public.moderation_queue where attempts = 0 and created_at < now() - interval '10 minutes')",
+        "(select count(*) || ' waiting, ' || count(*) filter (where attempts = 0) || ' not yet looked at, ' || count(*) filter (where leased_until = 'infinity') || ' with a person' from public.moderation_queue)"],
+      ['the scanner has reported in the last day (or nothing was posted)', "exists (select 1 from public.moderation_signals where created_at > now() - interval '1 day') or not exists (select 1 from public.moderation_queue)",
+        "(select count(*) || ' signals in 24 h: ' || coalesce(string_agg(distinct verdict, ', '), 'none') from public.moderation_signals where created_at > now() - interval '1 day')"],
+      ['the budget for today still has room', "coalesce((select b.used + b.held < s.daily_cap + s.reserve from public.ai_budget_days b, public.ai_settings s where b.day = (now() at time zone 'utc')::date), true)",
+        "coalesce((select b.used || ' used + ' || b.held || ' held of ' || (s.daily_cap + s.reserve) || ', refused ' || b.refused from public.ai_budget_days b, public.ai_settings s where b.day = (now() at time zone 'utc')::date), 'nothing used today')"],
+    ] },
 ]
 
 for (const u of UPDATES) {
