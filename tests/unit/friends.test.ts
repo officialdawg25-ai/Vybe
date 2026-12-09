@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-vi.mock('../../src/lib/supabase', () => ({ supabase: {} }))
+vi.mock('../../src/lib/supabase', () => ({ supabase: {}, configured: false, supabaseUrl: '', supabaseKey: '' }))
 const { reasonLine, personName } = await import('../../src/lib/friends')
 const { sentWhen, friendsSince } = await import('../../src/pages/Friends')
 

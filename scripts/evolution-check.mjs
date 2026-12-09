@@ -296,7 +296,7 @@ if (part === 'all' || part === 'home') {
   await page.waitForTimeout(3500)
   const titles = await page.locator('.fsug-title').allTextContents()
   check('Home mixes in the new rails between posts', titles.filter(x => ['Trending near you', 'Recaps to watch', 'Opportunities'].includes(x)).length === 2, titles.join(' | '))
-  check('posts still lead: the first rail comes after the 4th post', await page.evaluate(() => { const r = document.querySelector('.fsug'); let n = 0, el = r; while ((el = el?.previousElementSibling)) if (el.querySelector?.('[aria-label="More options"]') || el.matches?.('article')) n++; return n >= 3 }))
+  check('posts still lead: the first rail comes after the 4th post', await page.evaluate(() => { const r = document.querySelector('.fsug')?.closest('.fsug-wrap') ?? document.querySelector('.fsug'); let n = 0, el = r; while ((el = el?.previousElementSibling)) if (el.querySelector?.('[aria-label="More options"]') || el.matches?.('article')) n++; return n >= 3 }))
   if (titles.includes('Trending near you')) {
     const rail = page.locator('section.fsug', { has: page.locator('h2', { hasText: 'Trending near you' }) })
     check('trending events say why they are there', await rail.getByText('2 friends going').count() === 1 && await rail.getByText('5 people joined this week').count() >= 1)
@@ -334,6 +334,76 @@ if (part === 'all' || part === 'home') {
   await shot(d.page, 'evo-trending')
   check('no page errors (trending)', d.errors.length === 0, d.errors.join(' | '))
   await d.ctx.close()
+}
+
+if (part === 'all' || part === 'engage') {
+  const sent = t => t.seen.rpc.filter(r => r.fn === 'record_engagement').flatMap(r => r.args?.events ?? [])
+  const flush = page => page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+  // Reels: time on a reel becomes a view; leaving quickly nudges that creator down for this viewer
+  const t = await open(b, '/app/reels', { posts: reels, viewport: { width: 390, height: 844 }, tables: { feed_prefs: [], follows: [], comments: [] }, rpc: { record_engagement: a => a.events.length, my_feed_affinity: () => ({ off: false, rails: {}, creators: [] }) } })
+  await t.page.waitForSelector('#rf-foryou .reel')
+  await t.page.waitForTimeout(2600)
+  await t.page.locator('#rf-foryou').press('ArrowDown')
+  await t.page.waitForTimeout(800)
+  await flush(t.page); await t.page.waitForTimeout(400)
+  const ev = sent(t)
+  const v = ev.find(e => e.t === 'view' && e.p === reels[0].id)
+  check('watching a reel records one view with the time on screen', v && v.ms >= 2000, JSON.stringify(ev))
+  check('no view for a reel you only glanced at', !ev.some(e => e.t === 'view' && e.p === reels[1].id && e.ms < 1000))
+  check('nothing personal in the screen tallies', ev.filter(e => e.t === 'ui').every(e => Object.keys(e).sort().join() === 'a,s,t'))
+  await t.ctx.close()
+  // the creator sees real numbers
+  const mine = reels.map(p => ({ ...p, author: ME, profiles: { ...p.profiles, id: ME } }))
+  const m = await open(b, '/app/reels', { posts: mine, viewport: { width: 390, height: 844 }, tables: { feed_prefs: [], follows: [] }, rpc: { post_insights: () => ({ views: 12, completes: 6, watch_ms: 54000, viewers_7d: 9 }) } })
+  await m.page.waitForSelector('#rf-foryou .reel')
+  await m.page.getByRole('button', { name: 'More options' }).first().click()
+  await m.page.getByRole('button', { name: 'Insights' }).click()
+  const box = m.page.locator('.reel-insights').last()
+  await box.waitFor()
+  const txt = await box.innerText()
+  check('reel insights show views, completion, people and average watch', /Views\s*12/.test(txt) && /50%/.test(txt) && /9/.test(txt) && /4\.5 s/.test(txt), txt.replace(/\s+/g, ' '))
+  await shot(m.page, 'evo-reel-insights')
+  await m.ctx.close()
+
+  // Home: opening something in a rail teaches Home; a post on screen becomes a view
+  const feed = Array.from({ length: 6 }, (_, i) => post(`0000bb${String(i).padStart(2, '0')}-0000-4000-8000-000000000000`, { body: `Post ${i}` }))
+  const snoozed = JSON.stringify(Object.fromEntries(['people', 'reels', 'memories', 'plans', 'artists', 'communities', 'live', 'trending', 'opportunities'].map(k => [k, Date.now() + 864e5])))
+  const h = await open(b, '/app', { posts: feed, viewport: { width: 390, height: 844 }, storage: { 'vybe:home-sug-snooze': snoozed }, tables: { feed_prefs: [] },
+    rpc: { recaps_home: () => ({ mine: [], suggested: [], public: [recap(1), recap(2)] }), record_engagement: a => a.events.length, my_feed_affinity: () => ({ off: false, rails: { recaps: 4 }, creators: [] }) } })
+  await h.page.waitForSelector('article', { timeout: 10000 })
+  await h.page.locator('article').first().scrollIntoViewIfNeeded()
+  await h.page.waitForTimeout(1800)
+  await flush(h.page); await h.page.waitForTimeout(300)
+  const firstViews = sent(h).filter(e => e.t === 'view')
+  check('a post on screen for a second becomes a view', firstViews.some(e => feed.some(p => p.id === e.p) && e.ms >= 1000), JSON.stringify(firstViews))
+  await h.page.waitForSelector('.fsug', { timeout: 6000 }).catch(() => {})
+  await h.page.locator('.fsug a.recap-tile').first().click()
+  await h.page.waitForTimeout(300)
+  await flush(h.page); await h.page.waitForTimeout(400)
+  const he = sent(h)
+  check('opening a rail item teaches Home that rail', he.some(e => e.t === 'learn' && e.k === 'rail' && e.key === 'recaps' && e.d > 0) && he.some(e => e.t === 'ui' && e.s === 'home' && e.a === 'rail_open_recaps'), JSON.stringify(he))
+  await h.ctx.close()
+
+  // Settings: see and control what VYBE learned
+  const st = await open(b, '/app/settings', { viewport: { width: 390, height: 844 }, rpc: { my_feed_affinity: () => ({ off: false, rails: { recaps: 3, people: -2 }, creators: [{ id: AUTHOR, score: 4, username: 'thandi', display_name: 'Thandi' }] }), set_feed_learning: a => a.p_on } })
+  const sec = st.page.locator('section', { has: st.page.locator('#s-learn') })
+  await sec.getByText('More from').waitFor({ timeout: 8000 }).catch(() => {})
+  const s2 = await sec.innerText()
+  check('Settings shows what VYBE learned, in words', s2.includes('Recaps more') && s2.includes('People to follow less') && s2.includes('@thandi'), s2.replace(/\s+/g, ' '))
+  await sec.getByLabel('Learn from what I tap and watch').click()
+  await st.page.waitForTimeout(400)
+  check('switching learning off asks the server to stop and forget', st.seen.rpc.some(r => r.fn === 'set_feed_learning' && r.args?.p_on === false))
+  await sec.scrollIntoViewIfNeeded(); await shot(st.page, 'evo-settings-learning')
+  check('no page errors (settings)', st.errors.length === 0, st.errors.join(' | '))
+  await st.ctx.close()
+
+  // Admin: anonymous screen tallies
+  const ad = await open(b, '/admin/performance', { viewport: { width: 1280, height: 900 }, rpc: { is_admin: () => true, is_staff: () => true, staff_roles: () => ({ admin: true, moderator: true }),
+    ui_counts_summary: () => [{ screen: 'recaps', action: 'create_open', n: 41 }, { screen: 'recaps', action: 'create_done', n: 17 }, { screen: 'reels', action: 'double_tap_like', n: 230 }], client_metrics_summary: () => [] } })
+  await ad.page.getByText('Screen activity').waitFor({ timeout: 8000 }).catch(() => {})
+  const at = await ad.page.locator('section', { has: ad.page.locator('#ap-ui') }).innerText()
+  check('admins see anonymous screen tallies', at.includes('create open') && at.includes('41') && at.includes('double tap like'), at.slice(0, 200))
+  await ad.ctx.close()
 }
 
 await b.close()

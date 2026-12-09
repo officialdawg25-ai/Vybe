@@ -3416,3 +3416,8 @@ ul.opp-rail > li { flex: none; display: flex; }
 .recap-tile-body { display: grid; gap: 3px; padding: 10px 12px 12px; min-width: 0; }
 .recap-tile-body b { line-height: 1.25; }
 .recap-tile-body .t-meta { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.fsug-wrap { display: contents; }
+.learn-list { margin: 4px 0 10px; display: grid; gap: 6px; }
+.learn-list > div { display: grid; gap: 2px; }
+.learn-list dt { font-size: .8125rem; color: var(--text-2); }
+.learn-list dd { margin: 0; overflow-wrap: anywhere; }

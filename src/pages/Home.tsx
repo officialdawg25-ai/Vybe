@@ -18,6 +18,7 @@ import { Avatar, ErrorState, Spinner, Tabs } from '../ui'
 import type { Post } from '../lib/types'
 import { POSTED_EVENT } from '../lib/publisher'
 import { allowed, feedPrefs } from '../lib/feedPrefs'
+import { learnedWeights, myAffinity } from '../lib/engagement'
 
 /** Fired by the header logo / Home tab when tapped while already on Home: re-check the server for new posts. */
 export const HOME_REFRESH = 'vybe:home-refresh'
@@ -49,7 +50,15 @@ export default function Home() {
   // A few suggestion rails between "For you" posts: every kind is checked at once and the first few (random order, each
   // kind once, hidden kinds left out) that have enough content take the slots, so a slot is never left empty while
   // another kind has something to show.
-  const [order] = useState(() => pickRails(SUGGESTION_KINDS, snoozedKinds(), Math.random, RAIL_WEIGHTS))
+  // This visit's order: weighted by kind, nudged by what this reader opened or hid before (migration 75), drawn once.
+  const [roll] = useState(() => Math.random().toString())
+  const learned = useAsync(() => myAffinity().catch(() => null), [uid])
+  const order = useMemo(() => {
+    if (learned.loading) return null
+    let seed = [...roll].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 2147483647, 7)
+    const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
+    return pickRails(SUGGESTION_KINDS, snoozedKinds(), rand, learnedWeights(RAIL_WEIGHTS, SUGGESTION_KINDS, learned.data?.rails))
+  }, [learned.loading, learned.data, roll])
   // Distance ranking only from a place the member chose or has on their profile, never Discover's default city.
   const real = place === DEFAULT_CITY ? null : place
   // Checked once the browser is idle after Home opens (at most ~2 s), so the first posts and their pictures go first.
@@ -60,7 +69,7 @@ export default function Home() {
     const t = window.setTimeout(() => setIdle(true), 1200); return () => window.clearTimeout(t)
   }, [])
   const rails = useAsync(async () => {
-    if (!idle || !uid) return []
+    if (!idle || !uid || !order) return []
     setSuggestionPlace(real)
     return (await railsWithContent(order, uid)).slice(0, RAILS_PER_VISIT)
   }, [idle, uid, order, real?.lat, real?.lng])

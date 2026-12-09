@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { ui } from '../lib/engagement'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowRight, ArrowUpRight, Check, Search, Star, UserMinus, UserPlus, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
@@ -49,7 +50,7 @@ export default function Friends() {
       </header>
       <nav className="fr-tabs" role="tablist" aria-label="Friends">
         {TABS.map(t => (
-          <button key={t.id} role="tab" type="button" aria-selected={tab === t.id} className="fr-tab" onClick={() => go(t.id)}>
+          <button key={t.id} role="tab" type="button" aria-selected={tab === t.id} className="fr-tab" onClick={() => { ui('friends', `tab_${t.id}`); go(t.id) }}>
             {t.label}{t.id === 'connections' && received > 0 && <em className="fr-count" aria-label={`${received} waiting`}>{received > 99 ? '99+' : received}</em>}
           </button>))}
       </nav>

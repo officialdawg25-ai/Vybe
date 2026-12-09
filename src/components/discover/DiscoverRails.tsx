@@ -5,6 +5,7 @@ import { useAsync } from '../../lib/hooks'
 import { budgetText, CATEGORIES, explore, label, type Opp } from '../../lib/opportunities'
 import { home as recapsHome, type Card } from '../../lib/recaps'
 import { useSigned } from '../../ui'
+import { ui } from '../../lib/engagement'
 
 /**
  * Discover's Opportunities and Recaps sections, in the same language as Artists and Organisers: a heading with See all,
@@ -31,11 +32,11 @@ export function OpportunityRail() {
     <section className="d-sec" aria-labelledby="d-opps">
       <div className="row between"><h2 id="d-opps" className="t-section">Opportunities</h2>
         <Link to={`/app/discover/opportunities${cat ? `?category=${cat}` : ''}`} className="t-meta">See all</Link></div>
-      <Chips label="Kind of opportunity" items={[['', 'All'], ...present.map(([k, l]) => [k, l] as [string, string])]} value={cat} onChange={setCat} />
+      <Chips label="Kind of opportunity" items={[['', 'All'], ...present.map(([k, l]) => [k, l] as [string, string])]} value={cat} onChange={k => { ui('discover', 'opp_chip'); setCat(k) }} />
       <ul className="hscroll opp-rail">
         {shown.map(o => (
           <li key={o.id}>
-            <Link to={`/app/discover/opportunities/${o.id}`} className="opp-tile">
+            <Link to={`/app/discover/opportunities/${o.id}`} className="opp-tile" onClick={() => ui('discover', 'opp_open')}>
               <span className="opp-cat">{label(CATEGORIES, o.category)}</span>
               <b>{o.title}</b>
               <span className="opp-by">{o.organization?.name ?? o.publisher?.display_name ?? o.publisher?.username ?? ''}</span>
@@ -61,8 +62,8 @@ export function RecapRail() {
   return (
     <section className="d-sec" aria-labelledby="d-recaps">
       <div className="row between"><h2 id="d-recaps" className="t-section">Recaps</h2><Link to="/app/recaps" className="t-meta">See all</Link></div>
-      <Chips label="Kind of recap" items={[['', 'All'], ...present]} value={kind} onChange={setKind} />
-      <ul className="hscroll org-rail">{shown.map(c => <li key={c.id}><RecapTile c={c} /></li>)}</ul>
+      <Chips label="Kind of recap" items={[['', 'All'], ...present]} value={kind} onChange={k => { ui('discover', 'recap_chip'); setKind(k) }} />
+      <ul className="hscroll org-rail" onClickCapture={e => { if ((e.target as HTMLElement).closest('a')) ui('discover', 'recap_open') }}>{shown.map(c => <li key={c.id}><RecapTile c={c} /></li>)}</ul>
     </section>
   )
 }
