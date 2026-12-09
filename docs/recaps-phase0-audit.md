@@ -211,7 +211,7 @@ Built in migration 59 (`supabase/migrations/20261217000059_recaps.sql`, packaged
 | 500 | 12 | 14 | 27 | 24 | 57 | 33 |
 | 1,000 | 20 | 20 | 39 | 29 | 109 | 63 |
 
-**Tests:** 18 DB tests for migration 59 plus the packaged update (all 467 DB tests pass), 7 unit tests (`tests/unit/recaps.test.ts`), 47 browser checks (`scripts/recaps-check.mjs`). Full suite: 850 tests pass.
+**Tests:** 13 DB tests for migration 59 plus 1 for the packaged update (all 467 DB tests pass), 7 unit tests (`tests/unit/recaps.test.ts`), 47 browser checks (`scripts/recaps-check.mjs`). Full suite: 850 tests pass.
 
 **Integrations:** event page ("Start a recap" for organisers, "Open / Watch the recap" for everyone who can see it), Discover shortcut to public recaps, notifications open the recap, Friends (invite friends), profile links from the people directory. Not built: sharing a clip to Reels (left for a later step so it only happens by an explicit action), Live/Stage as a source.
 
