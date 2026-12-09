@@ -86,5 +86,6 @@ export const REFUSALS: Record<string, { status: number; message: string }> = {
   slow_down: { status: 429, message: 'That’s a lot at once. Try again in a minute.' },
   resting: { status: 429, message: 'VYBE’s writing help is resting until midnight UTC. Your saved credit is kept.' },
   allowance: { status: 429, message: 'You’ve used today’s writing help. Unused help is saved for later days.' },
+  bank_empty: { status: 429, message: 'VYBE’s saved AI credit is used up for now. Try again tomorrow.' },
   duplicate: { status: 409, message: 'That request was already handled.' },
 }

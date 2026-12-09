@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Sparkles } from 'lucide-react'
 import { Sheet, Spinner } from '../ui'
-import { aiStatus, AiRefused, usesLeft, writeHelp, WRITE_ACTIONS, type AiStatus, type WriteAction, type WriteContext } from '../lib/intelligence'
+import { aiStatus, AiRefused, planUsesLeft, usesLeft, writeHelp, WRITE_ACTIONS, type AiStatus, type WriteAction, type WriteContext } from '../lib/intelligence'
 
 /**
  * "Writing help" for a text field. It edits only what the member has written, shows the suggestion first, and
@@ -44,11 +44,12 @@ export function WriteHelp({ value, onChange, context, max }: { value: string; on
             {status && !off && (
               <>
                 {status.resting
-                  ? <p className="wh-note" role="status">VYBE’s writing help is resting until midnight UTC. Your saved help is kept.</p>
+                  ? <p className="wh-note" role="status">VYBE’s free writing help is resting until midnight UTC. Your saved help is kept.{status.plan_credits?.neurons_left ? ' Your Studio plan credits still work.' : ''}</p>
                   : <p className="t-meta" aria-live="polite">About {usesLeft(status)} left today{status.saved > 0 ? ` (including ${status.saved} saved from earlier days)` : ''}. Unused help is saved, up to {status.saved_cap}.</p>}
+                {(status.plan_credits?.per_30_days ?? 0) > 0 && <p className="t-meta">Your Studio plan: {status.plan_credits!.left} AI credits left this month (about {planUsesLeft(status)} more uses after today’s free help).</p>}
                 <div className="wh-actions" role="group" aria-label="What should it do?">
                   {WRITE_ACTIONS.map(a => (
-                    <button key={a.id} type="button" className="btn sm" disabled={!!busy || status.resting || empty} onClick={() => run(a.id)}>
+                    <button key={a.id} type="button" className="btn sm" disabled={!!busy || (status.resting && !(status.plan_credits?.neurons_left)) || empty} onClick={() => run(a.id)}>
                       {busy === a.id ? 'Working…' : a.label}
                     </button>
                   ))}

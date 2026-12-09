@@ -18,6 +18,7 @@ export interface AiStatus {
   enabled: boolean
   features: Record<string, { enabled: boolean; cost: number }>
   daily: number; used_today: number; saved: number; saved_cap: number; available: number
+  plan_credits?: { per_30_days: number; left: number; neurons_left: number; neurons_per_credit: number }
   resting: boolean; resets_at: string
 }
 
@@ -59,4 +60,10 @@ export async function writeHelp(text: string, action: WriteAction, context: Writ
 export function usesLeft(s: AiStatus, feature = 'expression') {
   const cost = s.features[feature]?.cost ?? 0
   return cost > 0 ? Math.floor(s.available / cost) : 0
+}
+
+/** Uses left from a Studio plan's AI credits (paid from VYBE's credit bank once free help runs out). */
+export function planUsesLeft(s: AiStatus, feature = 'expression') {
+  const cost = s.features[feature]?.cost ?? 0
+  return cost > 0 && s.plan_credits ? Math.floor(s.plan_credits.neurons_left / cost) : 0
 }

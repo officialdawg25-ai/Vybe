@@ -5,7 +5,7 @@ import { Empty, ErrorState, Field, Spinner, errMsg, toast } from '../../ui'
 
 interface Day { day: string; used: number; held: number; requests: number; refused: number }
 interface Overview {
-  settings: { enabled: boolean; daily_cap: number; reserve: number; free_daily: number; rollover_max_days: number; per_minute: number; updated_at: string }
+  settings: { enabled: boolean; daily_cap: number; reserve: number; free_daily: number; rollover_max_days: number; per_minute: number; bank_max: number; neurons_per_credit: number; updated_at: string }
   today: Day; days: Day[]
   features: { key: string; label: string; model: string; enabled: boolean; pool: string; ceiling: number; today_requests: number; today_neurons: number; avg_neurons: number | null }[]
   models: { id: string; cf_name: string; kind: string; neurons_in_per_m: number; neurons_out_per_m: number; zero_retention: boolean; enabled: boolean; note: string | null }[]
@@ -67,6 +67,8 @@ export default function AdminIntelligence() {
           </li>))}</ul>
       </section>
 
+      <Bank />
+
       <Budget s={s} busy={busy} save={p => act(() => rpc('ai_admin_set', { p_patch: p }), 'Budget saved')} />
 
       <section className="stack" style={{ gap: 8 }}>
@@ -84,7 +86,8 @@ export default function AdminIntelligence() {
 }
 
 function Budget({ s, busy, save }: { s: Overview['settings']; busy: boolean; save: (p: Record<string, number>) => void }) {
-  const [v, setV] = useState({ daily_cap: s.daily_cap, reserve: s.reserve, free_daily: s.free_daily, rollover_max_days: s.rollover_max_days, per_minute: s.per_minute })
+  const [v, setV] = useState({ daily_cap: s.daily_cap, reserve: s.reserve, free_daily: s.free_daily, rollover_max_days: s.rollover_max_days, per_minute: s.per_minute,
+    bank_max: s.bank_max ?? 100000, neurons_per_credit: s.neurons_per_credit ?? 10 })
   const num = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [k]: Math.max(0, Math.floor(Number(e.target.value) || 0)) })
   const over = v.daily_cap + v.reserve > 10000
   return (
@@ -96,9 +99,38 @@ function Budget({ s, busy, save }: { s: Overview['settings']; busy: boolean; sav
         <Field id="ai-free" label="Each member per day"><input id="ai-free" className="input" inputMode="numeric" value={v.free_daily} onChange={num('free_daily')} /></Field>
         <Field id="ai-roll" label="Days of unused help saved" hint="0 turns saving off"><input id="ai-roll" className="input" inputMode="numeric" value={v.rollover_max_days} onChange={num('rollover_max_days')} /></Field>
         <Field id="ai-pm" label="Requests per member per minute"><input id="ai-pm" className="input" inputMode="numeric" value={v.per_minute} onChange={num('per_minute')} /></Field>
+        <Field id="ai-bank" label="Credit bank limit (Neurons)"><input id="ai-bank" className="input" inputMode="numeric" value={v.bank_max} onChange={num('bank_max')} /></Field>
+        <Field id="ai-npc" label="Neurons per Studio AI credit"><input id="ai-npc" className="input" inputMode="numeric" value={v.neurons_per_credit} onChange={num('neurons_per_credit')} /></Field>
       </div>
       {over && <p className="t-meta" role="alert">Cap plus reserve can’t be more than the 10,000 free Neurons a day.</p>}
       <div><button className="btn primary sm" disabled={busy || over} onClick={() => save(v)}>Save budget</button></div>
+    </section>
+  )
+}
+
+interface BankView {
+  balance: number; held: number; max: number; neurons_per_credit: number; closed_through: string
+  days: { day: string; deposited: number; spent: number; spent_plans: number }[]
+  by_feature: Record<string, number>
+}
+
+/** The VYBE credit bank: each day's unused Neurons, and what VYBE features and Studio plan credits spent from it. */
+function Bank() {
+  const b = useAsync(() => rpc<BankView>('ai_admin_bank'), [])
+  if (b.loading) return <Spinner />
+  if (b.error) return <ErrorState message={b.error} onRetry={b.reload} />
+  if (!b.data) return null
+  const d = b.data
+  const spent = Object.entries(d.by_feature)
+  return (
+    <section className="stack" style={{ gap: 8 }}>
+      <h2 className="t-section">VYBE credit bank</h2>
+      <p className="t-name">{d.balance.toLocaleString()} Neurons banked{d.held ? ` · ${d.held} held` : ''} <span className="t-meta">of {d.max.toLocaleString()} · about {Math.floor(d.balance / d.neurons_per_credit).toLocaleString()} Studio AI credits</span></p>
+      <p className="t-meta">Each finished UTC day, whatever nobody used of the free 10,000 is banked here. VYBE features and members’ Studio plan AI credits are paid from it. Cloudflare doesn’t carry unused Neurons over, so the bank is VYBE’s own record of spare capacity: anything paid from it still has to fit inside that day’s free 10,000, and it can never cause paid usage.</p>
+      <p className="t-meta">Studio plans (sold through the existing checkout) give their AI credits once a plan is switched on with a price in Admin → Recaps.</p>
+      {spent.length > 0 && <p className="t-meta">Spent in the last 30 days: {spent.map(([k, n]) => `${k} ${n.toLocaleString()}`).join(' · ')}</p>}
+      {!d.days.length ? <Empty title="Nothing banked yet">The first deposit is made after today ends (UTC).</Empty> : (
+        <ul className="list">{d.days.map(x => <li key={x.day} className="item"><span className="t-name">{x.day}</span> <span className="t-meta">+{x.deposited.toLocaleString()} banked · {x.spent.toLocaleString()} spent{x.spent_plans ? ` (${x.spent_plans.toLocaleString()} by plan credits)` : ''}</span></li>)}</ul>)}
     </section>
   )
 }

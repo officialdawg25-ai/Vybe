@@ -85,7 +85,7 @@ async function open({ url, role = 'owner', legacy = false, overview = OVERVIEW, 
 
 // Overview
 let t = await open({ url: '/org/beach-co' })
-check('the portal opens on Overview', await t.page.getByRole('tab', { name: 'Overview' }).getAttribute('aria-selected') === 'true')
+check('the portal opens on Overview', await t.page.getByRole('button', { name: 'Overview', exact: true }).getAttribute('aria-current') === 'page')
 check('overview asks the server for this organisation', t.seen.rpc.some(([n, a]) => n === 'org_overview' && a.p_org === 'o1'))
 const stats = await t.page.locator('.org-stats').textContent()
 for (const [label, v] of [['Upcoming events', '2'], ['Going to upcoming', '37'], ['Followers', '120'], ['Tickets sold (30 days)', '58'], ['Live campaigns', '1'], ['Campaign views (30 days)', '400']]) check(`overview shows "${label}" = ${v} from the server`, stats.includes(label + v), stats)
@@ -97,7 +97,7 @@ await t.ctx.close()
 t = await open({ url: '/org/beach-co', role: 'editor' })
 const est = await t.page.locator('.org-stats').textContent()
 check('editors do not see sales or campaign figures', !est.includes('Tickets sold') && !est.includes('Live campaigns') && await t.page.getByText('Sales and campaign figures are shown to owners and admins.').isVisible())
-check('editors have no Settings tab', await t.page.getByRole('tab', { name: 'Settings' }).count() === 0)
+check('editors have no Settings section', await t.page.getByRole('navigation', { name: 'Organization sections' }).getByRole('button', { name: 'Settings' }).count() === 0)
 await t.ctx.close()
 
 // Identity
@@ -126,7 +126,7 @@ await t.ctx.close()
 
 t = await open({ url: '/org/beach-co?tab=settings' })
 await t.page.getByLabel('Choose a logo').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: PNG }); await t.page.waitForTimeout(500)
-await t.page.getByRole('tab', { name: 'Events' }).click(); await t.page.waitForTimeout(500)
+await t.page.getByRole('button', { name: /^Publish/ }).click(); await t.page.getByRole('button', { name: 'Events', exact: true }).click(); await t.page.waitForTimeout(500)
 const discarded = t.seen.fn.filter(([n, b]) => n === 'media-url' && b.action === 'discard').flatMap(([, b]) => b.paths)
 check('leaving settings without saving removes the uploaded logo (no orphan)', discarded.some(p => p.startsWith(`${ME}/r2-`)) || t.seen.deletes.flat().some(p => p.startsWith(`${ME}/`)), JSON.stringify({ discarded, deletes: t.seen.deletes }))
 await t.ctx.close()
@@ -179,7 +179,7 @@ await t.ctx.close()
 // Before migration 19 the portal still works and says what is missing.
 t = await open({ url: '/org/beach-co?tab=settings', legacy: true })
 check('without migration 19, settings explains what needs the update and still saves name/about', await t.page.getByText(/need the latest database update \(migration 19\)/).isVisible() && await t.page.getByLabel('Name').isVisible())
-await t.page.getByRole('tab', { name: 'Overview' }).click(); await t.page.waitForTimeout(400)
+await t.page.getByRole('button', { name: 'Overview', exact: true }).click(); await t.page.waitForTimeout(400)
 check('without migration 19, the overview says so instead of showing zeros', await t.page.getByText('The overview needs the latest database update (migration 19).').isVisible())
 check('no page errors before the migration', t.errs.length === 0, t.errs.join(' | '))
 await t.ctx.close()

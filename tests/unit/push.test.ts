@@ -88,6 +88,24 @@ describe('push-send', () => {
   })
 })
 
+describe('signed-out phones and messages', () => {
+  it('a message opens its conversation; a signed-out phone gets a line with no names', () => {
+    const conv = '11111111-2222-4333-8444-555555555555'
+    expect(compose(row({ type: 'message', entity_type: 'message', entity_id: conv }))).toEqual({ title: 'VYBE', body: 'Thandi sent you a message', route: `/app/messages/${conv}` })
+    expect(compose(row({ type: 'message', entity_type: 'message', entity_id: conv }), true)).toEqual({ title: 'VYBE', body: 'You have a new message on VYBE. Sign in to read it.', route: `/app/messages/${conv}` })
+    expect(compose(row({ type: 'live_started' }), true).body).toBe('Someone you follow is live on VYBE now.')
+    expect(compose(row({ type: 'comment' }), true).body).not.toContain('Thandi')
+  })
+
+  it('sends the full line to signed-in phones and the private line to signed-out ones', async () => {
+    const w = world([row({ type: 'message', tokens: ['in'], private_tokens: ['out'] }), row({ id: 2, tokens: [], private_tokens: ['out'] })])
+    const r = await (await handlePushSend(req(), w.deps())).json()
+    expect(r).toMatchObject({ claimed: 2, sent: 2 })
+    expect(w.sends.map(x => [x.token, x.notification.body])).toEqual([
+      ['in', 'Thandi sent you a message'], ['out', 'You have a new message on VYBE. Sign in to read it.'], ['out', 'You have new activity on VYBE. Sign in to see it.']])
+  })
+})
+
 describe('push-send drains the queue', () => {
   it('keeps claiming while batches come back full', async () => {
     const full = Array.from({ length: 50 }, (_, i) => row({ id: i + 1 }))

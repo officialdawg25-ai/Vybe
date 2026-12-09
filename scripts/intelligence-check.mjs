@@ -88,7 +88,7 @@ const status = (o = {}) => ({ enabled: true, features: { expression: { enabled: 
     features: [{ key: 'expression', label: 'Writing help', model: 'glm-4.7-flash', enabled: true, pool: 'member', ceiling: 19, today_requests: 150, today_neurons: 1234, avg_neurons: 8.2 }],
     models: [{ id: 'glm-4.7-flash', cf_name: '@cf/zai-org/glm-4.7-flash', kind: 'text', neurons_in_per_m: 5500, neurons_out_per_m: 36400, zero_retention: true, enabled: true, note: null }],
     members_today: 40, blocked: 0, failures: [] }
-  const { page, seen } = await open(browser, '/admin/intelligence', { viewport: { width: 1280, height: 900 }, rpc: { is_admin: () => true, is_staff: () => true, ai_admin_overview: () => overview, ai_admin_switch: () => null, ai_admin_set: () => null, staff_roles: () => ({ admin: true, moderator: true }) } })
+  const { page, seen } = await open(browser, '/admin/intelligence', { viewport: { width: 1280, height: 900 }, rpc: { is_admin: () => true, is_staff: () => true, ai_admin_overview: () => overview, ai_admin_switch: () => null, ai_admin_set: () => null, ai_admin_bank: () => ({ balance: 17500, held: 0, max: 100000, neurons_per_credit: 10, closed_through: '2026-12-08', days: [{ day: '2026-12-08', deposited: 7500, spent: 8, spent_plans: 8 }], by_feature: { expression: 8 } }), staff_roles: () => ({ admin: true, moderator: true }) } })
   await page.getByText(/1,234 Neurons used/).waitFor({ timeout: 8000 }).catch(() => {})
   const ok = await page.getByText(/1,234 Neurons used/).count() > 0
   check('admin: today’s measured use', ok)
@@ -97,6 +97,7 @@ const status = (o = {}) => ({ enabled: true, features: { expression: { enabled: 
     await page.getByRole('button', { name: 'Switch off' }).first().click()
     await page.waitForTimeout(300)
     check('admin: a switch calls ai_admin_switch', seen.rpc.some(r => r.fn === 'ai_admin_switch' && r.args.p_id === 'expression' && r.args.p_enabled === false))
+    check('admin: the credit bank shows its balance and the no-carry-over rule', await page.getByText(/17,500 Neurons banked/).count() === 1 && await page.getByText(/Cloudflare doesn’t carry unused Neurons over/).count() === 1)
     await page.getByLabel("Members' daily cap (Neurons)").fill('8000')
     check('admin: cap + reserve over 10,000 cannot be saved', await page.getByRole('button', { name: 'Save budget' }).isDisabled())
   }

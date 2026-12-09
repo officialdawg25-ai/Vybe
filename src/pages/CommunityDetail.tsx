@@ -2,9 +2,10 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   Archive, Bell, BellOff, BookOpen, CalendarDays, ChevronLeft, Clapperboard, FolderKanban, Hash, Lock, Megaphone, MessagesSquare, Plus, Radio,
-  Settings2, Share2, Users, Wrench,
+  Settings2, Share2, Sparkles, Users, Wrench,
 } from 'lucide-react'
 import { CommunityManage } from '../components/CommunityManage'
+import { CommunityTogether } from '../components/CommunityTogether'
 import { artStyle, useArtwork } from '../lib/imgCache'
 import { useChromeless } from '../lib/chrome'
 import { supabase } from '../lib/supabase'
@@ -24,7 +25,7 @@ import { Avatar, Empty, ErrorState, Field, Sheet, Spinner, errMsg, toast } from 
 import type { Community, Post } from '../lib/types'
 import { PUBLIC_ORIGIN } from '../lib/native'
 
-type Tab = 'overview' | 'spaces' | 'activity' | 'experiences' | 'members' | 'manage'
+type Tab = 'overview' | 'spaces' | 'activity' | 'together' | 'experiences' | 'members' | 'manage'
 export const KIND_ICON: Record<SpaceKind, typeof Hash> = { discussion: MessagesSquare, live: Radio, collaboration: Wrench, learning: BookOpen, event: CalendarDays, project: FolderKanban }
 const dayTime = (d: string) => new Date(d).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 const ago = (d: string) => { const m = Math.round((Date.now() - new Date(d).getTime()) / 60000); return m < 60 ? `${Math.max(1, m)}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d` }
@@ -55,13 +56,14 @@ export default function CommunityDetail() {
     { id: 'overview', label: 'Overview', icon: Hash, show: true },
     { id: 'spaces', label: 'Spaces', icon: MessagesSquare, show: !locked, badge: c.spaces.reduce((n, s) => n + s.unread, 0) },
     { id: 'activity', label: 'Activity', icon: Megaphone, show: member },
+    { id: 'together', label: 'Together', icon: Sparkles, show: member },
     { id: 'experiences', label: 'Experiences', icon: CalendarDays, show: !locked },
     { id: 'members', label: 'Members', icon: Users, show: !locked, badge: c.requests ?? 0 },
     { id: 'manage', label: 'Manage', icon: Settings2, show: p.manage },
   ]
   const visible = tabs.filter(t => t.show)
   const tab = (visible.some(t => t.id === params.get('tab')) ? params.get('tab') : 'overview') as Tab
-  const go = (t: Tab) => setParams(t === 'overview' ? {} : { tab: t }, { replace: true })
+  const go = (t: Tab) => setParams(t === 'overview' ? {} : { tab: t }, { replace: true })  // also drops a sub-section (?part=)
   const share = async () => { const url = `${PUBLIC_ORIGIN}/app/communities/${c.id}`; if (navigator.share) { try { await navigator.share({ url, title: c.name }) } catch { /* dismissed */ } } else { await navigator.clipboard.writeText(url); toast('Community link copied') } }
   const doJoin = () => run(async () => { try { const s = await joinCommunity(c.id, uid!); toast(s === 'pending' ? 'Request sent' : `Welcome to ${c.name}`); h.reload() } catch (e) { toast(errMsg(e)) } })
   const doLeave = () => run(async () => {
@@ -111,6 +113,7 @@ export default function CommunityDetail() {
           {tab === 'overview' ? <Overview c={c} locked={locked} go={go} />
             : tab === 'spaces' ? <Spaces c={c} onChanged={h.reload} />
             : tab === 'activity' ? <Activity c={c} />
+            : tab === 'together' ? <CommunityTogether c={c} />
             : tab === 'experiences' ? <Experiences c={c} />
             : tab === 'members' ? <Members c={c} onChanged={h.reload} />
             : <Manage c={c} onChanged={h.reload} />}
