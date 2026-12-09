@@ -525,6 +525,14 @@ select public.media_auto_set(true, null, 'https://ukgtcungmisthtmknxni.supabase.
       ['report labels are read-only to staff', "not has_table_privilege('authenticated', 'public.report_triage', 'insert') and exists (select 1 from pg_policies where tablename = 'report_triage' and policyname = 'report_triage_staff')"],
       ['visitors cannot call the functions', "not has_function_privilege('anon', 'public.discover_matches(text,integer)', 'execute')"],
     ] },
+  { n: 77, file: '20261231000073_feed_prefs.sql', title: 'Reels and Home: Not interested, Hide and Mute, private to each member (migration 73)',
+    need: ["to_regclass('public.posts') is not null", 'apply the earlier updates first.'],
+    checks: [
+      ['row level security is on', "(select relrowsecurity from pg_class where oid = 'public.feed_prefs'::regclass)"],
+      ['members only see their own', "exists (select 1 from pg_policies where tablename = 'feed_prefs' and policyname = 'feed_prefs_own_select' and qual like '%auth.uid()%')"],
+      ['nobody can change someone else’s', "not has_table_privilege('authenticated', 'public.feed_prefs', 'update')"],
+      ['visitors have no access', "not has_table_privilege('anon', 'public.feed_prefs', 'select')"],
+    ] },
 ]
 
 for (const u of UPDATES) {

@@ -6670,3 +6670,27 @@ describe('migration 72: Intelligence Phases 3–7 (context, triage, Discover mat
     await expect(as(mem, `select * from public.ai_embeddings`)).rejects.toThrow(/permission denied/)
   })
 })
+
+describe('migration 73: the viewer’s own content controls', () => {
+  let a = '', b = '', post = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n, display_name: n })])).rows[0].id
+  it('setup: apply 73 (twice)', async () => {
+    await db.exec(migration('20261231000073_feed_prefs.sql'))
+    await db.exec(migration('20261231000073_feed_prefs.sql'))
+    a = await mk('fp73a'); b = await mk('fp73b')
+    post = (await as(b, `insert into public.posts (author, body) values (auth.uid(), 'a reel') returning id`))[0].id
+  })
+  it('each member keeps their own; nobody else can see or change it', async () => {
+    await as(a, `insert into public.feed_prefs (kind, target_id) values ('not_interested', $1), ('mute', $2)`, [post, b])
+    expect(await as(a, `select kind from public.feed_prefs order by kind`)).toEqual([{ kind: 'mute' }, { kind: 'not_interested' }])
+    expect(await as(b, `select * from public.feed_prefs`)).toHaveLength(0)
+    await expect(as(b, `insert into public.feed_prefs (user_id, kind, target_id) values ($1, 'mute', $2)`, [a, b])).rejects.toThrow(/row-level security/)
+    await expect(as(a, `insert into public.feed_prefs (kind, target_id) values ('mute', auth.uid())`)).rejects.toThrow(/row-level security/)
+    await expect(as(a, `insert into public.feed_prefs (kind, target_id) values ('boost', $1)`, [post])).rejects.toThrow(/check/)
+    await as(b, `delete from public.feed_prefs`)
+    expect(await as(a, `select count(*)::int n from public.feed_prefs`)).toEqual([{ n: 2 }])
+    await as(a, `delete from public.feed_prefs where kind = 'mute'`)
+    expect(await as(a, `select count(*)::int n from public.feed_prefs`)).toEqual([{ n: 1 }])
+    await expect(as(null, `select * from public.feed_prefs`)).rejects.toThrow(/permission denied/)
+  })
+})
