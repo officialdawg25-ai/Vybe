@@ -5958,3 +5958,78 @@ describe('migration 62: packaged update', () => {
     expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
   })
 })
+
+describe('migration 63: push notifications', () => {
+  let me = '', pal = '', other = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n, display_name: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const TOKEN = 'fcm-token-' + 'a'.repeat(40), TOKEN2 = 'fcm-token-' + 'b'.repeat(40)
+  let key = ''
+  const outbox = async (uid: string) => server(`select type, status from public.push_outbox where user_id = $1 order by id`, [uid])
+
+  it('setup: apply 63 (twice)', async () => {
+    await db.exec(migration('20261221000063_push.sql'))
+    await db.exec(migration('20261221000063_push.sql'))
+    me = await mk('p63me'); pal = await mk('p63pal'); other = await mk('p63other')
+    key = (await server(`select key from vybe_private.workers where name = 'push'`))[0].key
+    expect(key.length).toBeGreaterThanOrEqual(32)
+  })
+
+  it('members register their own phone; the token itself is never readable and nobody writes the table directly', async () => {
+    await expect(as(null, `select public.push_register($1)`, [TOKEN])).rejects.toThrow()
+    await expect(as(me, `select public.push_register('short')`)).rejects.toThrow(/Invalid/)
+    await as(me, `select public.push_register($1, 'android', '0.2.10')`, [TOKEN])
+    await as(me, `select public.push_register($1, 'android', '0.2.10')`, [TOKEN])     // idempotent
+    expect(await as(me, `select platform, app_version from public.push_devices`)).toEqual([{ platform: 'android', app_version: '0.2.10' }])
+    expect(await as(pal, `select id from public.push_devices`)).toHaveLength(0)
+    await expect(as(me, `select token from public.push_devices`)).rejects.toThrow(/permission/)
+    await expect(as(me, `insert into public.push_devices (user_id, token) values (auth.uid(), $1)`, [TOKEN2])).rejects.toThrow(/permission/)
+  })
+
+  it('a notification for someone with a phone is queued; without a phone, or with push off, it is not', async () => {
+    await as(pal, `insert into public.friendships (requester, addressee) values (auth.uid(), $1)`, [me])
+    await as(me, `insert into public.friendships (requester, addressee) values (auth.uid(), $1)`, [other])
+    expect(await outbox(me)).toEqual([{ type: 'friend_request', status: 'pending' }])
+    expect(await outbox(other)).toEqual([])                                  // no device
+    await as(me, `update public.profiles set notif_prefs = '{"push": false}' where id = auth.uid()`)
+    await as(other, `insert into public.friendships (requester, addressee) values (auth.uid(), $1)`, [pal]).catch(() => {})
+    await server(`select public.notify($1, 'reaction', $2, 'post', gen_random_uuid(), 'p63-off')`, [me, pal])
+    expect(await outbox(me)).toHaveLength(1)                                 // push switched off: nothing new
+    await as(me, `update public.profiles set notif_prefs = '{}' where id = auth.uid()`)
+    expect(await as(me, `select id from public.push_outbox`)).toHaveLength(0) // members cannot read the outbox
+  })
+
+  it('the worker claims with its key only, gets name + tokens, and dead tokens are switched off', async () => {
+    await expect(as(me, `select public.push_worker_claim($1, 10)`, [key])).rejects.toThrow()
+    await expect(server(`select public.push_worker_claim('wrong-key-wrong-key-wrong-key-wrong', 10)`)).rejects.toThrow(/forbidden/)
+    const batch = (await server(`select public.push_worker_claim($1, 10) r`, [key]))[0].r
+    expect(batch).toHaveLength(1)
+    expect(batch[0]).toMatchObject({ type: 'friend_request', actor: 'p63pal', tokens: [TOKEN] })
+    expect((await server(`select public.push_worker_claim($1, 10) r`, [key]))[0].r).toEqual([])  // already claimed
+    await server(`select public.push_worker_done($1, $2, 'sent', null, $3)`, [key, batch[0].id, [TOKEN]])
+    expect(await outbox(me)).toEqual([{ type: 'friend_request', status: 'sent' }])
+    expect(await as(me, `select disabled_at is not null off from public.push_devices`)).toEqual([{ off: true }])
+    await server(`select public.notify($1, 'reaction', $2, 'post', gen_random_uuid(), 'p63-dead')`, [me, pal])
+    expect(await outbox(me)).toHaveLength(1)                                 // no active phone any more
+  })
+
+  it('re-registering revives the phone; the same phone signed in by someone else moves to them; unregister stops it', async () => {
+    await as(me, `select public.push_register($1)`, [TOKEN])
+    expect(await as(me, `select disabled_at from public.push_devices`)).toEqual([{ disabled_at: null }])
+    await as(pal, `select public.push_register($1)`, [TOKEN])
+    expect(await as(me, `select id from public.push_devices`)).toHaveLength(0)
+    expect(await as(pal, `select id from public.push_devices`)).toHaveLength(1)
+    await as(me, `select public.push_unregister($1)`, [TOKEN])               // not mine any more: no effect
+    expect(await as(pal, `select disabled_at from public.push_devices`)).toEqual([{ disabled_at: null }])
+    await as(pal, `select public.push_unregister($1)`, [TOKEN])
+    expect(await as(pal, `select disabled_at is not null off from public.push_devices`)).toEqual([{ off: true }])
+  })
+
+  it('update-67 runs again cleanly and every check row is true', async () => {
+    await db.exec('reset role')
+    const results = await db.exec(readFileSync(new URL('../../supabase/manual/update-67/run-me.sql', import.meta.url), 'utf8'))
+    const rows = results[results.length - 1].rows as { item: string; ok: boolean }[]
+    expect(rows.length).toBe(5)
+    expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
+  })
+})

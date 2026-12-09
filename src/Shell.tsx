@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 're
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Bell, Download, ChevronDown, ChevronUp, Clapperboard, SquarePlay, Wallet, Sparkles, Briefcase, Ticket, CalendarDays, CalendarCheck, Compass, Home, LogOut, MessageCircle, Radio, Search, Settings, Shield, Building2, Users, UsersRound } from 'lucide-react'
 import { useAuth } from './auth/AuthProvider'
+import { usePush } from './lib/push'
 import { configProblem, configured, supabase } from './lib/supabase'
 import { signOutThisTab } from './lib/session'
 import { t } from './lib/i18n'
@@ -181,6 +182,7 @@ export function Shell() {
   const unread = useUnread(uid)
   const unreadChats = useUnreadMessages(uid)
   useAnnouncePresence(uid)
+  usePush(uid)
   const { pathname } = useLocation()
   const mine = profile ? `/app/u/${profile.username}` : '/app/settings'
   const wide = isWideRoute(pathname)
