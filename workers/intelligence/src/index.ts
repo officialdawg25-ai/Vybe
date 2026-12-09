@@ -115,6 +115,19 @@ async function sweep(env: Env, token: string | null, item: string | null, limit:
   return { checked: v.ok ? v.data : 0, reason: v.ok ? undefined : 'verdict_failed' }
 }
 
+/** A plain steel-blue 64×64 picture: the self-test never uses anyone's content. */
+const TEST_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAeklEQVR4nO3PUQkAIBTAwJfOYGYyoCH8OITBAtxm7fN1wwUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY0oAUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY0oAUNaEEDWtCAFjSgBQ1oQQNa0IAWPHYB5E7BWgv4ozIAAAAASUVORK5CYII='
+
+/** Deploy check (the workflow holds the key): both text models and the image model answer in a shape we can read. */
+async function selftest(env: Env) {
+  const png = Uint8Array.from(atob(TEST_PNG), c => c.charCodeAt(0))
+  const base = scanDeps(env)
+  const d: ScanDeps = { ai: base.ai, get: async () => ({ bytes: png }), urls: async () => ({ items: { 'selftest/blue.png': { kind: 'file', url: 'selftest' } }, processing: [] }) }
+  const t: Thresholds = { text_block: ['S1', 'S3', 'S4', 'S9', 'S10'], text_review: ['S2', 'S5', 'S7', 'S11', 'S12'], media_block: 0.85, media_review: 0.5 }
+  const r = await scanItem(d, { type: 'post', id: '00000000-0000-4000-8000-000000000000', attempt: 1, text: 'Lovely sunset at the beach with friends today.', media: [{ path: 'selftest/blue.png', type: 'image' }] }, t)
+  return { ok: r.signals.length === 3 && r.signals.every(s => s.verdict === 'safe'), signals: r.signals.map(s => ({ source: s.source, model: s.model, verdict: s.verdict, categories: s.categories, neurons: s.neurons, note: s.note })) }
+}
+
 export default {
   // Every minute: anything still waiting (the app asks for an immediate check after posting; this catches the rest).
   async scheduled(_event: unknown, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }) {
@@ -129,6 +142,11 @@ export default {
     const url = new URL(request.url)
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors })
     if (request.method === 'GET' && url.pathname === '/health') return reply({ ok: true, service: 'vybe-intelligence' }, 200)
+    if (request.method === 'POST' && url.pathname === '/v1/selftest') {
+      const k = request.headers.get('x-worker-key') ?? ''
+      if (!env.AI_WORKER_KEY || k.length < 32 || k !== env.AI_WORKER_KEY) return reply({ error: 'forbidden' }, 403)
+      return reply(await selftest(env), 200)
+    }
     const routes = ['/v1/expression', '/v1/assist', '/v1/embed', '/v1/screen']
     if (request.method !== 'POST' || !routes.includes(url.pathname)) return reply({ error: 'not_found' }, 404)
     if (!env.AI_WORKER_KEY || !env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) return reply({ error: 'not_configured' }, 503)
