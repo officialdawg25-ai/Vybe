@@ -533,6 +533,15 @@ select public.media_auto_set(true, null, 'https://ukgtcungmisthtmknxni.supabase.
       ['nobody can change someone else’s', "not has_table_privilege('authenticated', 'public.feed_prefs', 'update')"],
       ['visitors have no access', "not has_table_privilege('anon', 'public.feed_prefs', 'select')"],
     ] },
+  { n: 78, file: '20261231000074_event_ranking.sql', title: 'One explainable event ranking: popular, trending, momentum, friends, recommended (migration 74)',
+    need: ["to_regclass('public.feed_prefs') is not null", 'apply update 77 first.'],
+    checks: [
+      ['ranking weights can be stored', "pg_get_constraintdef((select oid from pg_constraint where conname = 'site_settings_key_check')) like '%event_ranking%'"],
+      ['members can read the event rails', "has_function_privilege('authenticated', 'public.event_rails(double precision, double precision, double precision, integer)', 'execute')"],
+      ['visitors cannot', "not has_function_privilege('anon', 'public.event_rails(double precision, double precision, double precision, integer)', 'execute')"],
+      ['the scoring helper stays internal', "not has_function_privilege('authenticated', 'public.event_scores(double precision, double precision, double precision)', 'execute')"],
+      ['trending uses the new ranking', "pg_get_functiondef('public.trending_events(double precision, double precision, double precision, integer)'::regprocedure) like '%event_scores%'"],
+    ] },
 ]
 
 for (const u of UPDATES) {

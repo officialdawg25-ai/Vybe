@@ -774,6 +774,10 @@ input[type='range'] { width: 100%; accent-color: var(--brand); }
 .fsug-x { position: absolute; top: 6px; right: 6px; z-index: 2; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(8,6,20,.5); color: #fff; cursor: pointer; }
 @media (hover: hover) { .fsug-x:hover { background: rgba(8,6,20,.7); } }
 .fsug-tall { width: 150px; }
+.fsug-recap { width: 160px; }
+.fsug-recap .recap-tile { width: 100%; }
+.fsug-opp { width: 220px; display: flex; }
+.fsug-opp .opp-tile { width: 100%; }
 .fsug-item { display: block; color: var(--text); text-decoration: none; min-width: 0; }
 .fsug-item:focus-visible { outline: 3px solid var(--brand); outline-offset: 3px; border-radius: var(--r-l); }
 .fsug-item .pc { padding-top: 8px; }

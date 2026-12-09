@@ -15,6 +15,10 @@ import { FollowButton } from './discover/FollowButton'
 import { NameTick } from './VerifiedBadge'
 import type { Community, Post } from '../lib/types'
 import { dismissRanked, loadRanked, reasonText, type DismissKind, type Reason } from '../lib/suggestions'
+import { eventRails, homeMix, whyText, type RankedEvent } from '../lib/eventRanking'
+import { home as recapsHome, type Card as RecapCard } from '../lib/recaps'
+import { explore as exploreOpps, budgetText, CATEGORIES, label as oppLabel, type Opp } from '../lib/opportunities'
+import { RecapTile } from './discover/DiscoverRails'
 
 /**
  * Suggestion rails dropped between Home posts, the way other feeds mix in "Suggested for you":
@@ -22,9 +26,11 @@ import { dismissRanked, loadRanked, reasonText, type DismissKind, type Reason } 
  * Kept calm on purpose: Home shows only a few of them per visit, well apart (see railSlot), a rail needs at least
  * MIN_ITEMS real entries or it stays hidden, and the reader can hide a kind for a week from its header.
  */
-export type SuggestionKind = 'people' | 'reels' | 'memories' | 'plans' | 'artists' | 'communities' | 'live'
-export const SUGGESTION_KINDS: SuggestionKind[] = ['people', 'reels', 'memories', 'plans', 'artists', 'communities', 'live']
+export type SuggestionKind = 'people' | 'reels' | 'memories' | 'plans' | 'artists' | 'communities' | 'live' | 'trending' | 'recaps' | 'opportunities'
+export const SUGGESTION_KINDS: SuggestionKind[] = ['people', 'reels', 'memories', 'plans', 'artists', 'communities', 'live', 'trending', 'recaps', 'opportunities']
 const MIN_ITEMS = 2, MAX_ITEMS = 8
+/** How likely each kind is to come early in a visit (see pickRails): reels and real trends lead more often; any kind can show. */
+export const RAIL_WEIGHTS: Partial<Record<SuggestionKind, number>> = { reels: 3, trending: 3, people: 2, plans: 2, recaps: 2, memories: 2 }
 
 // Hidden kinds live in this browser only (a per-reader convenience); storage may be unavailable, so every access is guarded.
 const SNOOZE_KEY = 'vybe:home-sug-snooze', SNOOZE_MS = 7 * 864e5
@@ -40,7 +46,8 @@ type WithReason = { reason?: Reason }
 type PersonItem = Suggestion & WithReason
 type PlanItem = Pick<DiscoverEvent, 'id' | 'title' | 'starts_at' | 'timezone' | 'city' | 'venue' | 'cover_path' | 'going' | 'friends_going'> & Partial<Pick<DiscoverEvent, 'category_label' | 'org' | 'host'>> & { location?: string | null } & WithReason
 type ArtistItem = Pick<OrgCard, 'id' | 'name' | 'slug' | 'kind' | 'avatar_path' | 'followers' | 'following'> & WithReason
-type RailRows = { people: PersonItem[]; reels: Post[]; memories: RailItem[]; plans: PlanItem[]; artists: ArtistItem[]; communities: Community[]; live: LiveItem[] }
+type RailRows = { people: PersonItem[]; reels: Post[]; memories: RailItem[]; plans: PlanItem[]; artists: ArtistItem[]; communities: Community[]; live: LiveItem[]
+  trending: RankedEvent[]; recaps: RecapCard[]; opportunities: Opp[] }
 
 /** Where distance is measured from: only a place the member chose or has on their profile (Home sets it), never a default city. */
 let rankPlace: { lat: number; lng: number } | null = null
@@ -67,6 +74,10 @@ const LOADERS: { [K in SuggestionKind]: (uid: string) => Promise<RailRows[K]> } 
     return shuffled(((all.data ?? []) as Community[]).filter(c => !joined.has(c.id)))
   },
   live: async () => ((await discoverLive()) ?? []).filter(l => l.status === 'scheduled' && l.can_watch),
+  // Only real momentum: friends going, this week's trend, what is picking up (migration 74). Nothing else pads it.
+  trending: async () => { const r = await eventRails(rankPlace); return r ? homeMix(r) : [] },
+  recaps: async uid => (await recapsHome()).public.filter(c => c.owner.id !== uid),
+  opportunities: async uid => (await exploreOpps({})).filter(o => o.created_by !== uid),
 }
 
 // One answer per rail for a couple of minutes, shared by Home's placement check and the rail itself (no second request).
@@ -102,6 +113,9 @@ export function FeedSuggestion({ kind }: { kind: SuggestionKind }) {
     case 'artists': return <ArtistsRail hide={hide} />
     case 'communities': return <CommunitiesRail hide={hide} />
     case 'live': return <LiveRail hide={hide} />
+    case 'trending': return <TrendingRail hide={hide} />
+    case 'recaps': return <RecapsRail hide={hide} />
+    case 'opportunities': return <OpportunitiesRail hide={hide} />
   }
 }
 
@@ -223,11 +237,11 @@ function PlansRail({ hide }: Hide) {
   )
 }
 
-function PlanTile({ e }: { e: PlanItem }) {
+function PlanTile({ e, social: given }: { e: PlanItem; social?: string | null }) {
   const { url: signed, ok } = useArtwork(e.cover_path)
   const where = e.venue || e.city || e.location
   const by = e.org?.name ? `@${e.org.slug}` : e.host ? `@${e.host.username}` : null
-  const social = e.reason && e.reason.code !== 'upcoming' ? reasonText(e.reason) : e.friends_going > 0 ? `${e.friends_going} ${e.friends_going === 1 ? 'friend' : 'friends'} going` : e.going > 0 ? `${e.going} going` : null
+  const social = given !== undefined ? given : e.reason && e.reason.code !== 'upcoming' ? reasonText(e.reason) : e.friends_going > 0 ? `${e.friends_going} ${e.friends_going === 1 ? 'friend' : 'friends'} going` : e.going > 0 ? `${e.going} going` : null
   return (
     <Link to={`/app/plans/${e.id}`} className="fsug-item" aria-label={`${e.title}, ${shortDate(e.starts_at, e.timezone)}${where ? `, ${where}` : ''}`}>
       <span className="fsug-card">
@@ -237,6 +251,49 @@ function PlanTile({ e }: { e: PlanItem }) {
       </span>
       {by && <span className="pc by-only"><span className="pc-by clamp-1">by {by}</span></span>}
     </Link>
+  )
+}
+
+// ---------------------------------------------------------------- trending events (migration 74)
+function TrendingRail({ hide }: Hide) {
+  const list = useRail('trending')
+  const rows = (list.data ?? []).slice(0, MAX_ITEMS)
+  if (rows.length < MIN_ITEMS) return null
+  return (
+    <Rail title="Trending near you" seeAll="/app/discover?f=trending" label="Events trending near you" hide={hide}>
+      {rows.map(e => <li key={e.id} className="fsug-tall"><PlanTile e={{ ...e, location: null, friends_going: e.friends, reason: undefined }} social={whyText(e.why[0])} /></li>)}
+    </Rail>
+  )
+}
+
+// ---------------------------------------------------------------- recaps and opportunities
+function RecapsRail({ hide }: Hide) {
+  const list = useRail('recaps')
+  const rows = (list.data ?? []).slice(0, MAX_ITEMS)
+  if (rows.length < MIN_ITEMS) return null
+  return (
+    <Rail title="Recaps to watch" seeAll="/app/recaps" hide={hide}>
+      {rows.map(c => <li key={c.id} className="fsug-recap"><RecapTile c={c} /></li>)}
+    </Rail>
+  )
+}
+
+function OpportunitiesRail({ hide }: Hide) {
+  const list = useRail('opportunities')
+  const rows = (list.data ?? []).slice(0, MAX_ITEMS)
+  if (rows.length < MIN_ITEMS) return null
+  return (
+    <Rail title="Opportunities" seeAll="/app/discover/opportunities" hide={hide}>
+      {rows.map(o => (
+        <li key={o.id} className="fsug-opp">
+          <Link to={`/app/discover/opportunities/${o.id}`} className="opp-tile">
+            <span className="opp-cat">{oppLabel(CATEGORIES, o.category)}</span>
+            <b className="clamp-2">{o.title}</b>
+            <span className="opp-by clamp-1">{o.organization?.name ?? o.publisher?.display_name ?? o.publisher?.username ?? ''}</span>
+            <span className="clamp-1">{o.work_mode === 'remote' ? 'Remote' : o.city || 'In person'}{budgetText(o) ? ` · ${budgetText(o)}` : ''}</span>
+          </Link>
+        </li>))}
+    </Rail>
   )
 }
 

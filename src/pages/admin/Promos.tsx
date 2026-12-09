@@ -5,6 +5,7 @@ import { useAsync } from '../../lib/hooks'
 import { HERO_EXT, HERO_IMAGE_TYPES, HERO_LIMITS, HERO_VIDEO_TYPES } from '../../lib/hero'
 import { DEFAULT_SETTINGS, normaliseSettings, safeLink, promoUrl, slideLabel, type HeroSettings, type Placement, type SlideKind } from '../../lib/promos'
 import { isMissingSchema } from '../../lib/tickets'
+import { rankingSettings, saveRankingSettings } from '../../lib/eventRanking'
 import { ErrorState, Field, Spinner, errMsg } from '../../ui'
 
 interface Row {
@@ -57,6 +58,7 @@ export default function Promos() {
       <div className="notice"><b>Promotions.</b> Two placements: the <b>Home billboard</b> (trending plans near each member play first, slides are interleaved) and the <b>Discover hero</b> (slides only). Every slide is labelled: <i>Sponsored · advertiser</i> for paid placements, <i>From VYBE</i> for house promotions, <i>VYBE announcement</i> for news. Members see only slides that are <b>live</b> and inside their dates; with none live, each placement shows VYBE’s own house slide.</div>
       {!upgraded && <p className="notice" role="status">This database does not have the campaigns update yet (supabase/migrations/…016_campaigns.sql): slides show on Home only, and organisation submissions are off.</p>}
       <Settings value={settings} reload={list.reload} />
+      <RankingWeights />
       <section aria-labelledby="pr-queue">
         <h2 id="pr-queue" className="t-section">Review queue{queue.length > 0 && <span className="t-meta" style={{ fontWeight: 600 }}> · {queue.length} waiting</span>}</h2>
         {!queue.length ? <p className="t-meta">No organisation campaigns are waiting for review.</p> : (
@@ -136,6 +138,34 @@ function Settings({ value, reload }: { value: HeroSettings; reload: () => void }
       <Field id="bb-ms" label={`Seconds per slide: ${(s.autoplay_ms / 1000).toFixed(0)}`} hint="3–20"><input id="bb-ms" type="range" min={3000} max={20000} step={1000} value={s.autoplay_ms} onChange={e => setS({ ...s, autoplay_ms: Number(e.target.value) })} /></Field>
       <Field id="bb-ev" label={`A sponsored slide after every ${s.sponsored_every - 1 || 1} trending`} hint="Lower = more sponsored slides"><input id="bb-ev" type="range" min={2} max={6} value={s.sponsored_every} onChange={e => setS({ ...s, sponsored_every: Number(e.target.value) })} /></Field>
       <div className="row"><button className="btn primary" onClick={save}>Save behaviour</button><button className="btn" onClick={() => setS(DEFAULT_SETTINGS)}>Reset</button>{msg && <span className="t-meta" role="status">{msg}</span>}</div>
+    </section>
+  )
+}
+
+const WEIGHTS: [string, string, string][] = [
+  ['going', 'People going', 'All-time, counted once per person'], ['tickets', 'Ticket buyers', 'All-time, once per buyer however many tickets'],
+  ['recent_going', 'Going this week', 'Drives Trending'], ['recent_tickets', 'Bought this week', 'Drives Trending'],
+  ['friends', 'Friends going', 'Only for the reader’s own friends'], ['follows', 'Follows the host', 'The reader follows the host or their page'],
+  ['soon', 'Starting soon', 'Within 14 days'], ['distance', 'Distance penalty', 'Per 50 km from the reader’s chosen place'],
+]
+/** The event ranking (migration 74). Weights 0–10; the server clamps every value and logs each change. */
+function RankingWeights() {
+  const cur = useAsync(() => rankingSettings().catch(() => null), [])
+  const [s, setS] = useState<Record<string, number> | null>(null)
+  const [msg, setMsg] = useState<string | null>(null)
+  if (cur.loading) return null
+  if (!cur.data) return <section className="card"><h2 className="t-section">Event ranking</h2><p className="t-meta">Needs database update 78.</p></section>
+  const v = s ?? cur.data
+  const set = (k: string, n: number) => setS({ ...v, [k]: n })
+  const save = async () => { setMsg(null); try { setS(await saveRankingSettings(v)); setMsg('Saved. Rankings use these from now on.') } catch (e) { setMsg(errMsg(e)) } }
+  return (
+    <section className="card" aria-labelledby="rk-h">
+      <h2 id="rk-h" className="t-section">Event ranking</h2>
+      <p className="t-meta">Used by Trending on Discover, the Home billboard and Home’s “Trending near you”. Only real RSVPs, ticket buyers, friendships and follows are counted.</p>
+      {WEIGHTS.map(([k, l, h]) => <Field key={k} id={`rk-${k}`} label={`${l}: ${v[k]}`} hint={h}><input id={`rk-${k}`} type="range" min={0} max={10} step={0.5} value={v[k]} onChange={e => set(k, Number(e.target.value))} /></Field>)}
+      <Field id="rk-min" label={`Trending needs at least ${v.min_unique} different people this week`} hint="1–50"><input id="rk-min" type="range" min={1} max={50} value={v.min_unique} onChange={e => set('min_unique', Number(e.target.value))} /></Field>
+      <Field id="rk-age" label={`Accounts count after ${v.min_account_days} days`} hint="Newer accounts are ignored, so fresh sign-ups cannot fake a trend (0–60)"><input id="rk-age" type="range" min={0} max={60} value={v.min_account_days} onChange={e => set('min_account_days', Number(e.target.value))} /></Field>
+      <div className="row"><button className="btn primary" onClick={save}>Save ranking</button>{msg && <span className="t-meta" role="status">{msg}</span>}</div>
     </section>
   )
 }

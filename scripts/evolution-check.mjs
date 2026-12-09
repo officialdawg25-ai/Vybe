@@ -275,6 +275,67 @@ if (part === 'all' || part === 'friends') {
   }
 }
 
+if (part === 'all' || part === 'home') {
+  const OTHER = 'cccccccc-0000-4000-8000-000000000003'
+  const other = { id: OTHER, username: 'sipho', display_name: 'Sipho', avatar_path: null, verified_until: null }
+  const feed = Array.from({ length: 14 }, (_, i) => {
+    const p = post(`0000aa${String(i).padStart(2, '0')}-0000-4000-8000-000000000000`, { body: `Post ${i}`, created_at: new Date(Date.now() - i * 60000).toISOString() })
+    return i === 0 ? { ...p, author: ME, profiles: { ...p.profiles, id: ME, username: 'alice', display_name: 'Alice' } } : i % 3 === 2 ? { ...p, author: OTHER, profiles: other } : p
+  })
+  const ev = (n, o = {}) => ({ id: `e7e7e7e${n}-0000-4000-8000-000000000000`, title: `Event ${n}`, starts_at: day(n + 1), timezone: 'UTC', city: 'Durban', venue: null, cover_path: null, going: 5, price_from_cents: null,
+    hot: true, popular: 1, trending: 2, momentum: 2, friends: 0, follows: false, recommended: 3, why: [{ code: 'trending', n: 5 }], ...o })
+  const rails = { friends: [ev(1, { friends: 2, why: [{ code: 'friends_going', n: 2 }] })], trending: [ev(1), ev(2)], momentum: [ev(3)], popular: [], recommended: [] }
+  const opps = [1, 2].map(n => ({ id: `0f0f0f0${n}-0000-4000-8000-000000000000`, title: `Gig ${n}`, category: 'performance', created_by: AUTHOR, city: 'Durban', work_mode: 'onsite', budget_min_cents: null, budget_max_cents: null, currency: 'ZAR', organization: null, publisher: { display_name: 'Thandi' } }))
+  const rpc = { event_rails: () => rails, recaps_home: () => ({ mine: [], suggested: [], public: [recap(1), recap(2)] }), opportunities_explore: () => opps }
+  // only the three new kinds may take a slot, so both visible slots go to them
+  const snoozed = JSON.stringify(Object.fromEntries(['people', 'reels', 'memories', 'plans', 'artists', 'communities', 'live'].map(k => [k, Date.now() + 864e5])))
+  const t = await open(b, '/app', { posts: feed, viewport: { width: 390, height: 844 }, rpc, storage: { 'vybe:home-sug-snooze': snoozed },
+    tables: { feed_prefs: [{ kind: 'hide_post', target_id: feed[1].id }] } })
+  const { page } = t
+  await page.waitForSelector('.igp, article', { timeout: 10000 }).catch(() => {})
+  await page.waitForTimeout(3500)
+  const titles = await page.locator('.fsug-title').allTextContents()
+  check('Home mixes in the new rails between posts', titles.filter(x => ['Trending near you', 'Recaps to watch', 'Opportunities'].includes(x)).length === 2, titles.join(' | '))
+  check('posts still lead: the first rail comes after the 4th post', await page.evaluate(() => { const r = document.querySelector('.fsug'); let n = 0, el = r; while ((el = el?.previousElementSibling)) if (el.querySelector?.('[aria-label="More options"]') || el.matches?.('article')) n++; return n >= 3 }))
+  if (titles.includes('Trending near you')) {
+    const rail = page.locator('section.fsug', { has: page.locator('h2', { hasText: 'Trending near you' }) })
+    check('trending events say why they are there', await rail.getByText('2 friends going').count() === 1 && await rail.getByText('5 people joined this week').count() >= 1)
+    check('each event shows once', await rail.locator('a[href$="e7e7e7e1-0000-4000-8000-000000000000"]').count() === 1)
+  }
+  check('a post the reader hid is not shown', await page.getByText('Post 1', { exact: true }).count() === 0 && await page.getByText('Post 0', { exact: true }).count() === 1)
+  await shot(page, 'evo-home')
+  // Not interested from the post menu
+  const card = page.locator('article', { hasText: 'Post 3' }).first()
+  await card.getByRole('button', { name: 'More options' }).click()
+  await page.getByRole('button', { name: 'Not interested' }).click()
+  await page.waitForTimeout(400)
+  check('Not interested is saved for the reader and the post leaves the feed', (t.seen.writes ?? []).some(w => w.table === 'feed_prefs' && w.method === 'POST' && w.body.kind === 'not_interested' && w.body.target_id === feed[3].id)
+    && await page.getByText('Post 3', { exact: true }).count() === 0)
+  // Mute removes everything from that person
+  const theirs = page.locator('article', { hasText: 'Post 2' }).first()
+  await theirs.getByRole('button', { name: 'More options' }).click()
+  await page.getByRole('button', { name: 'Mute @sipho' }).click()
+  await page.waitForTimeout(400)
+  check('Mute hides every post from that person', (t.seen.writes ?? []).some(w => w.table === 'feed_prefs' && w.body?.kind === 'mute' && w.body.target_id === OTHER) && await page.getByText('Post 5', { exact: true }).count() === 0 && await page.getByText('Post 4', { exact: true }).count() === 1)
+  await page.locator('article', { hasText: 'Post 0' }).first().getByRole('button', { name: 'More options' }).click()
+  const own = page.getByRole('dialog', { name: 'Post options' })
+  check('your own posts have no Hide, Not interested or Mute', await own.getByRole('button', { name: /Hide post|Not interested|Mute/ }).count() === 0 && await own.getByRole('button', { name: 'Delete post' }).count() === 1)
+  await own.getByRole('button', { name: 'Close' }).click()
+  check('no page errors (home)', t.errors.length === 0, t.errors.join(' | '))
+  await t.ctx.close()
+
+  // Discover → Trending: separate lists, each with its reason
+  const d = await open(b, '/app/discover?f=trending', { viewport: { width: 390, height: 844 }, rpc: { ...rpc, trending_events: () => [ev(2), ev(1)].map(e => ({ ...e, trending: true })) } })
+  await d.page.waitForSelector('.poster', { timeout: 8000 }).catch(() => {})
+  const chips = await d.page.locator('.d-rail-chips .chip').allTextContents()
+  check('Trending splits into the lists that have something', chips.join('|') === 'All|Trending|Picking up|Friends going', chips.join('|'))
+  await d.page.getByRole('button', { name: 'Friends going' }).click()
+  check('Friends going shows only plans friends are going to, and says so', await d.page.locator('.poster').count() === 1 && await d.page.getByText('2 friends going').count() === 1)
+  await shot(d.page, 'evo-trending')
+  check('no page errors (trending)', d.errors.length === 0, d.errors.join(' | '))
+  await d.ctx.close()
+}
+
 await b.close()
 console.log(failures ? `\n${failures} check(s) failed` : '\nAll evolution checks passed')
 process.exit(failures ? 1 : 0)

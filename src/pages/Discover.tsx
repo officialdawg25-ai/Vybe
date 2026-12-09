@@ -24,6 +24,7 @@ import { discoverMatches } from '../lib/intelligence'
 import { Avatar, Empty, ErrorState, Spinner, errMsg, toast, useSigned } from '../ui'
 import { OrgRail, OrgTile } from '../components/discover/OrgRail'
 import { OpportunityRail, RecapRail } from '../components/discover/DiscoverRails'
+import { eventRails, whyText, RAIL_LABEL, type RailKind, type Why } from '../lib/eventRanking'
 import type { Community, PublicProfile } from '../lib/types'
 
 export { rangeBounds }
@@ -122,25 +123,39 @@ export function NeedPlace({ onPick, onNearMe, locating }: { onPick: () => void; 
 }
 
 /* ------------------------------------------------------------------ Trending */
-interface Trend { id: string; title: string; starts_at: string; timezone: string; city: string | null; venue: string | null; cover_path: string | null; going: number; price_from_cents: number | null; trending: boolean }
+interface Trend { id: string; title: string; starts_at: string; timezone: string; city: string | null; venue: string | null; cover_path: string | null; going: number; price_from_cents: number | null; trending: boolean; why?: Why[] }
 
-/** Ranked by the documented server score (recent ticket sales and new "going", plus total going and starting soon). The list is
- *  padded with the soonest plans when little is happening; only the ones with real recent activity carry the Trending label. */
+/** One explainable ranking (migration 74): counts of real people (established accounts, the host's own team left out),
+ *  split into Trending, Popular, Picking up and Friends going. "All" is the ranked list padded with the soonest plans;
+ *  only events with real activity this week carry the Trending label, and every card says why it is there. */
+const TREND_TABS: RailKind[] = ['trending', 'momentum', 'friends', 'popular']
 function TrendingView({ scope }: { scope: Scope }) {
+  const [tab, setTab] = useState<RailKind | 'all'>('all')
   const list = useAsync(async () => {
-    const { data, error } = await supabase.rpc('trending_events', { p_lat: scope.lat ?? null, p_lng: scope.lng ?? null, p_radius_km: scope.radiusKm ?? 100, p_limit: 20 })
+    const place = scope.lat != null && scope.lng != null ? { lat: scope.lat, lng: scope.lng } : null
+    const [{ data, error }, rails] = await Promise.all([
+      supabase.rpc('trending_events', { p_lat: scope.lat ?? null, p_lng: scope.lng ?? null, p_radius_km: scope.radiusKm ?? 100, p_limit: 20 }),
+      eventRails(place, scope.radiusKm ?? 100, 20).catch(() => null),
+    ])
     if (error) { if (isMissingSchema(error)) return null; throw error }
-    return (Array.isArray(data) ? data : []) as Trend[]
+    return { all: (Array.isArray(data) ? data : []) as Trend[], rails }
   }, [JSON.stringify(scope)])
   if (list.loading && !list.data) return <Spinner />
   if (list.error) return <ErrorState message={list.error} onRetry={list.reload} />
   if (list.data === null) return <p className="notice" role="status">Trending needs the latest database update.</p>
-  if (!list.data.length) return <Empty title={scope.lat != null ? `Nothing coming up near ${scope.label}` : 'Nothing coming up yet'} action={<Link className="btn primary" to="/app/plans?new=1">Host something</Link>}>Try All locations or a wider radius.</Empty>
-  const hot = list.data.filter(t => t.trending).length
+  const { all, rails } = list.data!
+  if (!all.length) return <Empty title={scope.lat != null ? `Nothing coming up near ${scope.label}` : 'Nothing coming up yet'} action={<Link className="btn primary" to="/app/plans?new=1">Host something</Link>}>Try All locations or a wider radius.</Empty>
+  const tabs = TREND_TABS.filter(k => (rails?.[k].length ?? 0) > 0)
+  const shown: Trend[] = tab === 'all' || !rails ? all : rails[tab].map(e => ({ ...e, trending: e.hot }))
+  const hot = all.filter(t => t.trending).length
   return (
     <>
-      <p className="d-note">{hot ? `${hot} ${hot === 1 ? 'plan is' : 'plans are'} picking up: ranked by tickets sold and people saying they’re going in the last 7 days.` : 'Nothing is picking up this week yet, so these are the soonest plans.'}</p>
-      <ol className="poster-grid" style={{ listStyle: 'none', padding: 0 }}>{list.data.map(t => <li key={t.id}><TrendPoster t={t} /></li>)}</ol>
+      {tabs.length > 0 && (
+        <div className="chips d-rail-chips" role="group" aria-label="Kind of trend">
+          {(['all', ...tabs] as (RailKind | 'all')[]).map(k => <button key={k} type="button" className="chip" aria-pressed={tab === k} onClick={() => setTab(k)}>{k === 'all' ? 'All' : RAIL_LABEL[k]}</button>)}
+        </div>)}
+      <p className="d-note">{tab === 'friends' ? 'Plans your friends said they’re going to.' : tab === 'popular' ? 'The most people going and holding tickets.' : tab === 'momentum' ? 'More people joined this week than before.' : hot ? `${hot} ${hot === 1 ? 'plan is' : 'plans are'} picking up: counted from different people saying they’re going or buying tickets in the last 7 days.` : 'Nothing is picking up this week yet, so these are the soonest plans.'}</p>
+      <ol className="poster-grid" style={{ listStyle: 'none', padding: 0 }}>{shown.map(t => <li key={t.id}><TrendPoster t={t} /></li>)}</ol>
     </>
   )
 }
@@ -158,7 +173,7 @@ function TrendPoster({ t }: { t: Trend }) {
         <span className="poster-over">
           <span className="poster-title clamp-2">{t.title}</span>
           <span className="poster-line clamp-1">{[t.venue, t.city].filter(Boolean).join(', ') || 'Location to be announced'}</span>
-          {t.going > 0 && <span className="poster-foot"><b>{t.going} going</b></span>}
+          {(whyText(t.why?.[0]) || t.going > 0) && <span className="poster-foot"><b>{whyText(t.why?.[0]) ?? `${t.going} going`}</b></span>}
         </span>
       </div>
     </Link>

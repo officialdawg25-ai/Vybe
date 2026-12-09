@@ -15,6 +15,7 @@ import { PostMedia } from './PostMedia'
 import { Marquee } from './Marquee'
 import { SPONSORED_LABEL, hideAd, trackAd, whyAd, type AdInfo, type Why } from '../lib/sponsor'
 import { ReportSheet } from './Report'
+import { hidePost, mutePerson, notInterested } from '../lib/feedPrefs'
 import { VerifiedBadge } from './VerifiedBadge'
 import { useLiveProfiles } from '../lib/liveProfiles'
 import { setFeedClock, useFeedSong } from '../lib/feedSound'
@@ -37,13 +38,18 @@ const dayLabel = (iso: string) => {
  * always keeps its room: it shortens with "…" only when it truly does not fit, and nothing is drawn over it.
  * A post's song plays by itself while the post is on screen, once the feed's sound is on (lib/feedSound).
  */
-export function PostCard({ post, onChange, onDeleted, ad, onHidden }: { post: Post; onChange: (p: Post) => void; onDeleted: (id: string) => void; ad?: AdInfo; onHidden?: () => void }) {
+export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: { post: Post; onChange: (p: Post) => void; onDeleted: (id: string) => void; ad?: AdInfo; onHidden?: () => void; onMuted?: (author: string) => void }) {
   const { uid } = useAuth()
   const live = useLiveProfiles()
   const author = live(post.profiles)
   const following = useFollowing(uid)
   const [menu, setMenu] = useState(false)
   const [report, setReport] = useState(false)
+  // Hide / Not interested / Mute (lib/feedPrefs): saved on the server first, then the post leaves the feed.
+  const feedAct = async (save: () => Promise<void>, done: string, after: () => void) => {
+    setMenu(false)
+    try { await save(); toast(done); after() } catch (e) { toast(errMsg(e)) }
+  }
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(post.body)
   const [more, setMore] = useState(false)
@@ -205,6 +211,11 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden }: { post: Po
             {mine && <button className="btn danger" onClick={remove}>Delete post</button>}
             {post.music_url && <a className="btn" href={post.music_url} target="_blank" rel="noopener noreferrer nofollow ugc" onClick={() => setMenu(false)}><ExternalLink size={18} aria-hidden /> Listen to {post.music_title ?? 'the song'}</a>}
             {!mine && !post.org && <button className="btn" onClick={() => { setMenu(false); void follow() }} disabled={!canFollow}>{following.has(post.author) ? 'Following' : 'Follow'}</button>}
+            {!mine && !ad && onHidden && <>
+              <button className="btn" onClick={() => void feedAct(() => notInterested(uid!, post.id), 'Got it. You’ll see fewer posts like this.', onHidden)}>Not interested</button>
+              <button className="btn" onClick={() => void feedAct(() => hidePost(uid!, post.id), 'Post hidden. You won’t see it again.', onHidden)}>Hide post</button>
+              {onMuted && !post.org && <button className="btn" onClick={() => void feedAct(() => mutePerson(uid!, post.author), `Muted @${author.username}. They aren’t told.`, () => onMuted(post.author))}>Mute @{author.username}</button>}
+            </>}
             {!mine && <button className="btn" onClick={() => { setMenu(false); setReport(true) }}>{ad ? 'Report ad' : 'Report post'}</button>}
             <button className="btn ghost" onClick={() => setMenu(false)}>Close</button>
           </div>
