@@ -213,6 +213,16 @@ Built in migration 59 (`supabase/migrations/20261217000059_recaps.sql`, packaged
 
 **Tests:** 13 DB tests for migration 59 plus 1 for the packaged update (all 467 DB tests pass), 7 unit tests (`tests/unit/recaps.test.ts`), 47 browser checks (`scripts/recaps-check.mjs`). Full suite: 850 tests pass.
 
-**Integrations:** event page ("Start a recap" for organisers, "Open / Watch the recap" for everyone who can see it), Discover shortcut to public recaps, notifications open the recap, Friends (invite friends), profile links from the people directory. Not built: sharing a clip to Reels (left for a later step so it only happens by an explicit action), Live/Stage as a source.
+**Integrations:** event page ("Start a recap" for organisers, "Open / Watch the recap" for everyone who can see it), Discover shortcut to public recaps, notifications open the recap, Friends (invite friends), profile links from the people directory.
 
 **Still needed from the owner:** run update 62, then update 63 ("Apply database update"); approve if and when paid Studio tiers go on sale; Play Console / App Store products; Firebase for push; an AI provider key for Phase 7; legal review of consent and retention wording.
+
+
+## 14. Live / Stage as a source, and clips to Reels (migration 60, update 64)
+
+- **VERIFIED (tests):** the host of a Live or Stage that has happened can make a recap of it ("A live or Stage you hosted" in New recap, "Make a recap" on the ended stream and on the Stage page). One recap per stream.
+- **Who can join without asking** is read from the stream every time: people the host brought on stage, Stage pass holders, and anyone whose join is still in `live_access_log` (it keeps about two days, so after that viewers who were not guests or pass holders ask to join instead). They join as "Was at the live".
+- **Nothing is recorded from the stream.** VYBE has no LiveKit recording (egress) set up; contributors add their own clips and photos. Recording needs approval (LiveKit egress and storage cost money) and consent prompts in the live room.
+- **Share to Reels:** a contributor can post one of their own recap videos as a reel from their account, once per clip, choosing Everyone or Friends. Someone else's clip can never be posted (their consent covers the recap only); a database trigger checks this even for direct inserts. Removing the clip from the recap leaves the reel, and deleting the reel leaves the recap. Only Stream videos qualify, because the Reels player plays Stream.
+- **Tests:** 6 DB tests for migration 60 plus 1 for update 64; 2 unit tests; 9 browser checks.
+- **Owner action:** run update 64 after 62 and 63.

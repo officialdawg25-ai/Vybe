@@ -188,6 +188,42 @@ const base = (e = exp()) => ({
   await ctx.close()
 }
 
+// 7. Live / Stage as a source, and your own clip to Reels (migration 60)
+{
+  const STREAM = '5e5e5e5e-0000-4000-8000-000000000001'
+  const { page, ctx, seen, errors } = await open(browser, `/app/recaps?new=1&stream=${STREAM}`, { rpc: { ...base(), my_streams_for_recap: () => [{ id: STREAM, title: 'Late night set', status: 'ended', access: 'paid', started_at: iso(now - 3 * 3600e3), ended_at: iso(now - 3600e3) }], experience_create_from_live: () => X } })
+  await page.waitForSelector('#rcp-st')
+  check('the stream option is chosen and lists your Stage', (await page.locator('#rcp-st option').nth(1).innerText()).includes('Late night set · Stage'))
+  check('it says nothing is recorded', (await page.locator('.sheet').innerText()).includes('Nothing from the stream is recorded'))
+  await page.getByRole('button', { name: 'Create recap' }).click()
+  await page.waitForTimeout(500)
+  check('create from live calls the database with the stream', seen.rpc.some(r => r.fn === 'experience_create_from_live' && r.args?.p_stream === STREAM))
+  await shot(page, 'rcp-from-live')
+  check('no page errors creating from a live', errors.length === 0, errors.join(' | '))
+  await ctx.close()
+
+  const clip = asset('a9', `${ME}/stream-0123456789abcdef0123456789abcdef`, 'video', { mine: true, contributor: P[0] })
+  let shared = {}
+  const r2 = await open(browser, '/app/recaps/k3y5c0de12?tab=timeline', { rpc: { ...base(exp({ my_role: 'contributor', can_manage: false, limits: null, source: 'live', stream_id: STREAM })),
+    recap_timeline: () => [...ASSETS, clip], recap_my_reels: () => shared, recap_asset_to_reel: () => { shared = { a9: 'p0st0000-0000-4000-8000-000000000009' }; return shared.a9 } } })
+  await r2.page.waitForSelector('.rcp-tile')
+  check('the header links back to the live', (await r2.page.locator('.rcp-x-head').innerText()).includes('From a live'))
+  await r2.page.locator('.rcp-tile').nth(3).click()
+  await r2.page.waitForSelector('.sheet')
+  await r2.page.getByRole('button', { name: 'Share to Reels' }).click()
+  await r2.page.getByRole('button', { name: 'Post reel' }).click()
+  await r2.page.waitForTimeout(500)
+  check('share to Reels calls the database for your clip', r2.seen.rpc.some(r => r.fn === 'recap_asset_to_reel' && r.args?.p_asset === 'a9' && r.args?.p_visibility === 'public'))
+  check('then it links to the reel', (await r2.page.getByRole('link', { name: 'On your Reels' }).count()) === 1)
+  await shot(r2.page, 'rcp-reel')
+  await r2.page.keyboard.press('Escape')
+  await r2.page.locator('.rcp-tile').nth(1).click()
+  await r2.page.waitForSelector('.sheet')
+  check("someone else's clip has no Share to Reels", (await r2.page.getByRole('button', { name: 'Share to Reels' }).count()) === 0)
+  check('no page errors sharing to Reels', r2.errors.length === 0, r2.errors.join(' | '))
+  await r2.ctx.close()
+}
+
 await browser.close()
 console.log(failures ? `\n${failures} check(s) failed` : '\nAll recaps checks passed')
 process.exit(failures ? 1 : 0)

@@ -414,6 +414,14 @@ select public.media_auto_set(true, null, 'https://ukgtcungmisthtmknxni.supabase.
       ['only the free Studio tier is on sale', "(select count(*) from public.plans where audience = 'studio' and active) = 1 and exists (select 1 from public.plans where id = 'studio_participant' and active and price_cents = 0)"],
       ['recaps can be reported', "pg_get_constraintdef((select oid from pg_constraint where conname = 'reports_entity_type_check')) like '%recap_asset%'"],
     ] },
+  { n: 64, file: '20261218000060_recaps_live_reels.sql', title: 'VYBE RECAPS: Live / Stage streams as a source; your recap clips to Reels (migration 60)',
+    need: ["to_regclass('public.experiences') is not null", 'apply update 63 (supabase/manual/update-63) first.'],
+    checks: [
+      ['experiences can come from a stream', "pg_get_constraintdef((select oid from pg_constraint where conname = 'experiences_source_check')) like '%live%' and exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'experiences' and column_name = 'stream_id')"],
+      ['who watched is read from the stream', "pg_get_functiondef('public.experience_signals(uuid,uuid)'::regprocedure) like '%live_access_log%'"],
+      ['a reel can only point at a clip its author added', "exists (select 1 from pg_trigger where tgname = 'post_recap_link' and tgrelid = 'public.posts'::regclass)"],
+      ['the sharing functions exist', "to_regprocedure('public.recap_asset_to_reel(uuid,text,text)') is not null and to_regprocedure('public.experience_create_from_live(uuid,text,text)') is not null"],
+    ] },
 ]
 
 for (const u of UPDATES) {

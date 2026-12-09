@@ -5579,3 +5579,87 @@ describe('migration 59: packaged update', () => {
     expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
   })
 })
+
+describe('migration 60: recaps from Live / Stage, clips to Reels', () => {
+  let host = '', viewer = '', guest = '', stranger = '', other = '', s1 = '', s2 = '', xp = '', rc = '', clip = '', photo = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n, display_name: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const get = async (who: string, key: string) => (await as(who, `select public.experience_get($1) d`, [key]))[0].d as any
+  const err = async (who: string, sql: string, params: any[], msg: RegExp) => { await expect(as(who, sql, params)).rejects.toThrow(msg) }
+
+  it('setup: apply 60 (twice); a host with one finished stream and one never started', async () => {
+    await db.exec(migration('20261218000060_recaps_live_reels.sql'))
+    await db.exec(migration('20261218000060_recaps_live_reels.sql'))
+    host = await mk('r60host'); viewer = await mk('r60viewer'); guest = await mk('r60guest'); stranger = await mk('r60stranger'); other = await mk('r60other')
+    s1 = (await as(host, `insert into public.live_streams (host, title, scheduled_for) values (auth.uid(), 'Late night set', now()) returning id`))[0].id
+    s2 = (await as(host, `insert into public.live_streams (host, title, scheduled_for) values (auth.uid(), 'Not yet', now() + interval '1 day') returning id`))[0].id
+    await server(`update public.live_streams set status = 'ended', started_at = now() - interval '2 hours', ended_at = now() - interval '30 minutes' where id = $1`, [s1])
+    await server(`insert into public.live_access_log (user_id, stream_id, role) values ($1, $2, 'viewer')`, [viewer, s1])
+    await server(`insert into public.live_guests (stream_id, user_id) values ($1, $2)`, [s1, guest])
+  })
+
+  it('only the host makes a recap of a stream that happened, once; it lists in their streams until used', async () => {
+    expect((await as(host, `select public.my_streams_for_recap() d`))[0].d.map((s: any) => s.id)).toEqual([s1])
+    await err(other, `select public.experience_create_from_live($1)`, [s1], /Only the host/)
+    await err(host, `select public.experience_create_from_live($1)`, [s2], /Go live first/)
+    xp = (await as(host, `select public.experience_create_from_live($1) id`, [s1]))[0].id
+    await err(host, `select public.experience_create_from_live($1)`, [s1], /already has/)
+    expect((await as(host, `select public.my_streams_for_recap() d`))[0].d).toEqual([])
+    const x = await get(host, xp)
+    expect(x).toMatchObject({ source: 'live', stream_id: s1, title: 'Late night set', state: 'collecting', my_role: 'creator' })
+    rc = x.recap.id
+    expect((await as(viewer, `select public.experience_for_stream($1) d`, [s1]))[0].d).toMatchObject({ id: xp, my_status: null })
+    expect((await as(stranger, `select public.experience_for_stream($1) d`, [s1]))[0].d).toBeNull()   // not there, participants-only
+  })
+
+  it('who was there is read from the stream: viewers in the log and stage guests join; strangers ask', async () => {
+    expect(await get(viewer, xp)).toMatchObject({ eligible_via: 'live', signals: { watched: true } })
+    expect((await as(viewer, `select public.experience_join($1, true) s`, [xp]))[0].s).toBe('active')
+    expect((await as(guest, `select public.experience_join($1, true) s`, [xp]))[0].s).toBe('active')
+    expect((await server(`select via from public.experience_members where experience_id = $1 and user_id = $2`, [xp, guest]))[0].via).toBe('live')
+    expect(await get(stranger, xp)).toBeNull()
+    await as(host, `select public.experience_update($1, '{"visibility":"public"}'::jsonb)`, [xp])
+    expect((await as(stranger, `select public.experience_join($1, true) s`, [xp]))[0].s).toBe('requested')
+  })
+
+  it('a contributor posts their own video as a reel, once; never someone else\'s, never a photo or removed clip', async () => {
+    clip = `${viewer}/stream-aaaa6060aaaa6060aaaa6060aaaa6060`
+    await server(`insert into public.stream_videos (media_path, uid, owner, status) values ($1, 'aaaa6060aaaa6060aaaa6060aaaa6060', $2, 'ready')`, [clip, viewer])
+    const a = (await as(viewer, `select public.recap_add_asset($1, $2, 'video') id`, [rc, clip]))[0].id
+    photo = `${viewer}/r60.jpg`
+    await server(`insert into storage.objects (bucket_id, name) values ('media', $1)`, [photo])
+    const p = (await as(viewer, `select public.recap_add_asset($1, $2, 'image') id`, [rc, photo]))[0].id
+    await err(host, `select public.recap_asset_to_reel($1)`, [a], /your own clips/)
+    await err(viewer, `select public.recap_asset_to_reel($1)`, [p], /Only videos/)
+    await err(viewer, `select public.recap_asset_to_reel($1, '', 'everyone')`, [a], /who can see/)
+    const post = (await as(viewer, `select public.recap_asset_to_reel($1, 'From the set') id`, [a]))[0].id
+    await err(viewer, `select public.recap_asset_to_reel($1)`, [a], /already shared/)
+    const row = (await as(viewer, `select author, is_reel, media_path, body, visibility from public.posts where id = $1`, [post]))[0]
+    expect(row).toEqual({ author: viewer, is_reel: true, media_path: clip, body: 'From the set', visibility: 'public' })
+    expect((await as(viewer, `select poster_path from public.post_media where post_id = $1`, [post]))[0].poster_path).toBe(`${clip}.jpg`)
+    expect((await as(viewer, `select public.recap_my_reels($1) d`, [rc]))[0].d).toEqual({ [a]: post })
+    expect((await as(host, `select public.recap_my_reels($1) d`, [rc]))[0].d).toEqual({})
+    // removing the clip from the recap leaves the reel; the file is still in use
+    await as(viewer, `select public.recap_remove_my_asset($1)`, [a])
+    expect((await server(`select count(*)::int n from public.posts where id = $1`, [post]))[0].n).toBe(1)
+    expect((await server(`select public.media_in_use($1) u`, [clip]))[0].u).toBe(true)
+    await err(viewer, `select public.recap_asset_to_reel($1)`, [a], /removed/)
+  })
+
+  it('a post can only point at the author\'s own clip (direct inserts included)', async () => {
+    const a2 = (await server(`select id from public.recap_assets where media_path = $1`, [photo]))[0].id
+    const theirs = `${other}/stream-bbbb6060bbbb6060bbbb6060bbbb6060`
+    await expect(as(other, `insert into public.posts (author, body, media_path, media_type, recap_asset_id) values (auth.uid(), 'x', $1, 'video', $2)`, [theirs, a2])).rejects.toThrow(/isn't yours/)
+    await expect(as(viewer, `insert into public.posts (author, body, media_path, media_type, recap_asset_id) values (auth.uid(), 'x', $1, 'image', $2)`, [photo, a2])).rejects.toThrow(/isn't yours/)
+  })
+})
+
+describe('migration 60: packaged update', () => {
+  it('update-64 runs again cleanly and every check row is true', async () => {
+    await db.exec('reset role')
+    const results = await db.exec(readFileSync(new URL('../../supabase/manual/update-64/run-me.sql', import.meta.url), 'utf8'))
+    const rows = results[results.length - 1].rows as { item: string; ok: boolean }[]
+    expect(rows.length).toBe(4)
+    expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
+  })
+})
