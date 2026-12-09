@@ -3,7 +3,11 @@
 // members and roles below your own, Spaces (create, open, read, post, pin, people), honest states for a restricted Space and
 // for a database that is missing update 65, and no sideways scroll on a phone.
 import { chromium } from 'playwright'
+import { readFileSync } from 'node:fs'
 import { open, ME, AUTHOR, post } from './media-harness.mjs'
+
+const axe = readFileSync(new URL('../node_modules/axe-core/axe.min.js', import.meta.url), 'utf8')
+const scan = async page => { await page.waitForFunction(() => document.getAnimations().every(a => a.playState !== 'running'), null, { timeout: 5000 }).catch(() => {}); await page.evaluate(axe); return (await page.evaluate(() => axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa', 'best-practice'] }))).violations.map(x => `${x.id} (${x.impact}) ${x.nodes[0].html.slice(0, 90)}`) }
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
 let failures = 0
@@ -82,6 +86,7 @@ const base = (role = 'moderator', o = {}) => ({
   check('a moderator can remove a member but not change roles (owners and admins do that)', await jordan.getByRole('button', { name: 'Remove' }).count() === 1 && await jordan.locator('select').count() === 0)
   check('nobody above a moderator can be removed by them', await page.locator('.cxm-row', { hasText: 'Sam' }).getByRole('button', { name: 'Remove' }).count() === 0)
   await shot(page, 'cx-members')
+  { const v = await scan(page); check('axe: members', v.length === 0, v.join(' | ')) }
   check('no page errors on the home', errors.length === 0, errors.join(' | '))
   await ctx.close()
 }
@@ -129,6 +134,7 @@ const base = (role = 'moderator', o = {}) => ({
   check('moderators can post announcements here', await page.getByText('Announcement', { exact: false }).count() >= 1)
   check('Space page has no sideways scroll', (await overflow(page)) <= 0)
   await shot(page, 'cx-space')
+  { const v = await scan(page); check('axe: Space', v.length === 0, v.join(' | ')) }
   await page.getByRole('button', { name: 'Pin a post' }).click()
   await page.waitForSelector('.sheet .cxm-row')
   await page.locator('.sheet .cxm-row', { hasText: 'Sketches' }).getByRole('button', { name: 'Pin' }).click()
@@ -149,6 +155,7 @@ const base = (role = 'moderator', o = {}) => ({
   check('adding someone calls space_set_member', seen.rpc.some(r => r.fn === 'space_set_member' && r.args?.p_user === LE && r.args?.p_role === 'member'))
   check('community admins are not offered (they are in every Space already)', await page.locator('.sheet .cxm-row', { hasText: 'Sam' }).count() === 0)
   await shot(page, 'cx-space-people')
+  { const v = await scan(page); check('axe: Space people sheet', v.length === 0, v.join(' | ')) }
   check('no page errors managing people', errors.length === 0, errors.join(' | '))
   await ctx.close()
 }

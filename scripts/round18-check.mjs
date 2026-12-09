@@ -1,4 +1,4 @@
-// Plans and Communities as poster grids, a community page with cover + picture + owner controls, clean suggestion cards on Home. MOCKED backend.
+// Plans as a poster grid, Communities as cards, a community page with cover + picture + owner controls, clean suggestion cards on Home. MOCKED backend.
 // Build with VITE_SUPABASE_URL=https://mock.supabase.test, serve on BASE_URL (default http://localhost:4174).
 import { chromium } from 'playwright'
 import { readFileSync } from 'node:fs'
@@ -44,6 +44,19 @@ await ctx.route('https://mock.supabase.test/**', route => {
   if (p.startsWith('/storage/v1/object/media/') && r.method() === 'POST') { seen.uploads++; return json({ Key: 'ok' }) }
   if (p.startsWith('/storage/v1/object/media') && r.method() === 'DELETE') return json([])
   if (p === '/rest/v1/rpc/my_profile') return json(me)
+  // Communities read through functions since migration 61 (update 65)
+  const card = c => ({ id: c.id, name: c.name, description: c.description, cover_path: c.cover_path, avatar_path: c.avatar_path, topics: c.topics, visibility: c.visibility, created_at: now, organization: null,
+    members: (members[c.id] ?? []).filter(m => m.status === 'active').length, posts_14d: 0, upcoming_events: 0,
+    my_status: (members[c.id] ?? []).find(m => m.user_id === ME)?.status ?? null, my_role: (members[c.id] ?? []).find(m => m.user_id === ME)?.role ?? null })
+  if (p === '/rest/v1/rpc/communities_explore') return json(coms.map(card))
+  if (p === '/rest/v1/rpc/community_home') {
+    const c = coms.find(x => x.id === body?.p_community)
+    const owner = { role: 'owner', manage: true, roles: true, billing: true, moderate: true, invite: true, host: true, post: true, announce: true }
+    return json(c ? { ...card(c), rules: c.rules, post_policy: c.post_policy, organization_id: null, perms: owner, notify: 'all', spaces: [], archived_spaces: 0, announcements: [], events: [], recaps: [],
+      requests: (members[c.id] ?? []).filter(m => m.status === 'pending').length, preview: [me] } : null)
+  }
+  if (p === '/rest/v1/rpc/community_member_list') return json((members[body?.p_community] ?? []).filter(m => m.status === (body?.p_status ?? 'active')).map(m => ({ user: m.profiles, role: m.role, status: m.status, joined_at: now, sort_name: m.profiles.display_name.toLowerCase() })))
+  if (p === '/rest/v1/rpc/community_audit') return json([])
   if (p === '/rest/v1/rpc/is_staff' || p === '/rest/v1/rpc/is_admin') return json(false)
   if (p === '/rest/v1/events') return json(plans)
   if (p === '/rest/v1/event_rsvps') return json([])
@@ -73,20 +86,21 @@ check('the plan with artwork shows it on the poster', await page.locator('.poste
 if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/plans.png` })
 let v = await scan(); check('axe: Plans', v.length === 0, v.join(' | '))
 
-await page.goto(BASE + '/app/communities'); await page.waitForSelector('.cm-tile', { timeout: 10000 }); await page.waitForTimeout(600)
-check('Communities uses the same title and filters', await page.locator('h1.t-display-sm').textContent().then(x => x === 'Communities') && await page.locator('.dfilter').count() === 2)
-check('each community is a card: cover with picture, name, privacy and topics on it', await page.locator('.cm-tile').count() === 2 && await page.locator('.cm-tile .cm-pic').count() === 2 && (await page.locator('.cm-tile .poster-cat').allTextContents()).some(x => x.includes('Public')) && (await page.locator('.cm-tile .poster-cat').allTextContents()).some(x => x.includes('Private')))
-check('real member counts are shown', await page.locator('.cm-tile .poster-line').first().textContent().then(x => /member/.test(x ?? '')))
+await page.goto(BASE + '/app/communities'); await page.waitForSelector('.cx-card', { timeout: 10000 }); await page.waitForTimeout(600)
+check('Communities uses the same large page title', await page.locator('h1.t-display-sm').textContent().then(x => x === 'Communities'))
+check('each community is a card: cover with picture, name and privacy on it', await page.locator('.cx-card').count() === 2 && await page.locator('.cx-card .cx-pic').count() === 2 && (await page.locator('.cx-card .cx-kicker').allTextContents()).some(x => x.includes('Public')) && (await page.locator('.cx-card .cx-kicker').allTextContents()).some(x => x.includes('Private')))
+check('real member counts are shown', await page.locator('.cx-card .t-meta').first().textContent().then(x => /1 member/.test(x ?? '')))
 if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/communities.png` })
 v = await scan(); check('axe: Communities', v.length === 0, v.join(' | '))
 
-await page.goto(BASE + `/app/communities/${COM}`); await page.waitForSelector('.cm-card', { timeout: 10000 }); await page.waitForTimeout(700)
+await page.goto(BASE + `/app/communities/${COM}`); await page.waitForSelector('.cxh-id', { timeout: 10000 }); await page.waitForTimeout(700)
 const hero = await page.locator('.cm-hero').evaluate(e => { const r = e.getBoundingClientRect(); return { top: r.top, w: r.width, vw: innerWidth } })
 check('the community page has a full-bleed cover from the top of the screen', hero.top <= 0.5 && Math.abs(hero.w - hero.vw) < 1, JSON.stringify(hero))
-check('its picture sits on the cover and the name, privacy and member count follow', await page.locator('.cm-av').count() === 1 && (await page.locator('.cm-card .pf-name').textContent()) === 'Cape Town Runners' && /Public community · 1 member/.test(await page.locator('.cm-card .pf-handle').textContent() ?? ''))
-check('the owner sees Manage, Share and a banner for the person waiting to join', await page.getByRole('button', { name: 'Manage community' }).isVisible() && await page.getByRole('button', { name: 'Share community' }).first().isVisible() && await page.getByText(/wants to join/).isVisible())
+check('its picture sits on the cover and the name, privacy and member count follow', await page.locator('.cm-av').count() === 1 && (await page.locator('.cxh-id h1').textContent()) === 'Cape Town Runners' && /Public · 1 member/.test(await page.locator('.cxh-id .t-meta').first().textContent() ?? ''))
+check('the owner sees Manage, Share and the person waiting to join', await page.locator('.cxh-nav-item', { hasText: 'Manage' }).isVisible() && await page.getByRole('button', { name: 'Share community' }).first().isVisible() && await page.locator('.cxh-nav-item', { hasText: 'Members' }).getByLabel('1 new').isVisible())
 if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/community.png` })
-await page.getByRole('button', { name: 'Manage community' }).click()
+await page.locator('.cxh-nav-item', { hasText: 'Manage' }).click()
+await page.getByRole('button', { name: 'Edit details' }).click()
 await page.getByRole('button', { name: /Admins and moderators only/ }).click()
 await page.getByLabel('Name').fill('Cape Town Runners Club')
 await page.getByRole('button', { name: 'Save changes' }).click(); await page.waitForTimeout(700)

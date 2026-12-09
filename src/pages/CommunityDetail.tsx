@@ -71,7 +71,7 @@ export default function CommunityDetail() {
 
   return (
     <div className="cxh">
-      <div className={`pf-hero cm-hero${coverOk ? ' has-cover' : ''}`}>
+      <div className="cm"><div className={`pf-hero cm-hero${coverOk ? ' has-cover' : ''}`}>
         <div className="pf-hero-img" style={artStyle(coverSigned, coverOk)} aria-hidden />
         <div className="pf-hero-shade" aria-hidden />
         <header className="pf-bar">
@@ -79,7 +79,7 @@ export default function CommunityDetail() {
           <span className="grow" />
           <button className="pf-ibtn" aria-label="Share community" onClick={share}><Share2 size={20} /></button>
         </header>
-      </div>
+      </div></div>
       <section className="cxh-id" aria-label="Community">
         <span className="cm-av" style={artStyle(picSigned, picOk)} aria-hidden>{!picOk && c.name.charAt(0).toUpperCase()}</span>
         <div className="cxh-id-text">
@@ -107,14 +107,14 @@ export default function CommunityDetail() {
               <I size={18} aria-hidden /><span>{t.label}</span>{t.badge ? <em className="cx-badge" aria-label={`${t.badge} new`}>{t.badge > 99 ? '99+' : t.badge}</em> : null}
             </button>) })}
         </nav>
-        <main className="cxh-main">
+        <div className="cxh-main">
           {tab === 'overview' ? <Overview c={c} locked={locked} go={go} />
             : tab === 'spaces' ? <Spaces c={c} onChanged={h.reload} />
             : tab === 'activity' ? <Activity c={c} />
             : tab === 'experiences' ? <Experiences c={c} />
             : tab === 'members' ? <Members c={c} onChanged={h.reload} />
             : <Manage c={c} onChanged={h.reload} />}
-        </main>
+        </div>
       </div>
       {report && <ReportSheet target={{ type: 'community', id: c.id }} onClose={() => setReport(false)} />}
     </div>
@@ -306,7 +306,7 @@ function Members({ c, onChanged }: { c: Home; onChanged: () => void }) {
           const above = Boolean(mine) && RANK[m.role] < RANK[mine]
           return (
             <li key={m.user.id} className="cxm-row">
-              <Link to={`/app/u/${m.user.username}`}><Avatar size="sm" path={m.user.avatar_path} name={personName(m.user)} /></Link>
+              <Link to={`/app/u/${m.user.username}`} aria-label={`${personName(m.user)}'s profile`}><Avatar size="sm" path={m.user.avatar_path} name={personName(m.user)} /></Link>
               <span className="grow stack" style={{ gap: 2, minWidth: 0 }}><strong className="clamp-1">{personName(m.user)}</strong><span className="t-meta">{roleLabel(m.role)}{m.status === 'invited' ? ' · invited' : ''}</span></span>
               {view === 'pending' && p.moderate && <><button className="btn primary sm" disabled={busy} onClick={() => act(() => decide(c.id, m.user.id, true), 'Approved')}>Approve</button>
                 <button className="btn sm" disabled={busy} onClick={() => act(() => decide(c.id, m.user.id, false), 'Declined')}>Decline</button></>}
