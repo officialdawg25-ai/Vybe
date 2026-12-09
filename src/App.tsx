@@ -79,6 +79,7 @@ const Boost = lazy(() => import('./pages/Boost'))
 const BoostPost = lazy(() => import('./pages/BoostPost'))
 const People = lazy(() => import('./pages/People'))
 const Privacy = lazy(() => import('./pages/Privacy'))
+const Guidelines = lazy(() => import('./pages/Guidelines'))
 const Download = lazy(() => import('./pages/Download'))
 
 const AdminDiscover = lazy(() => import('./pages/admin/Discover'))
@@ -206,6 +207,7 @@ export function App() {
         <Route path="/signin" element={<AuthPages mode="signin" />} />
         <Route path="/signup" element={<AuthPages mode="signup" />} />
         <Route path="/privacy" element={<Privacy />} />
+        <Route path="/guidelines" element={<Guidelines />} />
         <Route path="/download" element={<Download />} />
         <Route path="/forgot" element={<AuthPages mode="forgot" />} />
         <Route path="/reset" element={<AuthPages mode="reset" />} />

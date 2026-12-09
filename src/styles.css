@@ -3421,3 +3421,19 @@ ul.opp-rail > li { flex: none; display: flex; }
 .learn-list > div { display: grid; gap: 2px; }
 .learn-list dt { font-size: .8125rem; color: var(--text-2); }
 .learn-list dd { margin: 0; overflow-wrap: anywhere; }
+
+/* Trust & Safety (migration 76) */
+.mod-note { display: block; margin: 0 12px 8px; padding: 8px 12px; border-radius: 10px; font-size: 13px; line-height: 1.35; text-decoration: none; background: var(--brand-soft); color: var(--text); }
+.mod-note.t-warn { background: color-mix(in srgb, var(--warn) 16%, transparent); }
+.mod-note.t-danger { background: color-mix(in srgb, var(--danger) 14%, transparent); }
+.notice.t-danger { border-color: var(--danger); }
+.mod-items { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 12px; }
+.mod-item { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.mod-item .btn { justify-self: start; }
+.mod-decide { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; }
+.mod-decide .btn { justify-self: start; }
+.mod-pri { text-transform: capitalize; }
+.mod-pri.p-critical { color: var(--danger); }
+.mod-pri.p-high { color: var(--warn); }
+.mod-case.p-critical { border-left: 3px solid var(--danger); padding-left: 10px; }
+.report-kinds { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }

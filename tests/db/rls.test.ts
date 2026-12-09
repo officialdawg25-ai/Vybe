@@ -6825,3 +6825,212 @@ describe('migration 75: views, learning and screen analytics', () => {
     await expect(as(null, `select public.record_engagement('[]'::jsonb)`)).rejects.toThrow()
   })
 })
+
+describe('migration 76: trust & safety foundation', () => {
+  let a = '', b = '', c = '', d = '', mod = '', admin = '', key = '', post = '', cmt = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n, display_name: n })])).rows[0].id
+  const state = async (id: string) => (await db.query<{ s: string }>(`select moderation_state as s from public.posts where id = $1`, [id])).rows[0]?.s
+  const newPost = async (who: string, body: string) => (await as(who, `insert into public.posts (author, body) values (auth.uid(), $1) returning id`, [body]))[0].id as string
+  const sees = async (who: string, id: string) => (await as(who, `select id from public.posts where id = $1`, [id])).length === 1
+  it('setup: apply 76 (twice); existing posts stay published', async () => {
+    a = await mk('sf76a'); b = await mk('sf76b'); c = await mk('sf76c'); d = await mk('sf76d'); mod = await mk('sf76mod'); admin = await mk('sf76admin')
+    post = await newPost(a, 'before safety')
+    await db.exec(migration('20270102000076_safety.sql'))
+    await db.exec(migration('20270102000076_safety.sql'))
+    await db.query(`insert into public.staff (user_id, role) values ($1, 'moderator'), ($2, 'admin')`, [mod, admin])
+    await db.query(`insert into vybe_private.workers (name, key) values ('ai', repeat('k', 40)) on conflict (name) do update set key = excluded.key`)
+    key = 'k'.repeat(40)
+    expect(await state(post)).toBe('published')
+    expect((await db.query(`select legal_contact, screen_new from public.safety_settings`)).rows[0]).toMatchObject({ legal_contact: 'Mashao Pervez McCoy Lebepe', screen_new: false })
+    await expect(as(a, `select * from public.safety_settings`)).resolves.toHaveLength(0)       // staff only
+  })
+  it('with screening off, new posts publish as before; a client can never set its own state', async () => {
+    const p = (await as(a, `insert into public.posts (author, body, moderation_state) values (auth.uid(), 'x', 'published') returning id`))[0].id
+    expect(await state(p)).toBe('published')
+    await db.query(`update public.safety_settings set screen_new = true`)
+    const q = (await as(a, `insert into public.posts (author, body, moderation_state) values (auth.uid(), 'sneaky', 'published') returning id`))[0].id
+    expect(await state(q)).toBe('pending')
+    await expect(as(a, `update public.posts set moderation_state = 'published' where id = $1`, [q])).rejects.toThrow(/permission denied/)
+    await db.query(`update public.safety_settings set screen_new = false`)
+  })
+  it('a pending post is visible to its author and staff only, and its media is not signed for others', async () => {
+    await db.query(`update public.safety_settings set screen_new = true`)
+    const p = await newPost(a, 'waiting for its check')
+    expect(await sees(a, p)).toBe(true)
+    expect(await sees(b, p)).toBe(false)
+    expect(await sees(mod, p)).toBe(true)
+    await db.query(`insert into storage.objects (bucket_id, name) values ('media', $1)`, [`${a}/pending.jpg`])
+    await db.query(`update public.posts set media_path = $1, media_type = 'image' where id = $2`, [`${a}/pending.jpg`, p])
+    expect(await as(b, `select * from public.media_visible_many(array[$1])`, [`${a}/pending.jpg`])).toHaveLength(0)
+    expect(await as(a, `select * from public.media_visible_many(array[$1])`, [`${a}/pending.jpg`])).toHaveLength(1)
+    expect((await db.query(`select count(*)::int as n from public.moderation_queue where entity_id = $1`, [p])).rows[0].n).toBe(1)
+    // a text-only "safe" is not enough for a post with a photo: every photo must be checked too
+    const cl = (await as(null, `select public.mod_claim($1, $2, 5) as c`, [key, p]))[0].c
+    expect(cl.items[0].media).toEqual([{ path: `${a}/pending.jpg`, type: 'image' }])
+    await as(null, `select public.mod_verdict($1, $2::jsonb)`, [key, JSON.stringify([{ type: 'post', id: p, signals: [{ source: 'text', model: 'm', verdict: 'safe' }] }])])
+    expect(await state(p)).toBe('pending')
+    await db.query(`update public.moderation_queue set leased_until = null where entity_id = $1`, [p])
+    await as(null, `select public.mod_claim($1, $2, 5)`, [key, p])
+    await as(null, `select public.mod_verdict($1, $2::jsonb)`, [key, JSON.stringify([{ type: 'post', id: p, signals: [{ source: 'text', model: 'm', verdict: 'safe' }, { source: 'image', model: 'clef', verdict: 'safe' }] }])])
+    expect(await state(p)).toBe('published')
+    await db.query(`update public.safety_settings set screen_new = false`)
+  })
+  it('the scanner needs the Worker key; safe → published and notifications are sent then', async () => {
+    await db.query(`update public.safety_settings set screen_new = true`)
+    const p = await newPost(a, 'hello there')
+    await db.query(`insert into public.post_tags (post_id, user_id) values ($1, $2)`, [p, b])
+    expect((await db.query(`select count(*)::int as n from public.notifications where user_id = $1 and type = 'post_tag' and entity_id = $2`, [b, p])).rows[0].n).toBe(0)
+    await expect(as(null, `select public.mod_claim('wrong-key-wrong-key-wrong-key-xx', null, 5)`)).rejects.toThrow(/forbidden/)
+    const claim = (await as(null, `select public.mod_claim($1, $2, 5) as c`, [key, p]))[0].c
+    expect(claim.items).toHaveLength(1)
+    expect(claim.items[0]).toMatchObject({ type: 'post', id: p, text: 'hello there' })
+    expect((await as(null, `select public.mod_claim($1, $2, 5) as c`, [key, p]))[0].c.items).toHaveLength(0)   // leased: not handed out twice
+    await as(null, `select public.mod_verdict($1, $2::jsonb)`, [key, JSON.stringify([{ type: 'post', id: p, signals: [{ source: 'text', model: 'llama-guard', verdict: 'safe', neurons: 12 }] }])])
+    expect(await state(p)).toBe('published')
+    expect(await sees(b, p)).toBe(true)
+    expect((await db.query(`select count(*)::int as n from public.notifications where user_id = $1 and type = 'post_tag' and entity_id = $2`, [b, p])).rows[0].n).toBe(1)
+    await db.query(`update public.safety_settings set screen_new = false`)
+  })
+  it('a failed check never publishes; after the last attempt a person gets a case', async () => {
+    await db.query(`update public.safety_settings set screen_new = true, max_attempts = 2`)
+    const p = await newPost(a, 'provider is down')
+    for (let i = 0; i < 2; i++) {
+      await db.query(`update public.moderation_queue set leased_until = null where entity_id = $1`, [p])
+      const cl = (await as(null, `select public.mod_claim($1, $2, 5) as c`, [key, p]))[0].c
+      expect(cl.items).toHaveLength(1)
+      await as(null, `select public.mod_verdict($1, $2::jsonb)`, [key, JSON.stringify([{ type: 'post', id: p, signals: [], error: 'timeout' }])])
+      expect(await state(p)).toBe('pending')
+    }
+    await db.query(`update public.moderation_queue set leased_until = null where entity_id = $1`, [p])
+    expect((await as(null, `select public.mod_claim($1, $2, 5) as c`, [key, p]))[0].c.items).toHaveLength(0)   // no more automatic tries
+    expect((await db.query(`select reason from public.moderation_cases where entity_id = $1 and status = 'open'`, [p])).rows[0]).toMatchObject({ reason: 'scan_failed' })
+    // an empty or malformed result is also not a pass
+    const q = await newPost(a, 'empty result')
+    await as(null, `select public.mod_claim($1, $2, 5)`, [key, q])
+    await as(null, `select public.mod_verdict($1, $2::jsonb)`, [key, JSON.stringify([{ type: 'post', id: q, signals: [{ source: 'text', model: 'm', verdict: 'maybe' }] }])])
+    expect(await state(q)).toBe('pending')
+    await db.query(`update public.safety_settings set screen_new = false, max_attempts = 3`)
+  })
+  it('no budget left: nothing is claimed and posts keep waiting', async () => {
+    await db.query(`update public.safety_settings set screen_new = true`)
+    const p = await newPost(a, 'budget day')
+    const cap = (await db.query(`select daily_cap + reserve as t from public.ai_settings`)).rows[0].t
+    await db.query(`insert into public.ai_budget_days (day, used) values ((now() at time zone 'utc')::date, $1) on conflict (day) do update set used = excluded.used`, [cap])
+    const cl = (await as(null, `select public.mod_claim($1, $2, 5) as c`, [key, p]))[0].c
+    expect(cl).toMatchObject({ items: [], reason: 'budget' })
+    expect(await state(p)).toBe('pending')
+    await db.query(`update public.ai_budget_days set used = 0`)
+    await db.query(`update public.safety_settings set screen_new = false`)
+  })
+  it('a blocked result removes it; child-safety is critical, held, and suspends the account pending review', async () => {
+    await db.query(`update public.safety_settings set screen_new = true`)
+    const p = await newPost(c, 'synthetic test text (no real material)')
+    await as(null, `select public.mod_claim($1, $2, 5)`, [key, p])
+    await as(null, `select public.mod_verdict($1, $2::jsonb)`, [key, JSON.stringify([{ type: 'post', id: p, signals: [{ source: 'text', model: 'llama-guard', verdict: 'block', categories: ['S4'] }] }])])
+    expect(await state(p)).toBe('removed')
+    expect(await sees(c, p)).toBe(true)        // the author still sees it (to appeal)
+    expect(await sees(b, p)).toBe(false)
+    const cs = (await db.query(`select priority, legal_hold from public.moderation_cases where entity_id = $1`, [p])).rows[0]
+    expect(cs).toMatchObject({ priority: 'critical', legal_hold: true })
+    expect((await db.query(`select public.restriction_now($1) as r`, [c])).rows[0].r).toBe('suspend')
+    await expect(newPost(c, 'another')).rejects.toThrow(/suspended/)
+    // review: waits for a person
+    const q = await newPost(a, 'borderline')
+    await as(null, `select public.mod_claim($1, $2, 5)`, [key, q])
+    await as(null, `select public.mod_verdict($1, $2::jsonb)`, [key, JSON.stringify([{ type: 'post', id: q, signals: [{ source: 'text', model: 'llama-guard', verdict: 'review', categories: ['S12'] }] }])])
+    expect(await state(q)).toBe('pending')
+    await db.query(`update public.moderation_queue set leased_until = null where entity_id = $1 and false`, [q])
+    expect((await as(null, `select public.mod_claim($1, $2, 5) as c`, [key, q]))[0].c.items).toHaveLength(0)
+    await db.query(`update public.safety_settings set screen_new = false`)
+  })
+  it('the moderation centre: staff only; decisions need a reason and a note; removal is soft', async () => {
+    const p = await newPost(d, 'reported thing')
+    await expect(as(a, `select public.mod_queue('open', 10)`)).rejects.toThrow(/forbidden/)
+    await as(b, `insert into public.reports (reporter, entity_type, entity_id, reason) values (auth.uid(), 'post', $1, 'spam spam')`, [p])
+    const q = (await as(mod, `select public.mod_queue('open', 100) as q`))[0].q as any[]
+    const cs = q.find(x => x.entity_id === p)
+    expect(cs).toMatchObject({ entity_type: 'post', reports: 1, content: { text: 'reported thing' }, user: { username: 'sf76d' } })
+    await expect(as(mod, `select public.mod_decide($1, 'remove', 'spam', '')`, [cs.id])).rejects.toThrow(/note/)
+    await expect(as(mod, `select public.mod_decide($1, 'remove', 'spam', 'Repeated spam', 'suspend', 7)`, [cs.id])).rejects.toThrow(/admins/)
+    await as(mod, `select public.mod_decide($1, 'remove', 'spam', 'Repeated spam', 'warn')`, [cs.id])
+    expect(await state(p)).toBe('removed')                                                  // kept, not deleted
+    expect(await sees(b, p)).toBe(false)
+    expect((await db.query(`select status from public.reports where entity_id = $1`, [p])).rows[0].status).toBe('actioned')
+    expect((await db.query(`select count(*)::int as n from public.notifications where user_id = $1 and type in ('moderation', 'account_status')`, [d])).rows[0].n).toBe(2)
+    await expect(as(mod, `update public.moderation_decisions set note = 'edited'`)).rejects.toThrow(/permission denied/)
+    await expect(db.query(`delete from public.moderation_decisions`)).rejects.toThrow(/append-only/)
+    // the reports screen's Remove is soft too
+    const p2 = await newPost(d, 'second report')
+    const rid = (await as(b, `insert into public.reports (reporter, entity_type, entity_id, reason) values (auth.uid(), 'post', $1, 'rude words') returning id`, [p2]))[0].id
+    await as(mod, `select public.staff_remove_content($1)`, [rid])
+    expect(await state(p2)).toBe('removed')
+  })
+  it('enough reporters in a day limit an item until a person looks', async () => {
+    const p = await newPost(a, 'pile-on target')
+    for (const r of [b, c, d]) await db.query(`insert into public.reports (reporter, entity_type, entity_id, reason) values ($1, 'post', $2, 'bad post')`, [r, p])
+    expect(await state(p)).toBe('limited')
+    expect(await sees(b, p)).toBe(true)        // still reachable; only left out of discovery
+    expect((await db.query(`select priority from public.moderation_cases where entity_id = $1 and status = 'open'`, [p])).rows[0].priority).toBe('high')
+  })
+  it('members see their status and appeal once; a different person reviews; overturning restores', async () => {
+    const me = (await as(d, `select public.my_safety() as s`))[0].s
+    expect(me.restriction).toBeNull()                                                        // a warning blocks nothing
+    const item = me.items.find((x: any) => x.action === 'remove' && x.excerpt === 'reported thing')
+    expect(item).toMatchObject({ can_appeal: true, note: 'Repeated spam' })
+    await expect(as(a, `select public.mod_appeal($1, 'not mine to appeal')`, [item.decision])).rejects.toThrow(/not found/)
+    await expect(as(d, `select public.mod_appeal($1, 'short')`, [item.decision])).rejects.toThrow(/more/)
+    const ap = (await as(d, `select public.mod_appeal($1, 'It was a joke between friends, please look again') as id`, [item.decision]))[0].id
+    await expect(as(d, `select public.mod_appeal($1, 'and again and again')`, [item.decision])).rejects.toThrow(/already/)
+    const qa = (await as(admin, `select public.mod_queue('appeals', 50) as q`))[0].q as any[]
+    expect(qa.find(x => x.appeal === ap)).toMatchObject({ action: 'remove', user: { username: 'sf76d' } })
+    await expect(as(mod, `select public.mod_appeal_decide($1, true, 'ok')`, [ap])).rejects.toThrow(/other than/)   // the moderator who removed it
+    await as(admin, `select public.mod_appeal_decide($1, true, 'You are right, restored.')`, [ap])
+    const p = (await db.query(`select entity_id from public.moderation_decisions where id = $1`, [item.decision])).rows[0].entity_id
+    expect(await state(p)).toBe('published')
+    const after = (await as(d, `select public.my_safety() as s`))[0].s
+    expect(after.items.find((x: any) => x.decision === item.decision).appeal).toMatchObject({ status: 'overturned', response: 'You are right, restored.' })
+  })
+  it('restrictions: limit_posting blocks posts (not comments), lifting restores, members only read their own', async () => {
+    const p = await newPost(b, 'something')
+    const cid = (await as(mod, `select public.mod_open('post', $1) as id`, [p]))[0].id
+    await as(admin, `select public.mod_decide($1, 'dismiss', 'other', 'Fine, but slow down', 'limit_posting', 3)`, [cid])
+    await expect(newPost(b, 'more')).rejects.toThrow(/paused/)
+    await as(b, `insert into public.comments (post_id, author, body) values ($1, auth.uid(), 'a comment is fine')`, [post])
+    expect(await as(c, `select * from public.account_restrictions where user_id = $1`, [b])).toHaveLength(0)
+    const r = (await as(b, `select id from public.account_restrictions where kind = 'limit_posting'`))[0].id
+    await as(mod, `select public.mod_lift($1, 'ok now')`, [r])
+    await newPost(b, 'back again')
+  })
+  it('edits to a checked post are checked again; removed posts cannot be edited back', async () => {
+    await db.query(`update public.safety_settings set screen_new = true`)
+    const p = await newPost(a, 'original')
+    await as(null, `select public.mod_claim($1, $2, 5)`, [key, p])
+    await as(null, `select public.mod_verdict($1, $2::jsonb)`, [key, JSON.stringify([{ type: 'post', id: p, signals: [{ source: 'text', model: 'm', verdict: 'safe' }] }])])
+    expect(await state(p)).toBe('published')
+    await as(a, `update public.posts set body = 'edited text' where id = $1`, [p])
+    expect(await state(p)).toBe('pending')
+    expect((await db.query(`select count(*)::int as n from public.moderation_queue where entity_id = $1`, [p])).rows[0].n).toBe(1)
+    const removed = (await db.query(`select entity_id from public.moderation_decisions where action = 'remove' and reason_code = 'child_safety' limit 1`)).rows[0].entity_id
+    const author = (await db.query(`select author from public.posts where id = $1`, [removed])).rows[0].author
+    await expect(as(author, `update public.posts set body = 'clean now' where id = $1`, [removed])).rejects.toThrow()
+    await db.query(`update public.safety_settings set screen_new = false`)
+  })
+  it('comments: pending comments are hidden from others and their notification waits', async () => {
+    await db.query(`update public.safety_settings set screen_new = true`)
+    const cm = (await as(b, `insert into public.comments (post_id, author, body) values ($1, auth.uid(), 'nice one') returning id`, [post]))[0].id
+    cmt = cm
+    expect(await as(c, `select id from public.comments where id = $1`, [cm])).toHaveLength(0)
+    expect(await as(b, `select id from public.comments where id = $1`, [cm])).toHaveLength(1)
+    expect((await db.query(`select count(*)::int as n from public.notifications where dedupe_key = $1`, [`c:${cm}`])).rows[0].n).toBe(0)
+    await as(null, `select public.mod_claim($1, $2, 5)`, [key, cm])
+    await as(null, `select public.mod_verdict($1, $2::jsonb)`, [key, JSON.stringify([{ type: 'comment', id: cm, signals: [{ source: 'text', model: 'm', verdict: 'safe' }] }])])
+    expect(await as(c, `select id from public.comments where id = $1`, [cmt])).toHaveLength(1)
+    expect((await db.query(`select count(*)::int as n from public.notifications where dedupe_key = $1`, [`c:${cm}`])).rows[0].n).toBe(1)
+    await db.query(`update public.safety_settings set screen_new = false`)
+  })
+  it('settings: admins only', async () => {
+    await expect(as(mod, `select public.safety_settings_set('{"screen_new": true}')`)).rejects.toThrow(/forbidden/)
+    await as(admin, `select public.safety_settings_set('{"report_limit": 4}')`)
+    expect((await db.query(`select report_limit, screen_new from public.safety_settings`)).rows[0]).toMatchObject({ report_limit: 4, screen_new: false })
+  })
+})

@@ -45,6 +45,7 @@ const TEXT: Record<string, string> = {
 }
 function href(n: N, actor?: PublicProfile | null) {
   if (n.type === 'security') return '/app/settings/chat-security'
+  if (n.type === 'moderation' || n.type === 'account_status' || n.type === 'appeal_update') return '/app/settings#account-status'
   if (n.type === 'campaign') return '/org'
   if (n.type === 'sponsorship') return '/app/boost'
   if (n.type === 'opportunity_application') return n.entity_id ? `/app/discover/opportunities/${n.entity_id}` : '/app/discover/opportunities?tab=mine'
@@ -101,9 +102,15 @@ export default function Notifications() {
         <div className="list">
           {data.map(n => (
             <Link key={n.id} to={href(n, n.actor)} onClick={() => open(n)} className="item row link" style={{ padding: '12px 8px', background: n.read_at ? undefined : 'var(--brand-soft)' }}>
-              {n.type === 'campaign' || n.type === 'sponsorship' || ['ticket_order', 'refund_update', 'sales_review', 'payout_update', 'event_feedback'].includes(n.type) || (n.type === 'event_update' && !n.actor) || (['booking_update', 'stage_pass', 'stage_update'].includes(n.type) && !n.actor) ? <Avatar path={null} name="VYBE" /> : <Avatar path={n.actor?.avatar_path} uid={n.actor?.id} name={n.actor?.display_name || n.actor?.username || '?'} />}
+              {n.type === 'campaign' || n.type === 'sponsorship' || ['moderation', 'account_status', 'appeal_update'].includes(n.type) || ['ticket_order', 'refund_update', 'sales_review', 'payout_update', 'event_feedback'].includes(n.type) || (n.type === 'event_update' && !n.actor) || (['booking_update', 'stage_pass', 'stage_update'].includes(n.type) && !n.actor) ? <Avatar path={null} name="VYBE" /> : <Avatar path={n.actor?.avatar_path} uid={n.actor?.id} name={n.actor?.display_name || n.actor?.username || '?'} />}
               <div className="grow">
-                {n.type === 'security'
+                {n.type === 'moderation'
+                  ? <p><b>VYBE Safety</b> — a decision was made about {n.entity_type === 'comment' ? 'one of your comments' : 'one of your posts'}. Tap to see why and, if you disagree, appeal.</p>
+                  : n.type === 'account_status'
+                  ? <p><b>VYBE Safety</b> — there is a change to your account status. Tap to see it.</p>
+                  : n.type === 'appeal_update'
+                  ? <p><b>VYBE Safety</b> — your appeal was reviewed. Tap to see the outcome.</p>
+                  : n.type === 'security'
                   ? <p><b>Security alert</b> — your chat keys or recovery settings changed. If this wasn’t you, tap to review and cancel any recovery.</p>
                   : ['ticket_order', 'refund_update', 'sales_review', 'payout_update'].includes(n.type)
                   ? <p><b>VYBE Tickets</b> — {{ ticket_order: 'your order was updated. Tap to see your tickets or what happened to the payment.', refund_update: 'there is news about a refund on your order.', sales_review: 'VYBE reviewed ticket sales for your event. Tap to see the decision.', payout_update: 'there is news about your payout. Tap to see it.' }[n.type as 'ticket_order']}</p>

@@ -69,6 +69,10 @@ export async function fetchPosts(opts: { uid: string; reels?: boolean; videos?: 
   if (opts.reels) q = q.eq('is_reel', true)
   else if (!opts.ids) q = q.eq('is_reel', false)
   if (opts.videos) q = q.eq('media_type', 'video')
+  // Trust & Safety (migration 76): lists that discover things (Home, Reels, videos, search) leave out limited and removed
+  // posts. Pending ones are only ever returned to their author (row security), who sees "Checking". Profiles, pages,
+  // communities and direct links still show what the viewer may see.
+  if (!opts.ids && !opts.author && !opts.communityId && !opts.organizationId && opts.spaceId === undefined) q = q.in('moderation_state', ['published', 'pending'])
   return q
   }
   let { data, error } = await build(POST_SELECT)

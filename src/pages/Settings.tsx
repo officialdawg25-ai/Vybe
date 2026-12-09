@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { myAffinity, setLearning } from '../lib/engagement'
+import { ACTION_LABEL, appeal, mySafety, reasonLabel, type MyItem } from '../lib/safety'
+import { timeAgo } from '../lib/format'
 import { Collapse } from '../components/Collapse'
 import { Link, useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
@@ -142,6 +144,7 @@ export default function Settings() {
       </section>
       <DataChoice />
       <FeedLearning />
+      <AccountStatus />
       <section aria-labelledby="s-blocked">
         <h2 id="s-blocked" className="t-section">Blocked accounts</h2>
         {blocked.loading ? <Spinner /> : !blocked.data?.length ? <p className="t-support" style={{ marginTop: 8 }}>You haven't blocked anyone.</p> : (
@@ -192,6 +195,53 @@ function DataChoice() {
 const RAIL_NAME: Record<string, string> = { people: 'People to follow', reels: 'Reels', memories: 'Memories', plans: 'Plans near you', artists: 'Artists', communities: 'Communities',
   live: 'Upcoming lives', trending: 'Trending events', recaps: 'Recaps', opportunities: 'Opportunities' }
 /** What VYBE learned from your taps (migration 75): only you can see it; switching it off also forgets it. */
+// Trust & Safety (migration 76): what VYBE decided about your posts or account, and appeals.
+function AccountStatus() {
+  const a = useAsync(mySafety, [])
+  const ref = useRef<HTMLElement>(null)
+  useEffect(() => { if (location.hash === '#account-status' && a.data) ref.current?.scrollIntoView({ block: 'start' }) }, [a.data])
+  const d = a.data
+  const active = d?.restrictions.filter(r => !r.lifted && r.kind !== 'warning' && (!r.ends_at || Date.parse(r.ends_at) > Date.now())) ?? []
+  return (
+    <section aria-labelledby="s-status" id="account-status" ref={ref}>
+      <h2 id="s-status" className="t-section" style={{ marginBottom: 4 }}>Account status</h2>
+      <p className="t-meta" style={{ marginBottom: 10 }}>Decisions about your posts, comments or account, and your appeals. Read the <Link to="/guidelines">Community Guidelines</Link>.</p>
+      {a.loading ? <Spinner /> : !d ? <p className="t-meta">Not available yet.</p> : <>
+        {active.length > 0 ? active.map(r => (
+          <p key={r.id} className="notice t-danger">{r.kind === 'suspend' ? 'Your account is suspended' : 'Posting is paused on your account'}{r.ends_at ? ` until ${new Date(r.ends_at).toLocaleDateString()}` : ''} — {reasonLabel(r.reason)}.{r.note ? ` ${r.note}` : ''}</p>
+        )) : <p className="t-meta">Your account is in good standing.</p>}
+        {d.pending > 0 && <p className="t-meta">{d.pending} of your posts {d.pending === 1 ? 'is' : 'are'} being checked. Only you can see {d.pending === 1 ? 'it' : 'them'} until then.</p>}
+        {d.items.length > 0 && <ul className="mod-items">{d.items.map(it => <MyDecision key={it.decision} it={it} done={a.reload} />)}</ul>}
+      </>}
+    </section>
+  )
+}
+
+function MyDecision({ it, done }: { it: MyItem; done: () => void }) {
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const send = async () => {
+    setBusy(true)
+    try { await appeal(it.decision, text); toast('Appeal sent. A different person will review it.'); setOpen(false); done() } catch (e) { toast(errMsg(e)) } finally { setBusy(false) }
+  }
+  const what = it.entity_type === 'profile' ? 'Your account' : it.entity_type === 'comment' ? 'Your comment' : 'Your post'
+  return (
+    <li className="mod-item">
+      <p><b>{ACTION_LABEL[it.action] ?? it.action}</b> · {what} · {timeAgo(it.at)}{it.auto ? ' · automatic' : ''}</p>
+      <p className="t-meta">{reasonLabel(it.reason)}{it.note ? ` — ${it.note}` : ''}</p>
+      {it.excerpt && <p className="t-meta clamp-2">“{it.excerpt}”</p>}
+      {it.entity_type === 'post' && <Link className="t-meta" to={`/app/posts/${it.entity_id}`}>Open the post</Link>}
+      {it.appeal ? <p className="t-meta">Appeal: {it.appeal.status === 'open' ? 'waiting for review' : it.appeal.status === 'overturned' ? 'accepted' : 'decision kept'}{it.appeal.response ? ` — ${it.appeal.response}` : ''}</p>
+        : it.can_appeal && (open ? (
+          <div className="stack" style={{ gap: 6 }}>
+            <label className="field"><span>Why should we look again?</span><textarea rows={3} maxLength={1000} value={text} onChange={e => setText(e.target.value)} /></label>
+            <div className="row"><button className="btn sm" onClick={() => setOpen(false)}>Cancel</button><button className="btn sm primary" disabled={busy || text.trim().length < 10} onClick={send}>Send appeal</button></div>
+          </div>) : <button className="btn sm" onClick={() => setOpen(true)}>Appeal</button>)}
+    </li>
+  )
+}
+
 function FeedLearning() {
   const a = useAsync(() => myAffinity(true), [])
   const [busy, setBusy] = useState(false)

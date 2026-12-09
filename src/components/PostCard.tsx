@@ -17,6 +17,7 @@ import { SPONSORED_LABEL, hideAd, trackAd, whyAd, type AdInfo, type Why } from '
 import { ReportSheet } from './Report'
 import { hidePost, mutePerson, notInterested } from '../lib/feedPrefs'
 import { learn, onScreen, ui, view } from '../lib/engagement'
+import { ModStateNote } from './ModStateNote'
 import { VerifiedBadge } from './VerifiedBadge'
 import { useLiveProfiles } from '../lib/liveProfiles'
 import { setFeedClock, useFeedSong } from '../lib/feedSound'
@@ -170,6 +171,7 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
         </div>
         <button className="icon-btn igp-menu" aria-label="More options" aria-haspopup="dialog" onClick={() => setMenu(true)}><MoreHorizontal size={22} /></button>
       </header>
+      {mine && <ModStateNote state={post.moderation_state} />}
 
       {gallery.length > 0
         ? <PostMedia items={gallery} liked={liked} onDoubleTap={() => setLike(true)} silent={Boolean(song)} onClock={song ? onClock : undefined} onOpenVideo={isReel ? openReel : undefined} />

@@ -123,7 +123,7 @@ export function Comments({ postId, postAuthor, dock = false, off = false }: { po
         </div>
         </div>
         <div className="cmt-actions">
-          <span>{timeAgo(c.created_at)}{c.edited_at ? ' · edited' : ''}</span>
+          <span>{timeAgo(c.created_at)}{c.edited_at ? ' · edited' : ''}{c.author === uid && (c as { moderation_state?: string }).moderation_state === 'pending' ? ' · checking, only you see this' : c.author === uid && (c as { moderation_state?: string }).moderation_state === 'removed' ? ' · removed' : ''}</span>
           <span className="cmt-react-wrap">
             <button className={`cmt-react${mine ? ' on' : ''}`} aria-haspopup="true" aria-expanded={picking === c.id} onClick={() => setPicking(p => (p === c.id ? null : c.id))}>
               {mine ? <><Emoji k={mine} size={15} label="" /> {REACTIONS.find(r => r.key === mine)!.label}</> : <>React</>}

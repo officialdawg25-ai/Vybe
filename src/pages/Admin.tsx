@@ -4,6 +4,7 @@ import { useAsync } from '../lib/hooks'
 import { Empty, ErrorState, Spinner, Tabs, errMsg, toast } from '../ui'
 import { timeAgo } from '../lib/format'
 import { AiRefused, assist, type Triage } from '../lib/intelligence'
+import { AppealsTab, CasesTab, SafetySettingsCard } from './admin/Safety'
 
 type Status = 'submitted' | 'reviewing' | 'escalated' | 'actioned' | 'dismissed'
 interface Report { id: string; entity_type: string; entity_id: string; reason: string; status: Status; created_at: string }
@@ -11,12 +12,13 @@ interface Audit { id: number; actor: string | null; action: string; entity_type:
 
 /** Moderation queue (the admin portal's home). Staff-only. Visibility comes from RLS (`is_staff()`); non-staff see an empty, denied state. */
 export default function Moderation() {
-  const [tab, setTab] = useState<'open' | 'closed' | 'audit'>('open')
+  const [tab, setTab] = useState<'cases' | 'appeals' | 'held' | 'decided' | 'open' | 'closed' | 'audit' | 'settings'>('cases')
   const [ctx, setCtx] = useState<Record<string, string>>({})
   useEffect(() => { document.title = 'Moderation · VYBE' }, [])
   const staff = useAsync(async () => { const { data, error } = await supabase.rpc('is_staff'); if (error) throw error; return Boolean(data) }, [])
+  const admin = useAsync(async () => { const { data } = await supabase.rpc('is_admin'); return Boolean(data) }, [])
   const reports = useAsync(async () => {
-    if (!staff.data) return []
+    if (!staff.data || (tab !== 'open' && tab !== 'closed')) return []
     const open = tab === 'open'
     const { data, error } = await supabase.from('reports').select('*').in('status', open ? ['submitted', 'reviewing', 'escalated'] : ['actioned', 'dismissed']).order('created_at').limit(100)
     if (error) throw error
@@ -67,8 +69,13 @@ export default function Moderation() {
   return (
     <>
       <h1 className="t-title" style={{ marginBottom: 12 }}>Moderation</h1>
-      <Tabs value={tab} onChange={setTab} items={[{ id: 'open', label: 'Open reports' }, { id: 'closed', label: 'Resolved' }, { id: 'audit', label: 'Audit log' }]} />
-      {tab === 'audit' ? (audit.loading ? <Spinner /> : <div className="list">{audit.data?.map(a => <div key={a.id} className="item t-meta">{timeAgo(a.created_at)} · <b>{a.action}</b> · {a.entity_type} · actor {a.actor?.slice(0, 8) ?? 'system'}</div>)}</div>)
+      <Tabs value={tab} onChange={setTab} items={[{ id: 'cases', label: 'Cases' }, { id: 'appeals', label: 'Appeals' }, { id: 'open', label: 'Reports' }, { id: 'held', label: 'Legal hold' }, { id: 'decided', label: 'Decided' }, { id: 'closed', label: 'Resolved reports' }, { id: 'audit', label: 'Audit log' }, { id: 'settings', label: 'Settings' }]} />
+      {tab === 'cases' ? <CasesTab tab="open" admin={Boolean(admin.data)} />
+        : tab === 'held' ? <CasesTab tab="held" admin={Boolean(admin.data)} />
+        : tab === 'decided' ? <CasesTab tab="closed" admin={Boolean(admin.data)} />
+        : tab === 'appeals' ? <AppealsTab />
+        : tab === 'settings' ? <SafetySettingsCard admin={Boolean(admin.data)} />
+        : tab === 'audit' ? (audit.loading ? <Spinner /> : <div className="list">{audit.data?.map(a => <div key={a.id} className="item t-meta">{timeAgo(a.created_at)} · <b>{a.action}</b> · {a.entity_type} · actor {a.actor?.slice(0, 8) ?? 'system'}</div>)}</div>)
         : reports.loading ? <Spinner /> : reports.error ? <ErrorState message={reports.error} onRetry={reports.reload} /> : !reports.data?.length ? <Empty title="Queue is clear">No reports in this view.</Empty> : (
           <div className="list">{reports.data.map(r => (
             <div key={r.id} className="item stack" style={{ gap: 6 }}>
