@@ -34,14 +34,15 @@ jobs:
         run: npm ci && npm run build
       - name: Copy it into the Android project
         run: npx cap sync android
-      # Firebase (project vybe-2be39). The repo is public, so google-services.json is not committed: it comes from the
-      # GOOGLE_SERVICES_JSON secret. Without it the Gradle file skips the Google services plugin and the APK still builds.
-      - name: Firebase config (optional)
+      # Firebase (project vybe-2be39). android/app/google-services.json is committed (it holds only the public client
+      # config, not a service-account key). A GOOGLE_SERVICES_JSON secret, if set, overrides it.
+      - name: Firebase config
         env: { GSJ: '${{ secrets.GOOGLE_SERVICES_JSON }}' }
         run: |
           if [ -n "$GSJ" ]; then printf '%s' "$GSJ" > android/app/google-services.json
-            jq -e '.client[] | select(.client_info.android_client_info.package_name == "com.vybe.app")' android/app/google-services.json > /dev/null
-            echo "Firebase config written"; else echo "No GOOGLE_SERVICES_JSON secret; building without Firebase"; fi
+            echo "Firebase config written from the secret"; fi
+          jq -e '.client[] | select(.client_info.android_client_info.package_name == "com.vybe.app")' android/app/google-services.json > /dev/null
+          echo "Firebase config present for com.vybe.app"
       - name: Signing key (optional)
         if: env.HAS_KEY == 'true'
         env: { KEY_B64: '${{ secrets.ANDROID_KEYSTORE_BASE64 }}' }
