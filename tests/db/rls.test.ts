@@ -7080,6 +7080,121 @@ describe('migration 77: the scanner reads only what it is checking', () => {
   })
 })
 
+describe('migration 78: polls, ripples, updates, capsules and reactions stay inside the safety gate', () => {
+  let a = '', b = '', c = '', key = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n })])).rows[0].id
+  const soon = (h: number) => new Date(Date.now() + h * 3600e3).toISOString()
+  const poll = (kind: string, extra: any = {}) => JSON.stringify({ kind, question: 'Which one next?', options: ['Red', 'Blue', 'Green'], closes_at: soon(24), ...extra })
+  const ex = async (uid: string, id: string) => (await as(uid, `select public.post_extras(array[$1]::uuid[]) as x`, [id]))[0].x[id]
+  const notes = async (uid: string, type: string) => (await db.query(`select entity_id from public.notifications where user_id = $1 and type = $2`, [uid, type])).rows.map((r: any) => r.entity_id)
+
+  it('applies twice; the new reactions work and unknown ones do not', async () => {
+    await db.exec(migration('20270104000078_home_innovations.sql'))
+    await db.exec(migration('20270104000078_home_innovations.sql'))
+    a = await mk('hm78a'); b = await mk('hm78b'); c = await mk('hm78c'); key = 'k'.repeat(40)
+    const p = (await as(a, `insert into public.posts (author, body) values (auth.uid(), 'hello') returning id`))[0].id
+    await as(b, `insert into public.reactions (post_id, user_id, kind) values ($1, auth.uid(), 'inspired')`, [p])
+    await expect(as(c, `insert into public.reactions (post_id, user_id, kind) values ($1, auth.uid(), 'angry')`, [p])).rejects.toThrow(/check/)
+    await as(b, `update public.reactions set kind = 'made_my_day' where post_id = $1`, [p])
+    expect((await ex(a, p)).reactions).toEqual({ made_my_day: 1 })
+    expect((await ex(b, p)).my_reaction).toBe('made_my_day')
+  })
+
+  it('a poll is fixed once posted, one vote each, results only after voting, never your own', async () => {
+    await expect(as(a, `insert into public.posts (author, body, poll) values (auth.uid(), '', $1::jsonb)`, [JSON.stringify({ kind: 'poll', question: 'Q?', options: ['only one'], closes_at: soon(2) })])).rejects.toThrow(/poll_ok/)
+    await expect(as(a, `insert into public.posts (author, body, poll) values (auth.uid(), '', $1::jsonb)`, [poll('poll', { closes_at: soon(24 * 40) })])).rejects.toThrow(/5 minutes and 30 days/)
+    const p = (await as(a, `insert into public.posts (author, body, poll) values (auth.uid(), '', $1::jsonb) returning id`, [poll('poll')]))[0].id
+    await expect(db.query(`update public.posts set poll = $2::jsonb where id = $1`, [p, poll('poll', { options: ['X', 'Y'] })])).rejects.toThrow(/can't be changed/)
+    await expect(as(a, `select public.post_poll_vote($1, 0)`, [p])).rejects.toThrow(/own post/)
+    expect((await ex(c, p)).poll.counts).toBeUndefined()                         // no peeking before voting
+    const mine = (await as(b, `select public.post_poll_vote($1, 1) as x`, [p]))[0].x
+    expect(mine.poll.counts).toEqual([0, 1, 0]); expect(mine.poll.mine).toBe(1)
+    await expect(as(b, `select public.post_poll_vote($1, 2)`, [p])).rejects.toThrow(/already voted/)
+    await expect(as(c, `select public.post_poll_vote($1, 7)`, [p])).rejects.toThrow(/Pick one/)
+    await expect(as(b, `select * from public.post_poll_votes`)).rejects.toThrow(/permission denied/)  // counted, never listed
+    expect((await ex(a, p)).poll.counts).toEqual([0, 1, 0])
+  })
+
+  it('a quiz needs its answer first and shows it only after playing; the poll text is what gets checked', async () => {
+    const q = (await as(a, `insert into public.posts (author, body, poll) values (auth.uid(), 'Quiz time', $1::jsonb) returning id`, [poll('quiz')]))[0].id
+    await expect(as(b, `select public.post_poll_vote($1, 0)`, [q])).rejects.toThrow(/isn't ready/)
+    await expect(as(b, `select public.post_poll_answer($1, 0)`, [q])).rejects.toThrow(/forbidden/)
+    await as(a, `select public.post_poll_answer($1, 2)`, [q])
+    expect((await ex(c, q)).poll.answer).toBeUndefined()
+    expect((await as(b, `select public.post_poll_vote($1, 0) as x`, [q]))[0].x.poll.answer).toBe(2)
+    await expect(as(a, `select public.post_poll_answer($1, 1)`, [q])).rejects.toThrow(/already played/)
+    expect((await db.query(`select public.mod_post_text($1) as t`, [q])).rows[0].t).toBe('Quiz time\nPoll: Which one next?\nOptions: Red | Blue | Green')
+    await db.query(`update public.safety_settings set screen_new = true`)
+    const only = (await as(a, `insert into public.posts (author, body, poll) values (auth.uid(), '', $1::jsonb) returning id`, [poll('choose')]))[0].id
+    const cl = (await as(null, `select public.mod_claim($1, $2, 5) as c`, [key, only]))[0].c
+    expect(cl.items[0].text).toContain('Options: Red | Blue | Green')
+    // a poll-only post must have its text checked: a verdict with no text signal never publishes it
+    await as(null, `select public.mod_verdict($1, $2::jsonb)`, [key, JSON.stringify([{ type: 'post', id: only, signals: [] }])])
+    expect((await db.query(`select moderation_state s from public.posts where id = $1`, [only])).rows[0].s).not.toBe('published')
+    await expect(as(b, `select public.post_poll_vote($1, 0)`, [only])).rejects.toThrow(/Not found/)
+    await db.query(`update public.safety_settings set screen_new = false`)
+  })
+
+  it('a ripple needs a visible, published original that allows it; its author hears only once the ripple is out', async () => {
+    const o = (await as(a, `insert into public.posts (author, body) values (auth.uid(), 'original') returning id`))[0].id
+    await expect(as(a, `insert into public.posts (author, body, ripple_of) values (auth.uid(), 'me again', $1)`, [o])).rejects.toThrow(/update to your own/)
+    await db.query(`update public.safety_settings set screen_new = true`)
+    const r = (await as(b, `insert into public.posts (author, body, ripple_of) values (auth.uid(), 'inspired by a', $1) returning id`, [o]))[0].id
+    expect(await notes(a, 'post_ripple')).toEqual([])                             // pending: nobody is told yet
+    expect((await ex(a, o)).ripples).toBeUndefined()
+    await expect(as(c, `insert into public.posts (author, body, ripple_of) values (auth.uid(), 'ripple of pending', $1)`, [r])).rejects.toThrow(/isn't available/)
+    await as(null, `select public.mod_claim($1, $2, 5)`, [key, r])
+    await as(null, `select public.mod_verdict($1, $2::jsonb)`, [key, JSON.stringify([{ type: 'post', id: r, signals: [{ source: 'text', model: 'm', verdict: 'safe' }] }])])
+    expect(await notes(a, 'post_ripple')).toEqual([r])
+    await db.query(`update public.safety_settings set screen_new = false`)
+    expect((await ex(c, o)).ripples).toBe(1)
+    expect((await ex(c, r)).ripple_of.username).toBe('hm78a')
+    await expect(as(b, `insert into public.posts (author, body, ripple_of) values (auth.uid(), 'twice', $1)`, [o])).rejects.toThrow(/duplicate|unique/)
+    await as(a, `update public.posts set allow_ripples = false where id = $1`, [o])
+    await expect(as(c, `insert into public.posts (author, body, ripple_of) values (auth.uid(), 'nope', $1)`, [o])).rejects.toThrow(/turned ripples off/)
+    // the original being taken down hides it from the ripple, without exposing anything
+    await db.query(`select set_config('vybe.moderating', 'on', false)`)
+    await db.query(`update public.posts set moderation_state = 'removed' where id = $1`, [o])
+    await db.query(`select set_config('vybe.moderating', '', false)`)
+    expect((await ex(c, r)).ripple_of).toEqual({ unavailable: true })
+  })
+
+  it('updates are only for your own post, attach to the original, and reach its followers', async () => {
+    const o = (await as(a, `insert into public.posts (author, body) values (auth.uid(), 'Building a canoe, day 1') returning id`))[0].id
+    await expect(as(b, `insert into public.posts (author, body, follow_up_of) values (auth.uid(), 'hijack', $1)`, [o])).rejects.toThrow(/your own posts/)
+    await as(b, `insert into public.post_follows (post_id) values ($1)`, [o])
+    await expect(as(b, `insert into public.post_follows (post_id, user_id) values ($1, $2)`, [o, c])).rejects.toThrow(/row-level security/)
+    const u1 = (await as(a, `insert into public.posts (author, body, follow_up_of) values (auth.uid(), 'day 2', $1) returning id`, [o]))[0].id
+    const u2 = (await as(a, `insert into public.posts (author, body, follow_up_of) values (auth.uid(), 'day 3', $1) returning follow_up_of`, [u1]))[0]
+    expect(u2.follow_up_of).toBe(o)                                               // an update to an update joins the original
+    expect(await notes(b, 'post_update')).toContain(u1)
+    expect(await notes(c, 'post_update')).toEqual([])
+    expect((await ex(c, o)).updates).toBe(2)
+    expect((await ex(b, o)).following).toBe(true)
+    expect((await ex(c, u1)).follow_up_of.number).toBe(1)
+    expect((await as(c, `select public.post_chain($1, 'updates') as id`, [o])).map((r: any) => r.id)).toHaveLength(2)
+    await expect(as(a, `insert into public.posts (author, body, follow_up_of, ripple_of) values (auth.uid(), 'both', $1, $1)`, [o])).rejects.toThrow(/not both/)
+  })
+
+  it('a time capsule is its author\'s alone until it opens', async () => {
+    await expect(as(a, `insert into public.posts (author, body, release_at) values (auth.uid(), 'too soon', now() + interval '5 minutes')`)).rejects.toThrow(/between an hour/)
+    const t = (await as(a, `insert into public.posts (author, body, release_at) values (auth.uid(), 'open me in a year', now() + interval '365 days') returning id`))[0].id
+    expect(await as(b, `select id from public.posts where id = $1`, [t])).toHaveLength(0)
+    expect(await ex(b, t)).toBeUndefined()
+    expect((await ex(a, t)).release_at).toBeTruthy()
+    await expect(as(b, `insert into public.posts (author, body, ripple_of) values (auth.uid(), 'early', $1)`, [t])).rejects.toThrow(/isn't available/)
+    await expect(db.query(`update public.posts set release_at = now() - interval '1 day' where id = $1`, [t])).rejects.toThrow(/can't be changed/)
+    await expect(as(c, `select public.post_poll_vote($1, 0)`, [t])).rejects.toThrow(/Not found/)
+  })
+  it('supabase/manual/update-82/run-me.sql runs again cleanly on a database that has it, and every check row is true', async () => {
+    await db.exec('reset role')
+    const results = await db.exec(readFileSync(new URL('../../supabase/manual/update-82/run-me.sql', import.meta.url), 'utf8'))
+    const rows = results[results.length - 1].rows as { item: string; ok: boolean }[]
+    expect(rows.length).toBe(7)
+    expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
+  })
+})
+
 describe('updates 83-84: switching screening on, then checking it works', () => {
   it('update 83 turns screening on only when the scanner can run, and every check row is true; 84 reads it back', async () => {
     await db.exec('reset role')

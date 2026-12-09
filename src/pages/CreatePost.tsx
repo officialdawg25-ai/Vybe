@@ -2,7 +2,7 @@ import { screenNow } from '../lib/intelligence'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { isStreamPath, uploadToStream } from '../lib/stream'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, Camera, ChevronDown, Globe, ImagePlus, MapPin, Music2, Pencil, Plus, Smile, UserPlus, Users, Video, X } from 'lucide-react'
+import { ArrowLeft, BarChart3, Camera, ChevronDown, GitBranch, Globe, Hourglass, ImagePlus, ListOrdered, MapPin, Music2, Pencil, Plus, Smile, UserPlus, Users, Video, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
 import { Avatar, Sheet, errMsg, toast } from '../ui'
 import { supabase } from '../lib/supabase'
@@ -23,6 +23,7 @@ import { WriteHelp } from '../components/WriteHelp'
 import { AssistDraft } from '../components/AssistDraft'
 import { publishProblem } from '../lib/postRules'
 import type { PublicProfile } from '../lib/types'
+import { POLL_KINDS, pollProblem, pollRow, type PollKind } from '../lib/postExtras'
 
 type View = 'main' | 'feeling' | 'tag' | 'place' | 'music' | 'edit'
 /**
@@ -72,6 +73,19 @@ export default function CreatePost() {
   const [audience, setAudience] = useState(false)
   const [commentsOff, setCommentsOff] = useState(false)
   const [hideCounts, setHideCounts] = useState(false)
+  // Home innovations (migration 78): a poll in the post, a ripple of someone's post, an update to your own, a time capsule.
+  const rippleOf = params.get('ripple'), updateOf = rippleOf ? null : params.get('update')
+  const [poll, setPoll] = useState<{ kind: PollKind; question: string; options: string[]; hours: number; answer: number | null } | null>(null)
+  const [opensAt, setOpensAt] = useState<string | null>(null)
+  const [linked, setLinked] = useState<{ name: string; excerpt: string } | null>(null)
+  useEffect(() => {
+    const id = rippleOf ?? updateOf
+    if (!id) return
+    void supabase.from('posts').select('body, profiles:author(username, display_name)').eq('id', id).maybeSingle().then(({ data }) => {
+      const d = data as { body: string; profiles: { username: string; display_name: string | null } | null } | null
+      if (d) setLinked({ name: d.profiles?.display_name || `@${d.profiles?.username ?? ''}`, excerpt: d.body.slice(0, 90) })
+    })
+  }, [rippleOf, updateOf])
   const [editing, setEditing] = useState<string | null>(null)
   const backTo = useRef<View>('main')              // where the music sheet returns to (the post, or the video editor it was opened from)
   const [leaving, setLeaving] = useState(false)
@@ -169,10 +183,13 @@ export default function CreatePost() {
   }
 
   const mood = moodOf(feeling)
-  const dirty = Boolean(body.trim() || atts.length || feeling || place || song || tags.length)
+  const dirty = Boolean(body.trim() || atts.length || feeling || place || song || tags.length || poll)
   // A post needs meaningful words or a photo/video; a song, feeling, place or tags alone are not a post (lib/postRules,
   // enforced by the database too: migration 34).
-  const problem = publishProblem({ text: body, media: atts.length, song: Boolean(song), feeling: Boolean(feeling), place: Boolean(place), tags: tags.length })
+  const pollDraft = poll ? { ...poll, closes_at: '' } : null
+  const capsuleProblem = opensAt && !(new Date(opensAt).getTime() > Date.now() + 3600e3 && new Date(opensAt).getTime() < Date.now() + 5 * 365 * 86400e3) ? 'A time capsule opens between an hour and five years from now.' : null
+  const quizProblem = poll?.kind === 'quiz' && (poll.answer === null || !poll.options[poll.answer]?.trim()) ? 'Mark the right answer for your quiz.' : null
+  const problem = capsuleProblem ?? (poll ? pollProblem(pollDraft) ?? quizProblem : publishProblem({ text: body, media: atts.length, song: Boolean(song), feeling: Boolean(feeling), place: Boolean(place), tags: tags.length }))
   const hasContent = problem === null
   const canPost = hasContent
   // One key per draft: a publish that is retried (or sent twice) finds the post it already created instead of making another.
@@ -200,6 +217,11 @@ export default function CreatePost() {
     }
     const controls = { ...(commentsOff ? { comments_off: true } : {}), ...(hideCounts ? { hide_counts: true } : {}) }
     const where = { community_id: communityId ?? null, event_id: eventId ?? null, visibility: communityId ? 'community' : organizationId ? 'public' : visibility, ...(organizationId ? { organization_id: organizationId } : {}) }
+    // Options keep their order; blank ones are dropped, so the quiz answer is re-counted among the kept ones.
+    const kept = poll ? poll.options.map((o, i) => [o.trim(), i] as const).filter(([o]) => o) : []
+    const pollNow = poll ? pollRow({ kind: poll.kind, question: poll.question, options: poll.options, closes_at: new Date(Date.now() + poll.hours * 3600e3).toISOString() }) : null
+    const quizAt = poll?.kind === 'quiz' ? kept.findIndex(([, i]) => i === poll.answer) : -1
+    const links = { ...(pollNow ? { poll: pollNow } : {}), ...(rippleOf ? { ripple_of: rippleOf } : {}), ...(updateOf ? { follow_up_of: updateOf } : {}), ...(opensAt ? { release_at: new Date(opensAt).toISOString() } : {}) }
     const jobsNow = jobs.current, sent = sentBy.current, songRef = songJob
     const firstImage = list.find(x => x.type === 'image')
     const thumb = firstImage ? URL.createObjectURL(firstImage.file) : null
@@ -238,7 +260,7 @@ export default function CreatePost() {
         const uploaded = results.map((r, i) => ({ path: r.path, type: list[i].type, poster: list[i].type === 'video' ? (isStreamPath(r.path) ? `${r.path}.jpg` : still[i].path) : null, display: list[i].type === 'image' ? still[i].display : null, edit: list[i].type === 'video' ? editColumns(list[i].edit, list[i].duration) : {} }))
         report(0.97)
         const row = {
-          author: me, body: text, media_path: uploaded[0]?.path ?? null, media_type: uploaded[0]?.type ?? null, ...where, ...extrasBase, ...controls,
+          author: me, body: text, media_path: uploaded[0]?.path ?? null, media_type: uploaded[0]?.type ?? null, ...where, ...extrasBase, ...controls, ...links,
           ...(musicPath ? { music_path: musicPath } : {}),
         }
         const start = picked?.start_ms ? { music_start_ms: Math.round(picked.start_ms) } : {}
@@ -269,6 +291,7 @@ export default function CreatePost() {
           if (m.error && !(isMissingSchema(m.error) && uploaded.length === 1)) { if (!reused) await supabase.from('posts').delete().eq('id', postId); throw m.error }
         }
         savedId = postId
+        if (quizAt >= 0 && !reused) { const a = await supabase.rpc('post_poll_answer', { p_post: postId, p_answer: quizAt }); if (a.error) toast('Posted. Open the quiz to mark the right answer before people can play.') }
         screenNow(postId)                       // after the gallery, so the check sees every photo and video
         // Videos are on Cloudflare Stream, which serves every size itself (adaptive): no smaller copy is made or stored.
         // Published photos and videos also go into the member's library, where the server checks each one. Best effort.
@@ -318,17 +341,24 @@ export default function CreatePost() {
             <Avatar size="lg" path={profile?.avatar_path} name={name || '?'} />
             <div className="grow" style={{ minWidth: 0 }}>
               <div className="t-name clamp-1" style={{ fontSize: '1.125rem' }}>{name}</div>
-              {!communityId && !organizationId
+              {!communityId && !organizationId && !updateOf
                 ? <button className="cp-aud" onClick={() => setAudience(true)} aria-haspopup="dialog">{visibility === 'public' ? <Globe size={14} aria-hidden /> : <Users size={14} aria-hidden />} {visibility === 'public' ? 'Public' : 'Friends'} <ChevronDown size={14} aria-hidden /></button>
-                : <span className="cp-aud static">{communityId ? 'Community' : 'Page post · Public'}</span>}
+                : <span className="cp-aud static">{updateOf ? 'Same audience as the original' : communityId ? 'Community' : 'Page post · Public'}</span>}
             </div>
           </div>
           {summary && <p className="cp-summary" aria-live="polite">{summary}</p>}
+          {(rippleOf || updateOf) && (
+            <p className="cp-linked" role="note">{rippleOf ? <GitBranch size={16} aria-hidden /> : <ListOrdered size={16} aria-hidden />}
+              <span>{rippleOf ? <>Ripple of {linked ? <b>{linked.name}</b> : 'a post'}’s post: yours shows “Inspired by” and links back. It’s checked like any post.</>
+                : <>Update to your post{linked?.excerpt ? <> “{linked.excerpt}”</> : ''}. People following it are told once it’s out, and it reaches who the original reached.</>}</span></p>
+          )}
           <div className="cp-chips" role="group" aria-label="Add to your post">
             <button className={`cp-chip${song ? ' on' : ''}`} onClick={() => { backTo.current = 'main'; setView('music') }}><Music2 size={18} aria-hidden /> Music</button>
             <button className={`cp-chip${tags.length ? ' on' : ''}`} onClick={() => setView('tag')}><UserPlus size={18} aria-hidden /> People</button>
             <button className={`cp-chip${place ? ' on' : ''}`} onClick={() => setView('place')}><MapPin size={18} aria-hidden /> Location</button>
             <button className={`cp-chip${feeling ? ' on' : ''}`} onClick={() => setView('feeling')}><Smile size={18} aria-hidden /> Feeling/activity</button>
+            {!opensAt && <button className={`cp-chip${poll ? ' on' : ''}`} aria-pressed={Boolean(poll)} onClick={() => setPoll(p => (p ? null : { kind: 'poll', question: '', options: ['', ''], hours: 24, answer: null }))}><BarChart3 size={18} aria-hidden /> Poll</button>}
+            {!poll && !updateOf && <button className={`cp-chip${opensAt ? ' on' : ''}`} aria-pressed={Boolean(opensAt)} onClick={() => setOpensAt(o => (o === null ? new Date(Date.now() + 30 * 86400e3 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : null))}><Hourglass size={18} aria-hidden /> Time capsule</button>}
           </div>
           <textarea ref={area} className="cp-text" aria-label="What's on your mind?" placeholder="What's on your mind?" value={body} maxLength={5000} onChange={e => setBody(e.target.value)} rows={3} />
           {body.trim().length > 0 && <div className="wh-row"><WriteHelp value={body} onChange={setBody} context={communityId ? 'community' : 'post'} max={5000} /></div>}
@@ -336,6 +366,37 @@ export default function CreatePost() {
             <div className="wh-row">
               <AssistDraft task="community_welcome" id={communityId} label="Draft a welcome" title="Draft a welcome post" onUse={t => setBody(t.slice(0, 5000))} />
               <AssistDraft task="community_digest" id={communityId} label="Draft this week’s digest" title="Draft a weekly digest" onUse={t => setBody(t.slice(0, 5000))} />
+            </div>
+          )}
+          {poll && (
+            <fieldset className="cp-poll">
+              <legend className="sr-only">Poll</legend>
+              <div className="cp-poll-kinds" role="radiogroup" aria-label="Kind of poll">
+                {(Object.keys(POLL_KINDS) as PollKind[]).map(k => <button key={k} role="radio" aria-checked={poll.kind === k} className={`cp-opt-pill${poll.kind === k ? ' on' : ''}`} onClick={() => setPoll({ ...poll, kind: k, answer: k === 'quiz' ? poll.answer : null })}>{POLL_KINDS[k].label}</button>)}
+              </div>
+              <p className="t-meta">{POLL_KINDS[poll.kind].hint}</p>
+              <input className="input" aria-label="Poll question" placeholder={poll.kind === 'choose' ? 'What should I do next?' : 'Ask a question'} maxLength={200} value={poll.question} onChange={e => setPoll({ ...poll, question: e.target.value })} />
+              {poll.options.map((o, i) => (
+                <div className="row cp-poll-opt" key={i}>
+                  {poll.kind === 'quiz' && <input type="radio" name="quiz-answer" aria-label={`Answer ${i + 1} is correct`} checked={poll.answer === i} onChange={() => setPoll({ ...poll, answer: i })} />}
+                  <input className="input grow" aria-label={`Answer ${i + 1}`} placeholder={`Answer ${i + 1}`} maxLength={80} value={o} onChange={e => setPoll({ ...poll, options: poll.options.map((x, j) => (j === i ? e.target.value : x)) })} />
+                  {poll.options.length > 2 && <button className="icon-btn" aria-label={`Remove answer ${i + 1}`} onClick={() => setPoll({ ...poll, options: poll.options.filter((_, j) => j !== i), answer: poll.answer === i ? null : poll.answer !== null && poll.answer > i ? poll.answer - 1 : poll.answer })}><X size={18} /></button>}
+                </div>))}
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                {poll.options.length < 6 && <button className="btn sm" onClick={() => setPoll({ ...poll, options: [...poll.options, ''] })}><Plus size={16} aria-hidden /> Add answer</button>}
+                <label className="t-meta row" style={{ gap: 6 }}>Runs for
+                  <select className="input" aria-label="How long the poll runs" value={poll.hours} onChange={e => setPoll({ ...poll, hours: Number(e.target.value) })}>
+                    {[[1, '1 hour'], [24, '1 day'], [72, '3 days'], [168, '1 week'], [720, '30 days']].map(([h, l]) => <option key={h} value={h}>{l}</option>)}
+                  </select></label>
+              </div>
+              <p className="t-meta">The question and answers can’t be edited once posted, and are checked with your post.</p>
+            </fieldset>
+          )}
+          {opensAt !== null && (
+            <div className="cp-poll">
+              <label className="t-meta" htmlFor="cp-opens">Opens on</label>
+              <input id="cp-opens" className="input" type="datetime-local" value={opensAt} onChange={e => setOpensAt(e.target.value)} />
+              <p className="t-meta">Only you can see it until then. Nobody is told about it before it opens.</p>
             </div>
           )}
           {song && (

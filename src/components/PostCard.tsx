@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Bookmark, CalendarDays, ExternalLink, Megaphone, Globe, Heart, MapPin, MessageCircle, MoreHorizontal, Music2, Send, Users, UsersRound } from 'lucide-react'
+import { Bookmark, CalendarDays, ExternalLink, GitBranch, ListOrdered, Megaphone, Globe, Heart, MapPin, MessageCircle, MoreHorizontal, Music2, Send, SmilePlus, Users, UsersRound } from 'lucide-react'
 import type { Post } from '../lib/types'
 import { isMissingSchema } from '../lib/tickets'
 import { supabase } from '../lib/supabase'
@@ -23,6 +23,8 @@ import { useLiveProfiles } from '../lib/liveProfiles'
 import { setFeedClock, useFeedSong } from '../lib/feedSound'
 import { brandUrl } from '../lib/social'
 import { signedUrl, discardUploads } from '../lib/media'
+import { loadExtras, reactionOf, setExtras, useExtras, type ReactionKind } from '../lib/postExtras'
+import { PollBox, PostLinks, ReactionSheet, ReactionSummary, StoryRow } from './PostExtras'
 
 const VIS = {
   public: { icon: Globe, label: 'Public' },
@@ -56,6 +58,9 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
   const [draft, setDraft] = useState(post.body)
   const [more, setMore] = useState(false)
   const [why, setWhy] = useState<Why | null | 'loading'>(null)
+  const [picker, setPicker] = useState(false)
+  // Polls, ripples, updates, time capsule and the Reaction Spectrum (migration 78), loaded for all cards on screen at once.
+  const x = useExtras(post.id)
   // The song, from the moment its author chose (update 32; older posts start at the beginning).
   const songSrc = post.music_track_id && post.track?.preview_path ? post.track.preview_path : null
   const song = useMemo(() => (songSrc || post.music_path
@@ -118,10 +123,22 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
     playSound(want ? 'like' : 'unlike')
     onChange({ ...post, mine_reaction: want ? [{ user_id: uid! }] : [], reactions: [{ count: Math.max(0, likes + (want ? 1 : -1)) }] })
     const { error } = want ? await supabase.from('reactions').insert({ post_id: post.id, user_id: uid }) : await supabase.from('reactions').delete().eq('post_id', post.id).eq('user_id', uid!)
-    if (error && error.code !== '23505') { onChange(prev); toast(errMsg(error)) }
+    if (error && error.code !== '23505') { onChange(prev); toast(errMsg(error)) } else loadExtras(post.id, true)
   }
+  /** Pick a reaction from the spectrum (or take yours back): still one reaction per person, counted on the heart. */
+  const setReaction = async (k: ReactionKind | null) => {
+    setPicker(false)
+    if (!k) return setLike(false)
+    if (!liked) { if (post.author !== uid) learn('creator', post.author, 1); playSound('like'); onChange({ ...post, mine_reaction: [{ user_id: uid! }], reactions: [{ count: likes + 1 }] }) }
+    if (x) setExtras(post.id, { ...x, my_reaction: k })
+    const { error } = liked ? await supabase.from('reactions').update({ kind: k }).eq('post_id', post.id).eq('user_id', uid!)
+      : await supabase.from('reactions').insert({ post_id: post.id, user_id: uid, kind: k })
+    if (error) toast(isMissingSchema(error) || /reactions_kind_check/.test(error.message) ? 'This needs the latest VYBE update on the server.' : errMsg(error))
+    loadExtras(post.id, true)
+  }
+  const myReaction = liked ? reactionOf(x?.my_reaction) : null
   /** The author's controls (update 39): optimistic, rolled back with the reason if the server refuses. */
-  const setControl = async (change: { comments_off?: boolean; hide_counts?: boolean }) => {
+  const setControl = async (change: { comments_off?: boolean; hide_counts?: boolean; allow_ripples?: boolean }) => {
     const prev = post
     onChange({ ...post, ...change })
     const { error } = await supabase.from('posts').update(change).eq('id', post.id).eq('author', uid!)
@@ -172,21 +189,25 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
         <button className="icon-btn igp-menu" aria-label="More options" aria-haspopup="dialog" onClick={() => setMenu(true)}><MoreHorizontal size={22} /></button>
       </header>
       {mine && <ModStateNote state={post.moderation_state} />}
+      {x && <PostLinks x={x} />}
 
       {gallery.length > 0
         ? <PostMedia items={gallery} liked={liked} onDoubleTap={() => setLike(true)} silent={Boolean(song)} onClock={song ? onClock : undefined} onOpenVideo={isReel ? openReel : undefined} />
         : hasText && !editing && <div className="igp-text" onDoubleClick={() => setLike(true)}><p>{post.body}</p></div>}
+      {x?.poll && <PollBox postId={post.id} poll={x.poll} mine={mine} />}
 
       {ad && ad.goal !== 'engage' && <AdCta ad={ad} post={post} />}
 
       <div className="igp-actions">
-        <button className="igp-act" aria-pressed={liked} aria-label={liked ? 'Remove like' : 'Like'} onClick={() => setLike(!liked)}><Heart size={26} className={liked ? 'liked heart-pop' : ''} fill={liked ? 'currentColor' : 'none'} key={liked ? 'on' : 'off'} />{likes > 0 && !hideCounts && <span>{compactNumber(likes)}</span>}</button>
+        <button className="igp-act" aria-pressed={liked} aria-label={liked ? 'Remove like' : 'Like'} onClick={() => setLike(!liked)}>{myReaction && myReaction[0] !== 'like' ? <span className="reactx-mine heart-pop" aria-hidden>{myReaction[1]}</span> : <Heart size={26} className={liked ? 'liked heart-pop' : ''} fill={liked ? 'currentColor' : 'none'} key={liked ? 'on' : 'off'} />}{likes > 0 && !hideCounts && <span>{compactNumber(likes)}</span>}</button>
+        <button className="igp-act igp-react" aria-label={myReaction ? `Your reaction: ${myReaction[2]}. Change it` : 'More reactions'} aria-haspopup="dialog" onClick={() => setPicker(true)}><SmilePlus size={22} /></button>
         <Link className="igp-act" aria-label={commentsOff ? 'Comments are turned off' : hideCounts ? 'Comments' : `Comments, ${comments}`} to={`/app/posts/${post.id}`}><MessageCircle size={26} />{comments > 0 && !hideCounts && <span>{compactNumber(comments)}</span>}</Link>
         <button className="igp-act" aria-label="Share" onClick={share}><Send size={25} /></button>
         <span className="grow" />
         <button className="igp-act" aria-pressed={saved} aria-label={saved ? 'Unsave' : 'Save'} onClick={toggleSave}><Bookmark size={26} fill={saved ? 'currentColor' : 'none'} /></button>
       </div>
 
+      <ReactionSummary counts={x?.reactions} hidden={hideCounts} />
       <div className="igp-body">
         {editing ? (
           <div className="stack" style={{ gap: 8 }}>
@@ -210,6 +231,7 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
             <span className="btn sm">View plan</span>
           </Link>
         )}
+        {x && !ad && <StoryRow postId={post.id} x={x} uid={uid} mine={mine} />}
         {commentsOff ? <p className="igp-all off">Comments are turned off</p>
           : comments > 0 && <Link to={`/app/posts/${post.id}`} className="igp-all">{hideCounts ? 'View comments' : `View ${comments === 1 ? '1 comment' : `all ${compactNumber(comments)} comments`}`}</Link>}
         <p className="igp-date"><Link to={`/app/posts/${post.id}`}>{dayLabel(post.created_at)}</Link>{post.edited_at ? ' · edited' : ''} · <span title={`Visible to: ${Vis.label}`}><Vis.icon size={11} aria-hidden style={{ verticalAlign: '-1px' }} /> {Vis.label}</span></p>
@@ -222,6 +244,9 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
             {ad && <button className="btn" onClick={async () => { setMenu(false); try { await hideAd(ad.id); toast('Ad hidden. You won’t see this one again.'); onHidden?.() } catch (e) { toast(errMsg(e)) } }}>Hide this ad</button>}
             {mine && post.visibility === 'public' && !post.community_id && <Link className="btn" to={`/app/boost/${post.id}`} onClick={() => setMenu(false)}><Megaphone size={18} aria-hidden /> Boost post</Link>}
             {mine && <button className="btn" onClick={() => { setMenu(false); setEditing(true) }}>Edit caption</button>}
+            {mine && x && !x.follow_up_of && post.moderation_state !== 'removed' && <Link className="btn" to={`/app/create?update=${post.id}`} onClick={() => setMenu(false)}><ListOrdered size={18} aria-hidden /> Post an update to this</Link>}
+            {mine && x && !x.follow_up_of && <button className="btn" onClick={() => { setMenu(false); void setControl({ allow_ripples: !x.allow_ripples }).then(() => loadExtras(post.id, true)) }}>{x.allow_ripples ? 'Turn off ripples' : 'Allow ripples'}</button>}
+            {!mine && !ad && x?.allow_ripples && !x.release_at && (post.moderation_state ?? 'published') === 'published' && <Link className="btn" to={`/app/create?ripple=${post.id}`} onClick={() => setMenu(false)}><GitBranch size={18} aria-hidden /> Ripple: post something inspired by this</Link>}
             {mine && <button className="btn" onClick={() => { setMenu(false); void setControl({ comments_off: !commentsOff }) }}>{commentsOff ? 'Turn on commenting' : 'Turn off commenting'}</button>}
             {mine && <button className="btn" onClick={() => { setMenu(false); void setControl({ hide_counts: !post.hide_counts }) }}>{post.hide_counts ? 'Show like and comment counts' : 'Hide like and comment counts'}</button>}
             {mine && <button className="btn danger" onClick={remove}>Delete post</button>}
@@ -250,6 +275,7 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
             </div>)}
         </Sheet>
       )}
+      {picker && <ReactionSheet current={myReaction ? myReaction[0] : null} onPick={k => void setReaction(k)} onClose={() => setPicker(false)} />}
       {report && <ReportSheet target={{ type: 'post', id: post.id }} onClose={() => setReport(false)} />}
     </article>
   )
