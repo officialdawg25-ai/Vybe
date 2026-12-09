@@ -552,6 +552,19 @@ select public.media_auto_set(true, null, 'https://ukgtcungmisthtmknxni.supabase.
       ['screen counts hold no user', "not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'ui_counts' and column_name not in ('day', 'screen', 'action', 'n'))"],
       ['visitors cannot record', "not has_function_privilege('anon', 'public.record_engagement(jsonb)', 'execute')"],
     ] },
+  { n: 80, file: '20270102000076_safety.sql', title: 'Trust & Safety foundation: moderation state, cases, decisions, restrictions, appeals (migration 76)',
+    need: ["to_regclass('public.post_views') is not null and to_regclass('vybe_private.workers') is not null", 'apply the earlier updates first.'],
+    checks: [
+      ['every existing post and comment is still published', "not exists (select 1 from public.posts where moderation_state <> 'published' and moderated_at is null and created_at < now() - interval '5 minutes') and not exists (select 1 from public.comments where moderation_state <> 'published' and moderated_at is null and created_at < now() - interval '5 minutes')"],
+      ['screening of new posts starts switched off', "not (select screen_new from public.safety_settings)"],
+      ['the legal contact is recorded', "(select legal_contact from public.safety_settings) <> ''"],
+      ['members cannot change a moderation state', "not has_column_privilege('authenticated', 'public.posts', 'moderation_state', 'update') and not has_column_privilege('authenticated', 'public.comments', 'moderation_state', 'update')"],
+      ['decisions are append-only', "exists (select 1 from pg_trigger where tgname = 'mod_decisions_append_only' and not tgisinternal)"],
+      ['cases and signals are staff-only', "(select relrowsecurity from pg_class where oid = 'public.moderation_cases'::regclass) and (select relrowsecurity from pg_class where oid = 'public.moderation_signals'::regclass) and not has_table_privilege('authenticated', 'public.moderation_cases', 'insert')"],
+      ['the scan queue is private', "not has_table_privilege('authenticated', 'public.moderation_queue', 'select') and not has_table_privilege('anon', 'public.moderation_queue', 'select')"],
+      ['the scanner calls need the Worker key', "position('ai_worker_ok' in pg_get_functiondef('public.mod_claim(text, uuid, integer)'::regprocedure)) > 0 and position('ai_worker_ok' in pg_get_functiondef('public.mod_verdict(text, jsonb)'::regprocedure)) > 0"],
+      ['removal from reports no longer deletes posts', "position('delete from public.posts' in pg_get_functiondef('public.staff_remove_content(uuid)'::regprocedure)) = 0"],
+    ] },
 ]
 
 for (const u of UPDATES) {

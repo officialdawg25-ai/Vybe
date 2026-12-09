@@ -149,6 +149,7 @@ const allFeatures = { expression: { enabled: true, cost: 19 }, opportunity_assis
   const { ctx, page } = await open(browser, '/admin', { viewport: { width: 1280, height: 900 }, rpc: { is_admin: () => true, is_staff: () => true, staff_roles: () => ({ admin: true, moderator: true }) },
     tables: { reports: [{ id: rid, entity_type: 'post', entity_id: rid, reason: 'Selling followers', status: 'submitted', created_at: new Date().toISOString() }], report_triage: [] } })
   const calls = await aiRoute(ctx, () => ({ value: { label: 'spam', priority: 'low' }, neurons: 3 }))
+  await page.getByRole('tab', { name: 'Reports', exact: true }).click({ timeout: 8000 })
   const btn = page.getByRole('button', { name: 'Label with AI' })
   await btn.waitFor({ timeout: 8000 }).catch(() => {})
   check('moderation: "Label with AI" is offered', await btn.count() === 1)

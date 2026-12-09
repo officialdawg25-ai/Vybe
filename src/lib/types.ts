@@ -61,6 +61,8 @@ export interface Post {
   /** Author's post controls (update 39): no new comments / likes and comment counts hidden from others. */
   comments_off?: boolean
   hide_counts?: boolean
+  /** Trust & Safety (migration 76). Only the author ever receives a post that isn't published or limited. */
+  moderation_state?: 'pending' | 'published' | 'limited' | 'removed'
 }
 
 export interface EventRow {
