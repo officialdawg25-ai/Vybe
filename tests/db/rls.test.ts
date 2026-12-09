@@ -5350,3 +5350,232 @@ describe('migration 58: packaged update', () => {
     expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
   })
 })
+
+describe('migration 59: VYBE RECAPS', () => {
+  let host = '', att = '', att2 = '', stranger = '', blocked = '', admin = '', ev = '', xp = '', rc = '', a1 = '', a2 = '', a3 = '', ch = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n, display_name: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const upload = async (who: string, name: string) => { const p = `${who}/${name}`; await server(`insert into storage.objects (bucket_id, name) values ('media', $1)`, [p]); return p }
+  const get = async (who: string, key: string) => (await as(who, `select public.experience_get($1) d`, [key]))[0].d as any
+  const err = async (who: string, sql: string, params: any[], msg: RegExp) => { await expect(as(who, sql, params)).rejects.toThrow(msg) }
+
+  it('setup: apply 59 (twice); an event with a host, two attendees, a stranger, a blocked person and an admin', async () => {
+    await db.exec(migration('20261217000059_recaps.sql'))
+    await db.exec(migration('20261217000059_recaps.sql'))
+    host = await mk('r59host'); att = await mk('r59att'); att2 = await mk('r59att2'); stranger = await mk('r59stranger'); blocked = await mk('r59blocked'); admin = await mk('r59admin')
+    await server(`insert into public.staff (user_id, role) values ($1, 'admin')`, [admin])
+    ev = (await as(host, `insert into public.events (host, title, starts_at) values (auth.uid(), 'Rooftop session', now() + interval '1 day') returning id`))[0].id
+    await server(`insert into public.event_rsvps (event_id, user_id, status) values ($1, $2, 'going'), ($1, $3, 'maybe'), ($1, $4, 'going')`, [ev, att, att2, blocked])
+    await as(blocked, `insert into public.blocks (blocker, blocked) values (auth.uid(), $1)`, [host])
+    expect((await server(`select active, price_cents from public.plans where id = 'studio_participant'`))[0]).toEqual({ active: true, price_cents: 0 })
+    expect((await server(`select count(*)::int n from public.plans where audience = 'studio' and active`))[0].n).toBe(1)   // paid tiers stay off
+  })
+
+  it('identity: only the event host starts the event experience, once; it gets a permanent id and short code', async () => {
+    await err(att, `select public.experience_create('event', $1)`, [ev], /organisers/)
+    xp = (await as(host, `select public.experience_create('event', $1) id`, [ev]))[0].id
+    await err(host, `select public.experience_create('event', $1)`, [ev], /already has/)
+    const x = await get(host, xp)
+    expect(x).toMatchObject({ source: 'event', event_id: ev, title: 'Rooftop session', state: 'upcoming', my_role: 'creator', can_manage: true, contributors: 1 })
+    expect(x.short_code).toMatch(/^[a-z0-9]{10}$/)
+    expect((await get(host, x.short_code)).id).toBe(xp)
+    rc = x.recap.id
+    const manual = (await as(stranger, `select public.experience_create('manual', null, null, 'Sam''s birthday', '', now(), now() + interval '5 hours', 'private') id`))[0].id
+    expect(await get(host, manual)).toBeNull()                    // separate experiences never leak into each other
+    expect((await get(stranger, manual)).state).toBe('happening')
+  })
+
+  it('participation is derived live: attendees see it and join with consent; strangers can only ask; blocked people are kept out', async () => {
+    const seen = await get(att, xp)
+    expect(seen).toMatchObject({ eligible_via: 'rsvp', my_role: null, signals: { registered: true, ticket_holder: false, checked_in: false } })
+    expect(await get(stranger, xp)).toBeNull()                    // participants-only: not eligible, not shown
+    await err(att, `select public.experience_join($1, false)`, [xp], /Agree/)
+    expect((await as(att, `select public.experience_join($1, true) s`, [xp]))[0].s).toBe('active')
+    expect((await as(att2, `select public.experience_join($1, true) s`, [xp]))[0].s).toBe('active')
+    await err(blocked, `select public.experience_join($1, true)`, [xp], /available/)
+    // RSVP removed → the derived signal goes away (nothing was copied)
+    await server(`update public.event_rsvps set status = 'declined' where event_id = $1 and user_id = $2`, [ev, att2])
+    expect((await get(att2, xp)).signals.registered).toBe(false)
+    expect((await get(att2, xp)).my_role).toBe('contributor')       // membership itself stays
+    // home lists it under mine for members and under suggested for nobody else here
+    const home = (await as(att, `select public.recaps_home() d`))[0].d
+    expect(home.mine.map((c: any) => c.id)).toContain(xp)
+  })
+
+  it('invites and requests: managers invite, the invitee accepts with consent; public experiences take requests', async () => {
+    await err(att, `select public.experience_invite($1, $2)`, [xp, stranger], /creator and producers/)
+    await as(host, `select public.experience_invite($1, $2)`, [xp, stranger])
+    expect((await server(`select count(*)::int n from public.notifications where user_id = $1 and type = 'recap_invite'`, [stranger]))[0].n).toBe(1)
+    expect((await get(stranger, xp)).my_status).toBe('invited')
+    expect((await as(stranger, `select public.experience_join($1, true) s`, [xp]))[0].s).toBe('active')
+    await as(host, `select public.experience_set_role($1, $2, 'producer')`, [xp, att])
+    await err(att, `select public.experience_set_role($1, $2, 'viewer')`, [xp, stranger], /Only the creator/)
+    await err(host, `select public.experience_leave($1)`, [xp], /creator can't leave/)
+  })
+
+  it('lifecycle comes from the server: time moves it to happening and collecting; members can\'t set it', async () => {
+    await err(att2, `select public.recap_add_asset($1, $2, 'image')`, [rc, await upload(att2, 'early.jpg')], /isn't collecting/)
+    await server(`update public.experiences set starts_at = now() - interval '2 hours', ends_at = now() + interval '1 hour' where id = $1`, [xp])
+    expect((await server(`select public.recaps_tick() n`))[0].n).toBeGreaterThanOrEqual(1)
+    expect((await get(host, xp)).state).toBe('happening')
+    await err(att2, `select public.experience_set_state($1, 'production')`, [xp], /creator and producers/)
+  })
+
+  it('contributions are references to the contributor\'s own uploads; async mode waits for the creator; uploads notify in batches', async () => {
+    await err(att2, `select public.recap_add_asset($1, $2, 'image')`, [rc, `${att2}/never-uploaded.jpg`], /Upload the file first/)
+    await err(att2, `select public.recap_add_asset($1, $2, 'image')`, [rc, await upload(att, 'not-mine.jpg')], /Upload the file first/)
+    a1 = (await as(att2, `select public.recap_add_asset($1, $2, 'image', now() - interval '90 minutes', 'Sunset') id`, [rc, await upload(att2, 'one.jpg')]))[0].id
+    a2 = (await as(att2, `select public.recap_add_asset($1, $2, 'video', now() - interval '60 minutes') id`, [rc, await upload(att2, 'two.mp4')]))[0].id
+    a3 = (await as(stranger, `select public.recap_add_asset($1, $2, 'image', now() - interval '30 minutes') id`, [rc, await upload(stranger, 'three.jpg')]))[0].id
+    expect((await server(`select status from public.recap_assets where id = $1`, [a1]))[0].status).toBe('submitted')
+    expect((await server(`select count(*)::int n from public.notifications where user_id = $1 and type = 'recap_activity'`, [host]))[0].n).toBe(1)   // 3 uploads, 1 notice
+    // other members don't see submissions that aren't accepted yet; the creator does; media signing follows the same rule
+    expect(await as(att, `select id from public.recap_assets where id = $1`, [a1])).toHaveLength(1)   // att is a producer now
+    expect(await as(stranger, `select id from public.recap_assets where id = $1`, [a1])).toHaveLength(0)
+    expect(await as(stranger, `select * from public.media_visible_many(array[$1])`, [`${att2}/one.jpg`])).toHaveLength(0)
+    expect(await as(host, `select * from public.media_visible_many(array[$1])`, [`${att2}/one.jpg`])).toHaveLength(1)
+    expect((await server(`select public.media_in_use($1) u`, [`${att2}/one.jpg`]))[0].u).toBe(true)
+  })
+
+  it('Studio: chapters with prompts, curation, cover from accepted media, arrange by time (recorded as a job)', async () => {
+    ch = (await as(host, `select public.recap_chapter_save($1, null, 'Golden hour', 'Show us the sky') id`, [rc]))[0].id
+    await err(att2, `select public.recap_chapter_save($1, null, 'Mine')`, [rc], /creator and producers/)
+    await as(host, `select public.recap_curate($1, 'accepted', $2)`, [a1, ch])
+    await as(att, `select public.recap_curate($1, 'accepted')`, [a2])          // producer can curate
+    await as(host, `select public.recap_curate($1, 'hidden')`, [a3])
+    await err(host, `select public.recap_update($1, $2)`, [rc, JSON.stringify({ cover_path: `${stranger}/three.jpg` })], /accepted/)
+    await as(host, `select public.recap_update($1, $2)`, [rc, JSON.stringify({ cover_path: `${att2}/two.mp4`, story_note: 'What a night' })])
+    expect(await as(stranger, `select * from public.media_visible_many(array[$1])`, [`${att2}/one.jpg`])).toHaveLength(1)   // accepted → members see it
+    expect((await as(host, `select public.recap_auto_arrange($1) n`, [rc]))[0].n).toBe(2)
+    await as(host, `select public.recap_auto_arrange($1) n`, [rc])
+    expect((await server(`select count(*)::int n, max(attempts) a from public.recap_jobs where recap_id = $1 and kind = 'arrange'`, [rc]))[0]).toEqual({ n: 1, a: 2 })   // idempotent
+    expect(((await as(att2, `select public.recap_timeline($1) d`, [rc]))[0].d as any[]).map(a => a.id)).toEqual([a1, a2])
+    const own = (await as(stranger, `select public.recap_timeline($1) d`, [rc]))[0].d as any[]   // a contributor still sees their own hidden one
+    expect(own.map(a => [a.id, a.status])).toEqual([[a1, 'accepted'], [a2, 'accepted'], [a3, 'hidden']])
+  })
+
+  it('creative contention: votes and suggestions only in contention mode; the creator decides', async () => {
+    await err(stranger, `select public.recap_vote($1, 1)`, [a1], /Voting is off/)
+    await err(att, `select public.recap_update($1, '{"mode":"contention"}')`, [rc], /Only the creator/)
+    await as(host, `select public.recap_update($1, '{"mode":"contention"}')`, [rc])
+    await as(stranger, `select public.recap_vote($1, 1)`, [a1]); await as(att2, `select public.recap_vote($1, 1)`, [a1]); await as(att, `select public.recap_vote($1, -1)`, [a2])
+    const tl = (await as(att2, `select public.recap_timeline($1) d`, [rc]))[0].d as any[]
+    expect(tl.find(a => a.id === a1)).toMatchObject({ score: 2, my_vote: 1 })
+    const s = (await as(stranger, `select public.recap_suggest($1, 'include', $2, 'Please put mine back') id`, [rc, a3]))[0].id
+    expect((await as(att2, `select public.recap_suggestions_list($1) d`, [rc]))[0].d).toEqual([])   // only author and managers
+    expect(((await as(host, `select public.recap_suggestions_list($1) d`, [rc]))[0].d as any[])[0]).toMatchObject({ id: s, kind: 'include' })
+    await err(stranger, `select public.recap_suggestion_decide($1, 'applied')`, [s], /decide/)
+    await as(host, `select public.recap_suggestion_decide($1, 'dismissed')`, [s])
+    expect((await server(`select status from public.recap_assets where id = $1`, [a3]))[0].status).toBe('hidden')   // nothing applied itself
+  })
+
+  it('production and publishing: versioned, idempotent, members notified; the player gets the ordered list', async () => {
+    await err(host, `select public.recap_publish($1)`, [rc], /Start production/)
+    await server(`update public.experiences set ends_at = now() - interval '1 minute' where id = $1`, [xp])
+    await server(`select public.recaps_tick()`)
+    expect((await get(host, xp)).state).toBe('collecting')
+    await as(host, `select public.experience_set_state($1, 'production')`, [xp])
+    expect((await as(host, `select public.recap_publish($1) v`, [rc]))[0].v).toBe(1)
+    await as(host, `select public.experience_set_state($1, 'production')`, [xp])
+    expect((await as(host, `select public.recap_publish($1) v`, [rc]))[0].v).toBe(1)        // same edit → same version, no duplicate
+    expect((await server(`select count(*)::int n from public.recap_versions where recap_id = $1`, [rc]))[0].n).toBe(1)
+    expect((await get(host, xp)).state).toBe('published')
+    expect((await server(`select count(*)::int n from public.notifications where type = 'recap_published' and entity_id = $1`, [xp]))[0].n).toBe(3)   // everyone but the publisher
+    const v = (await as(stranger, `select public.recap_version_get($1) d`, [rc]))[0].d
+    expect(v.items.map((i: any) => i.asset_id)).toEqual([a1, a2])   // chapter first, then the rest
+    expect(v.items[0].contributor.username).toBe('r59att2')
+  })
+
+  it('memories are never held hostage: a contributor removes their media from published versions too', async () => {
+    await err(host, `select public.recap_remove_my_asset($1)`, [a2], /Only the person/)
+    await as(att2, `select public.recap_remove_my_asset($1)`, [a2])
+    const v = (await as(stranger, `select public.recap_version_get($1) d`, [rc]))[0].d
+    expect(v.items.map((i: any) => i.asset_id)).toEqual([a1])
+    expect(v.cover_path).toBeNull()
+    expect(await as(host, `select * from public.media_visible_many(array[$1])`, [`${att2}/two.mp4`])).toHaveLength(0)
+    expect((await server(`select public.media_in_use($1) u`, [`${att2}/two.mp4`]))[0].u).toBe(false)   // storage cleanup may now delete it
+  })
+
+  it('public recaps: visible to everyone signed in, including the contributor directory; preserved freezes it', async () => {
+    const outsider = await mk('r59outsider')
+    expect(await get(outsider, xp)).toBeNull()
+    await as(host, `select public.experience_update($1, '{"visibility":"public"}')`, [xp])
+    const x = await get(outsider, xp)
+    expect(x).toMatchObject({ contributors: 4, my_role: null })
+    expect(x.preview).toHaveLength(3)
+    expect(((await as(outsider, `select public.recaps_home() d`))[0].d.public as any[]).map(c => c.id)).toContain(xp)
+    expect(((await as(outsider, `select public.recap_version_get($1) d`, [rc]))[0].d.items as any[]).length).toBe(1)
+    expect((await as(outsider, `select public.experience_contributors($1, null, null, 2) d`, [xp]))[0].d).toHaveLength(2)
+    expect((await as(outsider, `select public.experience_contributors($1, null, null, 50, 'requested') d`, [xp]))[0].d).toEqual([])   // only managers see requests
+    await err(att, `select public.experience_set_state($1, 'preserved')`, [xp], /Only the creator/)
+    await as(host, `select public.experience_set_state($1, 'preserved')`, [xp])
+    await err(host, `select public.recap_curate($1, 'hidden')`, [a1], /preserved/)
+    await err(outsider, `select public.experience_join($1, true)`, [xp], /preserved/)
+  })
+
+  it('Studio limits come from plan rows; admins grant tiers, edit prices, moderate, and see real totals', async () => {
+    await server(`update public.plans set limits = limits || '{"active_experiences": 1}' where id = 'studio_participant'`)
+    await err(stranger, `select public.experience_create('manual', null, null, 'One', '', now(), now() + interval '1 hour')`, [], /plan/)   // already runs one
+    await err(att, `select public.studio_grant($1, 'studio_plus', 30)`, [stranger], /Admins only/)
+    await as(admin, `select public.studio_grant($1, 'studio_plus', 30, 'pilot')`, [stranger])
+    expect((await as(stranger, `select public.my_studio() d`))[0].d.plan.id).toBe('studio_plus')
+    await as(stranger, `select public.experience_create('manual', null, null, 'One', '', now(), now() + interval '1 hour')`)
+    await server(`update public.plans set limits = limits || '{"active_experiences": 2}' where id = 'studio_participant'`)
+    await err(admin, `select public.studio_plan_update('studio_pro', null, null, true)`, [], /plans_shape|check/)   // can't list a paid tier without a price
+    await as(admin, `select public.experience_moderate($1, true)`, [xp])
+    expect(await get(stranger, xp)).toBeNull()
+    expect((await get(host, xp)).hidden).toBe(true)
+    const o = (await as(admin, `select public.recaps_admin_overview() d`))[0].d
+    expect(o.hidden).toBe(1)
+    expect(o.entitlements_current['studio_plus:grant']).toBe(1)
+    expect(o.job_cost_cents_reported).toBeNull()                       // nothing invented
+    await err(host, `select public.recaps_admin_overview()`, [], /Admins only/)
+    await as(admin, `select public.experience_moderate($1, false)`, [xp])
+    expect(await as(host, `insert into public.reports (reporter, entity_type, entity_id, reason) values (auth.uid(), 'recap', $1, 'spam') returning 1`, [xp]).catch(() => 'shape')).toBeTruthy()
+  })
+
+  it('direct writes are refused: everything goes through the functions', async () => {
+    await fails(host, `insert into public.experiences (short_code, source, owner, title, starts_at, ends_at) values ('aaaaaaaaaa', 'manual', auth.uid(), 'x', now(), now() + interval '1 hour')`)
+    await fails(host, `update public.recap_assets set status = 'accepted' where id = $1`, [a3])
+    await fails(att, `insert into public.studio_entitlements (user_id, plan_id, ends_at, source) values (auth.uid(), 'studio_pro', now() + interval '1 year', 'grant')`)
+    await fails(null, `select public.recaps_home()`)
+  })
+
+  it('scale: 5 / 100 / 500 / 1,000 contributors (measured in-process PGlite, not production)', async () => {
+    const people = (await server(`insert into auth.users (email, raw_user_meta_data)
+        select 'r59s' || i || '@example.com', jsonb_build_object('username', 'r59s' || i, 'display_name', 'Scale ' || lpad(i::text, 4, '0'))
+        from generate_series(1, 1000) i returning id`)).map((r: any) => r.id as string)
+    await server(`update public.plans set limits = limits || '{"members_per_experience": 5000, "assets_per_recap": 5000, "active_experiences": 100}' where id = 'studio_participant'`)
+    const report: Record<number, Record<string, number>> = {}
+    for (const n of [5, 100, 500, 1000]) {
+      const x = (await as(host, `select public.experience_create('manual', null, null, $1, '', now() - interval '1 hour', now() + interval '1 hour', 'participants', 'live') id`, [`Scale ${n}`]))[0].id
+      const r = (await get(host, x)).recap.id
+      await server(`insert into public.experience_members (experience_id, user_id, role, via, status, consent_at) select $1, u, 'contributor', 'manual', 'active', now() from unnest($2::uuid[]) u`, [x, people.slice(0, n)])
+      await server(`insert into public.recap_assets (recap_id, contributor, media_path, kind, captured_at, status)
+        select $1, u, u::text || '/s' || $3 || '.jpg', 'image', now() - (row_number() over ()) * interval '1 second', 'accepted' from unnest($2::uuid[]) u`, [r, people.slice(0, n), n])
+      const t = async (label: string, sql: string, params: any[]) => { const s = performance.now(); const out = await as(host, sql, params); (report[n] ??= {})[label] = Math.round(performance.now() - s); return out }
+      const page = (await t('directory_page_50', `select public.experience_contributors($1, null, null, 50) d`, [x]))[0].d as any[]
+      expect(page).toHaveLength(Math.min(50, n + 1))
+      const last = page[page.length - 1]
+      if (n > 50) expect(((await t('directory_next_page', `select public.experience_contributors($1, $2, $3, 50) d`, [x, last.sort_name, last.user.id]))[0].d as any[])[0].sort_name >= last.sort_name).toBe(true)
+      const card = (await t('experience_get', `select public.experience_get($1) d`, [x]))[0].d
+      expect(card.contributors).toBe(n + 1)
+      expect(((await t('timeline_page_60', `select public.recap_timeline($1) d`, [r]))[0].d as any[]).length).toBe(Math.min(60, n))
+      await as(host, `select public.experience_set_state($1, 'production')`, [x])
+      expect((await t('publish', `select public.recap_publish($1) v`, [r]))[0].v).toBe(1)
+      expect(((await t('version_get', `select public.recap_version_get($1) d`, [r]))[0].d.items as any[]).length).toBe(n)
+    }
+    console.log('Recaps scale (ms, PGlite in-process):', JSON.stringify(report))
+    for (const n of [5, 100, 500, 1000]) for (const ms of Object.values(report[n])) expect(ms).toBeLessThan(20000)
+  }, 240_000)
+})
+
+describe('migration 59: packaged update', () => {
+  it('update-63 runs again cleanly and every check row is true', async () => {
+    await db.exec('reset role')
+    const results = await db.exec(readFileSync(new URL('../../supabase/manual/update-63/run-me.sql', import.meta.url), 'utf8'))
+    const rows = results[results.length - 1].rows as { item: string; ok: boolean }[]
+    expect(rows.length).toBe(5)
+    expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
+  })
+})

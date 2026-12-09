@@ -5,6 +5,7 @@ const en = {
   'nav.home': 'Home',
   'nav.discover': 'Discover',
   'nav.reels': 'Watch',
+  'nav.recaps': 'Recaps',
   'nav.friends': 'Friends',
   'nav.plans': 'Plans',
   'nav.communities': 'Communities',

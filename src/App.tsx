@@ -28,6 +28,9 @@ const OrderPage = lazy(() => import('./pages/Orders'))
 const Earnings = lazy(() => import('./pages/Earnings'))
 const CreatorHQ = lazy(() => import('./pages/CreatorHQ'))
 const Opportunities = lazy(() => import('./pages/Opportunities'))
+const Recaps = lazy(() => import('./pages/Recaps'))
+const RecapPage = lazy(() => import('./pages/Recaps').then(m => ({ default: m.RecapPage })))
+const RecapPlayer = lazy(() => import('./pages/Recaps').then(m => ({ default: m.RecapPlayer })))
 const OpportunityPage = lazy(() => import('./pages/Opportunities').then(m => ({ default: m.OpportunityPage })))
 const ReleasePage = lazy(() => import('./pages/Release'))
 const Book = lazy(() => import('./pages/Book'))
@@ -81,6 +84,17 @@ const AdminDiscover = lazy(() => import('./pages/admin/Discover'))
 const OrgPage = lazy(() => import('./pages/OrgPage'))
 const Promos = lazy(() => import('./pages/admin/Promos'))
 const AdminPerformance = lazy(() => import('./pages/admin/Performance'))
+const AdminRecaps = lazy(() => import('./pages/admin/Recaps'))
+
+function AdminRecapsPage() {
+  return (
+    <>
+      <h1 className="t-title" style={{ marginBottom: 4 }}>Recaps</h1>
+      <p className="t-meta" style={{ marginBottom: 16 }}>Experiences, moderation and Studio plans</p>
+      <AdminRecaps />
+    </>
+  )
+}
 
 function AdminMusicPage() {
   return (
@@ -226,6 +240,9 @@ export function App() {
           <Route path="scans/:eventId" element={<ScanInvestigation />} />
           <Route path="media" element={<MediaPage />} />
           <Route path="reels" element={<Reels key="reels" />} />
+          <Route path="recaps" element={<Recaps />} />
+          <Route path="recaps/:key" element={<RecapPage />} />
+          <Route path="recaps/:key/play" element={<RecapPlayer />} />
           <Route path="videos" element={<Reels key="videos" mode="videos" />} />
           <Route path="orders/:id" element={<OrderPage />} />
           <Route path="orders/:id/receipt" element={<Receipt />} />
@@ -243,6 +260,7 @@ export function App() {
           <Route path="music" element={<AdminOnly><AdminMusicPage /></AdminOnly>} />
           <Route path="verification" element={<AdminOnly><AdminVerificationPage /></AdminOnly>} />
           <Route path="sponsorship" element={<AdminOnly><AdminSponsorshipPage /></AdminOnly>} />
+          <Route path="recaps" element={<AdminOnly><AdminRecapsPage /></AdminOnly>} />
           <Route path="promos" element={<AdminOnly><PromosPage /></AdminOnly>} />
           <Route path="finance" element={<AdminOnly><AdminFinance /></AdminOnly>} />
           <Route path="trust" element={<AdminOnly><AdminTrust /></AdminOnly>} />

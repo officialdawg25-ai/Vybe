@@ -37,6 +37,11 @@ const TEXT: Record<string, string> = {
   booking_update: 'updated a booking',
   stage_pass: 'confirmed your stage pass',
   stage_update: 'updated a stage you have a pass for',
+  recap_invite: 'invited you to a recap',
+  recap_request: 'asked to join your recap',
+  recap_joined: 'joined a recap',
+  recap_activity: 'added photos and videos to your recap',
+  recap_published: 'published a recap you are part of',
 }
 function href(n: N, actor?: PublicProfile | null) {
   if (n.type === 'security') return '/app/settings/chat-security'
@@ -45,6 +50,7 @@ function href(n: N, actor?: PublicProfile | null) {
   if (n.type === 'opportunity_application') return n.entity_id ? `/app/discover/opportunities/${n.entity_id}` : '/app/discover/opportunities?tab=mine'
   if (n.type === 'application_update') return n.entity_id ? `/app/discover/opportunities/${n.entity_id}` : '/app/discover/opportunities?tab=applications'
   if (n.type === 'credit_confirmed') return '/app/hq?tab=career'
+  if (n.entity_type === 'experience') return `/app/recaps/${n.entity_id}${n.type === 'recap_activity' || n.type === 'recap_request' ? '?tab=studio' : ''}`
   if (n.entity_type === 'music_release') return `/app/music/r/${n.entity_id}`
   if (n.entity_type === 'booking') return `/app/bookings/${n.entity_id}`
   if (n.entity_type === 'stage') return `/app/stage/${n.entity_id}`

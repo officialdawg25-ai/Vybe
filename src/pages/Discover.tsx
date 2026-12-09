@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Collapse } from '../components/Collapse'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
-import { Briefcase, Flame, LocateFixed, Radio, Search, Ticket } from 'lucide-react'
+import { Briefcase, Flame, LocateFixed, Radio, Search, Ticket, Clapperboard } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
 import { FriendButton } from '../components/FriendButton'
 import { CategoryRail, type Tile } from '../components/discover/CategoryRail'
@@ -91,6 +91,7 @@ export default function Discover() {
             {FILTERS.map(f => <button key={f.id} role="tab" type="button" className="dfilter" aria-selected={filter === f.id} onClick={() => setF(f.id)}>{f.id === 'trending' && <Flame size={14} aria-hidden />}{f.label}</button>)}
           </div>
           <Link to="/app/discover/opportunities" className="opp-entry"><Briefcase size={16} aria-hidden /> Opportunities <span>Gigs, brand deals, jobs</span></Link>
+          <Link to="/app/recaps?tab=public" className="opp-entry"><Clapperboard size={16} aria-hidden /> Recaps <span>Shared stories from events</span></Link>
         </header>
         <CategoryRail tiles={tiles} />
         {filter === 'foryou' && <OpportunitiesBand />}

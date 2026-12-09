@@ -97,7 +97,7 @@ export async function open(browser, url, w = {}) {
     if (p.startsWith('/rest/v1/rpc/')) {
       const fn = p.slice('/rest/v1/rpc/'.length); seen.rpc.push({ fn, args: body() })
       if (fn === 'my_profile') return json(me)
-      if (fn === 'is_admin' || fn === 'is_staff') return json(false)
+      if ((fn === 'is_admin' || fn === 'is_staff') && !w.rpc?.[fn]) return json(false)
       if (w.rpc?.[fn]) return json(w.rpc[fn](body()))
       return json(null)
     }
