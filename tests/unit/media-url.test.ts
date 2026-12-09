@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
-import { handleBrandMedia, handleMediaMove, handleMediaUrl } from '../../supabase/functions/_shared/handlers/mediaurl.ts'
+import { handleBrandMedia, handleMediaMove, handleMediaScan, handleMediaUrl } from '../../supabase/functions/_shared/handlers/mediaurl.ts'
 import type { Deps } from '../../supabase/functions/_shared/http.ts'
 
 const ME = 'aaaaaaaa-0000-4000-8000-000000000001', OTHER = 'bbbbbbbb-0000-4000-8000-000000000002'
@@ -12,7 +12,7 @@ const kp = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusL
 const JWK = btoa(JSON.stringify(await crypto.subtle.exportKey('jwk', kp.privateKey)))
 const HLS = `https://customer-abc.cloudflarestream.com/${UIDV}/manifest/video.m3u8`
 
-type W = { visible?: string[]; objects?: { path: string }[]; streams?: any[]; r2?: Record<string, Uint8Array>; stored?: Record<string, Uint8Array>; admin?: boolean; cors?: string | null; candidates?: any[]; videoCandidates?: any[]; orphans?: string[]; inUse?: string[]; env?: Record<string, string>; files?: string[]; attachments?: Record<string, Uint8Array>; workerKey?: string; autoOn?: boolean; brand?: Record<string, Uint8Array>; brandCopied?: string[]; brandOrphans?: string[] }
+type W = { visible?: string[]; objects?: { path: string }[]; streams?: any[]; r2?: Record<string, Uint8Array>; stored?: Record<string, Uint8Array>; admin?: boolean; cors?: string | null; candidates?: any[]; videoCandidates?: any[]; orphans?: string[]; inUse?: string[]; env?: Record<string, string>; files?: string[]; attachments?: Record<string, Uint8Array>; workerKey?: string; autoOn?: boolean; brand?: Record<string, Uint8Array>; brandCopied?: string[]; brandOrphans?: string[]; scannable?: string[] }
 function world(o: W = {}) {
   const calls: { url: string; method: string; auth?: string; body?: any; headers: Record<string, string> }[] = []
   const objects = [...(o.objects ?? [])] as any[], r2 = { ...(o.r2 ?? {}) }, failures: any[] = [], types: Record<string, string> = {}, autoSet: any[] = [], ran: string[] = []
@@ -27,6 +27,7 @@ function world(o: W = {}) {
     if (url.endsWith('/auth/v1/user')) return h.authorization === 'Bearer good' ? j({ id: ME }) : j({}, 401)
     if (url.includes('/rest/v1/rpc/media_visible_many')) return h.authorization === 'Bearer good' ? j((body.p_paths as string[]).filter(p => (o.visible ?? []).includes(p) || p.startsWith(`${ME}/`))) : j({}, 403)
     if (url.includes('/rest/v1/rpc/is_admin')) return j(Boolean(o.admin))
+    if (url.includes('/rest/v1/rpc/mod_scan_paths')) return h.authorization !== 'Bearer svc' ? j({}, 401) : body.p_key !== o.workerKey ? j({ code: '42501', message: 'forbidden' }, 403) : j((body.p_paths as string[]).filter(p => (o.scannable ?? []).includes(p)))
     if (url.includes('/rest/v1/rpc/r2_copy_candidates')) return j(o.candidates ?? [])
     if (url.includes('/rest/v1/rpc/brand_copy_candidates')) return j(Object.entries(o.brand ?? {}).filter(([p]) => !brandRows.some(r => r.path === p)).map(([path, b]) => ({ path, content_type: 'image/png', bytes: b.length })).slice(0, body.p_limit))
     if (url.includes('/rest/v1/rpc/brand_on_r2')) return j(h.authorization === 'Bearer svc' && brandRows.some(r => r.path === body.p) && Boolean((o.brand ?? {})[body.p]))
@@ -82,7 +83,8 @@ function world(o: W = {}) {
   const call = async (body: Record<string, unknown>, token = 'good') => { const r = await handleMediaUrl(new Request('https://x/media-url', { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(body) }), deps); return { status: r.status, body: await r.json() } }
   const move = async (key: string) => { const r = await handleMediaMove(new Request('https://x/media-move', { method: 'POST', headers: { authorization: `Bearer ${key}` }, body: '{}' }), deps); return { status: r.status, body: await r.json() } }
   const brandGet = async (path: string, d: Partial<Deps> = {}) => handleBrandMedia(new Request(`https://p.supabase.co/functions/v1/brand-media/${path}`), { ...deps, ...d })
-  return { call, move, calls, objects, r2, failures, types, autoSet, ran, cors: () => cors, brandRows, brandGet }
+  const scan = async (key: string, paths: unknown) => { const r = await handleMediaScan(new Request('https://x/media-scan', { method: 'POST', headers: { 'x-worker-key': key }, body: JSON.stringify({ paths }) }), deps); return { status: r.status, body: await r.json() } }
+  return { scan, call, move, calls, objects, r2, failures, types, autoSet, ran, cors: () => cors, brandRows, brandGet }
 }
 const sr = (p: string, o: any = {}) => ({ media_path: p, uid: UIDV, owner: OTHER, status: 'ready', hls_url: HLS, mp4_ready: true, checked_at: new Date(NOW).toISOString(), ...o })
 
@@ -302,5 +304,33 @@ describe('brand media on R2', () => {
     expect((await w.brandGet(hero)).headers.get('location')).toContain('/storage/v1/object/public/brand/')
     expect((await w.call({ action: 'cleanup' })).body.removed).toBe(1)
     expect(w.r2[`brand/${hero}`]).toBeUndefined()
+  })
+})
+
+describe('media-scan (the safety scanner)', () => {
+  const KEY = 'k'.repeat(40)
+  it('refuses without the worker key, and signs only what the database releases', async () => {
+    const pic = `${OTHER}/a.webp`, copied = `${OTHER}/b.jpg`, other = `${OTHER}/published.jpg`
+    const w = world({ workerKey: KEY, scannable: [pic, copied], objects: [{ path: copied }] })
+    expect((await w.scan('short', [pic])).status).toBe(403)
+    expect((await w.scan('x'.repeat(40), [pic])).status).toBe(403)
+    const r = await w.scan(KEY, [pic, copied, other, '../etc'])
+    expect(r.status).toBe(200)
+    expect(Object.keys(r.body.items).sort()).toEqual([copied, pic].sort())
+    expect(r.body.items[pic]).toEqual({ kind: 'file', url: `https://p.supabase.co/storage/v1/object/sign/media/${pic}?token=s` })
+    expect(r.body.items[copied].url).toMatch(/^https:\/\/acct\.r2\.cloudflarestorage\.com\/vybe\/media\//)
+    expect(r.body.items[copied].url).toContain('X-Amz-Expires=600')
+    // the service key, never the worker key, talks to the database
+    expect(w.calls.filter(c => c.url.includes('/rest/v1/')).every(c => c.auth === 'Bearer svc')).toBe(true)
+  })
+  it('a Stream video: MP4 + poster + duration when ready; still processing → listed, not signed', async () => {
+    const ready = `${OTHER}/stream-${UIDV}`, busy = `${OTHER}/stream-${'f'.repeat(32)}`
+    const w = world({ workerKey: KEY, scannable: [ready, busy], streams: [sr(ready, { duration_s: 12 }), sr(busy, { uid: 'f'.repeat(32), status: 'queued', mp4_ready: false, checked_at: new Date(NOW).toISOString() })] })
+    const r = await w.scan(KEY, [ready, busy])
+    expect(r.body.items[ready]).toMatchObject({ kind: 'stream', duration: 12 })
+    expect(r.body.items[ready].mp4).toMatch(/^https:\/\/customer-abc\.cloudflarestream\.com\/[^/]+\/downloads\/default\.mp4$/)
+    expect(r.body.items[ready].poster).toMatch(/\/thumbnails\/thumbnail\.jpg$/)
+    expect(r.body.processing).toEqual([busy])
+    expect(r.body.items[busy]).toBeUndefined()
   })
 })

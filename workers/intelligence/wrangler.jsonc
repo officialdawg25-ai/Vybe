@@ -11,5 +11,7 @@
     "ALLOWED_ORIGINS": "https://vybe.officialdawg25.workers.dev",
     "AI_GATEWAY_ID": "default"
   },
+  // The safety scanner's sweep (src/screen.ts): items still waiting for their check.
+  "triggers": { "crons": ["* * * * *"] },
   "observability": { "enabled": true }
 }

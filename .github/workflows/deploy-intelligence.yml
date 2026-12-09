@@ -49,3 +49,18 @@ jobs:
             sleep 5
           done
           echo "::error::The Worker did not answer /health"; exit 1
+      - name: Safety scanner self-test (a harmless sentence and a plain picture, no member content)
+        run: |
+          set -euo pipefail
+          for i in 1 2 3 4; do
+            out=$(curl -sS -X POST -H "x-worker-key: $AI_WORKER_KEY" https://vybe-intelligence.officialdawg25.workers.dev/v1/selftest || true)
+            echo "Self-test: $out"
+            echo "$out" | jq -e '.ok == true' >/dev/null && exit 0
+            sleep 10
+          done
+          echo "::error::The safety models did not all answer safe on harmless content. Keep screening switched off."; exit 1
+      - name: The scanner's media access refuses a wrong key
+        run: |
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H "apikey: $PUBLISHABLE" -H 'x-worker-key: wrong-key-wrong-key-wrong-key-wrong' -H 'Content-Type: application/json' --data '{"paths":["00000000-0000-4000-8000-000000000000/a.jpg"]}' https://ukgtcungmisthtmknxni.supabase.co/functions/v1/media-scan)
+          echo "media-scan with a wrong key: HTTP $code"
+          [ "$code" = 403 ] || { echo "::error::media-scan did not refuse a wrong key (HTTP $code). Is it deployed?"; exit 1; }

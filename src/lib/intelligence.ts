@@ -122,3 +122,18 @@ export async function discoverMatches(kind: 'profile' | 'community' | 'opportuni
   if (error) return null
   return (data as { id: string; score: number }[] | null) ?? null
 }
+
+/**
+ * Ask for a new post or comment to be checked now (Trust & Safety). Fire and forget: the database decides whether it is
+ * waiting at all, and the Worker's one-minute sweep checks anything this misses. Never blocks or fails a post.
+ */
+export function screenNow(id: string | null | undefined) {
+  if (!id) return
+  void (async () => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) return
+      await fetch(`${AI_URL}/v1/screen`, { method: 'POST', keepalive: true, headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) })
+    } catch { /* the sweep catches it */ }
+  })()
+}

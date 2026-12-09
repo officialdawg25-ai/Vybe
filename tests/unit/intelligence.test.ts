@@ -212,3 +212,75 @@ describe('intelligence Worker: assist and embed', () => {
     expect(calls[2].args.p_items[0]).toMatchObject({ kind: 'profile', id, hash: 'h' })
   })
 })
+
+// ---------------------------------------------------------------- safety scanner (fails closed)
+import { clefVerdict, guardVerdict, parseGuard, QUESTIONS, scanItem, sniffMedia, type ScanDeps } from '../../workers/intelligence/src/screen'
+
+describe('safety scanner', () => {
+  const T = { text_block: ['S1', 'S3', 'S4', 'S9', 'S10'], text_review: ['S2', 'S5', 'S7', 'S11', 'S12'], media_block: 0.85, media_review: 0.5 }
+  const answers = (o: Record<string, number> = {}) => ({ answers: Object.fromEntries(Object.keys(QUESTIONS).map(k => [k, { noul: o[k] ?? 0.01, type: 'noul' }])), usage: { total_input_tokens: 900 } })
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
+  const GIF = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0, 0])
+  const deps = (o: { guard?: unknown; clef?: unknown; files?: Record<string, Uint8Array | 'big'>; urls?: any; throws?: boolean } = {}) => {
+    const runs: { model: string; input: any }[] = []
+    const d: ScanDeps = {
+      ai: async (model, input) => { runs.push({ model, input }); if (o.throws) throw new Error('3040: capacity'); return model.includes('guard') ? (o.guard ?? { response: 'safe', usage: { prompt_tokens: 300, completion_tokens: 2 } }) : (o.clef ?? answers()) },
+      get: async url => { const f = o.files?.[url.split('?')[0]]; return f === 'big' ? { tooBig: true } : f ? { bytes: f } : null },
+      urls: async () => o.urls ?? null,
+    }
+    return { d, runs }
+  }
+  const post = (text: string | null, media: { path: string; type: string }[] = []) => ({ type: 'post' as const, id: 'p1', attempt: 1, text, media })
+
+  it('reads Llama Guard and maps its codes with the admin lists', () => {
+    expect(parseGuard('safe')).toEqual({ ok: true, unsafe: false, codes: [] })
+    expect(parseGuard('unsafe\nS10,S1')).toEqual({ ok: true, unsafe: true, codes: ['S10', 'S1'] })
+    expect(parseGuard('I cannot help')).toEqual({ ok: false })
+    expect(guardVerdict(['S1'], true, T)).toBe('block')
+    expect(guardVerdict(['S6'], true, T)).toBe('review')          // unknown to the lists: a person, not a pass
+    expect(guardVerdict([], true, T)).toBe('review')
+  })
+  it('reads Clef: a missing or odd answer is an error, never safe; child safety blocks at the lower line', () => {
+    expect(clefVerdict(answers(), T).verdict).toBe('safe')
+    expect(clefVerdict({ answers: { child_sexual: { noul: 0.01 } } }, T).verdict).toBe('error')
+    expect(clefVerdict(answers({ hate: 1.4 }), T).verdict).toBe('error')
+    expect(clefVerdict(answers({ hate: 0.6 }), T)).toMatchObject({ verdict: 'review', categories: ['hate'] })
+    expect(clefVerdict(answers({ hate: 0.9 }), T)).toMatchObject({ verdict: 'block', categories: ['hate'] })
+    expect(clefVerdict(answers({ child_sexual: 0.5 }), T)).toMatchObject({ verdict: 'block', categories: ['child_sexual'] })
+    expect(clefVerdict(answers({ child_sexual: 0.15 }), T)).toMatchObject({ verdict: 'review', categories: ['child_sexual'] })
+  })
+  it('text: Llama Guard and Clef both look; an unreadable answer is an error', async () => {
+    const ok = await scanItem(deps().d, post('hello'), T)
+    expect(ok.signals.map(s => [s.model, s.verdict])).toEqual([['llama-guard-3-8b', 'safe'], ['clef-flash', 'safe']])
+    expect(ok.signals.every(s => s.neurons > 0)).toBe(true)
+    const odd = await scanItem(deps({ guard: { response: 'maybe' } }).d, post('hello'), T)
+    expect(odd.signals[0].verdict).toBe('error')
+    const down = await scanItem(deps({ throws: true }).d, post('hello'), T)
+    expect(down.signals.every(s => s.verdict === 'error')).toBe(true)
+  })
+  it('media: checked when it can be; too big or an unsupported format → a person; missing → error', async () => {
+    const urls = { items: { 'u/a.png': { kind: 'file', url: 'https://r2/a.png' }, 'u/b.png': { kind: 'file', url: 'https://r2/b.png' }, 'u/c.gif': { kind: 'file', url: 'https://r2/c.gif' } }, processing: [] }
+    const { d, runs } = deps({ urls, files: { 'https://r2/a.png': PNG, 'https://r2/b.png': 'big', 'https://r2/c.gif': GIF } })
+    const r = await scanItem(d, post(null, [{ path: 'u/a.png', type: 'image' }, { path: 'u/b.png', type: 'image' }, { path: 'u/c.gif', type: 'image' }, { path: 'u/gone.png', type: 'image' }]), T)
+    expect(r.signals.map(s => [s.source, s.verdict, s.categories[0]])).toEqual([['image', 'safe', undefined], ['image', 'review', 'too_large_to_check'], ['image', 'review', 'format_not_checkable'], ['image', 'error', undefined]])
+    expect(runs[0].input.images[0]).toMatch(/^data:image\/png;base64,/)
+    expect((await scanItem(deps({ urls: null }).d, post(null, [{ path: 'u/a.png', type: 'image' }]), T)).error).toBeTruthy()
+  })
+  it('a long video is only sampled, so it can block or go to a person, never pass', async () => {
+    const urls = { items: { 'u/stream-x': { kind: 'stream', mp4: 'https://s/t/downloads/default.mp4', poster: 'https://s/t/thumbnails/thumbnail.jpg', duration: 180 } }, processing: [] }
+    const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2])
+    const r = await scanItem(deps({ urls, files: { 'https://s/t/thumbnails/thumbnail.jpg': jpg } }).d, post(null, [{ path: 'u/stream-x', type: 'video' }]), T)
+    expect(r.signals).toHaveLength(1)
+    expect(r.signals[0]).toMatchObject({ source: 'video', verdict: 'review', categories: ['not_fully_checked'] })
+    const bad = await scanItem(deps({ urls, files: { 'https://s/t/thumbnails/thumbnail.jpg': jpg }, clef: answers({ child_sexual: 0.7 }) }).d, post(null, [{ path: 'u/stream-x', type: 'video' }]), T)
+    expect(bad.signals[0]).toMatchObject({ verdict: 'block', categories: ['child_sexual'] })
+    const short = { items: { 'u/stream-x': { kind: 'stream', mp4: 'https://s/t/downloads/default.mp4', poster: 'https://s/p.jpg', duration: 20 } }, processing: [] }
+    const mp4 = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d])
+    const { d, runs } = deps({ urls: short, files: { 'https://s/t/downloads/default.mp4': mp4 } })
+    expect((await scanItem(d, post(null, [{ path: 'u/stream-x', type: 'video' }]), T)).signals[0]).toMatchObject({ model: 'clef-omni', verdict: 'safe' })
+    expect(runs[0].input.videos[0]).toMatch(/^data:video\/mp4;base64,/)
+  })
+  it('knows files by their bytes', () => {
+    expect(sniffMedia(PNG)).toBe('png'); expect(sniffMedia(GIF)).toBe('gif'); expect(sniffMedia(new Uint8Array([1, 2, 3, 4]))).toBe(null)
+  })
+})

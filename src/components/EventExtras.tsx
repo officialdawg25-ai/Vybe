@@ -1,3 +1,4 @@
+import { screenNow } from '../lib/intelligence'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Check, ExternalLink, Lock, MapPin, Minus, Navigation, Palette, Plus, Share2, ShieldCheck, Ticket as TicketIcon, Trash2, Users, Zap } from 'lucide-react'
@@ -439,8 +440,9 @@ export function ShareToFeed({ e }: { e: EventRow }) {
   const [busy, submit] = useSubmit()
   const allowed = e.visibility !== 'invite' || e.host === uid
   const post = () => submit(async () => {
-    const { error } = await supabase.from('posts').insert({ author: uid, body: text.trim() || `I'm looking at “${e.title}”`, visibility: vis, event_id: e.id })
+    const { data, error } = await supabase.from('posts').insert({ author: uid, body: text.trim() || `I'm looking at “${e.title}”`, visibility: vis, event_id: e.id }).select('id').single()
     if (error) return toast(errMsg(error))
+    screenNow(data?.id)
     playSound('share'); toast('Shared to your feed'); setOpen(false)
   })
   if (!allowed) return null
