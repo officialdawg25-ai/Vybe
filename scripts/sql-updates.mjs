@@ -405,6 +405,15 @@ select public.media_auto_set(true, null, 'https://ukgtcungmisthtmknxni.supabase.
       ['reads run as the caller and need sign-in', "has_function_privilege('authenticated', 'public.opportunities_explore(text,text,text,text,boolean,boolean,timestamptz,integer)', 'execute') and not has_function_privilege('anon', 'public.opportunities_explore(text,text,text,text,boolean,boolean,timestamptz,integer)', 'execute') and not (select prosecdef from pg_proc where oid = 'public.opp_json(public.opportunities)'::regprocedure)"],
       ['opportunities can be reported', "pg_get_constraintdef((select oid from pg_constraint where conname = 'reports_entity_type_check')) like '%opportunity%'"],
     ] },
+  { n: 63, file: '20261217000059_recaps.sql', title: 'VYBE RECAPS: experiences, members, recaps, chapters, contributions, versions, Studio tiers (migration 59)',
+    need: ["to_regclass('public.opportunity_saves') is not null and to_regclass('public.media_objects') is not null", 'apply update 62 (supabase/manual/update-62) first.'],
+    checks: [
+      ['experiences and recaps exist with row security on', "(select bool_and(relrowsecurity) from pg_class where oid in ('public.experiences'::regclass, 'public.experience_members'::regclass, 'public.recaps'::regclass, 'public.recap_assets'::regclass, 'public.recap_versions'::regclass, 'public.studio_entitlements'::regclass))"],
+      ['members can only write through the functions', "not has_table_privilege('authenticated', 'public.recap_assets', 'insert') and not has_table_privilege('authenticated', 'public.experiences', 'update') and not has_table_privilege('anon', 'public.experiences', 'select')"],
+      ['recap media is signed for members and counts as in use', "pg_get_functiondef('public.media_visible_many(text[])'::regprocedure) like '%recap_assets%' and pg_get_functiondef('public.media_in_use(text)'::regprocedure) like '%recap_assets%'"],
+      ['only the free Studio tier is on sale', "(select count(*) from public.plans where audience = 'studio' and active) = 1 and exists (select 1 from public.plans where id = 'studio_participant' and active and price_cents = 0)"],
+      ['recaps can be reported', "pg_get_constraintdef((select oid from pg_constraint where conname = 'reports_entity_type_check')) like '%recap_asset%'"],
+    ] },
 ]
 
 for (const u of UPDATES) {
