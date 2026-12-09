@@ -40,6 +40,7 @@ export function compose(o: Outgoing): PushMessage {
 }
 
 export interface PushDeps extends Deps {}
+const LIMIT = 50
 
 export async function handlePushSend(req: Request, deps: PushDeps): Promise<Response> {
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
@@ -49,11 +50,15 @@ export async function handlePushSend(req: Request, deps: PushDeps): Promise<Resp
   if (!sa) return json({ error: 'Push is not configured: FCM_SERVICE_ACCOUNT_JSON is missing or not a service-account key' }, 503)
   const projectId = deps.env.FCM_PROJECT_ID || sa.project_id
   const svc = service(deps)
-  const claim = await svc.rpc('push_worker_claim', { p_key: key, p_limit: 50 })
+  let sent = 0, skipped = 0, retry = 0, failed = 0, claimed = 0
+  // Called the moment rows are queued (migration 64) and every minute as a backstop: keep claiming until the queue is
+  // empty, for at most 10 batches per call.
+  for (let round = 0; round < 10; round++) {
+  const claim = await svc.rpc('push_worker_claim', { p_key: key, p_limit: LIMIT })
   if (claim.status === 401 || claim.status === 403) return json({ error: 'forbidden' }, 403)
-  if (!claim.ok) return json({ error: 'claim failed' }, 502)
+  if (!claim.ok) { if (round === 0) return json({ error: 'claim failed' }, 502); break }
   const batch = ((await claim.json().catch(() => [])) ?? []) as Outgoing[]
-  let sent = 0, skipped = 0, retry = 0, failed = 0
+  claimed += batch.length
   for (const o of batch) {
     const done = (p_status: string, p_error: string | null = null, dead: string[] = []) =>
       svc.rpc('push_worker_done', { p_key: key, p_id: o.id, p_status, p_error, p_dead_tokens: dead })
@@ -73,5 +78,7 @@ export async function handlePushSend(req: Request, deps: PushDeps): Promise<Resp
     else if (again) { retry++; await done('pending', err, dead) }                // up to 5 attempts
     else { failed++; await done(dead.length === tokens.length ? 'skipped' : 'failed', err, dead) }
   }
-  return json({ claimed: batch.length, sent, skipped, retry, failed })
+  if (batch.length < LIMIT) break
+  }
+  return json({ claimed, sent, skipped, retry, failed })
 }

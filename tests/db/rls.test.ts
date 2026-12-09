@@ -6025,6 +6025,17 @@ describe('migration 63: push notifications', () => {
     expect(await as(pal, `select disabled_at is not null off from public.push_devices`)).toEqual([{ off: true }])
   })
 
+  it('migration 64: queuing a push still works without pg_net (the instant call is best-effort)', async () => {
+    await db.exec(migration('20261222000064_push_realtime.sql'))
+    await db.exec(migration('20261222000064_push_realtime.sql'))
+    await as(me, `select public.push_register($1)`, [TOKEN2])
+    await server(`select public.notify($1, 'comment', $2, 'post', gen_random_uuid(), 'p64-kick')`, [me, pal])
+    expect((await outbox(me)).at(-1)).toEqual({ type: 'comment', status: 'pending' })
+    const results = await db.exec(readFileSync(new URL('../../supabase/manual/update-68/run-me.sql', import.meta.url), 'utf8'))
+    const rows = results[results.length - 1].rows as { item: string; ok: boolean }[]
+    expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
+  })
+
   it('update-67 runs again cleanly and every check row is true', async () => {
     await db.exec('reset role')
     const results = await db.exec(readFileSync(new URL('../../supabase/manual/update-67/run-me.sql', import.meta.url), 'utf8'))

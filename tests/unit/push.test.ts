@@ -87,3 +87,20 @@ describe('push-send', () => {
     expect(JSON.stringify(w.done)).not.toContain('PRIVATE KEY')
   })
 })
+
+describe('push-send drains the queue', () => {
+  it('keeps claiming while batches come back full', async () => {
+    const full = Array.from({ length: 50 }, (_, i) => row({ id: i + 1 }))
+    const batches = [full, [row({ id: 99 })]]
+    let calls = 0
+    const fetchFake = (async (u: RequestInfo | URL) => {
+      const url = String(u)
+      if (url.endsWith('/rpc/push_worker_claim')) { calls++; return new Response(JSON.stringify(batches.shift() ?? [])) }
+      if (url.endsWith('/rpc/push_worker_done')) return new Response('null')
+      if (url === 'https://oauth2.googleapis.com/token') return new Response(JSON.stringify({ access_token: 't', expires_in: 3600 }))
+      return new Response('{}')
+    }) as typeof fetch
+    const r = await (await handlePushSend(req(), { env: ENV, fetch: fetchFake })).json()
+    expect(calls).toBe(2); expect(r.claimed).toBe(51); expect(r.sent).toBe(51)
+  })
+})

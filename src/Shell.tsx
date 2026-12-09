@@ -48,7 +48,11 @@ function useUnread(uid: string | null) {
     }
     count()
     const ch = supabase.channel(`notif:${uid}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${uid}` }, count)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${uid}` }, () => {
+        count()
+        // The open Notifications screen refreshes its list from this same channel (no second connection, no polling).
+        window.dispatchEvent(new Event('vybe:notifications-live'))
+      })
       .subscribe()
     const onFocus = () => count()
     window.addEventListener('vybe:notifications', onFocus)

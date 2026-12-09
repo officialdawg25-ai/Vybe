@@ -448,6 +448,12 @@ select public.media_auto_set(true, null, 'https://ukgtcungmisthtmknxni.supabase.
       ['push worker key exists', "exists (select 1 from vybe_private.workers where name = 'push')", "case when exists (select 1 from vybe_private.workers where name = 'push' and url is not null) then 'worker URL set' else 'worker URL not set yet (email worker has none)' end"],
       ['scheduler (informational)', 'true', "case when not exists (select 1 from pg_extension where extname = 'pg_cron') then 'pg_cron not installed' when not exists (select 1 from pg_extension where extname = 'pg_net') then 'pg_net not installed' else 'pg_cron + pg_net on' end"],
     ] },
+  { n: 68, file: '20261222000064_push_realtime.sql', title: 'Push notifications sent instantly (migration 64)',
+    need: ["to_regclass('public.push_outbox') is not null", 'apply update 67 (supabase/manual/update-67) first.'],
+    checks: [
+      ['a new push row calls push-send straight away', "exists (select 1 from pg_trigger where tgname = 'push_kick')", "case when exists (select 1 from pg_extension where extname = 'pg_net') then 'pg_net on' else 'pg_net missing: pushes wait for the cron job' end"],
+      ['the trigger function is not callable over the API', "not has_function_privilege('authenticated', 'public.trg_push_kick()', 'execute')", "''"],
+    ] },
 ]
 
 for (const u of UPDATES) {
