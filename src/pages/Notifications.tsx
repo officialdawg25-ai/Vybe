@@ -42,6 +42,13 @@ const TEXT: Record<string, string> = {
   recap_joined: 'joined a recap',
   recap_activity: 'added photos and videos to your recap',
   recap_published: 'published a recap you are part of',
+  post_ripple: 'rippled your post',
+  post_update: 'posted an update to a story you follow',
+  idea_chosen: 'chose your idea',
+  post_outcome: 'chose an idea on a post you took part in',
+  post_milestone: 'reached the goal on a post you follow',
+  collab_invite: 'invited you to collaborate on a post',
+  collab_accepted: 'is now collaborating on your post',
 }
 function href(n: N, actor?: PublicProfile | null) {
   if (n.type === 'security') return '/app/settings/chat-security'
@@ -102,7 +109,7 @@ export default function Notifications() {
         <div className="list">
           {data.map(n => (
             <Link key={n.id} to={href(n, n.actor)} onClick={() => open(n)} className="item row link" style={{ padding: '12px 8px', background: n.read_at ? undefined : 'var(--brand-soft)' }}>
-              {n.type === 'campaign' || n.type === 'sponsorship' || ['moderation', 'account_status', 'appeal_update'].includes(n.type) || ['ticket_order', 'refund_update', 'sales_review', 'payout_update', 'event_feedback'].includes(n.type) || (n.type === 'event_update' && !n.actor) || (['booking_update', 'stage_pass', 'stage_update'].includes(n.type) && !n.actor) ? <Avatar path={null} name="VYBE" /> : <Avatar path={n.actor?.avatar_path} uid={n.actor?.id} name={n.actor?.display_name || n.actor?.username || '?'} />}
+              {n.type === 'campaign' || n.type === 'sponsorship' || ['moderation', 'account_status', 'appeal_update'].includes(n.type) || ['ticket_order', 'refund_update', 'sales_review', 'payout_update', 'event_feedback'].includes(n.type) || (n.type === 'event_update' && !n.actor) || (['booking_update', 'stage_pass', 'stage_update', 'post_milestone'].includes(n.type) && !n.actor) ? <Avatar path={null} name="VYBE" /> : <Avatar path={n.actor?.avatar_path} uid={n.actor?.id} name={n.actor?.display_name || n.actor?.username || '?'} />}
               <div className="grow">
                 {n.type === 'moderation'
                   ? <p><b>VYBE Safety</b> — a decision was made about {n.entity_type === 'comment' ? 'one of your comments' : 'one of your posts'}. Tap to see why and, if you disagree, appeal.</p>
@@ -110,6 +117,8 @@ export default function Notifications() {
                   ? <p><b>VYBE Safety</b> — there is a change to your account status. Tap to see it.</p>
                   : n.type === 'appeal_update'
                   ? <p><b>VYBE Safety</b> — your appeal was reviewed. Tap to see the outcome.</p>
+                  : n.type === 'post_milestone' && !n.actor
+                  ? <p><b>Goal reached</b> — your post reached its goal. Tap to see it.</p>
                   : n.type === 'security'
                   ? <p><b>Security alert</b> — your chat keys or recovery settings changed. If this wasn’t you, tap to review and cancel any recovery.</p>
                   : ['ticket_order', 'refund_update', 'sales_review', 'payout_update'].includes(n.type)

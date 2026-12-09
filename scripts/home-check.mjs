@@ -134,6 +134,66 @@ const poll = { kind: 'choose', question: 'Which song do I cover next?', options:
   await t.ctx.close()
 }
 
+// 4. Ideas with votes, a goal, friends' activity and a collaboration invitation (migration 80)
+{
+  const ideas = [
+    { id: 'i1', body: 'Night Market', votes: 7, mine_voted: false, pending: false, chosen: false, author: { id: 'u2', username: 'thandi', display_name: 'Thandi', avatar_path: null } },
+    { id: 'i2', body: 'Rooftop Sessions', votes: 3, mine_voted: false, pending: false, chosen: false, author: { id: 'u3', username: 'sipho', display_name: 'Sipho', avatar_path: null } },
+  ]
+  const ex = {
+    [P1]: { ideas: { open: true, count: 2 }, goal: { metric: 'ideas', target: 10, count: 2 }, allow_ripples: true, following: false,
+      friends: { people: [{ id: 'u2', username: 'thandi', display_name: 'Thandi', avatar_path: null, did: 'idea' }], total: 1 } },
+    [P2]: { my_collab: 'invited', allow_ripples: true, following: false, collaborators: [{ id: 'u3', username: 'sipho', display_name: 'Sipho' }] },
+  }
+  const posts = [post(P1, { body: 'Name our next event?' }), post(P2, { body: 'Our trip to the coast' })]
+  const t = await open(b, '/app', { posts, tables: { feed_prefs: [], comments: [], comment_reactions: [] }, rpc: { post_extras: () => ex, post_ideas: () => ideas, post_collab_respond: () => null } })
+  await t.page.locator('.ideax').first().waitFor({ timeout: 10000 }).catch(() => {})
+  const box = t.page.locator('.ideax').first()
+  await box.getByText('Night Market').waitFor({ timeout: 5000 }).catch(() => {})
+  const txt = (await box.innerText().catch(() => '')).replace(/\s+/g, ' ')
+  check('a post asking for ideas lists them with their votes', txt.includes('Night Market') && txt.includes('Rooftop Sessions') && /Asking for ideas/i.test(txt), txt)
+  await box.getByRole('button', { name: /Vote for Night Market/ }).click()
+  await t.page.waitForTimeout(300)
+  const v = (t.seen.writes ?? []).find(w => w.table === 'comment_reactions')
+  check('a vote is a like on the idea', v?.body?.comment_id === 'i1', JSON.stringify(t.seen.writes))
+  check('the vote shows at once', (await box.getByRole('button', { name: /Remove your vote for Night Market/ }).count()) === 1)
+  await box.getByLabel('Your idea').fill('Sunset picnic')
+  await box.getByRole('button', { name: 'Add' }).click()
+  await t.page.waitForTimeout(300)
+  const c = (t.seen.writes ?? []).find(w => w.table === 'comments')
+  check('an idea is saved as a comment marked as an idea', c?.body?.is_idea === true && c.body.body === 'Sunset picnic', JSON.stringify(t.seen.writes))
+  const goal = await t.page.locator('.postx-goal').first().innerText().catch(() => '')
+  check('the goal shows real progress', goal.includes('2 of 10 people with ideas'), goal)
+  check('friends activity says who', (await t.page.locator('.postx-friends').first().innerText().catch(() => '')).includes('Thandi added an idea'))
+  const inv = t.page.locator('article', { hasText: 'Our trip to the coast' })
+  check('collaborators are named on the post', (await inv.locator('.postx-link').allInnerTexts().catch(() => [])).join(' ').replace(/\s+/g, ' ').includes('With Sipho'))
+  await inv.getByRole('button', { name: 'Accept' }).click()
+  await t.page.waitForTimeout(300)
+  const r = t.seen.rpc.find(x => x.fn === 'post_collab_respond')
+  check('accepting an invitation goes to the server', r?.args?.p_accept === true && r.args.p_post === P2, JSON.stringify(r))
+  await shot(t.page, 'home-ideas')
+  check('no page errors (ideas)', t.errors.length === 0, t.errors.join(' | '))
+  await t.ctx.close()
+}
+// 5. Composer: ask for ideas with a goal
+{
+  const t = await open(b, '/app/create', { posts: [], tables: { feed_prefs: [] } })
+  await t.page.getByRole('button', { name: 'Ask for ideas' }).click()
+  await t.page.getByRole('button', { name: 'Goal' }).click()
+  check('asking for ideas hides the time capsule', await t.page.getByRole('button', { name: 'Time capsule' }).count() === 0)
+  check('an ideas goal is offered', (await t.page.getByLabel('What counts toward the goal').inputValue()) === 'ideas')
+  await t.page.getByLabel('Goal number').fill('2')
+  await t.page.getByLabel("What's on your mind?").fill('What should we call the new space?')
+  check('a goal under 3 can’t be posted', await t.page.getByRole('button', { name: 'Post' }).isDisabled())
+  await t.page.getByLabel('Goal number').fill('20')
+  await t.page.getByRole('button', { name: 'Post' }).click()
+  await t.page.waitForTimeout(1200)
+  const i = t.seen.inserts.find(x => x.ask_ideas)
+  check('the post is saved asking for ideas with its goal', i?.goal?.metric === 'ideas' && i.goal.target === 20, JSON.stringify(t.seen.inserts))
+  check('no page errors (ideas compose)', t.errors.length === 0, t.errors.join(' | '))
+  await t.ctx.close()
+}
+
 await b.close()
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll home checks passed')
 process.exit(failed ? 1 : 0)

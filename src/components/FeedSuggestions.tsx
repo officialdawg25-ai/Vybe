@@ -20,6 +20,7 @@ import { home as recapsHome, type Card as RecapCard } from '../lib/recaps'
 import { explore as exploreOpps, budgetText, CATEGORIES, label as oppLabel, type Opp } from '../lib/opportunities'
 import { RecapTile } from './discover/DiscoverRails'
 import { learn, ui } from '../lib/engagement'
+import { surprise } from '../lib/postExtras'
 
 /**
  * Suggestion rails dropped between Home posts, the way other feeds mix in "Suggested for you":
@@ -27,8 +28,8 @@ import { learn, ui } from '../lib/engagement'
  * Kept calm on purpose: Home shows only a few of them per visit, well apart (see railSlot), a rail needs at least
  * MIN_ITEMS real entries or it stays hidden, and the reader can hide a kind for a week from its header.
  */
-export type SuggestionKind = 'people' | 'reels' | 'memories' | 'plans' | 'artists' | 'communities' | 'live' | 'trending' | 'recaps' | 'opportunities'
-export const SUGGESTION_KINDS: SuggestionKind[] = ['people', 'reels', 'memories', 'plans', 'artists', 'communities', 'live', 'trending', 'recaps', 'opportunities']
+export type SuggestionKind = 'people' | 'reels' | 'memories' | 'plans' | 'artists' | 'communities' | 'live' | 'trending' | 'recaps' | 'opportunities' | 'surprise'
+export const SUGGESTION_KINDS: SuggestionKind[] = ['people', 'reels', 'memories', 'plans', 'artists', 'communities', 'live', 'trending', 'recaps', 'opportunities', 'surprise']
 const MIN_ITEMS = 2, MAX_ITEMS = 8
 /** How likely each kind is to come early in a visit (see pickRails): reels and real trends lead more often; any kind can show. */
 export const RAIL_WEIGHTS: Partial<Record<SuggestionKind, number>> = { reels: 3, trending: 3, people: 2, plans: 2, recaps: 2, memories: 2 }
@@ -48,7 +49,7 @@ type PersonItem = Suggestion & WithReason
 type PlanItem = Pick<DiscoverEvent, 'id' | 'title' | 'starts_at' | 'timezone' | 'city' | 'venue' | 'cover_path' | 'going' | 'friends_going'> & Partial<Pick<DiscoverEvent, 'category_label' | 'org' | 'host'>> & { location?: string | null } & WithReason
 type ArtistItem = Pick<OrgCard, 'id' | 'name' | 'slug' | 'kind' | 'avatar_path' | 'followers' | 'following'> & WithReason
 type RailRows = { people: PersonItem[]; reels: Post[]; memories: RailItem[]; plans: PlanItem[]; artists: ArtistItem[]; communities: Community[]; live: LiveItem[]
-  trending: RankedEvent[]; recaps: RecapCard[]; opportunities: Opp[] }
+  trending: RankedEvent[]; recaps: RecapCard[]; opportunities: Opp[]; surprise: Post[] }
 
 /** Where distance is measured from: only a place the member chose or has on their profile (Home sets it), never a default city. */
 let rankPlace: { lat: number; lng: number } | null = null
@@ -79,6 +80,8 @@ const LOADERS: { [K in SuggestionKind]: (uid: string) => Promise<RailRows[K]> } 
   trending: async () => { const r = await eventRails(rankPlace); return r ? homeMix(r) : [] },
   recaps: async uid => (await recapsHome()).public.filter(c => c.owner.id !== uid),
   opportunities: async uid => (await exploreOpps({})).filter(o => o.created_by !== uid),
+  // Something different (migration 80): published public posts from outside the reader's circle, picked by the server.
+  surprise: async uid => { const ids = await surprise(8); return ids.length ? (await fetchPosts({ uid, ids })).filter(p => p.author !== uid) : [] },
 }
 
 // One answer per rail for a couple of minutes, shared by Home's placement check and the rail itself (no second request).
@@ -127,6 +130,7 @@ function rail(kind: SuggestionKind, hide: () => void) {
     case 'trending': return <TrendingRail hide={hide} />
     case 'recaps': return <RecapsRail hide={hide} />
     case 'opportunities': return <OpportunitiesRail hide={hide} />
+    case 'surprise': return <SurpriseRail hide={hide} />
   }
 }
 
@@ -390,6 +394,34 @@ function LiveTile({ l }: { l: LiveItem }) {
         <span className="fsug-cap"><span className="fsug-kick">Live</span><span className="fsug-by clamp-2">{l.title}</span><span className="clamp-1">{l.event.title}</span></span>
       </span>
       {by && <span className="pc by-only"><span className="pc-by clamp-1">by {by}</span></span>}
+    </Link>
+  )
+}
+
+// ---------------------------------------------------------------- something different
+/** A few posts from outside the reader's usual circle, so Home isn't only more of the same. Labelled as such. */
+function SurpriseRail({ hide }: Hide) {
+  const list = useRail('surprise')
+  const rows = (list.data ?? []).slice(0, MAX_ITEMS)
+  if (rows.length < MIN_ITEMS) return null
+  return (
+    <Rail title="Something different" label="Something different: posts from outside your usual circle" hide={hide}>
+      {rows.map(p => <li key={p.id} className="fsug-tall"><SurpriseTile post={p} /></li>)}
+    </Rail>
+  )
+}
+
+function SurpriseTile({ post }: { post: Post }) {
+  const m = post.post_media?.[0]
+  const { url: art, ok } = useArtwork(m ? (m.poster_path ?? m.display_path ?? (m.type === 'image' ? m.path : null)) : null)
+  const name = post.profiles.display_name || post.profiles.username
+  return (
+    <Link to={`/app/posts/${post.id}`} className="fsug-item" aria-label={`Post by ${name}${post.body ? `: ${post.body.slice(0, 60)}` : ''}`}>
+      <span className={`fsug-card${m ? '' : ' fsug-textcard'}`}>
+        {m && <span className="fsug-art" style={artStyle(art, ok)} aria-hidden />}
+        <span className="fsug-cap"><span className="fsug-kick">Outside your usual</span><span className="fsug-by clamp-3">{post.body || `A post by ${name}`}</span></span>
+      </span>
+      <span className="pc by-only"><span className="pc-by clamp-1">by @{post.profiles.username}</span></span>
     </Link>
   )
 }

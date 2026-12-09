@@ -121,6 +121,7 @@ export default function Settings() {
         <Field id="st-dm" label="Who can message you" hint="Blocked people can never message you, whatever this is set to.">
           <select id="st-dm" className="select" value={dm} onChange={e => setDm(e.target.value as 'friends' | 'everyone')}><option value="friends">Friends only</option><option value="everyone">Anyone on VYBE</option></select>
         </Field>
+        {profile && 'share_activity' in profile && <ShareActivity uid={uid!} initial={(profile as { share_activity?: boolean }).share_activity !== false} />}
         <fieldset style={{ border: 0, padding: 0, margin: '0 0 16px' }}>
           <legend className="t-section" style={{ margin: '24px 0 8px' }}>Notifications</legend>
           <PushSwitch />
@@ -290,5 +291,21 @@ function PushSwitch() {
       </label>
       {state === 'blocked' && <p className="t-meta" style={{ margin: '0 0 8px' }}>Notifications are blocked for VYBE. Allow them in your phone settings (Apps → VYBE → Notifications), then come back here.</p>}
     </>
+  )
+}
+
+/** Whether friends see "Thandi reacted" on posts they can already see (migration 80). Saved at once; never shown for members under 18. */
+function ShareActivity({ uid, initial }: { uid: string; initial: boolean }) {
+  const [on, setOn] = useState(initial)
+  const change = async (v: boolean) => {
+    setOn(v)
+    const { error } = await supabase.from('profiles').update({ share_activity: v }).eq('id', uid)
+    if (error) { setOn(!v); toast(errMsg(error)) } else toast(v ? 'Friends can see what you react to.' : 'Your activity is hidden from friends’ feeds.')
+  }
+  return (
+    <label className="row" style={{ minHeight: 44, marginBottom: 12 }}>
+      <input type="checkbox" checked={on} onChange={e => void change(e.target.checked)} />
+      <span>Show friends when I react to, ripple or add an idea to a post they can see<span className="t-meta" style={{ display: 'block' }}>Only friends, only posts they can already see. Members under 18 are never shown.</span></span>
+    </label>
   )
 }
