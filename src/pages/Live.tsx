@@ -21,7 +21,7 @@ export default function Live() {
   useEffect(() => { document.title = 'Live · VYBE' }, [])
   const list = useAsync(async () => {
     const cols = 'id,host,title,status,visibility,scheduled_for,access,price_cents,event_id,viewers_peak,profiles:host(id,username,display_name,avatar_path)'
-    const q = (select: string) => supabase.from('live_streams').select(select).in('status', ['live', 'scheduled']).order('scheduled_for', { nullsFirst: true }).limit(50)
+    const q = (select: string) => supabase.from('live_streams').select(select).in('status', ['live', 'scheduled']).is('space_id', null).order('scheduled_for', { nullsFirst: true }).limit(50)
     let res = await q(cols)
     if (res.error && isMissingSchema(res.error)) res = await q('id,host,title,status,visibility,scheduled_for,profiles:host(id,username,display_name,avatar_path)')
     if (res.error) throw res.error

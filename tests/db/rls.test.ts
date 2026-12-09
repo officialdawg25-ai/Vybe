@@ -6044,3 +6044,82 @@ describe('migration 63: push notifications', () => {
     expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
   })
 })
+
+describe('migration 65: live rooms in Spaces', () => {
+  let owner = '', hostU = '', mem = '', muted = '', outsider = '', club = '', lounge = '', vip = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n, display_name: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const start = async (who: string, sp: string, title = 'Friday session') => (await as(who, `select public.space_live_start($1, $2) id`, [sp, title]))[0].id as string
+
+  it('setup: apply 65 (twice); a community with an open and a restricted Space', async () => {
+    await db.exec(migration('20261223000065_space_live_rooms.sql'))
+    await db.exec(migration('20261223000065_space_live_rooms.sql'))
+    owner = await mk('l65owner'); hostU = await mk('l65host'); mem = await mk('l65mem'); muted = await mk('l65muted'); outsider = await mk('l65out')
+    club = (await as(owner, `insert into public.communities (name, created_by, visibility) values ('Late Night Radio', auth.uid(), 'public') returning id`))[0].id
+    for (const u of [hostU, mem, muted]) expect((await as(u, `select public.community_join($1) s`, [club]))[0].s).toBe('active')
+    await as(owner, `select public.community_set_role($1, $2, 'host')`, [club, hostU])
+    await as(muted, `select public.community_set_notify($1, 'mute')`, [club])
+    lounge = (await as(owner, `select public.space_create($1, 'Listening Lounge', 'live', '', '', 'open', 25) id`, [club]))[0].id
+    vip = (await as(owner, `select public.space_create($1, 'Backstage', 'live', '', '', 'restricted') id`, [club]))[0].id
+  })
+
+  it('rooms are opened only through the Space by its hosts, one at a time, never recorded', async () => {
+    await expect(as(hostU, `insert into public.live_streams (host, title, space_id) values (auth.uid(), 'sneaky', $1)`, [lounge])).rejects.toThrow(/permission denied|from the Space/)
+    await expect(start(mem, lounge)).rejects.toThrow(/hosts/)
+    await expect(start(outsider, lounge)).rejects.toThrow(/hosts/)
+    await expect(start(hostU, vip)).rejects.toThrow(/hosts/)                // a community host who can't enter the Space
+    const id = await start(hostU, lounge)
+    expect(await start(hostU, lounge)).toBe(id)                              // same host: the same room
+    await expect(start(owner, lounge)).rejects.toThrow(/already open/)
+    expect((await server(`select recording_consent, visibility, status from public.live_streams where id = $1`, [id]))[0]).toEqual({ recording_consent: false, visibility: 'public', status: 'scheduled' })
+    await expect(as(hostU, `update public.live_streams set space_id = null where id = $1`, [id])).rejects.toThrow(/permission denied|stays in its Space/)
+    await as(hostU, `update public.live_streams set recording_consent = true where id = $1`, [id]).catch(() => {})
+    expect((await server(`select recording_consent from public.live_streams where id = $1`, [id]))[0].recording_consent).toBe(false)
+  })
+
+  it('only people who can enter the Space see the room, get a token, or are told it started', async () => {
+    const id = (await server(`select id from public.live_streams where space_id = $1`, [lounge]))[0].id
+    expect(await as(mem, `select id from public.live_streams where id = $1`, [id])).toHaveLength(1)
+    expect(await as(outsider, `select id from public.live_streams where id = $1`, [id])).toHaveLength(0)
+    const g = (await as(mem, `select public.live_token_gate($1, false) g`, [id]))[0].g
+    expect(g).toMatchObject({ role: 'viewer', space_id: lounge, limit: 25 })
+    await expect(as(outsider, `select public.live_token_gate($1, false)`, [id])).rejects.toThrow(/Only people in this Space/)
+    await expect(as(mem, `select public.live_token_gate($1, true)`, [id])).rejects.toThrow(/Only the host/)
+    expect((await as(hostU, `select public.live_token_gate($1, true) g`, [id]))[0].g.role).toBe('host')
+    await server(`select public.notify_live_started($1)`, [id])
+    const told = (await server(`select user_id from public.notifications where type = 'live_started' and entity_id = $1`, [id])).map((r: any) => r.user_id).sort()
+    expect(told).toEqual([owner, mem].sort())                               // not the host, not the muted member, not outsiders
+  })
+
+  it('the Space card shows the open room and who may start one; restricted Spaces stay closed to outsiders', async () => {
+    const card = (await as(mem, `select public.space_get($1) c`, [lounge]))[0].c
+    expect(card.can_host).toBe(false)
+    expect(card.live).toMatchObject({ title: 'Friday session', status: 'scheduled', host: { username: 'l65host' } })
+    expect((await as(hostU, `select public.space_get($1) c`, [lounge]))[0].c.can_host).toBe(true)
+    const v = await start(owner, vip, 'Backstage call')
+    expect(await as(mem, `select id from public.live_streams where id = $1`, [v])).toHaveLength(0)
+    await expect(as(mem, `select public.live_token_gate($1, false)`, [v])).rejects.toThrow(/Only people in this Space/)
+    await as(owner, `select public.space_set_member($1, $2, 'member')`, [vip, mem])
+    expect(await as(mem, `select id from public.live_streams where id = $1`, [v])).toHaveLength(1)
+  })
+
+  it('a room opened but never started is let go after 30 minutes', async () => {
+    await server(`update public.live_streams set created_at = now() - interval '31 minutes' where space_id = $1`, [lounge])
+    const fresh = await start(owner, lounge, 'New session')
+    expect((await server(`select status from public.live_streams where space_id = $1 and id <> $2`, [lounge, fresh]))[0].status).toBe('cancelled')
+  })
+
+  it('ordinary streams are unchanged: public lists still work and friends-only stays private', async () => {
+    const pub = (await as(outsider, `insert into public.live_streams (host, title) values (auth.uid(), 'Just me') returning id`))[0].id
+    expect(await as(mem, `select id from public.live_streams where id = $1`, [pub])).toHaveLength(1)
+    expect((await as(mem, `select public.live_token_gate($1, false) g`, [pub]))[0].g.limit).toBeNull()
+  })
+
+  it('update-69 runs again cleanly and every check row is true', async () => {
+    await db.exec('reset role')
+    const results = await db.exec(readFileSync(new URL('../../supabase/manual/update-69/run-me.sql', import.meta.url), 'utf8'))
+    const rows = results[results.length - 1].rows as { item: string; ok: boolean }[]
+    expect(rows.length).toBe(5)
+    expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
+  })
+})

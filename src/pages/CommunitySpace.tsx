@@ -1,17 +1,17 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Archive, ChevronLeft, Lock, Pin, PinOff, Settings2, UserPlus } from 'lucide-react'
+import { Archive, ChevronLeft, Lock, Pin, PinOff, Radio, Settings2, UserPlus } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync, useSubmit } from '../lib/hooks'
 import { fetchPosts } from '../lib/posts'
 import {
-  SPACE_ROLES, archiveSpace, deleteSpace, kindLabel, markRead, members as listMembers, needsUpdate, personName, pin, setSpaceMember, space,
+  SPACE_ROLES, archiveSpace, deleteSpace, kindLabel, markRead, members as listMembers, needsUpdate, personName, pin, setSpaceMember, space, startRoom,
   type Member, type Space, type SpaceRole,
 } from '../lib/communities'
 import { Composer } from '../components/Composer'
 import { Feed } from '../components/Feed'
 import { PostCard } from '../components/PostCard'
-import { Avatar, Empty, ErrorState, Sheet, Spinner, errMsg, toast } from '../ui'
+import { Avatar, Empty, ErrorState, Field, Sheet, Spinner, errMsg, toast } from '../ui'
 import type { Post } from '../lib/types'
 import { KIND_ICON, SpaceForm } from './CommunityDetail'
 
@@ -25,7 +25,10 @@ export default function CommunitySpace() {
   const [people, setPeople] = useState(false)
   const [editing, setEditing] = useState(false)
   const [picking, setPicking] = useState(false)
+  const [starting, setStarting] = useState(false)
   const [busy, run] = useSubmit()
+  // Coming back to the tab shows whether a room opened or closed meanwhile (no polling).
+  useEffect(() => { const back = () => { if (document.visibilityState === 'visible') s.reload() }; document.addEventListener('visibilitychange', back); return () => document.removeEventListener('visibilitychange', back) }, [s.reload])
   useEffect(() => { if (s.data) { document.title = `${s.data.name} · ${s.data.community.name} · VYBE`; void markRead(s.data.id).catch(() => {}) } }, [s.data])
   const pinned = useAsync(async () => (s.data?.pinned.length ? fetchPosts({ uid: uid!, ids: s.data.pinned }) : []), [s.data, uid])
 
@@ -50,7 +53,13 @@ export default function CommunitySpace() {
       </header>
       {(d.purpose || d.description) && <div className="cxsp-about">{d.purpose && <strong>{d.purpose}</strong>}{d.description && <p className="t-support">{d.description}</p>}</div>}
       {d.archived && <p className="notice" role="status"><Archive size={14} aria-hidden /> This Space is archived. You can read it; nobody can post.</p>}
-      {d.kind === 'live' && <p className="notice" role="status">Live sessions for this Space arrive in the next update. Use the discussion until then.</p>}
+      {d.live ? <LiveBanner d={d} mine={d.live.host.id === uid} />
+        : d.can_host && !d.archived ? <section className="cxsp-live idle" aria-label="Live room">
+            <span className="cxsp-live-ic" aria-hidden><Radio size={20} /></span>
+            <div className="grow" style={{ minWidth: 0 }}><strong>Start a live room</strong><p className="t-meta">Only people in this Space can join. Bring people up to speak; nothing is recorded.</p></div>
+            <button className="btn primary sm" onClick={() => setStarting(true)}>Go live</button>
+          </section>
+        : d.kind === 'live' && !d.archived ? <p className="t-support">No room is open right now. You'll get a notification when a host goes live here.</p> : null}
       {(pinned.data?.length ?? 0) > 0 && <section className="stack" style={{ gap: 8 }} aria-label="Pinned">
         {pinned.data!.map(p => <div key={p.id} className="cxsp-pinned"><span className="t-meta"><Pin size={13} aria-hidden /> Pinned{d.can_moderate && <button className="linklike" onClick={() => togglePin(p, false)} disabled={busy}><PinOff size={13} aria-hidden /> Unpin</button>}</span><PostCard post={p} onChange={() => pinned.reload()} onDeleted={() => s.reload()} /></div>)}
       </section>}
@@ -59,10 +68,51 @@ export default function CommunitySpace() {
       {!d.can_post && !d.archived && <p className="t-support">You can read and comment here.</p>}
       <Feed load={cur => fetchPosts({ uid: uid!, cursor: cur, spaceId: d.id })} deps={[d.id]} prepend={fresh}
         empty={{ title: 'Nothing here yet', text: d.can_post ? 'Start the first conversation.' : 'Posts will show up here.' }} />
+      {starting && <StartRoomSheet d={d} onClose={() => setStarting(false)} onStarted={sid => nav(`/app/live/${sid}/host`)} />}
       {picking && <PinSheet d={d} onClose={() => setPicking(false)} onPin={p => { setPicking(false); togglePin(p, true) }} />}
       {people && <PeopleSheet d={d} onClose={() => setPeople(false)} onChanged={s.reload} />}
       {editing && <SpaceSettings d={d} onClose={() => setEditing(false)} onChanged={() => { setEditing(false); s.reload() }} onGone={() => nav(`/app/communities/${d.community.id}?tab=spaces`, { replace: true })} />}
     </div>
+  )
+}
+
+/** The open room: who is hosting, live or about to start, and a way in. */
+function LiveBanner({ d, mine }: { d: Space; mine: boolean }) {
+  const l = d.live!
+  const on = l.status === 'live'
+  return (
+    <section className={`cxsp-live${on ? ' on' : ''}`} aria-label="Live room">
+      <Avatar path={l.host.avatar_path} uid={l.host.id} name={personName(l.host)} />
+      <div className="grow" style={{ minWidth: 0 }}>
+        <span className="cxsp-live-tag">{on ? <><span className="reels-live-dot" aria-hidden />Live now</> : 'Starting soon'}</span>
+        <strong className="clamp-1">{l.title}</strong>
+        <p className="t-meta clamp-1">{mine ? 'You are hosting' : `Hosted by ${personName(l.host)}`}{d.participant_limit ? ` · up to ${d.participant_limit} people` : ''}</p>
+      </div>
+      <Link className="btn primary sm" to={mine ? `/app/live/${l.id}/host` : `/app/live/${l.id}`}>{mine ? (on ? 'Back to room' : 'Open room') : on ? 'Join' : 'Wait in room'}</Link>
+    </section>
+  )
+}
+
+/** A title, then straight to the camera check; Space members are told when the host actually goes live. */
+function StartRoomSheet({ d, onClose, onStarted }: { d: Space; onClose: () => void; onStarted: (id: string) => void }) {
+  const [title, setTitle] = useState(`${d.name} live`)
+  const [busy, run] = useSubmit()
+  const [err, setErr] = useState('')
+  const go = () => run(async () => {
+    if (title.trim().length < 2) return setErr('Give the room a title.')
+    try { onStarted(await startRoom(d.id, title.trim().slice(0, 120))) } catch (e) { setErr(errMsg(e)) }
+  })
+  return (
+    <Sheet title="Start a live room" onClose={onClose}>
+      <Field id="sr-title" label="What's the room about?"><input id="sr-title" className="input" value={title} maxLength={120} onChange={e => setTitle(e.target.value)} /></Field>
+      <ul className="t-support cxsp-rules">
+        <li>{d.access === 'restricted' ? 'Only the people in this Space' : `Only members of ${d.community.name}`} can see and join it.</li>
+        <li>They get a notification when you go live{d.participant_limit ? `; up to ${d.participant_limit} people can be in the room` : ''}.</li>
+        <li>You decide who speaks. The room is not recorded.</li>
+      </ul>
+      {err && <p className="error" role="alert">{err}</p>}
+      <div className="row" style={{ justifyContent: 'flex-end' }}><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy} onClick={() => void go()}><Radio size={16} aria-hidden /> Continue</button></div>
+    </Sheet>
   )
 }
 

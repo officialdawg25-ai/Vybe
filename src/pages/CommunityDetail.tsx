@@ -179,6 +179,7 @@ export function SpaceRow({ s }: { s: SpaceCard }) {
         <span className="row" style={{ gap: 6 }}><strong className="clamp-1">{s.name}</strong>{s.access === 'restricted' && <Lock size={13} aria-label="Restricted" />}</span>
         <span className="t-meta clamp-1">{SPACE_KINDS.find(k => k.id === s.kind)?.label}{s.purpose ? ` · ${s.purpose}` : s.description ? ` · ${s.description}` : ''}{s.last_post_at ? ` · active ${ago(s.last_post_at)} ago` : ''}</span>
       </span>
+      {s.live?.status === 'live' && <span className="cxs-onair"><span className="reels-live-dot" aria-hidden />Live</span>}
       {s.unread > 0 && <span className="cx-badge" aria-label={`${s.unread} unread`}>{s.unread >= 99 ? '99+' : s.unread}</span>}
     </Link></li>
   )

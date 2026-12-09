@@ -3170,14 +3170,27 @@ html:has(.rcp-player) .bottomnav, html:has(.rcp-player) .bottomnav-handle, html:
 .cxsp-pinned > .t-meta { display: flex; align-items: center; gap: 6px; }
 .cxsp-pin { justify-self: start; }
 .cxsp-pinned .linklike { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
+.cxsp-live { display: flex; align-items: center; gap: var(--s3); padding: var(--s3); border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); min-width: 0; }
+.cxsp-live.on { border-color: #ff3b5c; box-shadow: 0 0 0 1px rgba(255,59,92,.35) inset; }
+.cxsp-live strong { display: block; }
+.cxsp-live p { margin: 0; }
+.cxsp-live .btn { flex: none; }
+.cxsp-live-ic { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: #ffe9ec; color: #b4233a; }
+.cxsp-live-tag { display: inline-flex; align-items: center; font-size: .75rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #b4233a; }
+.cxsp-rules { margin: 0 0 var(--s3); padding-left: 1.1em; display: grid; gap: 4px; }
+.cxs-onair { flex: none; display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; background: #ffe9ec; color: #b4233a; font-size: .75rem; font-weight: 700; }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) .cxs-live { background: #3a1820; color: #ff8a9b; }
+  :root:not([data-theme='light']) .cxsp-live-ic, :root:not([data-theme='light']) .cxs-onair { background: #3a1820; color: #ff8a9b; }
+  :root:not([data-theme='light']) .cxsp-live-tag { color: #ff8a9b; }
   :root:not([data-theme='light']) .cxs-collaboration { background: #15301f; color: #6fd394; }
   :root:not([data-theme='light']) .cxs-learning { background: #33280f; color: #f0c25a; }
   :root:not([data-theme='light']) .cxs-event { background: #142640; color: #7fb0f5; }
 }
 :root[data-theme='dark'] .cxs-live { background: #3a1820; color: #ff8a9b; }
+:root[data-theme='dark'] .cxsp-live-ic, :root[data-theme='dark'] .cxs-onair { background: #3a1820; color: #ff8a9b; }
+:root[data-theme='dark'] .cxsp-live-tag { color: #ff8a9b; }
 :root[data-theme='dark'] .cxs-collaboration { background: #15301f; color: #6fd394; }
 :root[data-theme='dark'] .cxs-learning { background: #33280f; color: #f0c25a; }
 :root[data-theme='dark'] .cxs-event { background: #142640; color: #7fb0f5; }

@@ -31,7 +31,7 @@ export default function StageLive({ embedded = false }: { embedded?: boolean }) 
   const current = useRef<string | null>(lastWatched)
 
   const load = useCallback(async () => {
-    const { data, error } = await supabase.from('live_streams').select(COLS).eq('status', 'live').order('started_at', { ascending: false }).limit(50)
+    const { data, error } = await supabase.from('live_streams').select(COLS).eq('status', 'live').is('space_id', null).order('started_at', { ascending: false }).limit(50)
     if (error) { setErr(errMsg(error)); return }
     const list = ((data ?? []) as unknown as LiveRow[]).filter(r => r.host !== uid)
     setErr('')

@@ -454,6 +454,15 @@ select public.media_auto_set(true, null, 'https://ukgtcungmisthtmknxni.supabase.
       ['a new push row calls push-send straight away', "exists (select 1 from pg_trigger where tgname = 'push_kick')", "case when exists (select 1 from pg_extension where extname = 'pg_net') then 'pg_net on' else 'pg_net missing: pushes wait for the cron job' end"],
       ['the trigger function is not callable over the API', "not has_function_privilege('authenticated', 'public.trg_push_kick()', 'execute')", "''"],
     ] },
+  { n: 69, file: '20261223000065_space_live_rooms.sql', title: 'Live rooms inside community Spaces (migration 65)',
+    need: ["to_regclass('public.community_spaces') is not null and to_regprocedure('public.live_token_gate(uuid,boolean)') is not null", 'apply update 65 (supabase/manual/update-65) first.'],
+    checks: [
+      ['streams can belong to a Space', "exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'live_streams' and column_name = 'space_id')"],
+      ['Space rooms are made only through the function and never recorded', "exists (select 1 from pg_trigger where tgname = 'space_live_guard') and has_function_privilege('authenticated', 'public.space_live_start(uuid,text)', 'execute')"],
+      ['only people in the Space can see or join its room', "(select pg_get_expr(polqual, polrelid) from pg_policy where polname = 'live_select') like '%space_role%' and (select prosrc from pg_proc where proname = 'can_watch_stream') like '%space_id%'"],
+      ['the token gate passes the Space limit', "(select prosrc from pg_proc where proname = 'live_token_gate') like '%participant_limit%'"],
+      ['Space members are told when a room starts', "(select prosrc from pg_proc where proname = 'notify_live_started') like '%community_members%'"],
+    ] },
 ]
 
 for (const u of UPDATES) {

@@ -56,7 +56,10 @@ export interface Perms { role: Role | ''; manage: boolean; roles: boolean; billi
 export interface SpaceCard {
   id: string; community_id: string; name: string; description: string; purpose: string; kind: SpaceKind; access: 'open' | 'restricted'; position: number
   participant_limit: number | null; archived: boolean; my_role: SpaceRole | null; unread: number; last_post_at: string | null; people: number | null
+  /** Migration 65 (absent before update 69): the open room, and whether the caller may start one. */
+  can_host?: boolean; live?: SpaceLive | null
 }
+export interface SpaceLive { id: string; title: string; status: 'scheduled' | 'live'; started_at: string | null; host: Person }
 export interface Home extends Card {
   rules: string; post_policy: 'members' | 'admins'; organization_id: string | null; perms: Perms; notify: Notify | null
   spaces: SpaceCard[]; archived_spaces: number | null
@@ -110,6 +113,8 @@ export const deleteSpace = (id: string) => rpc<void>('space_delete', { p_space: 
 export const setSpaceMember = (space: string, user: string, role: SpaceRole | null) => rpc<void>('space_set_member', { p_space: space, p_user: user, p_role: role })
 export const markRead = (space: string) => rpc<void>('space_mark_read', { p_space: space })
 export const space = (id: string) => rpc<Space | null>('space_get', { p_space: id })
+/** Opens (or returns the caller's already-open) live room in a Space; the database checks who may host. */
+export const startRoom = (spaceId: string, title: string) => rpc<string>('space_live_start', { p_space: spaceId, p_title: title })
 export const pin = (post: string, on: boolean) => rpc<void>('post_pin', { p_post: post, p_on: on })
 /** Archived Spaces (admins only see them; row security decides). */
 export async function archivedSpaces(community: string): Promise<{ id: string; name: string; kind: SpaceKind; archived_at: string }[]> {

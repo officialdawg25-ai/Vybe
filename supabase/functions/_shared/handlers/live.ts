@@ -16,10 +16,11 @@ export async function handleLiveToken(req: Request, deps: Deps): Promise<Respons
 
   const gate = await asUser(deps, me.token).rpc('live_token_gate', { sid: stream_id, want_publish: Boolean(publish) })
   if (!gate.ok) return json({ error: await dbError(gate, 'This stream is not available.') }, gate.status === 401 ? 401 : 403)
-  const g = (await gate.json()) as { room: string; role: 'host' | 'guest' | 'viewer'; name: string; title: string; status: string }
+  const g = (await gate.json()) as { room: string; role: 'host' | 'guest' | 'viewer'; name: string; title: string; status: string; limit?: number | null }
 
   if (g.role === 'host') {   // the room is created up front with a ceiling on viewers and an auto-close when empty
-    const max = Number(deps.env.LIVE_MAX_VIEWERS ?? 2000)
+    // A Space room is capped by the Space's participant limit (migration 65); everything else by LIVE_MAX_VIEWERS.
+    const max = Math.min(Number(deps.env.LIVE_MAX_VIEWERS ?? 2000), g.limit && g.limit > 0 ? g.limit - 1 : Infinity)
     await roomService(deps, 'CreateRoom', { name: g.room, empty_timeout: 300, max_participants: max + 1 }, g.room).catch(() => null)
   }
   const token = await signToken({

@@ -168,8 +168,45 @@ const base = (role = 'moderator', o = {}) => ({
   await r.ctx.close()
   const l = await open(browser, `/app/communities/${CID}/spaces/${SID}`, { rpc: base('member', { space_get: () => spaceOf({ kind: 'live', can_moderate: false, pinned: [] }) }) })
   await l.page.waitForSelector('.cxsp-head')
-  check('a live Space says live sessions come next and offers no fake Go live button', await l.page.getByText(/Live sessions for this Space arrive/).count() === 1 && await l.page.getByRole('button', { name: /go live|start live|join live/i }).count() === 0)
+  check('a live Space with no room, for a member who cannot host: says so, no Go live button', await l.page.getByText(/No room is open right now/).count() === 1 && await l.page.getByRole('button', { name: /go live/i }).count() === 0)
   await l.ctx.close()
+}
+
+// 7. Live rooms in a Space (migration 65): a host starts one; members see it live and join; the Spaces list marks it
+{
+  const LIVE_ID = '33333333-0000-4000-8000-000000000003'
+  const h = await open(browser, `/app/communities/${CID}/spaces/${SID}`, { rpc: base('moderator', { space_get: () => spaceOf({ kind: 'live', can_host: true, live: null, participant_limit: 25 }), space_live_start: () => LIVE_ID }) })
+  await h.page.waitForSelector('.cxsp-live.idle')
+  check('a host sees “Start a live room” with what it means (members only, not recorded)', await h.page.getByText('Start a live room').count() >= 1 && await h.page.getByText(/nothing is recorded/).count() === 1)
+  await shot(h.page, 'space-live-idle')
+  await h.page.getByRole('button', { name: 'Go live' }).click()
+  await h.page.waitForSelector('#sr-title')
+  check('the start sheet explains who can join, the limit, and no recording', await h.page.getByText(/Only members of Cape Town Makers can see and join it/).count() === 1 && await h.page.getByText(/up to 25 people/).count() === 1 && await h.page.getByText(/not recorded/).count() === 1)
+  await shot(h.page, 'space-live-start')
+  await h.page.getByRole('button', { name: 'Continue' }).click()
+  await h.page.waitForURL(new RegExp(`/app/live/${LIVE_ID}/host`), { timeout: 5000 }).catch(() => {})
+  const call = h.seen.rpc.find(c => c.fn === 'space_live_start')
+  check('Continue calls space_live_start with the title and opens the host screen', !!call && call.args.p_space === SID && call.args.p_title === 'Studio live' && h.page.url().includes(`/app/live/${LIVE_ID}/host`), JSON.stringify(call?.args))
+  check('no errors (host)', h.errors.length === 0, h.errors.join(' | '))
+  await h.ctx.close()
+
+  const live = { id: LIVE_ID, title: 'Friday listening session', status: 'live', started_at: iso(now - 600e3), host: P[2] }
+  for (const [name, vp] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1280, height: 860 }]]) {
+    const m = await open(browser, `/app/communities/${CID}/spaces/${SID}`, { viewport: vp, rpc: base('member', { space_get: () => spaceOf({ kind: 'live', can_moderate: false, pinned: [], can_host: false, live }) }) })
+    await m.page.waitForSelector('.cxsp-live.on')
+    const join = m.page.getByRole('link', { name: 'Join' })
+    check(`${name}: the open room shows Live now, its title and host, with Join`, await m.page.getByText('Live now').count() === 1 && await m.page.getByText('Friday listening session').count() === 1 && await m.page.getByText('Hosted by Jordan').count() === 1 && (await join.getAttribute('href')) === `/app/live/${LIVE_ID}`)
+    check(`${name}: no sideways scroll`, await overflow(m.page) <= 0)
+    const v = await scan(m.page)
+    check(`${name}: no accessibility problems`, v.length === 0, v.join(' | '))
+    await shot(m.page, `space-live-${name}`)
+    await m.ctx.close()
+  }
+
+  const list = await open(browser, `/app/communities/${CID}?tab=spaces`, { rpc: base('member', { community_home: () => homeOf('member', { spaces: [spaceCard({ kind: 'live', name: 'Listening Lounge', live }), spaceCard({ id: 'sp2', name: 'Lounge', kind: 'discussion', unread: 0 })] }) }) })
+  await list.page.waitForSelector('.cxs-row')
+  check('the Spaces list marks the Space with a live room', await list.page.locator('.cxs-row', { hasText: 'Listening Lounge' }).locator('.cxs-onair').count() === 1 && await list.page.locator('.cxs-onair').count() === 1)
+  await list.ctx.close()
   const u = await open(browser, `/app/communities/${CID}`, { rpc: base(), rpcError: { community_home: { code: 'PGRST202', message: 'Could not find the function public.community_home(p_community) in the schema cache' } } })
   await u.page.waitForSelector('text=update 65')
   check('without update 65 the home explains what is missing', await u.page.getByText('Communities need the latest database update (update 65).').count() === 1)
