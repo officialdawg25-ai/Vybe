@@ -1,0 +1,51 @@
+name: Deploy VYBE Intelligence Worker
+# Deploys workers/intelligence as the "vybe-intelligence" Worker (Workers AI binding, AI Gateway "default").
+# The Worker's key is read from the database (vybe_private.workers, row "ai", created by update 70) and stored as the
+# Worker secret AI_WORKER_KEY. It is masked in the log and never written to the repository.
+# Secrets used: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, SUPABASE_ACCESS_TOKEN (all already used by other workflows).
+on:
+  workflow_dispatch:
+concurrency: { group: deploy-intelligence, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PROJECT_REF: ukgtcungmisthtmknxni
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      PUBLISHABLE: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY || secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx vitest run tests/unit/intelligence.test.ts
+      - name: Read the Worker key from the database
+        run: |
+          set -euo pipefail
+          for v in SUPABASE_ACCESS_TOKEN CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID PUBLISHABLE; do
+            [ -n "${!v}" ] || { echo "::error::$v is empty."; exit 1; }
+          done
+          code=$(curl -sS -o key.json -w '%{http_code}' -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' \
+            --data '{"query":"select key from vybe_private.workers where name = '\''ai'\''"}')
+          [ "$code" -ge 200 ] && [ "$code" -lt 300 ] || { echo "::error::Could not read the key (HTTP $code)."; rm -f key.json; exit 1; }
+          KEY=$(jq -r '.[0].key // empty' key.json); rm -f key.json
+          [ ${#KEY} -ge 32 ] || { echo "::error::No 'ai' worker key in the database. Apply update 70 first."; exit 1; }
+          echo "::add-mask::$KEY"
+          echo "AI_WORKER_KEY=$KEY" >> "$GITHUB_ENV"
+      - name: Deploy the Worker
+        run: npx wrangler deploy --config workers/intelligence/wrangler.jsonc --var "SUPABASE_ANON_KEY:$PUBLISHABLE"
+      - name: Store the Worker key as a secret
+        run: printf '%s' "$AI_WORKER_KEY" | npx wrangler secret put AI_WORKER_KEY --config workers/intelligence/wrangler.jsonc
+      - name: Check it answers
+        run: |
+          for i in 1 2 3 4 5 6; do
+            out=$(curl -sS https://vybe-intelligence.officialdawg25.workers.dev/health || true)
+            echo "$out" | grep -q '"ok":true' && { echo "Health: $out"; exit 0; }
+            sleep 5
+          done
+          echo "::error::The Worker did not answer /health"; exit 1

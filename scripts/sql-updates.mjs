@@ -463,6 +463,16 @@ select public.media_auto_set(true, null, 'https://ukgtcungmisthtmknxni.supabase.
       ['the token gate passes the Space limit', "(select prosrc from pg_proc where proname = 'live_token_gate') like '%participant_limit%'"],
       ['Space members are told when a room starts', "(select prosrc from pg_proc where proname = 'notify_live_started') like '%community_members%'"],
     ] },
+  { n: 70, file: '20261224000066_intelligence.sql', title: 'VYBE Intelligence: Neuron budget, allowance with rollover, usage ledger, switches (migration 66)',
+    need: ["to_regclass('vybe_private.workers') is not null and to_regprocedure('public.is_admin()') is not null", 'apply update 67 (supabase/manual/update-67) first.'],
+    checks: [
+      ['the platform budget stays inside the free 10,000 Neurons', "(select daily_cap + reserve <= 10000 from public.ai_settings)"],
+      ['the usage ledger is append-only', "exists (select 1 from pg_trigger where tgname = 'ai_ledger_append_only')"],
+      ['members cannot write AI tables directly', "not has_table_privilege('authenticated', 'public.ai_ledger', 'insert') and not has_table_privilege('authenticated', 'public.ai_wallets', 'update') and not has_table_privilege('authenticated', 'public.ai_settings', 'update')"],
+      ['the Worker has its key', "exists (select 1 from vybe_private.workers where name = 'ai' and char_length(key) >= 32)"],
+      ['reserve and settle need the Worker key', "(select prosrc from pg_proc where proname = 'ai_reserve') like '%ai_worker_ok%' and (select prosrc from pg_proc where proname = 'ai_settle') like '%ai_worker_ok%'"],
+      ['only free-plan models are enabled', "not exists (select 1 from public.ai_models where enabled and id in ('kimi-k2.6', 'kimi-k2.7-code', 'glm-5.2', 'glm-5.3'))"],
+    ] },
 ]
 
 for (const u of UPDATES) {

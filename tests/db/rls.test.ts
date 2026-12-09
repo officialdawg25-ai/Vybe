@@ -6123,3 +6123,114 @@ describe('migration 65: live rooms in Spaces', () => {
     expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
   })
 })
+
+describe('migration 66: VYBE Intelligence budget, allowance and ledger', () => {
+  let me = '', pal = '', admin = '', key = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n, display_name: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  let n = 0
+  const reserve = async (uid: string, feature = 'expression', k = key) => (await as(uid, `select public.ai_reserve($1, $2, $3) r`, [k, feature, `idem-${++n}-xxxxxxxx`]))[0].r
+  const settle = async (uid: string, id: string, tin: number, tout: number, ok = true) => (await as(uid, `select public.ai_settle($1, $2, $3, $4, $5) r`, [key, id, tin, tout, ok]))[0].r
+  const status = async (uid: string) => (await as(uid, `select public.ai_status() s`))[0].s
+
+  it('setup: apply 66 (twice)', async () => {
+    await db.exec(migration('20261224000066_intelligence.sql'))
+    await db.exec(migration('20261224000066_intelligence.sql'))
+    me = await mk('ai66me'); pal = await mk('ai66pal'); admin = await mk('ai66admin')
+    await server(`insert into public.staff (user_id, role) values ($1, 'admin')`, [admin])
+    key = (await server(`select key from vybe_private.workers where name = 'ai'`))[0].key
+    expect(key.length).toBeGreaterThanOrEqual(32)
+  })
+
+  it('members see their allowance; nobody can reserve without the Worker key or write the tables', async () => {
+    expect(await status(me)).toMatchObject({ enabled: true, daily: 100, used_today: 0, saved: 0, saved_cap: 300, available: 100, resting: false })
+    expect((await status(me)).features.expression).toEqual({ enabled: true, cost: 19 })
+    await expect(as(me, `select public.ai_reserve('not-the-key-not-the-key-not-the-key', 'expression', 'idem-direct-1')`)).rejects.toThrow(/forbidden/)
+    await expect(as(null, `select public.ai_reserve($1, 'expression', 'idem-anon-1')`, [key])).rejects.toThrow()
+    await expect(as(me, `insert into public.ai_ledger (user_id, kind, neurons) values (auth.uid(), 'admin', -500)`)).rejects.toThrow(/permission/)
+    await expect(as(me, `update public.ai_wallets set saved = 9999`)).rejects.toThrow(/permission/)
+    await expect(as(me, `update public.ai_settings set daily_cap = 1`)).rejects.toThrow(/permission/)
+    expect(await as(me, `select * from public.ai_settings`)).toHaveLength(0)    // settings are admin-only
+  })
+
+  it('a request holds the worst case, then charges only what the model used', async () => {
+    const r = await reserve(me)
+    expect(r).toMatchObject({ ok: true, model: '@cf/zai-org/glm-4.7-flash', max_out_tokens: 400, held: 19 })
+    expect((await status(me)).available).toBe(81)
+    expect(await settle(me, r.request_id, 300, 150)).toEqual({ ok: true, neurons: 8 })  // ceil(1.65 + 5.46)
+    expect(await settle(me, r.request_id, 300, 150)).toMatchObject({ neurons: 8, already: true })
+    expect(await status(me)).toMatchObject({ used_today: 8, available: 92 })
+    await expect(as(pal, `select public.ai_settle($1, $2, 1, 1, true)`, [key, r.request_id])).rejects.toThrow(/Unknown request/)
+    const f = await reserve(me)
+    expect(await settle(me, f.request_id, 0, 0, false)).toEqual({ ok: true, neurons: 0 })  // failed with no tokens: free
+    expect((await status(me)).available).toBe(92)
+    expect((await server(`select sum(used)::int u, sum(held)::int h from public.ai_budget_days`))[0]).toEqual({ u: 8, h: 0 })
+    expect(await as(me, `select kind, neurons from public.ai_ledger order by id`)).toEqual([
+      { kind: 'hold', neurons: 19 }, { kind: 'charge', neurons: 8 }, { kind: 'hold', neurons: 19 }, { kind: 'release', neurons: -19 }])
+    expect(await as(pal, `select id from public.ai_ledger`)).toHaveLength(0)
+    await expect(server(`delete from public.ai_ledger`)).rejects.toThrow(/append-only/)
+  })
+
+  it('unused allowance is saved (up to 3 days), and saved credit is spent after today’s', async () => {
+    await server(`update public.ai_wallets set day = day - 2 where user_id = $1`, [me])   // last used two days ago
+    expect(await status(me)).toMatchObject({ used_today: 0, saved: 192, available: 292 })  // 92 left that day + 1 idle day
+    await server(`update public.ai_wallets set day = day - 10 where user_id = $1`, [me])
+    expect(await status(me)).toMatchObject({ saved: 300, available: 400 })                 // capped at 3 days' worth
+    await server(`update public.ai_wallets set daily_used = 95 where user_id = $1`, [me])
+    const r = await reserve(me)
+    await settle(me, r.request_id, 300, 150)
+    expect(await status(me)).toMatchObject({ used_today: 100, saved: 297 })                // 5 from today, 3 from saved
+    expect((await as(me, `select from_daily, from_saved from public.ai_ledger where kind = 'charge' order by id desc limit 1`))[0]).toEqual({ from_daily: 5, from_saved: 3 })
+  })
+
+  it('the member runs out, the platform rests at its cap, and holds left behind are released', async () => {
+    await server(`update public.ai_wallets set daily_used = 100, saved = 10 where user_id = $1`, [me])
+    expect(await reserve(me)).toMatchObject({ ok: false, reason: 'allowance', available: 10 })
+    await server(`update public.ai_budget_days set used = 6990`)
+    expect(await reserve(pal)).toEqual({ ok: false, reason: 'resting' })
+    expect((await status(pal)).resting).toBe(false)                                         // 6990 < 7000 but a request needs 19
+    await server(`update public.ai_budget_days set used = 7000`)
+    expect((await status(pal)).resting).toBe(true)
+    await server(`update public.ai_budget_days set used = 0`)
+    const h = await reserve(pal)
+    await server(`update public.ai_requests set created_at = now() - interval '6 minutes' where id = $1`, [h.request_id])
+    await reserve(pal)
+    expect((await server(`select status from public.ai_requests where id = $1`, [h.request_id]))[0].status).toBe('released')
+  })
+
+  it('switches: global, feature, model, member, and a per-minute limit', async () => {
+    await expect(as(me, `select public.ai_admin_set('{"enabled": false}')`)).rejects.toThrow(/Admins only/)
+    await as(admin, `select public.ai_admin_set('{"enabled": false}')`)
+    expect(await reserve(pal)).toEqual({ ok: false, reason: 'off' })
+    expect((await status(pal)).enabled).toBe(false)
+    await as(admin, `select public.ai_admin_set('{"enabled": true}')`)
+    await as(admin, `select public.ai_admin_switch('feature', 'expression', false)`)
+    expect(await reserve(pal)).toEqual({ ok: false, reason: 'off' })
+    await as(admin, `select public.ai_admin_switch('feature', 'expression', true)`)
+    await as(admin, `select public.ai_admin_switch('model', 'glm-4.7-flash', false)`)
+    expect(await reserve(pal)).toEqual({ ok: false, reason: 'off' })
+    await as(admin, `select public.ai_admin_switch('model', 'glm-4.7-flash', true)`)
+    await as(admin, `select public.ai_admin_member($1, true, null, 'test')`, [pal])
+    expect(await reserve(pal)).toEqual({ ok: false, reason: 'blocked' })
+    await as(admin, `select public.ai_admin_member($1, false, 1000, null)`, [pal])
+    await server(`update public.ai_settings set per_minute = 3`)
+    await server(`delete from public.ai_requests where user_id = $1 and status <> 'settled'`, [pal]).catch(() => {})
+    const results = [] as any[]
+    for (let i = 0; i < 4; i++) results.push(await reserve(pal))
+    expect(results.map(r => r.ok ? 'ok' : r.reason)).toContain('slow_down')
+    await expect(as(admin, `select public.ai_admin_set('{"daily_cap": 9000}')`)).rejects.toThrow(/10,000/)
+    const o = (await as(admin, `select public.ai_admin_overview() o`))[0].o
+    expect(o.settings).toMatchObject({ daily_cap: 7000, reserve: 3000, free_daily: 100 })
+    expect(o.features[0]).toMatchObject({ key: 'expression', ceiling: 19 })
+    await expect(as(me, `select public.ai_admin_overview()`)).rejects.toThrow(/Admins only/)
+    expect((await server(`select count(*)::int n from public.audit_log where action like 'ai.%'`))[0].n).toBeGreaterThanOrEqual(7)
+  })
+
+  it('update-70 runs again cleanly and every check row is true', async () => {
+    await db.exec('reset role')
+    const results = await db.exec(readFileSync(new URL('../../supabase/manual/update-70/run-me.sql', import.meta.url), 'utf8'))
+    const rows = results[results.length - 1].rows as { item: string; ok: boolean }[]
+    expect(rows.length).toBe(6)
+    expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
+  })
+})

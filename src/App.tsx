@@ -85,6 +85,7 @@ const AdminDiscover = lazy(() => import('./pages/admin/Discover'))
 const OrgPage = lazy(() => import('./pages/OrgPage'))
 const Promos = lazy(() => import('./pages/admin/Promos'))
 const AdminPerformance = lazy(() => import('./pages/admin/Performance'))
+const AdminIntelligence = lazy(() => import('./pages/admin/Intelligence'))
 const AdminRecaps = lazy(() => import('./pages/admin/Recaps'))
 
 function AdminRecapsPage() {
@@ -113,6 +114,16 @@ function AdminPerformancePage() {
       <h1 className="t-title" style={{ marginBottom: 4 }}>Performance</h1>
       <p className="t-meta" style={{ marginBottom: 16 }}>Measured on members’ own devices</p>
       <AdminPerformance />
+    </>
+  )
+}
+
+function AdminIntelligencePage() {
+  return (
+    <>
+      <h1 className="t-title" style={{ marginBottom: 4 }}>Intelligence</h1>
+      <p className="t-meta" style={{ marginBottom: 16 }}>Workers AI use, switches and the free daily budget</p>
+      <AdminIntelligence />
     </>
   )
 }
@@ -268,6 +279,7 @@ export function App() {
           <Route path="trust" element={<AdminOnly><AdminTrust /></AdminOnly>} />
           <Route path="privacy" element={<AdminOnly><AdminPrivacy /></AdminOnly>} />
           <Route path="performance" element={<AdminOnly><AdminPerformancePage /></AdminOnly>} />
+          <Route path="intelligence" element={<AdminOnly><AdminIntelligencePage /></AdminOnly>} />
         </Route>
         <Route path="/org" element={<PortalBoundary area="The organisation portal"><Suspense fallback={<Spinner />}><RequireAuth><OrgPortal /></RequireAuth></Suspense></PortalBoundary>}>
           <Route index element={<OrgList />} />

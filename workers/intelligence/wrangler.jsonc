@@ -1,0 +1,15 @@
+{
+  // VYBE Intelligence: the one Worker that calls Workers AI, through AI Gateway "default".
+  // Deployed by .github/workflows/deploy-intelligence.yml, which also sets the AI_WORKER_KEY secret.
+  "name": "vybe-intelligence",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": true,
+  "ai": { "binding": "AI" },
+  "vars": {
+    "SUPABASE_URL": "https://ukgtcungmisthtmknxni.supabase.co",
+    "ALLOWED_ORIGINS": "https://vybe.officialdawg25.workers.dev",
+    "AI_GATEWAY_ID": "default"
+  },
+  "observability": { "enabled": true }
+}

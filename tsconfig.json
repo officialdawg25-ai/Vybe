@@ -15,5 +15,5 @@
     "noEmit": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "tests/unit", "supabase/functions/_shared"]
+  "include": ["src", "tests/unit", "supabase/functions/_shared", "workers"]
 }

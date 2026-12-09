@@ -3262,3 +3262,14 @@ html:has(.rcp-player) .bottomnav, html:has(.rcp-player) .bottomnav-handle, html:
 .fr-card-link { display: inline-flex; align-items: center; gap: 3px; color: var(--text); font-weight: 600; text-decoration: none; font-size: .95rem; }
 .fr-card-add { position: absolute; right: 10px; bottom: 10px; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: #fff; color: #111; cursor: pointer; box-shadow: 0 4px 14px rgba(0, 0, 0, .25); }
 .fr-card-sent { position: absolute; right: 10px; bottom: 10px; padding: 6px 12px; border-radius: var(--r-pill); background: rgba(0, 0, 0, .6); color: #fff; font-size: .8rem; font-weight: 600; backdrop-filter: blur(6px); }
+
+/* Writing help (VYBE Intelligence) */
+.wh-row { display: flex; justify-content: flex-end; margin-top: 4px; }
+.wh-btn { gap: 6px; }
+.wh-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.wh-result { white-space: pre-wrap; padding: 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); max-height: 40vh; overflow: auto; }
+.wh-note { padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }
+.wh-fine { font-size: .75rem; }
+.ai-meter { height: 10px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.ai-meter > span { display: block; height: 100%; background: var(--brand); }
+.ai-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
