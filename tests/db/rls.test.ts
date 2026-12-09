@@ -5854,3 +5854,107 @@ describe('migration 61: packaged update', () => {
     expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
   })
 })
+
+describe('migration 62: Friends', () => {
+  let me = '', pal = '', pal2 = '', fof = '', neighbour = '', fan = '', spammer = '', blocked = '', club = ''
+  const mk = async (n: string, interests = '{}') => { const id = (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n, display_name: n })])).rows[0].id; await db.query(`update public.profiles set interests = $2 where id = $1`, [id, interests]); return id }
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const request = (from: string, to: string) => as(from, `insert into public.friendships (requester, addressee) values (auth.uid(), $1) returning id`, [to])
+  const call = async (who: string, sql: string, params: any[] = []) => (await as(who, `select ${sql} r`, params))[0].r
+
+  it('setup: apply 62 (twice); a small social graph', async () => {
+    await db.exec(migration('20261220000062_friends.sql'))
+    await db.exec(migration('20261220000062_friends.sql'))
+    me = await mk('f62me', '{Music,Art}'); pal = await mk('f62pal'); pal2 = await mk('f62pal2'); fof = await mk('f62fof', '{Music}')
+    neighbour = await mk('f62neighbour'); fan = await mk('f62fan', '{Art,Music}'); spammer = await mk('f62spammer'); blocked = await mk('f62blocked', '{Music}')
+    await server(`insert into public.friendships (requester, addressee, status) values ($1, $2, 'accepted'), ($1, $3, 'accepted'), ($2, $4, 'accepted'), ($3, $4, 'accepted')`, [me, pal, pal2, fof])
+    await server(`insert into public.blocks (blocker, blocked) values ($1, $2)`, [me, blocked])
+    club = (await as(me, `insert into public.communities (name, created_by, visibility) values ('Night Riders', auth.uid(), 'public') returning id`))[0].id
+    expect(await call(neighbour, `public.community_join($1)`, [club])).toBe('active')
+    expect((await server(`select count(*)::int n from public.friendships where accepted_at is null and status = 'accepted'`))[0].n).toBe(0)
+  })
+
+  it('overview counts friends and requests and shows close friends first in the circle', async () => {
+    await as(me, `insert into public.close_friends (owner, friend) values (auth.uid(), $1)`, [pal2])
+    await request(fan, me)
+    await request(me, neighbour)
+    const o = await call(me, `public.friends_overview()`)
+    expect([o.friends, o.received, o.sent, o.close]).toEqual([2, 1, 1, 1])
+    expect(o.circle.map((p: any) => p.username)).toEqual(['f62pal2', 'f62pal'])
+    expect(o.circle[0].close).toBe(true)
+  })
+
+  it('requests come with context: mutual friends, a shared community, shared interests', async () => {
+    await request(fof, me)
+    const rec = await call(me, `public.friend_requests('received')`)
+    const byName = Object.fromEntries(rec.map((r: any) => [r.person.username, r]))
+    expect(byName.f62fof.mutual).toBe(2)
+    expect(byName.f62fof.shared).toEqual(['Music'])
+    expect(byName.f62fan.mutual).toBe(0)
+    const sent = await call(me, `public.friend_requests('sent')`)
+    expect(sent.map((r: any) => [r.person.username, r.community?.name])).toEqual([['f62neighbour', 'Night Riders']])
+    await expect(as(me, `select public.friend_requests('sideways')`)).rejects.toThrow(/received or sent/)
+  })
+
+  it('accepting dates the friendship; the list pages by name and searches', async () => {
+    await as(me, `update public.friendships set status = 'accepted' where requester = $1 and addressee = auth.uid()`, [fof])
+    expect((await server(`select accepted_at is not null and accepted_at >= created_at ok from public.friendships where requester = $1 and addressee = $2`, [fof, me]))[0].ok).toBe(true)
+    const page1 = await call(me, `public.friends_list(null, null, null, 2)`)
+    expect(page1.map((p: any) => p.username)).toEqual(['f62fof', 'f62pal'])
+    const last = page1[1]
+    const page2 = await call(me, `public.friends_list(null, $1, $2, 2)`, [last.sort_name, last.id])
+    expect(page2.map((p: any) => p.username)).toEqual(['f62pal2'])
+    expect((await call(me, `public.friends_list('pal2')`)).map((p: any) => p.username)).toEqual(['f62pal2'])
+  })
+
+  it('declining is remembered quietly: the same request cannot come back for 30 days', async () => {
+    await as(me, `delete from public.friendships where requester = $1 and addressee = auth.uid()`, [fan])
+    await expect(request(fan, me)).rejects.toThrow(/right now/)
+    // a cancelled request (by the sender) is not a decline
+    await as(me, `delete from public.friendships where requester = auth.uid() and addressee = $1`, [neighbour])
+    expect(await request(me, neighbour)).toHaveLength(1)
+    // nobody can read the bookkeeping
+    await expect(as(fan, `select * from public.friend_declines`)).rejects.toThrow(/permission denied/)
+    await expect(as(fan, `select * from public.friend_request_log`)).rejects.toThrow(/permission denied/)
+  })
+
+  it('at most 40 requests a day per person', async () => {
+    const targets: string[] = []
+    for (let i = 0; i < 41; i++) targets.push(await mk(`f62t${i}`))
+    for (let i = 0; i < 40; i++) await request(spammer, targets[i])
+    await expect(request(spammer, targets[40])).rejects.toThrow(/right now/)
+    // server-side inserts (admin tools) are not limited
+    await server(`insert into public.friendships (requester, addressee) values ($1, $2)`, [spammer, targets[40]])
+  })
+
+  it('suggestions: friends of friends, community members and shared interests, with reasons; never blocked, existing or dismissed', async () => {
+    const extra = await mk('f62extra'); await server(`insert into public.friendships (requester, addressee, status) values ($1, $2, 'accepted'), ($1, $3, 'accepted')`, [extra, pal, pal2])
+    const lone = await mk('f62lone', '{Art}')
+    const s = await call(me, `public.friend_suggestions(20)`)
+    const byName = Object.fromEntries(s.map((p: any) => [p.username, p]))
+    expect(s[0].username).toBe('f62extra')
+    expect(byName.f62extra.mutual).toBe(2)
+    expect(byName.f62lone.shared).toEqual(['Art'])
+    expect(typeof byName.f62lone.joined).toBe('string')
+    for (const n of ['f62me', 'f62pal', 'f62pal2', 'f62fof', 'f62blocked', 'f62neighbour']) expect(byName[n]).toBeUndefined()   // you, friends, blocked, pending
+    expect(byName.f62fan).toBeUndefined()                                   // I declined them: not suggested back to me
+    await as(me, `select public.dismiss_suggestion('profile', $1)`, [lone])
+    expect((await call(me, `public.friend_suggestions(20)`)).some((p: any) => p.username === 'f62lone')).toBe(false)
+  })
+
+  it('a member of my community I have no friends in common with is suggested with the community', async () => {
+    const other = await mk('f62clubber'); expect(await call(other, `public.community_join($1)`, [club])).toBe('active')
+    const s = await call(me, `public.friend_suggestions(30)`)
+    expect(s.find((p: any) => p.username === 'f62clubber')?.community?.name).toBe('Night Riders')
+  })
+})
+
+describe('migration 62: packaged update', () => {
+  it('update-66 runs again cleanly and every check row is true', async () => {
+    await db.exec('reset role')
+    const results = await db.exec(readFileSync(new URL('../../supabase/manual/update-66/run-me.sql', import.meta.url), 'utf8'))
+    const rows = results[results.length - 1].rows as { item: string; ok: boolean }[]
+    expect(rows.length).toBe(4)
+    expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
+  })
+})

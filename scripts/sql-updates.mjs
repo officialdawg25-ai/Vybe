@@ -431,6 +431,14 @@ select public.media_auto_set(true, null, 'https://ukgtcungmisthtmknxni.supabase.
       ['posts in a Space are visible only inside it', "pg_get_functiondef('public.can_view_post(public.posts)'::regprocedure) like '%space_role%'"],
       ['the community functions exist', "to_regprocedure('public.community_join(uuid)') is not null and to_regprocedure('public.community_transfer(uuid,uuid)') is not null and to_regprocedure('public.space_create(uuid,text,text,text,text,text,integer)') is not null"],
     ] },
+  { n: 66, file: '20261220000062_friends.sql', title: 'VYBE Friends: request limits, quiet decline cooldown, Circle / Connections / Discover lists (migration 62)',
+    need: ["to_regclass('public.community_spaces') is not null", 'apply update 65 (supabase/manual/update-65) first.'],
+    checks: [
+      ['friendships record when they started', "exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'friendships' and column_name = 'accepted_at')"],
+      ['requests are limited and declines remembered (trigger)', "exists (select 1 from pg_trigger where tgname = 'friendship_request_guard') and exists (select 1 from pg_trigger where tgname = 'friendship_decline_log')"],
+      ['nobody can read the decline and request logs directly', "not has_table_privilege('authenticated', 'public.friend_declines', 'select') and not has_table_privilege('authenticated', 'public.friend_request_log', 'select')"],
+      ['the Friends functions exist', "to_regprocedure('public.friends_overview()') is not null and to_regprocedure('public.friend_requests(text,timestamp with time zone,integer)') is not null and to_regprocedure('public.friend_suggestions(integer)') is not null and to_regprocedure('public.friends_list(text,text,uuid,integer)') is not null"],
+    ] },
 ]
 
 for (const u of UPDATES) {
