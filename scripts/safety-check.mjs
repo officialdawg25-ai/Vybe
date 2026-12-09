@@ -121,6 +121,33 @@ const ADMIN = { is_admin: () => true, is_staff: () => true, staff_roles: () => (
   await n.ctx.close()
 }
 
+// 7. Settings: screening past the free daily Neurons starts off, asks before switching on, and says it may be billed
+{
+  const row = { id: 1, screen_new: true, legal_contact: 'safety@example.com', report_limit: 3, max_attempts: 5, media_block: 0.8, media_review: 0.5, updated_at: new Date().toISOString(), bank_overflow: false, bank_overflow_max: 20000 }
+  const t = await open(b, '/admin', { viewport: { width: 1280, height: 900 }, tables: { safety_settings: [row] },
+    rpc: { ...ADMIN, mod_queue: () => [], safety_settings_set: () => null, safety_bank: () => ({ balance: 120000, today: 0, last_30_days: 4200, free_daily: 10000 }) } })
+  await t.page.getByRole('tab', { name: 'Settings' }).click().catch(() => t.page.getByRole('button', { name: 'Settings' }).click())
+  const box = t.page.getByLabel(/keep checking with banked credits/)
+  await box.waitFor({ timeout: 8000 }).catch(() => {})
+  check('the banked-credits switch starts off', (await box.count()) === 1 && !(await box.isChecked()))
+  const txt = await t.page.locator('main').innerText().catch(() => '')
+  check('the bank shows what screening used', txt.includes('120,000') && txt.includes('4,200'), txt.replace(/\s+/g, ' ').slice(0, 400))
+  let msg = ''
+  t.page.once('dialog', d => { msg = d.message(); void d.dismiss() })
+  await box.click()
+  await t.page.waitForTimeout(300)
+  check('switching on warns that Cloudflare may bill it', msg.includes('Workers Paid') && msg.includes('10,000'), msg)
+  check('cancelling the warning changes nothing', !t.seen.rpc.some(r => r.fn === 'safety_settings_set'))
+  t.page.once('dialog', d => void d.accept())
+  await box.click()
+  await t.page.waitForTimeout(300)
+  const call = t.seen.rpc.find(r => r.fn === 'safety_settings_set')
+  check('accepting sends the switch to the server', call?.args?.p?.bank_overflow === true, JSON.stringify(call))
+  await shot(t.page, 'safety-bank-switch')
+  check('no page errors (settings tab)', t.errors.length === 0, t.errors.join(' | '))
+  await t.ctx.close()
+}
+
 await b.close()
 console.log(failed ? `${failed} safety checks failed` : 'all safety checks passed')
 process.exit(failed ? 1 : 0)

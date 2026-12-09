@@ -29,12 +29,14 @@ Nothing in this report claims legal compliance. The community guidelines and the
 | 2 | **Screening switched on.** Every new post and comment waits, text-only posts from established accounts included. | VERIFIED (switched on) | Update 83: every check true |
 | 2 | Real posts being scanned end to end | PENDING | Update 84 baseline: 0 posts since the switch. Re-run update 84 to confirm. |
 | 3 | Known-CSAM hash matching (Cloudflare CSAM Scanning Tool) | BLOCKED (your dashboard action) | You said you would enable it. It covers only content served through a Cloudflare zone's cache. |
-| 4 | Uploaded songs (`music_path`) scanned | NOT BUILT | Known gap |
-| 5 | Teen defaults (private by default, DM limits for under-18s) | NOT BUILT | Needs age assurance beyond a self-declared birth date |
+| 4 | Uploaded songs (`music_path`) scanned: Whisper reads the lyrics, then the text checks. A song with no words passes as instrumental; a voice note with no speech still goes to a person. | BUILT (migration 79, update 85) | Unit + DB tests |
+| 5 | Under-18 defaults, enforced in the database: messages and follows are friends-only and can't be widened, members under 18 never see posts that are *limited*, and they are left out of people suggestions and AI profile matching | BUILT (migration 79, update 85) | DB tests |
+| 5 | Age assurance | PARTIAL | Age comes only from the birth date the member gives (owner-only, under-13 refused). A member with no birth date gets the general defaults: messages already default to friends-only. No verification provider is connected. |
+| 2 | Screening past the free daily Neurons, paid from the credit bank | BUILT; **off** until an admin turns it on | Admin › Moderation › Settings. Each Neuron past the free 10,000 is withdrawn from the bank and recorded (`ai_bank_ledger`, feature `screening`), up to a daily ceiling (default 20,000). |
 
 ### Known limits
 
-- **AI budget.** Screening shares 10,000 neurons a day (7,000 cap + 3,000 reserve) with other AI features. When it runs out, new posts **wait** until the next UTC day or until a person clears them. This is fail-closed, as you instructed.
+- **AI budget.** Screening shares 10,000 neurons a day (7,000 cap + 3,000 reserve) with other AI features. When it runs out, new posts **wait** until the next UTC day or until a person clears them. This is fail-closed, as you instructed. An admin can let screening continue with banked credits instead. The bank records free capacity VYBE didn't use, but Cloudflare doesn't carry free Neurons over: anything past 10,000 a day is real usage, billed on Workers Paid ($0.011 per 1,000 Neurons) and refused on the free plan. That is why the switch ships off and has a ceiling.
 - **Language coverage.** Llama Guard officially supports 8 languages. Its accuracy on isiZulu, isiXhosa, Afrikaans, Sesotho and other South African languages is unknown.
 - **Mistakes both ways.** Automated checks miss things and flag innocent posts. No claim of zero errors is made. Removals can be appealed.
 - **Workers free plan CPU.** Encoding large media can exceed the Worker's CPU limit. If it does, the item is retried and then goes to a person; it never publishes unchecked.

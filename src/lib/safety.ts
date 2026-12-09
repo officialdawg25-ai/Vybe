@@ -65,11 +65,22 @@ export const modDecide = (c: string, action: ItemAction, reason: string, note: s
 export const appealDecide = (a: string, overturn: boolean, response: string) => rpc<void>('mod_appeal_decide', { p_appeal: a, p_overturn: overturn, p_response: response })
 export const liftRestriction = (r: string, note: string) => rpc<void>('mod_lift', { p_restriction: r, p_note: note })
 
-export interface SafetySettings { screen_new: boolean; legal_contact: string; report_limit: number; max_attempts: number; media_block: number; media_review: number; updated_at: string }
+export interface SafetySettings {
+  screen_new: boolean; legal_contact: string; report_limit: number; max_attempts: number; media_block: number; media_review: number; updated_at: string
+  /** Migration 79: screening past the free daily Neurons may use banked credits (undefined before that update). */
+  bank_overflow?: boolean; bank_overflow_max?: number
+}
 export async function safetySettings(): Promise<SafetySettings | null> {
-  const { data, error } = await supabase.from('safety_settings').select('screen_new,legal_contact,report_limit,max_attempts,media_block,media_review,updated_at').maybeSingle()
+  const { data, error } = await supabase.from('safety_settings').select('*').maybeSingle()
   if (error) throw error
   return data as SafetySettings | null
+}
+/** What screening has drawn from the credit bank (staff only; null before update 85). */
+export interface SafetyBank { balance: number; today: number; last_30_days: number; free_daily: number }
+export async function safetyBank(): Promise<SafetyBank | null> {
+  const { data, error } = await supabase.rpc('safety_bank')
+  if (error) return null
+  return data as SafetyBank | null
 }
 export const setSafetySettings = (p: Partial<SafetySettings>) => rpc<void>('safety_settings_set', { p })
 
