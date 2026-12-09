@@ -150,12 +150,12 @@ communities ──< community_members (role: owner|admin|manager|moderator|host|
 | 0 | This audit | DONE |
 | 1 | Communities hub (Explore, My Communities, Activities), Community Home with internal navigation, server-side counts | BUILT, tested on a mocked backend; live after update 65 |
 | 2 | Roles (eight), invitations, requests, bans, ownership transfer, admin recovery, audit trail, Spaces (create, edit, archive, restore, delete when empty, per-space roles), discussions with announcements, pins, unread, moderation fix | BUILT, tested (database and mocked backend); live after update 65 |
-| 3 | Live rooms per space (open gathering, stage, workshop) on the LiveKit gate; capacity; no recording without approval | NEXT; real-device testing needs the owner |
-| 4 | Polls, challenges, projects, resources, showcases, calendar | NOT STARTED |
-| 5 | Missions | NOT STARTED |
-| 6 | Community intelligence | NOT STARTED |
-| 7 | AI assistant | BLOCKED (provider key) |
-| 8 | Community plans and paid membership | REQUIRES APPROVAL plus provider prices |
+| 3 | Live rooms per space (open gathering, stage, workshop) on the LiveKit gate; capacity; no recording without approval | BUILT; real-device testing needs the owner |
+| 4 | Polls, challenges, projects, resources, showcases, calendar | BUILT; live after update 73 |
+| 5 | Missions: progress counted by the database from real activity (posts, comments, going to events, challenge entries, poll votes, tasks); custom missions are claimed and confirmed by a host; badges | BUILT; live after update 75 |
+| 6 | Community insights for admins and moderators: members joined/left, posts, comments, reactions, active members, daily chart, busiest hour, top contributors, Spaces, events. Counts only, no private content | BUILT; live after update 75 |
+| 7 | AI assistant: draft rules, welcome post and weekly digest (VYBE Intelligence, Workers AI) | BUILT; live after update 76 and the Worker deploy |
+| 8 | Community plans: admins define plans tied to restricted Spaces, VYBE reviews them (Admin → Community plans), admins may give a plan to members. **Not on sale**: no checkout, no charging; `on_sale` cannot be set by any function | BUILT (no charging); selling needs explicit approval and checkout wiring |
 | 9–11 | Ecosystem, hardening, final QA | Ongoing per phase |
 
 ### Phases 1–2: what was built and how it was tested
