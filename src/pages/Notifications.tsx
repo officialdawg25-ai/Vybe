@@ -65,13 +65,22 @@ function href(n: N, actor?: PublicProfile | null) {
   return '/app'
 }
 
+async function load(): Promise<N[]> {
+  const { data, error } = await supabase.from('notifications').select('id,type,entity_type,entity_id,read_at,created_at,actor:actor_id(id,username,display_name,avatar_path)').order('created_at', { ascending: false }).limit(50)
+  if (error) throw error
+  return (data ?? []) as unknown as N[]
+}
+
 export default function Notifications() {
-  const { data, loading, error, reload } = useAsync(async () => {
-    const { data, error } = await supabase.from('notifications').select('id,type,entity_type,entity_id,read_at,created_at,actor:actor_id(id,username,display_name,avatar_path)').order('created_at', { ascending: false }).limit(50)
-    if (error) throw error
-    return (data ?? []) as unknown as N[]
-  }, [])
+  const { data, setData, loading, error, reload } = useAsync(load, [])
   useEffect(() => { document.title = 'Notifications · VYBE' }, [])
+  // Live: new notifications appear at the top as they happen, without a spinner (the shell's realtime channel signals).
+  useEffect(() => {
+    let seq = 0
+    const live = () => { const id = ++seq; load().then(d => { if (id === seq) setData(d) }, () => {}) }
+    window.addEventListener('vybe:notifications-live', live)
+    return () => window.removeEventListener('vybe:notifications-live', live)
+  }, [setData])
   const notify = () => window.dispatchEvent(new Event('vybe:notifications'))
   const markAll = async () => {
     const { error } = await supabase.from('notifications').update({ read_at: new Date().toISOString() }).is('read_at', null)
