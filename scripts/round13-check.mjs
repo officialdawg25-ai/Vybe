@@ -102,6 +102,8 @@ const scan = async page => { await page.evaluate(axe); const r = await page.eval
   await t.page.getByText(/paid promotion/).waitFor({ timeout: 8000 }).catch(() => {})
   const why = await t.page.locator('.sheet').innerText()
   check('"Why am I seeing this" names the sponsor and the audience chosen', /Bob/.test(why) && /Cape Town/.test(why) && /Music/.test(why))
+  // scan once the sheet has finished fading in (mid-fade text reads as low contrast)
+  await t.page.waitForFunction(() => document.getAnimations().every(a => a.playState !== 'running'), null, { timeout: 5000 }).catch(() => {})
   check('the sheet has no accessibility violations', (await scan(t.page)).length === 0)
   await t.page.keyboard.press('Escape')
   await art.getByRole('button', { name: 'More options' }).click(); await t.page.getByRole('button', { name: 'Hide this ad' }).click(); await t.page.waitForTimeout(400)

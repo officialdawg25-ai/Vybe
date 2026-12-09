@@ -3,6 +3,7 @@ import { Collapse } from '../components/Collapse'
 import { useNavigate } from 'react-router-dom'
 import { Bell, Camera, Check, MapPin } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { joinCommunity } from '../lib/communities'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync, useSubmit } from '../lib/hooks'
 import { INTERESTS, loadRelations } from '../lib/friends'
@@ -229,8 +230,7 @@ function JoinRow({ c, joined }: { c: Community; joined: Set<string> }) {
   const [on, setOn] = useState(joined.has(c.id))
   const [busy, submit] = useSubmit()
   const join = () => submit(async () => {
-    const { error } = await supabase.from('community_members').insert({ community_id: c.id, user_id: uid })
-    if (error && error.code !== '23505') return toast(errMsg(error))
+    try { await joinCommunity(c.id, uid!) } catch (e) { return toast(errMsg(e)) }
     joined.add(c.id); setOn(true)
   })
   return <div className="item row"><div className="grow"><div className="t-name clamp-1">{c.name}</div><div className="t-meta clamp-1">{c.description || c.topics.join(', ')}</div></div>{on ? <span className="t-meta">Joined</span> : <button className="btn primary sm" disabled={busy} onClick={join}>Join</button>}</div>

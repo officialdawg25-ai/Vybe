@@ -44,7 +44,7 @@ export async function withPostSelect<T>(run: (select: string) => PromiseLike<{ d
  * (the post-video player), and every other list (the feed, profiles, pages, communities) leaves reels out. A lookup by id
  * (`ids`) returns whatever it names.
  */
-export async function fetchPosts(opts: { uid: string; reels?: boolean; videos?: boolean; cursor?: string; authors?: string[]; communityId?: string; author?: string; ids?: string[]; or?: string; publicOnly?: boolean; excludeAuthors?: string[]; matching?: string; pagesOnly?: boolean; withEvent?: boolean; organizationId?: string }) {
+export async function fetchPosts(opts: { uid: string; reels?: boolean; videos?: boolean; cursor?: string; authors?: string[]; communityId?: string; author?: string; ids?: string[]; or?: string; publicOnly?: boolean; excludeAuthors?: string[]; matching?: string; pagesOnly?: boolean; withEvent?: boolean; organizationId?: string; spaceId?: string | null }) {
   const build = (select: string) => {
   let q = supabase.from('posts').select(select).eq('mine_reaction.user_id', opts.uid).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(PAGE)
   const c = opts.cursor ? cursorFilter(opts.cursor) : null
@@ -54,6 +54,9 @@ export async function fetchPosts(opts: { uid: string; reels?: boolean; videos?: 
   if (opts.ids) q = q.in('id', opts.ids)
   if (opts.author) q = q.eq('author', opts.author)
   if (opts.communityId) q = q.eq('community_id', opts.communityId)
+  // A Space's discussion (migration 61), or with null the community's general discussion only.
+  if (opts.spaceId) q = q.eq('space_id', opts.spaceId)
+  else if (opts.spaceId === null) q = q.is('space_id', null)
   // Two OR groups must both hold: combined into one so PostgREST cannot read them as alternatives.
   if (c && 'or' in c) q = opts.or ? q.or(`and(or(${c.or}),or(${opts.or}))`) : q.or(c.or)
   else if (opts.or) q = q.or(opts.or)

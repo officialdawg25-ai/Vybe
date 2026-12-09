@@ -10,12 +10,13 @@ import { publishProblem } from '../lib/postRules'
 import { playSound } from '../lib/sounds'
 import type { Post } from '../lib/types'
 
-export function Composer({ communityId, eventId, organizationId, placeholder = "What's on your mind?", flat = false, onPosted }: { communityId?: string; eventId?: string; organizationId?: string; placeholder?: string; flat?: boolean; onPosted: (p: Post) => void }) {
+export function Composer({ communityId, spaceId, canAnnounce = false, eventId, organizationId, placeholder = "What's on your mind?", flat = false, onPosted }: { communityId?: string; spaceId?: string; canAnnounce?: boolean; eventId?: string; organizationId?: string; placeholder?: string; flat?: boolean; onPosted: (p: Post) => void }) {
   const { uid, profile } = useAuth()
   const [body, setBody] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
   const [visibility, setVisibility] = useState<'public' | 'friends'>('public')
+  const [announce, setAnnounce] = useState(false)
   const [err, setErr] = useState('')
   const [busy, submit] = useSubmit()
   const input = useRef<HTMLInputElement>(null)
@@ -38,11 +39,12 @@ export function Composer({ communityId, eventId, organizationId, placeholder = "
         author: uid, body: body.trim(), media_path: uploaded?.path ?? null, media_type: uploaded?.type ?? null,
         visibility: communityId ? 'community' : organizationId ? 'public' : visibility, community_id: communityId ?? null, event_id: eventId ?? null,
         ...(organizationId ? { organization_id: organizationId } : {}),
+        ...(spaceId ? { space_id: spaceId } : {}), ...(announce ? { announcement: true } : {}),   // the database checks both
       }
       const { data, error } = await withPostSelect(sel => supabase.from('posts').insert(row).select(sel).eq('mine_reaction.user_id', uid!).single())
       if (error) throw error
       playSound('send'); onPosted(data as unknown as Post)
-      setBody(''); clear()
+      setBody(''); clear(); setAnnounce(false)
     } catch (e) {
       if (uploaded) discardUploads('media', [uploaded.path]) // don't orphan the upload
       const m = errMsg(e)
@@ -67,6 +69,7 @@ export function Composer({ communityId, eventId, organizationId, placeholder = "
           <div className="row">
             <input ref={input} type="file" hidden accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime" onChange={e => pick(e.target.files?.[0])} />
             <button className="icon-btn" aria-label="Add photo or video" onClick={() => input.current?.click()}><ImagePlus size={22} /></button>
+            {canAnnounce && <label className="row t-meta" style={{ gap: 6 }}><input type="checkbox" checked={announce} onChange={e => setAnnounce(e.target.checked)} /> Announcement</label>}
             {!communityId && !organizationId && (
               <select className="select" style={{ width: 'auto', minHeight: 36 }} aria-label="Who can see this" value={visibility} onChange={e => setVisibility(e.target.value as 'public' | 'friends')}>
                 <option value="public">Public</option><option value="friends">Friends</option>
