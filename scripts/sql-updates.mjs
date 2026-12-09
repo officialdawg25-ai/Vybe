@@ -629,6 +629,17 @@ update public.safety_settings set screen_new = true;`,
       ['limited posts are kept from members under 18', "position('is_minor' in pg_get_functiondef('public.can_view_post(public.posts)'::regprocedure)) > 0"],
       ['the bank report is for staff only', "not has_function_privilege('anon', 'public.safety_bank()', 'execute')"],
     ] },
+  { n: 86, file: '20270106000080_home_together.sql', title: 'Home together: ask for ideas, goals, collaborators, friends activity and something different (migration 80)',
+    need: ["to_regprocedure('public.is_minor(uuid)') is not null", 'apply update 85 first.'],
+    checks: [
+      ['ideas are comments that are checked like any comment', "exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'comments' and column_name = 'is_idea') and exists (select 1 from pg_trigger where tgname = 'comment_idea' and not tgisinternal)"],
+      ['only the author picks an idea, and it cannot be set by hand', "not has_column_privilege('authenticated', 'public.posts', 'chosen_idea', 'update') and to_regprocedure('public.post_choose_idea(uuid, uuid)') is not null"],
+      ['goals are counted from published records and recorded once', "position('published' in pg_get_functiondef('public.post_goal_count(uuid)'::regprocedure)) > 0 and not has_table_privilege('authenticated', 'public.post_milestones', 'insert')"],
+      ['collaborators add photos only once accepted', "position('accepted' in (select pg_get_expr(polwithcheck, polrelid) from pg_policy where polname = 'post_media_ins' and polrelid = 'public.post_media'::regclass)) > 0"],
+      ['friends activity respects the setting and leaves out minors', "position('share_activity' in pg_get_functiondef('public.post_friend_activity(uuid)'::regprocedure)) > 0 and position('is_minor' in pg_get_functiondef('public.post_friend_activity(uuid)'::regprocedure)) > 0"],
+      ['something different shows only published public posts', "position('published' in pg_get_functiondef('public.discovery_surprise(integer)'::regprocedure)) > 0 and not has_function_privilege('anon', 'public.discovery_surprise(integer)', 'execute')"],
+      ['the new notices are allowed', "pg_get_constraintdef((select oid from pg_constraint where conname = 'notifications_type_check')) like '%collab_invite%'"],
+    ] },
 ]
 
 for (const u of UPDATES) {

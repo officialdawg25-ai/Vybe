@@ -35,7 +35,16 @@ export interface Extras {
   ripples?: number; allow_ripples?: boolean
   follow_up_of?: { id: string; number: number; excerpt: string; available: boolean }
   updates?: number; following?: boolean; release_at?: string
+  // migration 80
+  ideas?: { open: boolean; count: number; chosen?: string }
+  goal?: Goal
+  collaborators?: Person[]; my_collab?: 'invited' | 'accepted'
+  friends?: { people: (Person & { avatar_path: string | null; did: 'reacted' | 'idea' | 'rippled' })[]; total: number }
 }
+export interface Person { id: string; username: string; display_name: string | null }
+export type GoalMetric = 'ideas' | 'votes' | 'ripples' | 'reactions'
+export interface Goal { metric: GoalMetric; target: number; count: number; reached_at?: string }
+export interface Idea { id: string; body: string; votes: number; mine_voted: boolean; pending: boolean; chosen: boolean; author: Person & { avatar_path: string | null } }
 
 const cache = new Map<string, Extras>()
 const subs = new Map<string, Set<(e: Extras | undefined) => void>>()
@@ -110,4 +119,76 @@ export function timeLeft(iso: string, now = Date.now()) {
   if (ms <= 0) return 'Closed'
   const m = Math.round(ms / 60000), h = Math.round(ms / 3600000), d = Math.round(ms / 86400000)
   return m < 60 ? `${m} min left` : h < 48 ? `${h} h left` : `${d} days left`
+}
+
+// ---------------------------------------------------------------- migration 80: ideas, goals, collaborators, friends
+export const GOAL_METRICS: Record<GoalMetric, { one: string; many: string }> = {
+  ideas: { one: 'person with an idea', many: 'people with ideas' }, votes: { one: 'vote', many: 'votes' },
+  ripples: { one: 'ripple', many: 'ripples' }, reactions: { one: 'reaction', many: 'reactions' },
+}
+/** "12 of 50 votes" or "Goal reached: 50 votes". Counts come only from the server (real, distinct, published records). */
+export function goalText(g: Goal) {
+  const unit = g.target === 1 ? GOAL_METRICS[g.metric].one : GOAL_METRICS[g.metric].many
+  return g.reached_at ? `Goal reached: ${g.target.toLocaleString()} ${unit}` : `${Math.min(g.count, g.target).toLocaleString()} of ${g.target.toLocaleString()} ${unit}`
+}
+/** Mirrors public.goal_ok and the rules at posting. */
+export function goalProblem(g: { metric: GoalMetric; target: number } | null, has: { ideas: boolean; poll: boolean; ripples: boolean }) {
+  if (!g) return null
+  if (!Number.isInteger(g.target) || g.target < 3 || g.target > 100000) return 'A goal is a whole number from 3 to 100,000.'
+  if (g.metric === 'ideas' && !has.ideas) return 'An ideas goal needs the post to ask for ideas.'
+  if (g.metric === 'votes' && !has.poll) return 'A votes goal needs a poll.'
+  if (g.metric === 'ripples' && !has.ripples) return 'A ripples goal needs ripples turned on.'
+  return null
+}
+const DID = { reacted: 'reacted', idea: 'added an idea', rippled: 'rippled this' } as const
+/** "Thandi reacted", "Thandi and Sipho reacted", "Thandi and 3 other friends …" (only friends who share activity). */
+export function friendsText(f: NonNullable<Extras['friends']>) {
+  const first = f.people[0]; if (!first) return ''
+  const n = (p: Person) => p.display_name || p.username
+  const did = DID[first.did]
+  if (f.total === 1) return `${n(first)} ${did}`
+  if (f.total === 2 && f.people[1]) return `${n(first)} and ${n(f.people[1])} ${f.people.every(p => p.did === first.did) ? did : 'were here'}`
+  return `${n(first)} and ${f.total - 1} other friends were here`
+}
+
+export async function postIdeas(id: string): Promise<Idea[]> {
+  const { data, error } = await supabase.rpc('post_ideas', { p_post: id })
+  if (error) throw error
+  return (data ?? []) as Idea[]
+}
+export async function addIdea(uid: string, id: string, body: string) {
+  const { error } = await supabase.from('comments').insert({ post_id: id, author: uid, body: body.trim(), is_idea: true })
+  if (error) throw error
+  loadExtras(id, true)
+}
+export async function voteIdea(uid: string, comment: string, on: boolean) {
+  const { error } = on ? await supabase.from('comment_reactions').insert({ comment_id: comment, user_id: uid }) : await supabase.from('comment_reactions').delete().eq('comment_id', comment).eq('user_id', uid)
+  if (error && error.code !== '23505') throw error
+}
+export async function chooseIdea(id: string, comment: string) {
+  const { error } = await supabase.rpc('post_choose_idea', { p_post: id, p_comment: comment })
+  if (error) throw error
+  loadExtras(id, true)
+}
+export async function collab(action: 'invite' | 'remove', id: string, user: string): Promise<void>
+export async function collab(action: 'accept' | 'decline' | 'leave', id: string): Promise<void>
+export async function collab(action: 'invite' | 'remove' | 'accept' | 'decline' | 'leave', id: string, user?: string) {
+  const { error } = action === 'invite' ? await supabase.rpc('post_collab_invite', { p_post: id, p_user: user })
+    : action === 'remove' ? await supabase.rpc('post_collab_remove', { p_post: id, p_user: user })
+    : action === 'leave' ? await supabase.rpc('post_collab_leave', { p_post: id })
+    : await supabase.rpc('post_collab_respond', { p_post: id, p_accept: action === 'accept' })
+  if (error) throw error
+  loadExtras(id, true)
+}
+/** Who is invited or collaborating (the author sees invitations too; RLS decides). */
+export async function collaborators(id: string): Promise<{ user_id: string; status: 'invited' | 'accepted' }[]> {
+  const { data, error } = await supabase.from('post_collaborators').select('user_id,status').eq('post_id', id)
+  if (error) throw error
+  return (data ?? []) as { user_id: string; status: 'invited' | 'accepted' }[]
+}
+/** Something different (Unexpected Discovery): a few published public posts from outside the reader's circle. */
+export async function surprise(limit = 8): Promise<string[]> {
+  const { data, error } = await supabase.rpc('discovery_surprise', { p_limit: limit })
+  if (error) { if (isMissingSchema(error)) return []; throw error }
+  return ((data ?? []) as (string | { discovery_surprise: string })[]).map(r => (typeof r === 'string' ? r : r.discovery_surprise))
 }

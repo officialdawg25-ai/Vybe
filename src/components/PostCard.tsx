@@ -24,7 +24,7 @@ import { setFeedClock, useFeedSong } from '../lib/feedSound'
 import { brandUrl } from '../lib/social'
 import { signedUrl, discardUploads } from '../lib/media'
 import { loadExtras, reactionOf, setExtras, useExtras, type ReactionKind } from '../lib/postExtras'
-import { PollBox, PostLinks, ReactionSheet, ReactionSummary, StoryRow } from './PostExtras'
+import { CollabInvite, CollabSheet, FriendsLine, GoalBar, IdeasBox, PollBox, PostLinks, ReactionSheet, ReactionSummary, StoryRow } from './PostExtras'
 
 const VIS = {
   public: { icon: Globe, label: 'Public' },
@@ -59,6 +59,7 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
   const [more, setMore] = useState(false)
   const [why, setWhy] = useState<Why | null | 'loading'>(null)
   const [picker, setPicker] = useState(false)
+  const [collabOpen, setCollabOpen] = useState(false)
   // Polls, ripples, updates, time capsule and the Reaction Spectrum (migration 78), loaded for all cards on screen at once.
   const x = useExtras(post.id)
   // The song, from the moment its author chose (update 32; older posts start at the beginning).
@@ -190,11 +191,14 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
       </header>
       {mine && <ModStateNote state={post.moderation_state} />}
       {x && <PostLinks x={x} />}
+      {x?.my_collab === 'invited' && <CollabInvite postId={post.id} />}
 
       {gallery.length > 0
         ? <PostMedia items={gallery} liked={liked} onDoubleTap={() => setLike(true)} silent={Boolean(song)} onClock={song ? onClock : undefined} onOpenVideo={isReel ? openReel : undefined} />
         : hasText && !editing && <div className="igp-text" onDoubleClick={() => setLike(true)}><p>{post.body}</p></div>}
       {x?.poll && <PollBox postId={post.id} poll={x.poll} mine={mine} />}
+      {x?.ideas && <IdeasBox postId={post.id} x={x} uid={uid} mine={mine} />}
+      {x?.goal && <GoalBar goal={x.goal} />}
 
       {ad && ad.goal !== 'engage' && <AdCta ad={ad} post={post} />}
 
@@ -208,6 +212,7 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
       </div>
 
       <ReactionSummary counts={x?.reactions} hidden={hideCounts} />
+      {x && !ad && <FriendsLine x={x} />}
       <div className="igp-body">
         {editing ? (
           <div className="stack" style={{ gap: 8 }}>
@@ -242,6 +247,7 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
           <div className="stack" style={{ gap: 8 }}>
             {ad && <button className="btn" onClick={async () => { setMenu(false); setWhy('loading'); setWhy(await whyAd(ad.id).catch(() => null)) }}><Megaphone size={18} aria-hidden /> Why am I seeing this ad?</button>}
             {ad && <button className="btn" onClick={async () => { setMenu(false); try { await hideAd(ad.id); toast('Ad hidden. You won’t see this one again.'); onHidden?.() } catch (e) { toast(errMsg(e)) } }}>Hide this ad</button>}
+            {x && uid && !ad && !isReel && !(post as { space_id?: string | null }).space_id && (mine ? (post.moderation_state ?? 'published') !== 'removed' : x.my_collab === 'accepted') && <button className="btn" onClick={() => { setMenu(false); setCollabOpen(true) }}><Users size={18} aria-hidden /> {mine ? 'Collaborators' : 'Collaboration'}</button>}
             {mine && post.visibility === 'public' && !post.community_id && <Link className="btn" to={`/app/boost/${post.id}`} onClick={() => setMenu(false)}><Megaphone size={18} aria-hidden /> Boost post</Link>}
             {mine && <button className="btn" onClick={() => { setMenu(false); setEditing(true) }}>Edit caption</button>}
             {mine && x && !x.follow_up_of && post.moderation_state !== 'removed' && <Link className="btn" to={`/app/create?update=${post.id}`} onClick={() => setMenu(false)}><ListOrdered size={18} aria-hidden /> Post an update to this</Link>}
@@ -275,6 +281,7 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
             </div>)}
         </Sheet>
       )}
+      {collabOpen && x && uid && <CollabSheet postId={post.id} uid={uid} mine={mine} x={x} onClose={() => setCollabOpen(false)} />}
       {picker && <ReactionSheet current={myReaction ? myReaction[0] : null} onPick={k => void setReaction(k)} onClose={() => setPicker(false)} />}
       {report && <ReportSheet target={{ type: 'post', id: post.id }} onClose={() => setReport(false)} />}
     </article>

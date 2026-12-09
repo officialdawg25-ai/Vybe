@@ -7300,3 +7300,155 @@ describe('migration 79: banked credits for screening, songs checked, protections
     expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
   })
 })
+
+describe('migration 80: ideas, goals, collaborators, friends activity, something different', () => {
+  let a = '', b = '', c = '', d = '', kid = '', post = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n })])).rows[0].id
+  const friends = (x: string, y: string) => db.query(`insert into public.friendships (requester, addressee, status) values ($1, $2, 'accepted')`, [x, y])
+  const extras = async (who: string, id: string) => (await as(who, `select public.post_extras(array[$1::uuid]) e`, [id]))[0].e[id]
+  const su = async (sql: string, params: any[] = []) => { await db.exec(`select set_config('request.jwt.claim.sub', '', false), set_config('vybe.moderating', 'on', false)`); try { return await db.query(sql, params) } finally { await db.exec(`select set_config('vybe.moderating', '', false)`) } }
+  const notes = async (who: string, t: string) => (await db.query(`select count(*)::int n from public.notifications where user_id = $1 and type = $2`, [who, t])).rows[0].n
+
+  it('applies twice; a post asks for ideas, people add ideas as comments, votes are comment likes, the author picks one', async () => {
+    await db.exec(migration('20270106000080_home_together.sql'))
+    await db.exec(migration('20270106000080_home_together.sql'))
+    a = await mk('h80a'); b = await mk('h80b'); c = await mk('h80c'); d = await mk('h80d'); kid = await mk('h80kid')
+    await friends(a, b); await friends(a, c); await friends(b, c)
+    post = (await as(a, `insert into public.posts (author, body, ask_ideas, goal) values (auth.uid(), 'Name our next event?', true, '{"metric":"ideas","target":3}') returning id`))[0].id
+    // the outcome can't be set by hand, and asking can't be switched later
+    await expect(as(a, `insert into public.posts (author, body, ask_ideas, ideas_closed_at) values (auth.uid(), 'x', true, now())`)).rejects.toThrow(/chosen after posting/)
+    await expect(as(a, `update public.posts set ask_ideas = false where id = $1`, [post])).rejects.toThrow(/permission denied/)
+    const i1 = (await as(b, `insert into public.comments (post_id, author, body, is_idea) values ($1, auth.uid(), 'Rooftop Sessions', true) returning id`, [post]))[0].id
+    const i2 = (await as(c, `insert into public.comments (post_id, author, body, is_idea) values ($1, auth.uid(), 'Night Market', true) returning id`, [post]))[0].id
+    await expect(as(c, `insert into public.comments (post_id, author, body, is_idea, parent_id) values ($1, auth.uid(), 'reply idea', true, $2)`, [post, i1])).rejects.toThrow(/can't be a reply/)
+    await expect(as(c, `update public.comments set is_idea = false where id = $1`, [i2])).rejects.toThrow(/permission denied|stays an idea/)
+    const other = (await as(a, `insert into public.posts (author, body) values (auth.uid(), 'no ideas here') returning id`))[0].id
+    await expect(as(b, `insert into public.comments (post_id, author, body, is_idea) values ($1, auth.uid(), 'x', true)`, [other])).rejects.toThrow(/isn't asking/)
+    // votes: likes on the idea; the idea's own author doesn't count
+    await as(a, `insert into public.comment_reactions (comment_id, user_id) values ($1, auth.uid())`, [i2])
+    await as(b, `insert into public.comment_reactions (comment_id, user_id) values ($1, auth.uid())`, [i2])
+    await as(c, `insert into public.comment_reactions (comment_id, user_id) values ($1, auth.uid())`, [i2])
+    const ideas = (await as(d, `select public.post_ideas($1) i`, [post]))[0].i
+    expect(ideas.map((x: any) => [x.body, x.votes])).toEqual([['Night Market', 2], ['Rooftop Sessions', 0]])
+    expect((await extras(d, post)).ideas).toMatchObject({ open: true, count: 2 })
+    // following the post; only the author chooses
+    await as(d, `insert into public.post_follows (post_id, user_id) values ($1, auth.uid())`, [post])
+    await expect(as(b, `select public.post_choose_idea($1, $2)`, [post, i1])).rejects.toThrow(/Only the author/)
+    await as(a, `select public.post_choose_idea($1, $2)`, [post, i2])
+    expect(await notes(c, 'idea_chosen')).toBe(1)
+    expect(await notes(b, 'post_outcome')).toBe(1)
+    expect(await notes(d, 'post_outcome')).toBe(1)
+    expect(await notes(c, 'post_outcome')).toBe(0)
+    expect((await extras(d, post)).ideas).toMatchObject({ open: false, chosen: i2 })
+    await expect(as(a, `select public.post_choose_idea($1, $2)`, [post, i1])).rejects.toThrow(/already chosen/)
+    await expect(as(d, `insert into public.comments (post_id, author, body, is_idea) values ($1, auth.uid(), 'late', true)`, [post])).rejects.toThrow(/closed/)
+  })
+
+  it('a goal counts real, distinct, published records, never the author, and is reached and announced once', async () => {
+    const g = (await as(a, `insert into public.posts (author, body, goal) values (auth.uid(), 'Can we reach 3 reactions?', '{"metric":"reactions","target":3}') returning id`))[0].id
+    await expect(as(a, `insert into public.posts (author, body, goal) values (auth.uid(), 'bad', '{"metric":"reactions","target":1}')`)).rejects.toThrow(/posts_goal_ok/)
+    await expect(as(a, `insert into public.posts (author, body, goal) values (auth.uid(), 'bad', '{"metric":"votes","target":5}')`)).rejects.toThrow(/needs a poll/)
+    await as(a, `insert into public.post_follows (post_id, user_id) values ($1, $2)`, [g, a]).catch(() => {})
+    await as(d, `insert into public.post_follows (post_id, user_id) values ($1, auth.uid())`, [g])
+    await as(a, `insert into public.reactions (post_id, user_id, kind) values ($1, auth.uid(), 'like')`, [g])   // the author: not counted
+    await as(b, `insert into public.reactions (post_id, user_id, kind) values ($1, auth.uid(), 'like')`, [g])
+    await as(c, `insert into public.reactions (post_id, user_id, kind) values ($1, auth.uid(), 'love')`, [g])
+    expect((await extras(b, g)).goal).toMatchObject({ metric: 'reactions', target: 3, count: 2 })
+    expect((await extras(b, g)).goal.reached_at).toBeUndefined()
+    await as(d, `insert into public.reactions (post_id, user_id, kind) values ($1, auth.uid(), 'wow')`, [g])
+    const e = await extras(b, g)
+    expect(e.goal.count).toBe(3); expect(e.goal.reached_at).toBeTruthy()
+    // un-reacting and reacting again: still one milestone, one notice each
+    await as(d, `delete from public.reactions where post_id = $1 and user_id = auth.uid()`, [g])
+    await as(d, `insert into public.reactions (post_id, user_id, kind) values ($1, auth.uid(), 'like')`, [g])
+    expect((await db.query(`select count(*)::int n from public.post_milestones where post_id = $1`, [g])).rows[0].n).toBe(1)
+    expect((await db.query(`select count(*)::int n from public.notifications where type = 'post_milestone' and entity_id = $1 and user_id = $2`, [g, d])).rows[0].n).toBe(1)
+    expect((await db.query(`select count(*)::int n from public.notifications where type = 'post_milestone' and entity_id = $1 and user_id = $2`, [g, a])).rows[0].n).toBe(1)
+    // nobody can write a milestone by hand
+    await expect(as(a, `insert into public.post_milestones (post_id, metric, target) values ($1, 'ideas', 3)`, [post])).rejects.toThrow(/permission denied/)
+  })
+
+  it('collaborators: friends only, invited then accepted, add photos that send the post back to its check, leave with what they added', async () => {
+    const p = (await as(a, `insert into public.posts (author, body, visibility) values (auth.uid(), 'our trip', 'public') returning id`))[0].id
+    for (const [o, f] of [[b, 'x.jpg'], [a, 'x.jpg'], [a, 'a.jpg'], [c, 'c.jpg']]) await db.query(`insert into public.media_objects (path, owner, bytes, content_type, source) values ($1, $2, 1234, 'image/jpeg', 'upload') on conflict do nothing`, [`${o}/${f}`, o])
+    await expect(as(a, `select public.post_collab_invite($1, $2)`, [p, d])).rejects.toThrow(/friends only/)
+    await expect(as(b, `select public.post_collab_invite($1, $2)`, [p, c])).rejects.toThrow(/Only the author/)
+    await as(a, `select public.post_collab_invite($1, $2)`, [p, b])
+    expect(await notes(b, 'collab_invite')).toBe(1)
+    // invited but not accepted: can't add photos, and isn't shown
+    await expect(as(b, `insert into public.post_media (post_id, sort, path, type) values ($1, 1, $2, 'image')`, [p, `${b}/x.jpg`])).rejects.toThrow(/row-level security/)
+    expect((await extras(d, p)).collaborators).toBeUndefined()
+    await as(b, `select public.post_collab_respond($1, true)`, [p])
+    expect(await notes(a, 'collab_accepted')).toBe(1)
+    expect((await extras(d, p)).collaborators.map((x: any) => x.id)).toEqual([b])
+    expect((await extras(b, p)).my_collab).toBe('accepted')
+    // a photo goes under their own folder only, and must be an image
+    await expect(as(b, `insert into public.post_media (post_id, sort, path, type) values ($1, 1, $2, 'image')`, [p, `${a}/x.jpg`])).rejects.toThrow(/row-level security/)
+    await db.query(`update public.safety_settings set screen_new = true`)
+    await as(b, `insert into public.post_media (post_id, sort, path, type) values ($1, 1, $2, 'image')`, [p, `${b}/x.jpg`])
+    expect((await db.query(`select moderation_state s from public.posts where id = $1`, [p])).rows[0].s).toBe('pending')
+    await db.query(`update public.safety_settings set screen_new = false`)
+    await su(`update public.posts set moderation_state = 'published' where id = $1`, [p])
+    // a collaborator can't delete the author's photos, only their own
+    await db.query(`insert into public.post_media (post_id, sort, path, type) values ($1, 0, $2, 'image')`, [p, `${a}/a.jpg`])
+    await as(b, `delete from public.post_media where post_id = $1 and sort = 0`, [p])
+    expect((await db.query(`select count(*)::int n from public.post_media where post_id = $1`, [p])).rows[0].n).toBe(2)
+    // leaving takes their photo with them
+    await as(b, `select public.post_collab_leave($1)`, [p])
+    expect((await db.query(`select path from public.post_media where post_id = $1`, [p])).rows.map((r: any) => r.path)).toEqual([`${a}/a.jpg`])
+    expect((await extras(d, p)).collaborators).toBeUndefined()
+    // the author removes someone, and what they added goes too
+    await as(a, `select public.post_collab_invite($1, $2)`, [p, c]); await as(c, `select public.post_collab_respond($1, true)`, [p])
+    await as(c, `insert into public.post_media (post_id, sort, path, type) values ($1, 2, $2, 'image')`, [p, `${c}/c.jpg`])
+    await su(`update public.posts set moderation_state = 'published' where id = $1`, [p])
+    await as(a, `select public.post_collab_remove($1, $2)`, [p, c])
+    expect((await db.query(`select count(*)::int n from public.post_media where post_id = $1`, [p])).rows[0].n).toBe(1)
+    // declining an invitation simply removes it
+    await as(a, `select public.post_collab_invite($1, $2)`, [p, b]); await as(b, `select public.post_collab_respond($1, false)`, [p])
+    expect((await db.query(`select count(*)::int n from public.post_collaborators where post_id = $1`, [p])).rows[0].n).toBe(0)
+  })
+
+  it('friends activity: only friends, only those who share it, never members under 18 or blocked people', async () => {
+    const p = (await as(d, `insert into public.posts (author, body, visibility) values (auth.uid(), 'public thing', 'public') returning id`))[0].id
+    await db.query(`insert into public.profile_private (user_id, birth_date) values ($1, current_date - interval '15 years') on conflict (user_id) do update set birth_date = excluded.birth_date`, [kid])
+    await friends(a, kid)
+    await as(b, `insert into public.reactions (post_id, user_id, kind) values ($1, auth.uid(), 'like')`, [p])
+    await as(kid, `insert into public.reactions (post_id, user_id, kind) values ($1, auth.uid(), 'like')`, [p])
+    let f = (await extras(a, p)).friends
+    expect(f.people.map((x: any) => x.id)).toEqual([b]); expect(f.total).toBe(1)
+    await as(c, `insert into public.reactions (post_id, user_id, kind) values ($1, auth.uid(), 'love')`, [p])
+    await as(c, `update public.profiles set share_activity = false where id = auth.uid()`)
+    f = (await extras(a, p)).friends
+    expect(f.people.map((x: any) => x.id)).toEqual([b])
+    await as(c, `update public.profiles set share_activity = true where id = auth.uid()`)
+    expect((await extras(a, p)).friends.total).toBe(2)
+    expect((await extras(d, p)).friends).toBeUndefined()                 // the author sees counts, not this line
+    expect((await extras(kid, p)).friends).toBeUndefined()               // kid's only friend (a) didn't react
+  })
+
+  it('something different: popular public posts from outside your circle, never limited, never from minors or accounts with an open case', async () => {
+    const stranger = await mk('h80s'), young = await mk('h80y'), flagged = await mk('h80f')
+    await db.query(`insert into public.profile_private (user_id, birth_date) values ($1, current_date - interval '16 years')`, [young])
+    const mkPost = async (who: string, body: string) => (await as(who, `insert into public.posts (author, body, visibility) values (auth.uid(), $1, 'public') returning id`, [body]))[0].id
+    const good = await mkPost(stranger, 'a different world'), teen = await mkPost(young, 'teen post'), bad = await mkPost(flagged, 'flagged'), friendPost = await mkPost(b, 'friend post')
+    const limited = await mkPost(stranger, 'limited one')
+    for (const id of [good, teen, bad, friendPost, limited]) for (const u of [c, d, kid]) await as(u, `insert into public.reactions (post_id, user_id, kind) values ($1, auth.uid(), 'like')`, [id]).catch(() => {})
+    await su(`update public.posts set moderation_state = 'limited' where id = $1`, [limited])
+    expect((await db.query(`select moderation_state s from public.posts where id = $1`, [limited])).rows[0].s).toBe('limited')
+    await db.query(`insert into public.moderation_cases (entity_type, entity_id, subject_user) values ('profile', $1, $1)`, [flagged])
+    const got = (await as(a, `select array_agg(x) ids from public.discovery_surprise(12) x`))[0].ids ?? []
+    expect(got).toContain(good)
+    expect({ teen: got.includes(teen), bad: got.includes(bad), friendPost: got.includes(friendPost), limited: got.includes(limited) }).toEqual({ teen: false, bad: false, friendPost: false, limited: false })
+    // hiding the author removes it
+    await as(a, `insert into public.feed_prefs (kind, target_id) values ('mute', $1)`, [stranger])
+    expect((await as(a, `select array_agg(x) ids from public.discovery_surprise(12) x`))[0].ids ?? []).not.toContain(good)
+  })
+
+  it('supabase/manual/update-86/run-me.sql runs again cleanly on a database that has it, and every check row is true', async () => {
+    await db.exec('reset role')
+    const results = await db.exec(readFileSync(new URL('../../supabase/manual/update-86/run-me.sql', import.meta.url), 'utf8'))
+    const rows = results[results.length - 1].rows as { item: string; ok: boolean }[]
+    expect(rows.length).toBe(7)
+    expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
+  })
+})

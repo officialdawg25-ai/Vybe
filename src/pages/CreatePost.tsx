@@ -2,7 +2,7 @@ import { screenNow } from '../lib/intelligence'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { isStreamPath, uploadToStream } from '../lib/stream'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, BarChart3, Camera, ChevronDown, GitBranch, Globe, Hourglass, ImagePlus, ListOrdered, MapPin, Music2, Pencil, Plus, Smile, UserPlus, Users, Video, X } from 'lucide-react'
+import { ArrowLeft, BarChart3, Lightbulb, Target, Camera, ChevronDown, GitBranch, Globe, Hourglass, ImagePlus, ListOrdered, MapPin, Music2, Pencil, Plus, Smile, UserPlus, Users, Video, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
 import { Avatar, Sheet, errMsg, toast } from '../ui'
 import { supabase } from '../lib/supabase'
@@ -23,7 +23,7 @@ import { WriteHelp } from '../components/WriteHelp'
 import { AssistDraft } from '../components/AssistDraft'
 import { publishProblem } from '../lib/postRules'
 import type { PublicProfile } from '../lib/types'
-import { POLL_KINDS, pollProblem, pollRow, type PollKind } from '../lib/postExtras'
+import { GOAL_METRICS, POLL_KINDS, goalProblem, pollProblem, pollRow, type GoalMetric, type PollKind } from '../lib/postExtras'
 
 type View = 'main' | 'feeling' | 'tag' | 'place' | 'music' | 'edit'
 /**
@@ -77,6 +77,9 @@ export default function CreatePost() {
   const rippleOf = params.get('ripple'), updateOf = rippleOf ? null : params.get('update')
   const [poll, setPoll] = useState<{ kind: PollKind; question: string; options: string[]; hours: number; answer: number | null } | null>(null)
   const [opensAt, setOpensAt] = useState<string | null>(null)
+  // Migration 80: ask for ideas (they arrive as checked comments) and a goal the server counts from real records.
+  const [askIdeas, setAskIdeas] = useState(false)
+  const [goal, setGoal] = useState<{ metric: GoalMetric; target: number } | null>(null)
   const [linked, setLinked] = useState<{ name: string; excerpt: string } | null>(null)
   useEffect(() => {
     const id = rippleOf ?? updateOf
@@ -189,7 +192,8 @@ export default function CreatePost() {
   const pollDraft = poll ? { ...poll, closes_at: '' } : null
   const capsuleProblem = opensAt && !(new Date(opensAt).getTime() > Date.now() + 3600e3 && new Date(opensAt).getTime() < Date.now() + 5 * 365 * 86400e3) ? 'A time capsule opens between an hour and five years from now.' : null
   const quizProblem = poll?.kind === 'quiz' && (poll.answer === null || !poll.options[poll.answer]?.trim()) ? 'Mark the right answer for your quiz.' : null
-  const problem = capsuleProblem ?? (poll ? pollProblem(pollDraft) ?? quizProblem : publishProblem({ text: body, media: atts.length, song: Boolean(song), feeling: Boolean(feeling), place: Boolean(place), tags: tags.length }))
+  const goalIssue = goalProblem(goal, { ideas: askIdeas, poll: Boolean(poll), ripples: true })
+  const problem = capsuleProblem ?? goalIssue ?? (poll ? pollProblem(pollDraft) ?? quizProblem : publishProblem({ text: body, media: atts.length, song: Boolean(song), feeling: Boolean(feeling), place: Boolean(place), tags: tags.length }))
   const hasContent = problem === null
   const canPost = hasContent
   // One key per draft: a publish that is retried (or sent twice) finds the post it already created instead of making another.
@@ -221,7 +225,7 @@ export default function CreatePost() {
     const kept = poll ? poll.options.map((o, i) => [o.trim(), i] as const).filter(([o]) => o) : []
     const pollNow = poll ? pollRow({ kind: poll.kind, question: poll.question, options: poll.options, closes_at: new Date(Date.now() + poll.hours * 3600e3).toISOString() }) : null
     const quizAt = poll?.kind === 'quiz' ? kept.findIndex(([, i]) => i === poll.answer) : -1
-    const links = { ...(pollNow ? { poll: pollNow } : {}), ...(rippleOf ? { ripple_of: rippleOf } : {}), ...(updateOf ? { follow_up_of: updateOf } : {}), ...(opensAt ? { release_at: new Date(opensAt).toISOString() } : {}) }
+    const links = { ...(pollNow ? { poll: pollNow } : {}), ...(rippleOf ? { ripple_of: rippleOf } : {}), ...(updateOf ? { follow_up_of: updateOf } : {}), ...(opensAt ? { release_at: new Date(opensAt).toISOString() } : {}), ...(askIdeas ? { ask_ideas: true } : {}), ...(goal ? { goal } : {}) }
     const jobsNow = jobs.current, sent = sentBy.current, songRef = songJob
     const firstImage = list.find(x => x.type === 'image')
     const thumb = firstImage ? URL.createObjectURL(firstImage.file) : null
@@ -358,7 +362,9 @@ export default function CreatePost() {
             <button className={`cp-chip${place ? ' on' : ''}`} onClick={() => setView('place')}><MapPin size={18} aria-hidden /> Location</button>
             <button className={`cp-chip${feeling ? ' on' : ''}`} onClick={() => setView('feeling')}><Smile size={18} aria-hidden /> Feeling/activity</button>
             {!opensAt && <button className={`cp-chip${poll ? ' on' : ''}`} aria-pressed={Boolean(poll)} onClick={() => setPoll(p => (p ? null : { kind: 'poll', question: '', options: ['', ''], hours: 24, answer: null }))}><BarChart3 size={18} aria-hidden /> Poll</button>}
-            {!poll && !updateOf && <button className={`cp-chip${opensAt ? ' on' : ''}`} aria-pressed={Boolean(opensAt)} onClick={() => setOpensAt(o => (o === null ? new Date(Date.now() + 30 * 86400e3 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : null))}><Hourglass size={18} aria-hidden /> Time capsule</button>}
+            {!opensAt && <button className={`cp-chip${askIdeas ? ' on' : ''}`} aria-pressed={askIdeas} onClick={() => { setAskIdeas(v => !v); if (goal?.metric === 'ideas') setGoal(null) }}><Lightbulb size={18} aria-hidden /> Ask for ideas</button>}
+            {!opensAt && <button className={`cp-chip${goal ? ' on' : ''}`} aria-pressed={Boolean(goal)} onClick={() => setGoal(g => (g ? null : { metric: askIdeas ? 'ideas' : poll ? 'votes' : 'reactions', target: 25 }))}><Target size={18} aria-hidden /> Goal</button>}
+            {!poll && !updateOf && !askIdeas && !goal && <button className={`cp-chip${opensAt ? ' on' : ''}`} aria-pressed={Boolean(opensAt)} onClick={() => setOpensAt(o => (o === null ? new Date(Date.now() + 30 * 86400e3 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : null))}><Hourglass size={18} aria-hidden /> Time capsule</button>}
           </div>
           <textarea ref={area} className="cp-text" aria-label="What's on your mind?" placeholder="What's on your mind?" value={body} maxLength={5000} onChange={e => setBody(e.target.value)} rows={3} />
           {body.trim().length > 0 && <div className="wh-row"><WriteHelp value={body} onChange={setBody} context={communityId ? 'community' : 'post'} max={5000} /></div>}
@@ -391,6 +397,19 @@ export default function CreatePost() {
               </div>
               <p className="t-meta">The question and answers can’t be edited once posted, and are checked with your post.</p>
             </fieldset>
+          )}
+          {askIdeas && <p className="t-meta cp-linked"><Lightbulb size={14} aria-hidden /> People add ideas and vote on them. Each idea is checked like a comment. You choose one, and everyone who took part is told.</p>}
+          {goal && (
+            <div className="cp-poll">
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                <label className="t-meta row" style={{ gap: 6 }}>Goal
+                  <input className="input" style={{ width: 110 }} inputMode="numeric" aria-label="Goal number" value={goal.target || ''} onChange={e => setGoal({ ...goal, target: Number(e.target.value.replace(/\D/g, '').slice(0, 6)) })} /></label>
+                <select className="input" aria-label="What counts toward the goal" value={goal.metric} onChange={e => setGoal({ ...goal, metric: e.target.value as GoalMetric })}>
+                  {(Object.keys(GOAL_METRICS) as GoalMetric[]).filter(m => (m !== 'ideas' || askIdeas) && (m !== 'votes' || poll)).map(m => <option key={m} value={m}>{GOAL_METRICS[m].many}</option>)}
+                </select>
+              </div>
+              <p className="t-meta">Counted from real activity: each person once, only what has passed its check, never you. It’s fixed once posted.</p>
+            </div>
           )}
           {opensAt !== null && (
             <div className="cp-poll">

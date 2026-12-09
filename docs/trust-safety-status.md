@@ -53,5 +53,9 @@ All of these are built on the one `posts` table and inside the safety gate (PR #
 | Time capsule | BUILT (PR #66) |
 | Reaction Spectrum (11 reactions) | BUILT (PR #66) |
 | AI community digest reads only published posts | BUILT (PR #66) |
-| Living Feed contributions, Social Discovery, Collaborative Posts, Collective Milestones, Unexpected Discovery | NOT BUILT |
+| Ask for ideas (Living Feed): ideas are ordinary comments marked as ideas, so each is checked; votes are comment likes; the author chooses one, and every contributor and follower is told once | BUILT (migration 80, update 86) |
+| Goals (Collective Milestones): ideas, votes, ripples or reactions, counted by the server from real, distinct, published records (never the author); reached and announced once | BUILT (migration 80) |
+| Collaborators: the author invites up to 5 friends; accepted collaborators are named on the post and can add photos, each of which sends the post back to its check; leaving or removal takes their photos with them | BUILT (migration 80) |
+| Friends' activity (Social Discovery): "Thandi added an idea" on posts the reader can already see; only friends, switchable in Settings › Privacy, never members under 18 | BUILT (migration 80) |
+| Something different (Unexpected Discovery): an occasional, labelled rail of published public posts from outside the reader's circle and communities, never from minors, restricted accounts or accounts with an open safety case | BUILT (migration 80) |
 | Actionable Posts, new challenges | NOT BUILT as new work. Opportunities and community challenges already exist. |
