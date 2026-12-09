@@ -1,6 +1,6 @@
 # VYBE Recaps: Phase 0 audit
 
-Date: 2026-12-09. Scope: what VYBE already has that Recaps can build on, what is missing, and the proposed architecture. Nothing in this document is built yet. No code, schema, storage, or payment configuration was changed in this phase.
+Date: 2026-12-09. Scope: what VYBE already has that Recaps can build on, what is missing, and the architecture. Phase 0 changed nothing; phases 1–8 were then built on branch `claude/recaps-phase0-1796774407` (see §13 for what is built, measured and still blocked).
 
 Status labels:
 - **VERIFIED**: read in the repository (code or migration) in this phase.
@@ -186,3 +186,33 @@ Each phase ships as one PR with DB, unit, and browser tests, plus a numbered man
 3. Create Play Console and App Store products for VYBE+ (30d, 365d) and, later, Studio.
 4. Set up Firebase for push; add an AI provider key when Phase 7 is approved.
 5. Get a legal review of the Recaps consent and retention terms.
+
+## 13. Implementation status (phases 1–8)
+
+Built in migration 59 (`supabase/migrations/20261217000059_recaps.sql`, packaged as manual **update 63**, not yet run on production), `src/lib/recaps.ts`, `src/pages/Recaps.tsx`, `src/pages/admin/Recaps.tsx`, `src/components/EventRecap.tsx`.
+
+| Phase | Status | What exists |
+|---|---|---|
+| 1 Experience identity | BUILT | `experiences` (permanent id + 10-character short code; at most one per event), `experience_members` (role, how they joined, status, consent time). Registered / ticket holder / checked in / community member are read live by `experience_signals()`, never copied. Recaps tab in the bottom navigation where Stage was (clapperboard; Watch now uses a play icon). |
+| 2 Contribution | BUILT | `recap_assets` reference the contributor's own upload (existing R2 / Stream pipeline; the path must start with their id and the file must exist). Timeline paged by capture time. Recap media is signed only for people allowed to see it (`media_visible_many`) and counts as in use, so storage cleanup can't delete it (`media_in_use`). |
+| 3 Studio | BUILT | Chapters with Story Director prompts, accept / hide / move / caption, cover from accepted media, roles (creator, producer, contributor, viewer), invites, join requests. Modes: live (appears at once), collect-then-curate, creative contention (votes and suggestions; the creator decides, nothing applies itself). |
+| 4 Lifecycle and notifications | BUILT | `recaps_tick()` moves upcoming → happening → collecting by time (pg_cron every 5 minutes); production / published / preserved only by the creator or producers. In-app notifications batched by dedupe key (one "new contributions" notice per recap per hour per manager). Push: BLOCKED on Firebase. |
+| 5 Production | BUILT | `recap_publish` makes an immutable, numbered version from accepted media in chapter order; publishing the same edit twice returns the same version (idempotency key). The player plays the version as a sequence of the existing images and HLS videos (no render on upload, no new video files). Removing your media takes it out of every version. |
+| 6 Studio tiers | BUILT (paid tiers off) | Tiers are `plans` rows (`audience = 'studio'`) with limits as JSON: Participant (free, on), Starter R49, Plus R99, Pro R199, Organiser (priced on request), all paid tiers **off**. Limits enforced in the database (open recaps, items per recap, people per recap). `studio_entitlements` written only by admin grants for now. Purchase: BLOCKED — needs owner approval, a Studio order kind in the existing checkout for the web, and store products for the native apps. |
+| 7 AI assist | BLOCKED (no provider key) | "Arrange by time" (no AI) is built and recorded as a job. `recap_jobs` has the kinds, measured units and a provider-reported cost column ready; the Studio says plainly that AI assist is not set up. |
+| 8 Scale, admin, reporting | BUILT | Admin → Recaps: real totals by state, source, status, plans in force, jobs (provider cost shows "none" until a provider reports one), hide / unhide, edit tier prices and limits, grant a tier (all audited). Reports can point at a recap or a recap item. |
+
+**Measured scale** (DB test, PGlite in-process — a single-process test database, not production, so treat as relative): milliseconds per call.
+
+| Contributors | Directory page (50) | Next page | Experience card | Timeline page (60) | Publish | Read version |
+|---|---|---|---|---|---|---|
+| 5 | 1 | – | 3 | 3 | 3 | 2 |
+| 100 | 5 | 4 | 7 | 7 | 13 | 7 |
+| 500 | 12 | 14 | 27 | 24 | 57 | 33 |
+| 1,000 | 20 | 20 | 39 | 29 | 109 | 63 |
+
+**Tests:** 18 DB tests for migration 59 plus the packaged update (all 467 DB tests pass), 7 unit tests (`tests/unit/recaps.test.ts`), 47 browser checks (`scripts/recaps-check.mjs`). Full suite: 850 tests pass.
+
+**Integrations:** event page ("Start a recap" for organisers, "Open / Watch the recap" for everyone who can see it), Discover shortcut to public recaps, notifications open the recap, Friends (invite friends), profile links from the people directory. Not built: sharing a clip to Reels (left for a later step so it only happens by an explicit action), Live/Stage as a source.
+
+**Still needed from the owner:** run update 62, then update 63 ("Apply database update"); approve if and when paid Studio tiers go on sale; Play Console / App Store products; Firebase for push; an AI provider key for Phase 7; legal review of consent and retention wording.

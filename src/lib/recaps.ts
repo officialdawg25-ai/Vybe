@@ -161,5 +161,5 @@ export function playlist(v: Version): { item: VersionItem; chapter: string | nul
   })
 }
 
-export const randLabel = (n: number) => (n === 1 ? '1 photo or video' : `${n} photos and videos`)
+
 export const priceText = (cents: number | null) => (cents == null ? 'Priced with you' : cents === 0 ? 'Included' : `R${(cents / 100).toFixed(cents % 100 ? 2 : 0)} / 30 days`)

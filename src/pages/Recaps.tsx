@@ -32,8 +32,8 @@ export default function Recaps() {
   useEffect(() => { document.title = 'Recaps · VYBE' }, [])
   const data = useAsync(() => home(), [])
   return (
-    <div className="stack rc" style={{ gap: 16 }}>
-      <header className="rc-head">
+    <div className="stack rcp" style={{ gap: 16 }}>
+      <header className="rcp-head">
         <div>
           <h1 className="t-title"><Clapperboard size={22} aria-hidden /> Recaps</h1>
           <p className="t-support">One experience. Different perspectives. One shared story.</p>
@@ -47,7 +47,7 @@ export default function Recaps() {
           ? <Empty title="No recaps yet" action={<button className="btn primary" onClick={() => setMaking(true)}>Start one</button>}>Start a recap for something you are doing, or join one from an event you went to.</Empty>
           : tab === 'join' ? <Empty title="Nothing to join right now">When an event you registered for, bought a ticket to or checked in at starts a recap, it shows up here.</Empty>
           : <Empty title="No public recaps yet">Published recaps their creators made public show up here.</Empty>
-        return <div className="rc-grid">{list.map(c => <RecapCard key={c.id} c={c} />)}</div>
+        return <div className="rcp-grid">{list.map(c => <RecapCard key={c.id} c={c} />)}</div>
       })()}
       {making && <CreateSheet onClose={() => setMaking(false)} event={params.get('event')} />}
     </div>
@@ -55,18 +55,18 @@ export default function Recaps() {
 }
 
 function StateChip({ s }: { s: State }) {
-  return <span className={`rc-state rc-state-${s}`}>{s === 'happening' && <span className="rc-dot" aria-hidden />}{stateLabel(s)}</span>
+  return <span className={`rcp-state rcp-state-${s}`}>{s === 'happening' && <span className="rcp-dot" aria-hidden />}{stateLabel(s)}</span>
 }
 
 function RecapCard({ c }: { c: Card }) {
   const cover = useSigned(c.recap.cover_path ? (/\/stream-[0-9a-f]{32}$/.test(c.recap.cover_path) ? `${c.recap.cover_path}.jpg` : c.recap.cover_path) : null)
   return (
-    <Link to={`/app/recaps/${c.short_code}`} className="rc-card">
-      <div className="rc-cover" style={cover ? { backgroundImage: `url("${cover}")` } : undefined}>{!cover && <Clapperboard size={28} aria-hidden />}<StateChip s={c.state} /></div>
-      <div className="rc-card-body">
-        <strong className="rc-card-title">{c.title}</strong>
+    <Link to={`/app/recaps/${c.short_code}`} className="rcp-card">
+      <div className="rcp-cover" style={cover ? { backgroundImage: `url("${cover}")` } : undefined}>{!cover && <Clapperboard size={28} aria-hidden />}<StateChip s={c.state} /></div>
+      <div className="rcp-card-body">
+        <strong className="rcp-card-title">{c.title}</strong>
         <span className="t-meta">{dayText(c.starts_at)}{c.my_status === 'invited' ? ' · You are invited' : c.my_status === 'requested' ? ' · Asked to join' : ''}</span>
-        <span className="t-meta rc-people"><Users size={14} aria-hidden /> {contributorLine(c.preview, c.contributors)}</span>
+        <span className="t-meta rcp-people"><Users size={14} aria-hidden /> {contributorLine(c.preview, c.contributors)}</span>
       </div>
     </Link>
   )
@@ -105,22 +105,22 @@ function CreateSheet({ onClose, event }: { onClose: () => void; event: string | 
           <button type="button" role="radio" aria-checked={source === 'event'} className={`chip${source === 'event' ? ' on' : ''}`} onClick={() => setSource('event')}>An event you organise</button>
         </div>
         {source === 'event' ? (
-          <Field label="Event" id="rc-ev" hint="Everyone who registered, bought a ticket or checked in can join it.">
-            {events.loading ? <Spinner /> : <select id="rc-ev" className="input" value={ev} onChange={e => setEv(e.target.value)} required>
+          <Field label="Event" id="rcp-ev" hint="Everyone who registered, bought a ticket or checked in can join it.">
+            {events.loading ? <Spinner /> : <select id="rcp-ev" className="input" value={ev} onChange={e => setEv(e.target.value)} required>
               <option value="">Choose an event</option>
               {(events.data ?? []).map(x => <option key={x.id} value={x.id}>{x.title} · {dayText(x.starts_at)}</option>)}
             </select>}
           </Field>
         ) : <>
-          <Field label="Name" id="rc-title"><input id="rc-title" className="input" value={title} onChange={e => setTitle(e.target.value)} maxLength={120} required placeholder="Sam's 30th, road trip, graduation…" /></Field>
+          <Field label="Name" id="rcp-title"><input id="rcp-title" className="input" value={title} onChange={e => setTitle(e.target.value)} maxLength={120} required placeholder="Sam's 30th, road trip, graduation…" /></Field>
           <div className="row" style={{ gap: 8 }}>
-            <Field label="Starts" id="rc-s"><input id="rc-s" className="input" type="datetime-local" value={starts} onChange={e => setStarts(e.target.value)} required /></Field>
-            <Field label="Ends" id="rc-e"><input id="rc-e" className="input" type="datetime-local" value={ends} onChange={e => setEnds(e.target.value)} required /></Field>
+            <Field label="Starts" id="rcp-s"><input id="rcp-s" className="input" type="datetime-local" value={starts} onChange={e => setStarts(e.target.value)} required /></Field>
+            <Field label="Ends" id="rcp-e"><input id="rcp-e" className="input" type="datetime-local" value={ends} onChange={e => setEnds(e.target.value)} required /></Field>
           </div>
         </>}
-        <Field label="Who can find it" id="rc-vis"><select id="rc-vis" className="input" value={vis} onChange={e => setVis(e.target.value as Visibility)}>
+        <Field label="Who can find it" id="rcp-vis"><select id="rcp-vis" className="input" value={vis} onChange={e => setVis(e.target.value as Visibility)}>
           {VISIBILITY.map(v => <option key={v.id} value={v.id}>{v.label}: {v.hint}</option>)}</select></Field>
-        <Field label="How people collaborate" id="rc-mode"><select id="rc-mode" className="input" value={mode} onChange={e => setMode(e.target.value as Mode)}>
+        <Field label="How people collaborate" id="rcp-mode"><select id="rcp-mode" className="input" value={mode} onChange={e => setMode(e.target.value as Mode)}>
           {MODES.map(m => <option key={m.id} value={m.id}>{m.label}: {m.hint}</option>)}</select></Field>
         <button className="btn primary" disabled={busy || (source === 'event' && !ev)}>{busy ? 'Creating…' : 'Create recap'}</button>
       </form>
@@ -135,16 +135,16 @@ function StudioPlan() {
   const d = s.data!
   return (
     <div className="stack" style={{ gap: 12 }}>
-      <div className="card rc-plan-now">
+      <div className="card rcp-plan-now">
         <strong>Your plan: {d.plan.name}</strong>
         <span className="t-meta">{d.until ? `Until ${dayText(d.until)}` : 'Always included'} · {d.active_experiences} of {d.plan.limits.active_experiences} open recaps</span>
         <p className="t-support">Joining, contributing, watching and keeping every recap you are part of is always free. Plans only change how many recaps you run and how big they can be.</p>
       </div>
-      <div className="rc-tiers">
+      <div className="rcp-tiers">
         {d.tiers.map(t => (
-          <div key={t.id} className={`card rc-tier${t.id === d.plan.id ? ' on' : ''}`}>
+          <div key={t.id} className={`card rcp-tier${t.id === d.plan.id ? ' on' : ''}`}>
             <strong>{t.name}</strong>
-            <span className="rc-price">{priceText(t.price_cents)}</span>
+            <span className="rcp-price">{priceText(t.price_cents)}</span>
             <p className="t-meta">{t.description}</p>
             <ul className="t-meta">
               <li>{t.limits.active_experiences} open recaps</li>
@@ -189,9 +189,9 @@ export function RecapPage() {
     try { if (navigator.share) await navigator.share({ title: e.title, url }); else { await navigator.clipboard.writeText(url); toast('Link copied') } } catch { /* closed */ }
   }
   return (
-    <div className="stack rc" style={{ gap: 14 }}>
-      <Link to="/app/recaps" className="t-meta rc-back"><ArrowLeft size={16} aria-hidden /> Recaps</Link>
-      <header className="rc-x-head">
+    <div className="stack rcp" style={{ gap: 14 }}>
+      <Link to="/app/recaps" className="t-meta rcp-back"><ArrowLeft size={16} aria-hidden /> Recaps</Link>
+      <header className="rcp-x-head">
         <div className="row" style={{ justifyContent: 'space-between', gap: 8, alignItems: 'flex-start' }}>
           <div>
             <h1 className="t-title">{e.title}</h1>
@@ -202,10 +202,10 @@ export function RecapPage() {
             {e.owner.id !== uid && <button className="icon-btn" onClick={() => setReport(true)} aria-label="Report"><Flag size={18} /></button>}
           </div>
         </div>
-        {e.hidden && <p className="rc-warn" role="status">VYBE has hidden this recap while it is reviewed.</p>}
+        {e.hidden && <p className="rcp-warn" role="status">VYBE has hidden this recap while it is reviewed.</p>}
         <Lifecycle s={e.state} />
-        <button className="rc-people-btn" onClick={() => setPeople(true)}>
-          <span className="rc-faces">{e.preview.map(p => <Avatar key={p.id} path={p.avatar_path} name={personName(p)} size="sm" uid={p.id} />)}</span>
+        <button className="rcp-people-btn" onClick={() => setPeople(true)}>
+          <span className="rcp-faces">{e.preview.map(p => <Avatar key={p.id} path={p.avatar_path} name={personName(p)} size="sm" uid={p.id} />)}</span>
           <span>{contributorLine(e.preview, e.contributors)}</span>
         </button>
       </header>
@@ -217,7 +217,7 @@ export function RecapPage() {
       {tab === 'add' && <AddMedia e={e} onDone={x.reload} />}
       {tab === 'studio' && <StudioTab e={e} onChange={x.reload} />}
       {tab === 'ideas' && <Ideas e={e} />}
-      {member && e.my_role !== 'creator' && <button className="btn ghost rc-leave" onClick={async () => { try { await leave(e.id); toast('You left this recap'); x.reload() } catch (err) { toast(errMsg(err)) } }}>Leave this recap</button>}
+      {member && e.my_role !== 'creator' && <button className="btn ghost rcp-leave" onClick={async () => { try { await leave(e.id); toast('You left this recap'); x.reload() } catch (err) { toast(errMsg(err)) } }}>Leave this recap</button>}
       {people && <PeopleSheet e={e} onClose={() => setPeople(false)} />}
       {report && <ReportSheet target={{ type: 'recap', id: e.id }} onClose={() => setReport(false)} />}
     </div>
@@ -228,9 +228,9 @@ export function RecapPage() {
 function Lifecycle({ s }: { s: State }) {
   const at = STATES.findIndex(x => x.id === s)
   return (
-    <ol className="rc-life" aria-label={`Status: ${stateLabel(s)}`}>
+    <ol className="rcp-life" aria-label={`Status: ${stateLabel(s)}`}>
       {STATES.map((x, i) => <li key={x.id} className={i < at ? 'done' : i === at ? 'now' : ''} aria-current={i === at ? 'step' : undefined}><span>{x.label}</span></li>)}
-      <p className="t-meta rc-life-hint">{STATES[at]?.hint}</p>
+      <p className="t-meta rcp-life-hint">{STATES[at]?.hint}</p>
     </ol>
   )
 }
@@ -242,15 +242,15 @@ function JoinPanel({ e, onDone }: { e: Experience; onDone: () => void }) {
   const go = () => run(async () => {
     try { const s = await join(e.id, agree); toast(s === 'active' ? 'You joined' : 'Asked the creator to let you in'); onDone() } catch (err) { toast(errMsg(err)) }
   })
-  if (e.my_status === 'requested') return <div className="card rc-join"><p>You asked to join. The creator will decide.</p></div>
+  if (e.my_status === 'requested') return <div className="card rcp-join"><p>You asked to join. The creator will decide.</p></div>
   if (e.my_status === 'removed') return null
   const why = e.signals?.checked_in ? 'You checked in at this event.' : e.signals?.ticket_holder ? 'You have a ticket to this event.' : e.signals?.registered ? 'You registered for this event.' : e.signals?.community_member ? 'You are in this community.' : null
   const direct = e.my_status === 'invited' || e.eligible_via
   return (
-    <div className="card rc-join stack" style={{ gap: 10 }}>
+    <div className="card rcp-join stack" style={{ gap: 10 }}>
       <strong>{e.my_status === 'invited' ? 'You are invited to this recap' : direct ? 'You were there. Add your side of the story.' : 'Want to be part of this recap?'}</strong>
       {why && <span className="t-meta"><Check size={14} aria-hidden /> {why}</span>}
-      {direct && <label className="rc-consent"><input type="checkbox" checked={agree} onChange={ev => setAgree(ev.target.checked)} />
+      {direct && <label className="rcp-consent"><input type="checkbox" checked={agree} onChange={ev => setAgree(ev.target.checked)} />
         <span>I agree to share the photos and videos I add with this recap{e.visibility === 'public' ? ', which is public' : ''}. I can remove anything I add, at any time.</span></label>}
       <button className="btn primary" disabled={busy || (Boolean(direct) && !agree)} onClick={go}>{e.my_status === 'invited' ? 'Accept invite' : direct ? 'Join' : 'Ask to join'}</button>
     </div>
@@ -260,8 +260,8 @@ function JoinPanel({ e, onDone }: { e: Experience; onDone: () => void }) {
 function ConsentPanel({ e, onDone }: { e: Experience; onDone: () => void }) {
   const [agree, setAgree] = useState(false)
   return (
-    <div className="card rc-join stack" style={{ gap: 10 }}>
-      <label className="rc-consent"><input type="checkbox" checked={agree} onChange={ev => setAgree(ev.target.checked)} />
+    <div className="card rcp-join stack" style={{ gap: 10 }}>
+      <label className="rcp-consent"><input type="checkbox" checked={agree} onChange={ev => setAgree(ev.target.checked)} />
         <span>Before you add anything: I agree to share the photos and videos I add with this recap. I can remove them at any time.</span></label>
       <button className="btn primary" disabled={!agree} onClick={async () => { try { await consent(e.id); onDone() } catch (err) { toast(errMsg(err)) } }}>Agree</button>
     </div>
@@ -279,7 +279,7 @@ function PeopleSheet({ e, onClose }: { e: Experience; onClose: () => void }) {
   useEffect(() => { void more(null) }, [e.id])   // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Sheet title={`${e.contributors.toLocaleString()} ${e.contributors === 1 ? 'person' : 'people'}`} onClose={onClose}>
-      <ul className="rc-people-list">
+      <ul className="rcp-people-list">
         {list.map(m => (
           <li key={m.user.id}>
             <Link to={`/app/u/${m.user.username}`} className="row" style={{ gap: 10 }}><Avatar path={m.user.avatar_path} name={personName(m.user)} size="sm" uid={m.user.id} />
@@ -302,12 +302,12 @@ function Story({ e }: { e: Experience }) {
   const d = v.data
   return (
     <div className="stack" style={{ gap: 12 }}>
-      <Link to={`/app/recaps/${e.short_code}/play`} className="rc-story-cover" style={cover ? { backgroundImage: `url("${cover}")` } : undefined}>
-        <span className="rc-play"><Play size={28} aria-hidden /></span>
-        <span className="rc-story-meta"><strong>{e.recap.title}</strong><span>{d.items.length} moments · {new Set(d.items.map(i => i.contributor.id)).size} perspectives</span></span>
+      <Link to={`/app/recaps/${e.short_code}/play`} className="rcp-story-cover" style={cover ? { backgroundImage: `url("${cover}")` } : undefined}>
+        <span className="rcp-play"><Play size={28} aria-hidden /></span>
+        <span className="rcp-story-meta"><strong>{e.recap.title}</strong><span>{d.items.length} moments · {new Set(d.items.map(i => i.contributor.id)).size} perspectives</span></span>
       </Link>
       {e.story_note && <p>{e.story_note}</p>}
-      {d.chapters.length > 0 && <ol className="rc-chapters">{d.chapters.map(c => <li key={c.id}>{c.title}</li>)}</ol>}
+      {d.chapters.length > 0 && <ol className="rcp-chapters">{d.chapters.map(c => <li key={c.id}>{c.title}</li>)}</ol>}
       <p className="t-meta">Version {d.version} · published {dayText(d.created_at)}</p>
     </div>
   )
@@ -332,30 +332,30 @@ export function RecapPlayer() {
     const k = (ev: KeyboardEvent) => { if (ev.key === 'ArrowRight') next(); else if (ev.key === 'ArrowLeft') prev(); else if (ev.key === 'Escape') nav(-1) }
     document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k)
   })
-  if (x.loading) return <div className="rc-player"><Spinner /></div>
-  if (x.error || !x.data || !cur) return <div className="rc-player"><Empty title="This recap can't play" action={<Link className="btn" to={`/app/recaps/${key}`}>Back</Link>}>It may not be published, or everything in it was removed.</Empty></div>
+  if (x.loading) return <div className="rcp-player"><Spinner /></div>
+  if (x.error || !x.data || !cur) return <div className="rcp-player"><Empty title="This recap can't play" action={<Link className="btn" to={`/app/recaps/${key}`}>Back</Link>}>It may not be published, or everything in it was removed.</Empty></div>
   return (
-    <div className="rc-player" role="region" aria-label={`${x.data.e.title}, recap`}>
-      <div className="rc-bars" aria-hidden>{list.map((_, k) => <span key={k} className={k < i ? 'done' : k === i ? 'now' : ''} />)}</div>
-      <button className="icon-btn rc-close" onClick={() => nav(`/app/recaps/${key}`)} aria-label="Close"><X size={22} /></button>
-      <div className="rc-frame" key={cur.item.asset_id}>
+    <div className="rcp-player" role="region" aria-label={`${x.data.e.title}, recap`}>
+      <div className="rcp-bars" aria-hidden>{list.map((_, k) => <span key={k} className={k < i ? 'done' : k === i ? 'now' : ''} />)}</div>
+      <button className="icon-btn rcp-close" onClick={() => nav(`/app/recaps/${key}`)} aria-label="Close"><X size={22} /></button>
+      <div className="rcp-frame" key={cur.item.asset_id}>
         {cur.item.kind === 'image' ? <PlayerImage path={cur.item.media_path} /> : <PlayerVideo path={cur.item.media_path} paused={paused} onEnded={next} />}
       </div>
-      {cur.firstOfChapter && <div className="rc-chapter-card" key={`c${i}`}>{cur.chapter}</div>}
-      <div className="rc-caption">
-        <span className="rc-by"><Avatar path={cur.item.contributor.avatar_path} name={personName(cur.item.contributor)} size="sm" uid={cur.item.contributor.id} /> {personName(cur.item.contributor)} · {timeText(cur.item.captured_at)}</span>
+      {cur.firstOfChapter && <div className="rcp-chapter-card" key={`c${i}`}>{cur.chapter}</div>}
+      <div className="rcp-caption">
+        <span className="rcp-by"><Avatar path={cur.item.contributor.avatar_path} name={personName(cur.item.contributor)} size="sm" uid={cur.item.contributor.id} /> {personName(cur.item.contributor)} · {timeText(cur.item.captured_at)}</span>
         {cur.item.caption && <p>{cur.item.caption}</p>}
       </div>
-      <button className="rc-tap rc-tap-l" onClick={prev} aria-label="Previous"><ChevronLeft size={28} /></button>
-      <button className="rc-tap rc-tap-r" onClick={next} aria-label="Next"><ChevronRight size={28} /></button>
-      <button className="icon-btn rc-pause" onClick={() => setPaused(p => !p)} aria-label={paused ? 'Play' : 'Pause'}>{paused ? <Play size={20} /> : <Pause size={20} />}</button>
+      <button className="rcp-tap rcp-tap-l" onClick={prev} aria-label="Previous"><ChevronLeft size={28} /></button>
+      <button className="rcp-tap rcp-tap-r" onClick={next} aria-label="Next"><ChevronRight size={28} /></button>
+      <button className="icon-btn rcp-pause" onClick={() => setPaused(p => !p)} aria-label={paused ? 'Play' : 'Pause'}>{paused ? <Play size={20} /> : <Pause size={20} />}</button>
     </div>
   )
 }
 
 function PlayerImage({ path }: { path: string }) {
   const url = useSigned(path)
-  return url ? <img src={url} alt="" /> : <div className="skeleton rc-skel" />
+  return url ? <img src={url} alt="" /> : <div className="skeleton rcp-skel" />
 }
 
 function PlayerVideo({ path, paused, onEnded }: { path: string; paused: boolean; onEnded: () => void }) {
@@ -367,7 +367,7 @@ function PlayerVideo({ path, paused, onEnded }: { path: string; paused: boolean;
   useEffect(() => { if (el) { if (paused) el.pause(); else void el.play().catch(() => {}) } }, [el, paused])
   const src = hls ? (hlsMode() === 'native' ? hls : undefined) : signed.url ?? undefined
   if (stream.processing && !hls) return <p className="pv-msg" role="status">This video is still processing.</p>
-  return (src || hls) ? <video ref={setEl} src={src} autoPlay playsInline onEnded={onEnded} onError={() => (hls ? stream.fail() : onEnded())} aria-label="Recap video" /> : <div className="skeleton rc-skel" />
+  return (src || hls) ? <video ref={setEl} src={src} autoPlay playsInline onEnded={onEnded} onError={() => (hls ? stream.fail() : onEnded())} aria-label="Recap video" /> : <div className="skeleton rcp-skel" />
 }
 
 // ---------------------------------------------------------------- timeline
@@ -375,10 +375,12 @@ function PlayerVideo({ path, paused, onEnded }: { path: string; paused: boolean;
 function Tile({ a, onOpen }: { a: Asset; onOpen: () => void }) {
   const url = useSigned(thumbPath(a))
   return (
-    <button className="rc-tile" onClick={onOpen} aria-label={`${a.kind === 'video' ? 'Video' : 'Photo'} by ${personName(a.contributor)} at ${timeText(a.captured_at)}`}>
-      {url ? <img src={url} alt="" loading="lazy" /> : <span className="skeleton" />}
-      {a.kind === 'video' && <span className="rc-tile-kind"><Play size={14} aria-hidden /></span>}
-      {a.status !== 'accepted' && <span className={`rc-tile-status ${a.status}`}>{a.status === 'submitted' ? 'Waiting' : 'Hidden'}</span>}
+    <button className="rcp-tile" onClick={onOpen} aria-label={`${a.kind === 'video' ? 'Video' : 'Photo'} by ${personName(a.contributor)} at ${timeText(a.captured_at)}`}>
+      {!url ? <span className="skeleton" />
+        : a.kind === 'video' && !isStreamPath(a.media_path) ? <video src={`${url}#t=0.1`} muted playsInline preload="metadata" aria-hidden />
+        : <img src={url} alt="" loading="lazy" />}
+      {a.kind === 'video' && <span className="rcp-tile-kind"><Play size={14} aria-hidden /></span>}
+      {a.status !== 'accepted' && <span className={`rcp-tile-status ${a.status}`}>{a.status === 'submitted' ? 'Waiting' : 'Hidden'}</span>}
     </button>
   )
 }
@@ -410,7 +412,7 @@ function Timeline({ e }: { e: Experience }) {
       </div>
       {t.error ? <ErrorState message={t.error} onRetry={t.reload} />
         : !t.items.length && !t.loading ? <Empty title="Nothing here yet">{e.my_status === 'active' ? 'Add the first photo or video.' : 'Contributions appear here once they are added.'}</Empty>
-        : <div className="rc-tiles">{t.items.map(a => <Tile key={a.id} a={a} onOpen={() => setOpen(a)} />)}</div>}
+        : <div className="rcp-tiles">{t.items.map(a => <Tile key={a.id} a={a} onOpen={() => setOpen(a)} />)}</div>}
       {t.loading ? <Spinner /> : !t.done && <button className="btn" onClick={t.more}>Show more</button>}
       {open && <AssetSheet e={e} a={open} chapter={open.chapter_id ? names.get(open.chapter_id) ?? null : null} onClose={() => setOpen(null)}
         onChanged={a => { t.setItems(l => (a ? l.map(x => (x.id === a.id ? a : x)) : l.filter(x => x.id !== open.id))); setOpen(a) }} />}
@@ -426,7 +428,7 @@ function AssetSheet({ e, a, chapter, onClose, onChanged }: { e: Experience; a: A
   return (
     <Sheet title={`${a.kind === 'video' ? 'Video' : 'Photo'} by ${personName(a.contributor)}`} onClose={onClose}>
       <div className="stack" style={{ gap: 10 }}>
-        <div className="rc-asset-view">{a.kind === 'image' ? (url ? <img src={url} alt={a.caption || 'Photo'} /> : <Spinner />) : <PlayerVideo path={a.media_path} paused={false} onEnded={() => {}} />}</div>
+        <div className="rcp-asset-view">{a.kind === 'image' ? (url ? <img src={url} alt={a.caption || 'Photo'} /> : <Spinner />) : <PlayerVideo path={a.media_path} paused={false} onEnded={() => {}} />}</div>
         <span className="t-meta">{dateText(a.captured_at)}{chapter ? ` · ${chapter}` : ''}{a.status !== 'accepted' ? ` · ${a.status === 'submitted' ? 'waiting for the creator' : 'hidden'}` : ''}</span>
         {a.caption && <p>{a.caption}</p>}
         {contention && (
@@ -484,19 +486,19 @@ function AddMedia({ e, onDone }: { e: Experience; onDone: () => void }) {
       {open.length > 0 && (
         <div className="stack" style={{ gap: 6 }}>
           <span className="t-meta"><Sparkles size={14} aria-hidden /> Story Director</span>
-          <div className="rc-prompts">
+          <div className="rcp-prompts">
             <button className={`chip${chapter === '' ? ' on' : ''}`} onClick={() => setChapter('')}>Anything</button>
             {open.map(c => <button key={c.id} className={`chip${chapter === c.id ? ' on' : ''}`} onClick={() => setChapter(c.id)} title={c.prompt}>{c.title}</button>)}
           </div>
-          {chapter && <p className="rc-prompt">{open.find(c => c.id === chapter)?.prompt || 'Add to this chapter.'}</p>}
+          {chapter && <p className="rcp-prompt">{open.find(c => c.id === chapter)?.prompt || 'Add to this chapter.'}</p>}
         </div>)}
       <input ref={input} type="file" accept="image/*,video/*" multiple hidden onChange={ev => void pick(ev.target.files)} />
-      <button className="rc-drop" onClick={() => input.current?.click()} disabled={queue.some(q => q.state === 'uploading')}>
+      <button className="rcp-drop" onClick={() => input.current?.click()} disabled={queue.some(q => q.state === 'uploading')}>
         <ImagePlus size={28} aria-hidden /><strong>Add photos and videos</strong>
         <span className="t-meta">{e.recap.mode === 'live' || e.can_manage ? 'They appear in the recap straight away.' : 'The creator picks what goes in.'} Up to 30 at a time. They stay yours: remove them any time.</span>
       </button>
-      {queue.length > 0 && <ul className="rc-queue">{queue.map((q, k) => (
-        <li key={k}><span className="rc-q-name">{q.name}</span><span className={`t-meta rc-q-${q.state}`}>{q.state === 'uploading' ? `${q.pct}%` : q.state === 'done' ? 'Added' : q.state === 'failed' ? q.error : 'Waiting'}</span></li>))}</ul>}
+      {queue.length > 0 && <ul className="rcp-queue">{queue.map((q, k) => (
+        <li key={k}><span className="rcp-q-name">{q.name}</span><span className={`t-meta rcp-q-${q.state}`}>{q.state === 'uploading' ? `${q.pct}%` : q.state === 'done' ? 'Added' : q.state === 'failed' ? q.error : 'Waiting'}</span></li>))}</ul>}
       <p className="t-meta">You have {e.counts.mine} in this recap.</p>
     </div>
   )
@@ -511,7 +513,7 @@ function StudioTab({ e, onChange }: { e: Experience; onChange: () => void }) {
   const step = (label: string, fn: () => Promise<unknown>) => run(async () => { try { await fn(); toast(label); onChange() } catch (err) { toast(errMsg(err)) } })
   const creator = e.my_role === 'creator'
   return (
-    <div className="stack rc-studio" style={{ gap: 18 }}>
+    <div className="stack rcp-studio" style={{ gap: 18 }}>
       <section className="card stack" style={{ gap: 8 }}>
         <h2 className="t-section">Production</h2>
         <p className="t-meta">{e.counts.accepted} accepted · {e.counts.submitted} waiting{e.limits ? ` · plan ${e.limits.plan}: ${e.limits.assets} of ${e.limits.limits.assets_per_recap} photos and videos, ${e.limits.members} of ${e.limits.limits.members_per_experience} people` : ''}</p>
@@ -531,7 +533,7 @@ function StudioTab({ e, onChange }: { e: Experience; onChange: () => void }) {
       <section className="stack" style={{ gap: 8 }}>
         <h2 className="t-section">Waiting for you ({e.counts.submitted})</h2>
         {pending.items.length === 0 && !pending.loading ? <p className="t-meta">Nothing waiting.</p>
-          : <div className="rc-tiles">{pending.items.map(a => <Tile key={a.id} a={a} onOpen={() => setOpen(a)} />)}</div>}
+          : <div className="rcp-tiles">{pending.items.map(a => <Tile key={a.id} a={a} onOpen={() => setOpen(a)} />)}</div>}
         {pending.items.length > 0 && <button className="btn" disabled={busy} onClick={() => run(async () => {
           try { for (const a of pending.items) await curate(a.id, { status: 'accepted' }); toast('All accepted'); pending.reload(); onChange() } catch (err) { toast(errMsg(err)) }
         })}>Accept all shown</button>}
@@ -558,7 +560,7 @@ function Chapters({ e, onChange }: { e: Experience; onChange: () => void }) {
     <section className="stack" style={{ gap: 8 }}>
       <h2 className="t-section">Story Director: chapters</h2>
       <p className="t-meta">Optional. Chapters give the story a shape, and their prompts tell contributors what to capture.</p>
-      {e.chapters.length > 0 && <ol className="rc-chapter-list">{e.chapters.map(c => (
+      {e.chapters.length > 0 && <ol className="rcp-chapter-list">{e.chapters.map(c => (
         <li key={c.id}><span className="stack"><strong>{c.title}</strong>{c.prompt && <span className="t-meta">{c.prompt}</span>}</span>
           <button className="icon-btn" aria-label={`Delete ${c.title}`} onClick={async () => { try { await deleteChapter(e.recap.id, c.id); onChange() } catch (err) { toast(errMsg(err)) } }}><Trash2 size={16} /></button></li>))}</ol>}
       <form className="stack" style={{ gap: 6 }} onSubmit={save}>
@@ -588,11 +590,11 @@ function Settings({ e, onChange }: { e: Experience; onChange: () => void }) {
     <section className="stack" style={{ gap: 8 }}>
       <h2 className="t-section">Recap settings</h2>
       <form className="stack" style={{ gap: 8 }} onSubmit={save}>
-        <Field label="Title" id="rc-st"><input id="rc-st" className="input" value={title} onChange={ev => setTitle(ev.target.value)} maxLength={120} /></Field>
-        <Field label="Story note" id="rc-sn"><textarea id="rc-sn" className="input" value={note} onChange={ev => setNote(ev.target.value)} maxLength={1000} rows={3} /></Field>
+        <Field label="Title" id="rcp-st"><input id="rcp-st" className="input" value={title} onChange={ev => setTitle(ev.target.value)} maxLength={120} /></Field>
+        <Field label="Story note" id="rcp-sn"><textarea id="rcp-sn" className="input" value={note} onChange={ev => setNote(ev.target.value)} maxLength={1000} rows={3} /></Field>
         {creator && <>
-          <Field label="How people collaborate" id="rc-sm"><select id="rc-sm" className="input" value={mode} onChange={ev => setMode(ev.target.value as Mode)}>{MODES.map(m => <option key={m.id} value={m.id}>{m.label}: {m.hint}</option>)}</select></Field>
-          <Field label="Who can find it" id="rc-sv"><select id="rc-sv" className="input" value={vis} onChange={ev => setVis(ev.target.value as Visibility)}>{VISIBILITY.map(v => <option key={v.id} value={v.id}>{v.label}: {v.hint}</option>)}</select></Field>
+          <Field label="How people collaborate" id="rcp-sm"><select id="rcp-sm" className="input" value={mode} onChange={ev => setMode(ev.target.value as Mode)}>{MODES.map(m => <option key={m.id} value={m.id}>{m.label}: {m.hint}</option>)}</select></Field>
+          <Field label="Who can find it" id="rcp-sv"><select id="rcp-sv" className="input" value={vis} onChange={ev => setVis(ev.target.value as Visibility)}>{VISIBILITY.map(v => <option key={v.id} value={v.id}>{v.label}: {v.hint}</option>)}</select></Field>
         </>}
         <button className="btn">Save</button>
       </form>
@@ -608,15 +610,15 @@ function Requests({ e, onChange }: { e: Experience; onChange: () => void }) {
     <section className="stack" style={{ gap: 8 }}>
       <h2 className="t-section">People</h2>
       {(list.data ?? []).map(m => (
-        <div key={m.user.id} className="row rc-req">
+        <div key={m.user.id} className="row rcp-req">
           <Avatar path={m.user.avatar_path} name={personName(m.user)} size="sm" uid={m.user.id} /><span className="grow">{personName(m.user)} asked to join</span>
           <button className="btn primary" onClick={async () => { try { await decide(e.id, m.user.id, true); list.reload(); onChange() } catch (err) { toast(errMsg(err)) } }}>Let in</button>
           <button className="btn" onClick={async () => { try { await decide(e.id, m.user.id, false); list.reload(); onChange() } catch (err) { toast(errMsg(err)) } }}>Decline</button>
         </div>))}
       {creator && (all.data ?? []).filter(m => m.role !== 'creator').map(m => (
-        <div key={m.user.id} className="row rc-req">
+        <div key={m.user.id} className="row rcp-req">
           <Avatar path={m.user.avatar_path} name={personName(m.user)} size="sm" uid={m.user.id} /><span className="grow">{personName(m.user)}</span>
-          <select className="input rc-role" value={m.role} aria-label={`Role for ${personName(m.user)}`} onChange={async ev => {
+          <select className="input rcp-role" value={m.role} aria-label={`Role for ${personName(m.user)}`} onChange={async ev => {
             const r = ev.target.value as 'producer' | 'contributor' | 'viewer' | 'removed'
             if (r === 'removed' && !confirm(`Remove ${personName(m.user)} from this recap? What they added stays theirs and they can still remove it.`)) return
             try { await setRole(e.id, m.user.id, r); all.reload(); onChange() } catch (err) { toast(errMsg(err)) }
@@ -638,7 +640,7 @@ function InviteFriends({ e }: { e: Experience }) {
     <section className="stack" style={{ gap: 6 }}>
       <h2 className="t-section">Invite friends</h2>
       {friends.loading ? <Spinner /> : !(friends.data ?? []).length ? <p className="t-meta">No friends to invite yet.</p> : (friends.data ?? []).map(p => (
-        <div key={p.id} className="row rc-req">
+        <div key={p.id} className="row rcp-req">
           <Avatar path={p.avatar_path} name={personName(p)} size="sm" uid={p.id} /><span className="grow">{personName(p)}</span>
           <button className="btn" disabled={sent.has(p.id)} onClick={async () => { try { await invite(e.id, p.id); setSent(s => new Set(s).add(p.id)) } catch (err) { toast(errMsg(err)) } }}>{sent.has(p.id) ? 'Invited' : 'Invite'}</button>
         </div>))}
@@ -661,7 +663,7 @@ function Ideas({ e }: { e: Experience }) {
         <button className="btn">Suggest</button>
       </form>
       {list.loading ? <Spinner /> : !(list.data ?? []).length ? <p className="t-meta">No open suggestions.</p> : (list.data ?? []).map(s => (
-        <div key={s.id} className="card rc-idea">
+        <div key={s.id} className="card rcp-idea">
           <span className="t-meta">{personName(s.author)} · {s.kind === 'cover' ? 'cover' : s.kind === 'include' ? 'put this in' : s.kind === 'exclude' ? 'leave this out' : 'idea'}</span>
           {s.body && <p>{s.body}</p>}
           {e.can_manage && <div className="row" style={{ gap: 8 }}>

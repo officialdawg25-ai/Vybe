@@ -84,6 +84,17 @@ const AdminDiscover = lazy(() => import('./pages/admin/Discover'))
 const OrgPage = lazy(() => import('./pages/OrgPage'))
 const Promos = lazy(() => import('./pages/admin/Promos'))
 const AdminPerformance = lazy(() => import('./pages/admin/Performance'))
+const AdminRecaps = lazy(() => import('./pages/admin/Recaps'))
+
+function AdminRecapsPage() {
+  return (
+    <>
+      <h1 className="t-title" style={{ marginBottom: 4 }}>Recaps</h1>
+      <p className="t-meta" style={{ marginBottom: 16 }}>Experiences, moderation and Studio plans</p>
+      <AdminRecaps />
+    </>
+  )
+}
 
 function AdminMusicPage() {
   return (
@@ -249,6 +260,7 @@ export function App() {
           <Route path="music" element={<AdminOnly><AdminMusicPage /></AdminOnly>} />
           <Route path="verification" element={<AdminOnly><AdminVerificationPage /></AdminOnly>} />
           <Route path="sponsorship" element={<AdminOnly><AdminSponsorshipPage /></AdminOnly>} />
+          <Route path="recaps" element={<AdminOnly><AdminRecapsPage /></AdminOnly>} />
           <Route path="promos" element={<AdminOnly><PromosPage /></AdminOnly>} />
           <Route path="finance" element={<AdminOnly><AdminFinance /></AdminOnly>} />
           <Route path="trust" element={<AdminOnly><AdminTrust /></AdminOnly>} />
