@@ -11,6 +11,7 @@ import { nameHint, nameLockedUntil } from '../lib/profile'
 import { ImageCropper } from '../components/ImageCropper'
 import { setSoundsEnabled, soundsEnabled, playSound } from '../lib/sounds'
 import { setShowActive, showActive } from '../lib/presence'
+import { disablePush, enablePush, pushState, type PushState } from '../lib/push'
 import { Avatar, Field, Spinner, ThemeChoice, errMsg, toast } from '../ui'
 import type { PublicProfile } from '../lib/types'
 import { setDataMode, useDataMode, usePolicy, type DataMode } from '../lib/dataMode'
@@ -119,6 +120,7 @@ export default function Settings() {
         </Field>
         <fieldset style={{ border: 0, padding: 0, margin: '0 0 16px' }}>
           <legend className="t-section" style={{ margin: '24px 0 8px' }}>Notifications</legend>
+          <PushSwitch />
           {NOTIF_TYPES.map(([key, label]) => (
             <label key={key} className="row" style={{ minHeight: 44 }}>
               <input type="checkbox" checked={prefs[key] !== false} onChange={e => setPrefs(p => ({ ...p, [key]: e.target.checked }))} /> <span>{label}</span>
@@ -182,5 +184,28 @@ function DataChoice() {
       </div>
       {mode === 'auto' && (p.saver || p.lowEnd) && <p className="t-meta" style={{ marginTop: 8 }}>Right now this works as {p.saver ? 'Data saver (your browser asked to save data or the connection is slow)' : 'Device saver (this device has little memory)'}.</p>}
     </section>
+  )
+}
+
+/** Phone notifications for this phone (Android app only). The choices below still decide which kinds you get. */
+function PushSwitch() {
+  const [state, setState] = useState<PushState | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { void pushState().then(setState) }, [])
+  if (!state || state === 'unsupported') return null
+  const change = async (on: boolean) => {
+    setBusy(true)
+    try { if (on) { await enablePush(); toast('Push notifications are on for this phone.') } else await disablePush() }
+    catch (e) { toast((e as Error).message) }
+    finally { setState(await pushState()); setBusy(false) }
+  }
+  return (
+    <>
+      <label className="row" style={{ minHeight: 44 }}>
+        <input type="checkbox" checked={state === 'on'} disabled={busy || state === 'blocked'} onChange={e => void change(e.target.checked)} />
+        <span>Push notifications on this phone</span>
+      </label>
+      {state === 'blocked' && <p className="t-meta" style={{ margin: '0 0 8px' }}>Notifications are blocked for VYBE. Allow them in your phone settings (Apps → VYBE → Notifications), then come back here.</p>}
+    </>
   )
 }

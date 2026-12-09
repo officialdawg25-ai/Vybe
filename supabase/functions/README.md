@@ -17,6 +17,7 @@ TypeScript, unit-tested in Node); each `*/index.ts` is a three-line Deno entry p
 | `chat-recovery` | signed-in member | yes | opt-in VYBE-assisted recovery of a chat key: enable/disable, request (password + waiting period), complete |
 | `payout-account` | org owner/admin, admin | yes | stores bank details AES-256-GCM-encrypted; admin-only audited reveal |
 | `r2-media` | signed-in member | yes | VYBE MUSIC audio in Cloudflare R2: signed upload URL (owner of a draft), server check + record, signed play URL (whoever may see the release) |
+| `push-send` | pg_cron (push worker key) | **no** (worker key) | Android push for new notifications through Firebase Cloud Messaging HTTP v1 (migration 63); switches off tokens FCM reports as gone |
 
 ## Secrets
 
@@ -33,6 +34,8 @@ CHAT_ESCROW_SECRET=<32+ random characters>   # seals members' opt-in recovery co
 RECOVERY_DELAY_HOURS=72 (optional)
 GOOGLE_MAPS_SERVER_KEY=...    # server-only; see "Google Maps" below
 CLOUDFLARE_ACCOUNT_ID=...  R2_ACCESS_KEY_ID=...  R2_SECRET_ACCESS_KEY=...  R2_BUCKET=...   # see "Cloudflare R2" below
+FCM_SERVICE_ACCOUNT_JSON=<the whole service-account key file>   # Android push; see docs/fcm-audit.md §4. Never commit or paste it anywhere else
+FCM_PROJECT_ID=vybe-2be39 (optional; read from the key)
 ```
 
 ## Cloudflare R2 (VYBE MUSIC audio)

@@ -1,4 +1,4 @@
 {
-  "shell": 1,
+  "shell": 2,
   "about": "Version of the installed app's native layer (Android/iOS shell). The app shows the live website, so web changes reach installed apps automatically. Bump this number ONLY when native code changes (Capacitor plugins, permissions, icons, android/ or ios/ project files): the next APK is then named 0.<shell>.<build>, and apps with an older shell are asked to install the update."
 }

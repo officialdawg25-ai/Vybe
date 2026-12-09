@@ -439,6 +439,15 @@ select public.media_auto_set(true, null, 'https://ukgtcungmisthtmknxni.supabase.
       ['nobody can read the decline and request logs directly', "not has_table_privilege('authenticated', 'public.friend_declines', 'select') and not has_table_privilege('authenticated', 'public.friend_request_log', 'select')"],
       ['the Friends functions exist', "to_regprocedure('public.friends_overview()') is not null and to_regprocedure('public.friend_requests(text,timestamp with time zone,integer)') is not null and to_regprocedure('public.friend_suggestions(integer)') is not null and to_regprocedure('public.friends_list(text,text,uuid,integer)') is not null"],
     ] },
+  { n: 67, file: '20261221000063_push.sql', title: 'Android push notifications: devices, outbox and the push-send worker (migration 63)',
+    need: ["to_regprocedure('public.friends_overview()') is not null", 'apply update 66 (supabase/manual/update-66) first.'],
+    checks: [
+      ['device tokens: owner-only reads, no direct writes', "to_regclass('public.push_devices') is not null and (select relrowsecurity from pg_class where oid = 'public.push_devices'::regclass) and not has_table_privilege('authenticated', 'public.push_devices', 'insert') and not has_column_privilege('authenticated', 'public.push_devices', 'token', 'select')", "''"],
+      ['push outbox filled by a trigger, invisible to members', "exists (select 1 from pg_trigger where tgname = 'push_outbox') and not has_table_privilege('anon', 'public.push_outbox', 'select')", "''"],
+      ['register / unregister for members; worker functions for the server only', "has_function_privilege('authenticated', 'public.push_register(text,text,text)', 'execute') and not has_function_privilege('authenticated', 'public.push_worker_claim(text,integer)', 'execute') and not has_function_privilege('anon', 'public.push_register(text,text,text)', 'execute')", "''"],
+      ['push worker key exists', "exists (select 1 from vybe_private.workers where name = 'push')", "case when exists (select 1 from vybe_private.workers where name = 'push' and url is not null) then 'worker URL set' else 'worker URL not set yet (email worker has none)' end"],
+      ['scheduler (informational)', 'true', "case when not exists (select 1 from pg_extension where extname = 'pg_cron') then 'pg_cron not installed' when not exists (select 1 from pg_extension where extname = 'pg_net') then 'pg_net not installed' else 'pg_cron + pg_net on' end"],
+    ] },
 ]
 
 for (const u of UPDATES) {
