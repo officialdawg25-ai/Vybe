@@ -473,6 +473,32 @@ select public.media_auto_set(true, null, 'https://ukgtcungmisthtmknxni.supabase.
       ['reserve and settle need the Worker key', "(select prosrc from pg_proc where proname = 'ai_reserve') like '%ai_worker_ok%' and (select prosrc from pg_proc where proname = 'ai_settle') like '%ai_worker_ok%'"],
       ['only free-plan models are enabled', "not exists (select 1 from public.ai_models where enabled and id in ('kimi-k2.6', 'kimi-k2.7-code', 'glm-5.2', 'glm-5.3'))"],
     ] },
+  { n: 71, file: '20261225000067_push_signed_out_messages.sql', title: 'Pushes to signed-out phones, and new-message pushes (migration 67)',
+    need: ["to_regclass('public.push_devices') is not null and to_regclass('public.push_outbox') is not null", 'apply update 67 (supabase/manual/update-67) first.'],
+    checks: [
+      ['signing out keeps private pushes', "exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'push_devices' and column_name = 'signed_out_at') and has_function_privilege('authenticated', 'public.push_sign_out(text)', 'execute')"],
+      ['signed-out phones get a separate token list', "(select prosrc from pg_proc where proname = 'push_worker_claim') like '%private_tokens%'"],
+      ['new messages notify the conversation', "exists (select 1 from pg_trigger where tgname = 'message_notify')"],
+      ['message notifications never read chat text', "(select prosrc from pg_proc where proname = 'trg_message_notify') not like '%body%'"],
+    ] },
+  { n: 72, file: '20261226000068_ai_bank.sql', title: 'VYBE credit bank: unused Neurons banked for VYBE features and Studio plan credits (migration 68)',
+    need: ["to_regclass('public.ai_settings') is not null and to_regprocedure('public.studio_limit(uuid,text)') is not null", 'apply update 70 (supabase/manual/update-70) first.'],
+    checks: [
+      ['the bank ledger is append-only', "exists (select 1 from pg_trigger where tgname = 'ai_bank_append_only')"],
+      ['members cannot write the bank', "not has_table_privilege('authenticated', 'public.ai_bank_ledger', 'insert')"],
+      ['bank-funded work stays inside the free 10,000', "(select prosrc from pg_proc where proname = 'ai_reserve') like '%s.daily_cap + case when v_funded%' and (select daily_cap + reserve <= 10000 from public.ai_settings)"],
+      ['plan credits come from Studio plans', "(select prosrc from pg_proc where proname = 'ai_plan_left') like '%ai_credits%'"],
+      ['nothing is banked for days before the bank', "(select closed_through >= (now() at time zone 'utc')::date - 1 from public.ai_bank_state)"],
+    ] },
+  { n: 73, file: '20261227000069_community_phase4.sql', title: 'Communities Phase 4: polls, challenges, projects, resources, showcase, calendar (migration 69)',
+    need: ["to_regprocedure('public.community_perms(uuid)') is not null and to_regprocedure('public.community_log(uuid,text,jsonb)') is not null", 'apply update 65 (supabase/manual/update-65) first.'],
+    checks: [
+      ['members cannot write the new tables directly', "not has_table_privilege('authenticated', 'public.community_polls', 'insert') and not has_table_privilege('authenticated', 'public.community_resources', 'insert')"],
+      ['poll votes are not readable directly', "not has_table_privilege('authenticated', 'public.community_poll_votes', 'select')"],
+      ['row level security is on', "(select bool_and(relrowsecurity) from pg_class where oid in ('public.community_polls'::regclass, 'public.community_challenges'::regclass, 'public.community_projects'::regclass, 'public.community_resources'::regclass, 'public.community_showcase'::regclass))"],
+      ['visitors cannot call the functions', "not has_function_privilege('anon', 'public.community_calendar(uuid,timestamptz,timestamptz)', 'execute')"],
+      ['only members create things', "(select prosrc from pg_proc where proname = 'cx_can') like '%cx_member%'"],
+    ] },
 ]
 
 for (const u of UPDATES) {

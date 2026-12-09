@@ -39,7 +39,7 @@ function useUnread(uid: string | null) {
   useEffect(() => {
     if (!uid) return
     const count = async () => {
-      const { count } = await supabase.from('notifications').select('id', { count: 'exact', head: true }).is('read_at', null)
+      const { count } = await supabase.from('notifications').select('id', { count: 'exact', head: true }).is('read_at', null).neq('type', 'message')
       const next = count ?? 0
       // Chime only when something new arrives after the first load.
       if (last.current !== null && next > last.current) playSound('notify')

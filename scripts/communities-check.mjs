@@ -213,6 +213,82 @@ const base = (role = 'moderator', o = {}) => ({
   await u.ctx.close()
 }
 
+// 7. Together (migration 69): calendar, anonymous polls, challenges entered with your own post, projects, resources, showcase
+{
+  let voted = []
+  const day = n => iso(now + 86400e3 * n)
+  const pollOf = () => ({ id: 'pl1', question: 'Next theme?', options: ['Neon', 'Rain', 'Film'], multi: false, closes_at: day(4), closed: false, created_at: day(-1),
+    by: P[1], mine: false, counts: voted.length ? [1, 2, 0] : [1, 1, 0], voters: voted.length ? 3 : 2, my_votes: voted })
+  const rpc = base('moderator', {
+    community_calendar: () => [
+      { kind: 'event', id: 'ev1', title: 'Market day', at: day(3), place: 'Woodstock' },
+      { kind: 'poll_closes', id: 'pl1', title: 'Next theme?', at: day(4) },
+      { kind: 'challenge_end', id: 'ch1', title: 'Blue hour', at: day(6) },
+    ],
+    community_polls_list: () => [pollOf()], poll_vote: a => { voted = a.p_options; return null },
+    community_challenges_list: () => [{ id: 'ch1', title: 'Blue hour', description: 'One frame at dusk', starts_at: day(-2), ends_at: day(6), state: 'open', by: P[3],
+      can_judge: false, can_delete: true, entries: 1, my_entry: null, list: [{ post_id: 'p2', winner: false, by: P[1], body: 'Sketches for the jacket' }] }],
+    challenge_enter: () => null,
+    community_projects_list: () => [{ id: 'pr1', title: 'Zine issue 1', description: 'Print run in spring', status: 'active', due_at: day(30), created_at: day(-5), my_role: null, can_edit: true,
+      people: [{ ...P[2], lead: true }], tasks: [{ id: 't1', title: 'Layout', due_at: null, done: true, assignee: P[2], mine: false }, { id: 't2', title: 'Order paper', due_at: null, done: false, assignee: null, mine: false }] }],
+    project_join: () => null,
+    community_resources_list: () => ({ can_add: false, can_pin: true, items: [{ id: 'r1', title: 'Exposure guide', description: '', url: 'https://example.com/exposure', category: 'Technique', pinned: true, created_at: day(-3), by: P[3], can_remove: true }] }),
+    community_showcase_list: () => ({ can_curate: true, items: [{ post_id: 'p1', note: 'Gorgeous grain', created_at: day(-1) }] }),
+  })
+  const { page, ctx, seen, errors } = await open(browser, `/app/communities/${CID}?tab=together`, { rpc, posts: POSTS })
+  await page.waitForSelector('.cxt-parts')
+  check('members get a Together section', (await page.locator('.cxh-nav-item').allInnerTexts()).some(t => t.startsWith('Together')))
+  await page.waitForSelector('.cxt-day')
+  check('the calendar lists the month’s events, poll closings and challenge deadlines from community_calendar', await page.locator('.cxt-cal-item').count() === 3 && await page.getByText('Challenge ends', { exact: false }).count() === 1)
+  check('an event links to its plan', (await page.getByRole('link', { name: /Market day/ }).getAttribute('href')) === '/app/plans/ev1')
+  check('no sideways scroll (calendar, phone)', await overflow(page) <= 0)
+  await shot(page, 'together-calendar')
+  await page.getByRole('button', { name: /Next theme\?/ }).click()
+  await page.waitForSelector('.cxt-poll')
+  check('a poll item opens Polls', new URL(page.url()).searchParams.get('part') === 'polls')
+  check('results stay hidden until you vote', await page.getByText('50% · 1').count() === 0)
+  await page.getByLabel('Rain').check()
+  await page.getByRole('button', { name: 'Vote', exact: true }).click()
+  await page.waitForSelector('text=67% · 2')
+  check('Vote calls poll_vote with the choice, then shows totals only', JSON.stringify(seen.rpc.find(r => r.fn === 'poll_vote')?.args) === JSON.stringify({ p_poll: 'pl1', p_options: [1] }) && await page.getByText('Votes are anonymous: only totals are shown.').count() === 1)
+  const v1 = await scan(page)
+  check('no accessibility problems (polls)', v1.length === 0, v1.join(' | '))
+  await shot(page, 'together-polls')
+  await page.getByRole('tab', { name: 'Challenges' }).click()
+  await page.getByRole('button', { name: 'Enter with a post' }).click()
+  await page.waitForSelector('.sheet, [role=dialog]')
+  await page.getByRole('button', { name: 'Enter', exact: true }).first().click()
+  await page.waitForTimeout(300)
+  check('entering a challenge sends one of your posts to challenge_enter', seen.rpc.some(r => r.fn === 'challenge_enter' && r.args.p_challenge === 'ch1' && ['p1', 'p2'].includes(r.args.p_post)))
+  check('only the host or an admin sees “Pick as winner”', await page.getByRole('button', { name: 'Pick as winner' }).count() === 0)
+  await page.getByRole('tab', { name: 'Projects' }).click()
+  await page.getByRole('button', { name: /Zine issue 1/ }).click()
+  check('a project shows status, people and task progress', await page.getByText(/In progress · 1 person · 1\/2 tasks/).count() === 1 && await page.locator('.cxt-progress[aria-valuenow="1"]').count() === 1)
+  await page.getByRole('button', { name: 'Join project' }).click()
+  await page.waitForTimeout(200)
+  check('Join project calls project_join', seen.rpc.some(r => r.fn === 'project_join' && r.args.p_join === true))
+  await shot(page, 'together-projects')
+  await page.getByRole('tab', { name: 'Resources' }).click()
+  await page.waitForSelector('text=Exposure guide')
+  const link = page.getByRole('link', { name: /Exposure guide/ })
+  check('resources open in a new tab without passing the page along', (await link.getAttribute('target')) === '_blank' && /noopener/.test(await link.getAttribute('rel')))
+  check('a member who cannot add resources sees no Add button; a moderator can unpin', await page.getByRole('button', { name: 'Add link' }).count() === 0 && await page.getByRole('button', { name: 'Unpin Exposure guide' }).count() === 1)
+  await page.getByRole('tab', { name: 'Showcase' }).click()
+  await page.waitForSelector('text=Gorgeous grain')
+  check('the showcase shows the featured post with its note', await page.getByText('Read this first: how we work').count() >= 1 && await page.locator('.cxt-note', { hasText: 'Gorgeous grain' }).count() === 1)
+  check('no sideways scroll (showcase, phone)', await overflow(page) <= 0)
+  const v2 = await scan(page)
+  check('no accessibility problems (showcase)', v2.length === 0, v2.join(' | '))
+  await shot(page, 'together-showcase')
+  check('no page errors in Together', errors.length === 0, errors.join(' | '))
+  await ctx.close()
+
+  const old = await open(browser, `/app/communities/${CID}?tab=together&part=polls`, { rpc: base('member'), rpcError: { community_polls_list: { code: 'PGRST202', message: 'Could not find the function public.community_polls_list(p_community) in the schema cache' } } })
+  await old.page.waitForSelector('text=update 73')
+  check('without update 73 Together says what is missing', await old.page.getByText('This needs the latest database update (update 73).').count() === 1)
+  await old.ctx.close()
+}
+
 await browser.close()
 console.log(failures ? `\n${failures} check(s) failed` : '\nAll communities checks passed')
 process.exit(failures ? 1 : 0)

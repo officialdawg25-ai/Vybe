@@ -69,10 +69,11 @@ export async function disablePush(): Promise<void> {
   try { await (await plugin()).unregister() } catch { /* already gone */ }
 }
 
-/** Before signing out: stop pushes for the member leaving, but keep the phone's choice for whoever signs in next. */
+/** Before signing out: this phone switches to private pushes (no names) for the member leaving, until someone signs in. */
 export async function releasePushForSignOut(): Promise<void> {
   if (!pushSupported() || !token) return
-  await supabase.rpc('push_unregister', { p_token: token }).then(() => {}, () => {})
+  // The phone keeps getting private pushes (no names) until someone signs in again; Settings → off stops them.
+  await supabase.rpc('push_sign_out', { p_token: token }).then(() => {}, () => {})
   token = null
 }
 

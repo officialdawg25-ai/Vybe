@@ -66,7 +66,7 @@ function href(n: N, actor?: PublicProfile | null) {
 }
 
 async function load(): Promise<N[]> {
-  const { data, error } = await supabase.from('notifications').select('id,type,entity_type,entity_id,read_at,created_at,actor:actor_id(id,username,display_name,avatar_path)').order('created_at', { ascending: false }).limit(50)
+  const { data, error } = await supabase.from('notifications').select('id,type,entity_type,entity_id,read_at,created_at,actor:actor_id(id,username,display_name,avatar_path)').neq('type', 'message').order('created_at', { ascending: false }).limit(50)
   if (error) throw error
   return (data ?? []) as unknown as N[]
 }

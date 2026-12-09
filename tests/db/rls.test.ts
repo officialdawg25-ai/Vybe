@@ -6234,3 +6234,262 @@ describe('migration 66: VYBE Intelligence budget, allowance and ledger', () => {
     expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
   })
 })
+
+describe('migration 67: pushes to signed-out phones, and new-message pushes', () => {
+  let a = '', b = '', c = '', key = '', conv = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n, display_name: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const T = (x: string) => `fcm-${x}-` + 'z'.repeat(30)
+  const send = async (who: string, body = 'hi') => as(who, `insert into public.messages (conversation_id, sender, body) values ($1, auth.uid(), $2)`, [conv, body])
+  const claim = async () => (await server(`select public.push_worker_claim($1, 100) r`, [key]))[0].r as any[]
+
+  it('setup: apply 67 (twice)', async () => {
+    await db.exec(migration('20261225000067_push_signed_out_messages.sql'))
+    await db.exec(migration('20261225000067_push_signed_out_messages.sql'))
+    a = await mk('m67a'); b = await mk('m67b'); c = await mk('m67c')
+    key = (await server(`select key from vybe_private.workers where name = 'push'`))[0].key
+    conv = (await server(`insert into public.conversations (created_by, is_group) values ($1, true) returning id`, [a]))[0].id
+    await server(`insert into public.conversation_members (conversation_id, user_id) values ($1, $2), ($1, $3), ($1, $4)`, [conv, a, b, c])
+    for (const [u, t] of [[a, 'a'], [b, 'b'], [c, 'c']]) await as(u, `select public.push_register($1)`, [T(t)])
+    await claim()
+  })
+
+  it('a message notifies the others once until they read, never the sender, never a muted member, and carries no text', async () => {
+    await server(`update public.conversation_members set muted = true where conversation_id = $1 and user_id = $2`, [conv, c])
+    await send(a, 'secret words'); await send(a, 'more')
+    const rows = await server(`select user_id, actor_id, entity_type, entity_id from public.notifications where type = 'message'`)
+    expect(rows).toEqual([{ user_id: b, actor_id: a, entity_type: 'message', entity_id: conv }])
+    const batch = await claim()
+    expect(batch).toHaveLength(1)
+    expect(batch[0]).toMatchObject({ type: 'message', entity_id: conv, actor: 'm67a', tokens: [T('b')], private_tokens: [] })
+    expect(JSON.stringify(batch)).not.toContain('secret')
+    await server(`update public.conversation_members set last_read_at = now() + interval '1 second' where conversation_id = $1 and user_id = $2`, [conv, b])
+    await send(a, 'again')
+    expect((await server(`select count(*)::int n from public.notifications where type = 'message' and user_id = $1`, [b]))[0].n).toBe(2)
+  })
+
+  it('after signing out the phone still gets pushes, but only as a private line; signing in again restores it; Settings off stops it', async () => {
+    await claim()
+    await as(b, `select public.push_sign_out($1)`, [T('b')])
+    await server(`update public.conversation_members set last_read_at = now() + interval '2 seconds' where conversation_id = $1 and user_id = $2`, [conv, b])
+    await send(a, 'while signed out')
+    const batch = await claim()
+    expect(batch[0]).toMatchObject({ tokens: [], private_tokens: [T('b')] })
+    await server(`update public.push_devices set signed_out_at = now() - interval '31 days' where token = $1`, [T('b')])
+    await server(`update public.conversation_members set last_read_at = now() + interval '3 seconds' where conversation_id = $1 and user_id = $2`, [conv, b])
+    await send(a, 'a month later')
+    expect(await claim()).toEqual([])                                         // signed out for over 30 days: nothing queued
+    await as(b, `select public.push_register($1)`, [T('b')])
+    expect((await server(`select signed_out_at from public.push_devices where token = $1`, [T('b')]))[0].signed_out_at).toBeNull()
+    await as(b, `select public.push_unregister($1)`, [T('b')])
+    await server(`update public.conversation_members set last_read_at = now() + interval '4 seconds' where conversation_id = $1 and user_id = $2`, [conv, b])
+    await send(a, 'push off')
+    expect(await claim()).toEqual([])
+    await expect(as(c, `select public.push_sign_out($1)`, [T('a')])).resolves.toBeDefined()  // someone else's token: no effect
+    expect((await server(`select signed_out_at from public.push_devices where token = $1`, [T('a')]))[0].signed_out_at).toBeNull()
+  })
+})
+
+describe('migration 68: VYBE credit bank', () => {
+  let me = '', buyer = '', admin = '', key = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n, display_name: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  let n = 0
+  const reserve = async (uid: string, feature = 'expression') => (await as(uid, `select public.ai_reserve($1, $2, $3) r`, [key, feature, `bank-${++n}-xxxxxxxx`]))[0].r
+  const settle = async (uid: string, id: string, tin: number, tout: number) => (await as(uid, `select public.ai_settle($1, $2, $3, $4, true) r`, [key, id, tin, tout]))[0].r
+  const balance = async () => (await server(`select public.ai_bank_balance() b`))[0].b
+
+  it('setup: apply 68 (twice); clean budget', async () => {
+    await db.exec(migration('20261226000068_ai_bank.sql'))
+    await db.exec(migration('20261226000068_ai_bank.sql'))
+    me = await mk('bk68me'); buyer = await mk('bk68buy'); admin = await mk('bk68adm')
+    await server(`insert into public.staff (user_id, role) values ($1, 'admin')`, [admin])
+    await server(`update public.ai_settings set per_minute = 60`)
+    await server(`delete from public.ai_budget_days`)
+    key = (await server(`select key from vybe_private.workers where name = 'ai'`))[0].key
+    expect(await balance()).toBe(0)
+  })
+
+  it('each finished day deposits what nobody used, once, up to the bank limit', async () => {
+    const t = `(now() at time zone 'utc')::date`
+    await server(`update public.ai_bank_state set closed_through = ${t} - 3`)
+    await server(`insert into public.ai_budget_days (day, used) values (${t} - 2, 2500)`)
+    await server(`select public.ai_bank_close()`)
+    expect(await server(`select day = ${t} - 2 as d2, neurons from public.ai_bank_ledger where kind = 'deposit' order by day`))
+      .toEqual([{ d2: true, neurons: 7500 }, { d2: false, neurons: 10000 }])  // 10,000 - 2,500; a day with no use banks all of it
+    await server(`select public.ai_bank_close()`)
+    expect(await balance()).toBe(17500)                                     // closing twice deposits nothing more
+    await server(`update public.ai_settings set bank_max = 20000`)
+    await expect(server(`delete from public.ai_bank_ledger`)).rejects.toThrow(/append-only/)
+  })
+
+  it('a member out of free help can use Studio plan credits, paid from the bank', async () => {
+    await server(`update public.ai_wallets set daily_used = 100, saved = 0, day = (now() at time zone 'utc')::date where user_id = $1`, [buyer]).catch(() => {})
+    await as(buyer, `select public.ai_status()`)
+    await server(`update public.ai_wallets set daily_used = 100, saved = 0 where user_id = $1`, [buyer])
+    expect(await reserve(buyer)).toMatchObject({ ok: false, reason: 'allowance' })           // Participant: 0 plan credits
+    await server(`insert into public.studio_entitlements (user_id, plan_id, ends_at, source) values ($1, 'studio_starter', now() + interval '30 days', 'grant')`, [buyer])
+    expect((await as(buyer, `select public.ai_status() s`))[0].s.plan_credits).toMatchObject({ per_30_days: 50, left: 50, neurons_left: 500 })
+    const r = await reserve(buyer)
+    expect(r).toMatchObject({ ok: true, funded: 'plan' })
+    expect(await settle(buyer, r.request_id, 300, 150)).toEqual({ ok: true, neurons: 8 })
+    expect(await balance()).toBe(17492)
+    expect((await as(buyer, `select public.ai_status() s`))[0].s.plan_credits.neurons_left).toBe(492)
+    expect((await as(buyer, `select public.ai_status() s`))[0].s.used_today).toBe(100)        // free help untouched
+    expect((await server(`select user_id, neurons, feature from public.ai_bank_ledger where kind = 'withdraw'`))).toEqual([{ user_id: buyer, neurons: -8, feature: 'expression' }])
+  })
+
+  it('free help still comes first, and bank-funded work never goes past the free 10,000', async () => {
+    const r = await reserve(me)
+    expect(r.funded).toBe('allowance')
+    await settle(me, r.request_id, 10, 10)
+    await server(`update public.ai_budget_days set used = 7000 where day = (now() at time zone 'utc')::date`)
+    expect(await reserve(me)).toEqual({ ok: false, reason: 'resting' })                         // free help stops at 7,000
+    expect(await reserve(buyer)).toMatchObject({ ok: true, funded: 'plan' })                    // plan credit may use the reserve
+    await server(`update public.ai_budget_days set used = 9990 where day = (now() at time zone 'utc')::date`)
+    expect(await reserve(buyer)).toEqual({ ok: false, reason: 'resting' })                      // but not past 10,000
+    await server(`update public.ai_budget_days set used = 0, held = 0 where day = (now() at time zone 'utc')::date`)
+  })
+
+  it('an empty bank stops plan credits; admins see the bank', async () => {
+    await server(`insert into public.ai_bank_ledger (kind, neurons, day, note) values ('adjust', -(select public.ai_bank_balance()), (now() at time zone 'utc')::date, 'test')`)
+    await server(`update public.ai_requests set status = 'released' where status = 'held'`)
+    expect(await reserve(buyer)).toMatchObject({ ok: false, reason: 'allowance' })
+    const bank = (await as(admin, `select public.ai_admin_bank() b`))[0].b
+    expect(bank).toMatchObject({ balance: 0, max: 20000, neurons_per_credit: 10 })
+    expect(bank.days.length).toBeGreaterThan(0)
+    await expect(as(me, `select public.ai_admin_bank()`)).rejects.toThrow(/Admins only/)
+    expect(await as(me, `select id from public.ai_bank_ledger`)).toHaveLength(0)
+  })
+})
+
+describe('migration 69: community polls, challenges, projects, resources, showcase, calendar', () => {
+  let owner = '', mod = '', hostU = '', contrib = '', mem = '', mem2 = '', guest = '', outsider = '', club = '', other = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n, display_name: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const one = async (uid: string, sql: string, params: any[] = []) => (await as(uid, `select ${sql} r`, params))[0].r
+  const post = async (uid: string, cid: string, body: string) => (await as(uid, `insert into public.posts (author, body, visibility, community_id) values (auth.uid(), $1, 'community', $2) returning id`, [body, cid]))[0].id as string
+
+  it('setup: apply 69 (twice); a community with every role', async () => {
+    await db.exec(migration('20261227000069_community_phase4.sql'))
+    await db.exec(migration('20261227000069_community_phase4.sql'))
+    owner = await mk('p4owner'); mod = await mk('p4mod'); hostU = await mk('p4host'); contrib = await mk('p4contrib')
+    mem = await mk('p4mem'); mem2 = await mk('p4mem2'); guest = await mk('p4guest'); outsider = await mk('p4out')
+    club = (await as(owner, `insert into public.communities (name, created_by, visibility) values ('Darkroom Collective', auth.uid(), 'public') returning id`))[0].id
+    other = (await as(outsider, `insert into public.communities (name, created_by, visibility) values ('Elsewhere', auth.uid(), 'public') returning id`))[0].id
+    for (const u of [mod, hostU, contrib, mem, mem2, guest]) expect(await one(u, `public.community_join($1)`, [club])).toBe('active')
+    await as(owner, `select public.community_set_role($1, $2, 'moderator')`, [club, mod])
+    await as(owner, `select public.community_set_role($1, $2, 'host')`, [club, hostU])
+    await as(owner, `select public.community_set_role($1, $2, 'contributor')`, [club, contrib])
+    await as(owner, `select public.community_set_role($1, $2, 'guest')`, [club, guest])
+    await expect(as(mem, `select * from public.community_polls`)).rejects.toThrow(/permission denied/)   // reads go through functions
+    await expect(as(mem, `insert into public.community_polls (community_id, created_by, question, options) values ($1, auth.uid(), 'x?', '["a","b"]')`, [club])).rejects.toThrow(/permission denied/)
+  })
+
+  it('polls: members vote once (changeable), voters stay anonymous, closing stops votes', async () => {
+    await expect(one(mem, `public.poll_create($1, 'Next theme?', array['Night', 'Only one'])`, [club])).resolves.toBeTruthy()
+    await expect(one(mem, `public.poll_create($1, 'Bad?', array['Same', 'same'])`, [club])).rejects.toThrow(/different/)
+    await expect(one(mem, `public.poll_create($1, 'Bad?', array['Alone'])`, [club])).rejects.toThrow(/2 to 10/)
+    await expect(one(outsider, `public.poll_create($1, 'Mine?', array['a', 'b'])`, [club])).rejects.toThrow(/can post/)
+    await expect(one(guest, `public.poll_create($1, 'Mine?', array['a', 'b'])`, [club])).rejects.toThrow(/can post/)
+    const poll = await one(mem, `public.poll_create($1, 'Next theme?', array['Neon', 'Rain', 'Film'], false, now() + interval '2 days')`, [club])
+    await as(mem, `select public.poll_vote($1, array[0])`, [poll])
+    await as(mem2, `select public.poll_vote($1, array[1])`, [poll])
+    await as(mem2, `select public.poll_vote($1, array[0])`, [poll])                    // changed their mind
+    await expect(as(mem2, `select public.poll_vote($1, array[0, 1])`, [poll])).rejects.toThrow(/one option/)
+    await expect(as(mem2, `select public.poll_vote($1, array[7])`, [poll])).rejects.toThrow(/Not an option/)
+    await expect(as(outsider, `select public.poll_vote($1, array[0])`, [poll])).rejects.toThrow(/not found/)
+    await expect(as(guest, `select public.poll_vote($1, array[0])`, [poll])).rejects.toThrow(/not found/)
+    const list = await one(mem2, `public.community_polls_list($1)`, [club])
+    const p = list.find((x: any) => x.id === poll)
+    expect(p).toMatchObject({ counts: [2, 0, 0], voters: 2, my_votes: [0], closed: false, mine: false })
+    expect(JSON.stringify(list)).not.toContain(mem2)                                    // who voted is never returned
+    expect(await one(outsider, `public.community_polls_list($1)`, [club])).toBeNull()
+    await expect(as(mem2, `select public.poll_close($1)`, [poll])).rejects.toThrow(/started it or a moderator/)
+    await as(mem, `select public.poll_close($1)`, [poll])
+    await expect(as(mem2, `select public.poll_vote($1, array[2])`, [poll])).rejects.toThrow(/closed/)
+    await as(mod, `select public.poll_close($1, true)`, [poll])
+    expect((await one(mem, `public.community_polls_list($1)`, [club])).some((x: any) => x.id === poll)).toBe(false)
+    expect((await server(`select action from public.audit_log where entity_type = 'community' and entity_id = $1 and action like 'poll.%' order by created_at, id`, [club])).map((r: any) => r.action))
+      .toEqual(['poll.created', 'poll.created', 'poll.closed', 'poll.deleted'])
+  })
+
+  it('challenges: hosts set them, members enter with their own community post, the host picks winners', async () => {
+    await expect(one(mem, `public.challenge_create($1, 'Blue hour', '', null, now() + interval '7 days')`, [club])).rejects.toThrow(/hosts and moderators/)
+    await expect(one(hostU, `public.challenge_create($1, 'Too long', '', null, now() + interval '400 days')`, [club])).rejects.toThrow(/180 days/)
+    const ch = await one(hostU, `public.challenge_create($1, 'Blue hour', 'One frame at dusk', null, now() + interval '7 days')`, [club])
+    const mine = await post(mem, club, 'my blue hour'), mine2 = await post(mem, club, 'better one'), theirs = await post(mem2, club, 'dusk')
+    const elsewhere = await post(outsider, other, 'not here')
+    await expect(as(mem, `select public.challenge_enter($1, $2)`, [ch, theirs])).rejects.toThrow(/your own posts/)
+    await expect(as(outsider, `select public.challenge_enter($1, $2)`, [ch, elsewhere])).rejects.toThrow(/not found/)
+    await as(mem, `select public.challenge_enter($1, $2)`, [ch, mine])
+    await as(mem, `select public.challenge_enter($1, $2)`, [ch, mine2])                  // swaps their entry: one per member
+    await as(mem2, `select public.challenge_enter($1, $2)`, [ch, theirs])
+    await expect(as(mem2, `select public.challenge_winner($1, $2, true)`, [ch, mine2])).rejects.toThrow(/host or an admin/)
+    await as(hostU, `select public.challenge_winner($1, $2, true)`, [ch, mine2])
+    const c = (await one(mem, `public.community_challenges_list($1)`, [club]))[0]
+    expect(c).toMatchObject({ title: 'Blue hour', state: 'open', entries: 2, my_entry: mine2, can_judge: false })
+    expect(c.list[0]).toMatchObject({ post_id: mine2, winner: true })
+    await as(mem, `select public.challenge_enter($1, $2, false)`, [ch, mine2])          // a winning entry stays
+    expect((await one(mem, `public.community_challenges_list($1)`, [club]))[0].entries).toBe(2)
+    await expect(as(mem, `select public.challenge_delete($1)`, [ch])).rejects.toThrow(/host or a moderator/)
+  })
+
+  it('projects: anyone who can post starts one; leads manage; tasks go to people in it', async () => {
+    const pr = await one(mem, `public.project_create($1, 'Zine issue 1', 'Print run in spring', now() + interval '30 days')`, [club])
+    await expect(as(mem2, `select public.task_save($1, null, 'Layout')`, [pr])).rejects.toThrow(/Join the project/)
+    await as(mem2, `select public.project_join($1, true)`, [pr])
+    const t = await one(mem2, `public.task_save($1, null, 'Layout', $2, now() + interval '3 days')`, [pr, mem2])
+    await expect(as(mem, `select public.task_save($1, null, 'Print', $2)`, [pr, outsider])).rejects.toThrow(/people in the project/)
+    await as(mem2, `select public.task_save($1, $2, null, null, null, true)`, [pr, t])
+    await expect(as(mem2, `select public.project_update($1, '{"status":"active"}')`, [pr])).rejects.toThrow(/lead or a moderator/)
+    await as(mem, `select public.project_update($1, '{"status":"active"}')`, [pr])
+    await expect(as(mem, `select public.project_join($1, false)`, [pr])).rejects.toThrow(/someone else a lead/)
+    await as(mem, `select public.project_update($1, $2)`, [pr, JSON.stringify({ lead: mem2 })])
+    await as(mem, `select public.project_join($1, false)`, [pr])
+    const p = (await one(mem2, `public.community_projects_list($1)`, [club]))[0]
+    expect(p).toMatchObject({ title: 'Zine issue 1', status: 'active', my_role: 'lead', can_edit: true })
+    expect(p.people.map((x: any) => x.id)).toEqual([mem2])
+    expect(p.tasks[0]).toMatchObject({ title: 'Layout', done: true })
+    expect(await one(outsider, `public.community_projects_list($1)`, [club])).toBeNull()
+  })
+
+  it('resources: contributors add https links, moderators pin, authors or moderators remove', async () => {
+    await expect(one(mem, `public.resource_save($1, 'Guide', 'https://example.com/g')`, [club])).rejects.toThrow(/Contributors and above/)
+    await expect(one(contrib, `public.resource_save($1, 'Guide', 'javascript:alert(1)')`, [club])).rejects.toThrow(/https/)
+    const r = await one(contrib, `public.resource_save($1, 'Exposure guide', 'https://example.com/exposure', 'Technique')`, [club])
+    await expect(as(contrib, `select public.resource_change($1, true)`, [r])).rejects.toThrow(/Moderators pin/)
+    await as(mod, `select public.resource_change($1, true)`, [r])
+    const lib = await one(mem, `public.community_resources_list($1)`, [club])
+    expect(lib).toMatchObject({ can_add: false, can_pin: false })
+    expect(lib.items[0]).toMatchObject({ title: 'Exposure guide', category: 'Technique', pinned: true, can_remove: false })
+    await expect(as(mem, `select public.resource_change($1, null, true)`, [r])).rejects.toThrow(/added it or a moderator/)
+    await as(contrib, `select public.resource_change($1, null, true)`, [r])
+    expect((await one(mem, `public.community_resources_list($1)`, [club])).items).toHaveLength(0)
+  })
+
+  it('showcase: moderators feature community posts; only members see it', async () => {
+    const p = await post(mem2, club, 'showcase me'), elsewhere = await post(outsider, other, 'nope')
+    await expect(as(mem, `select public.showcase_set($1, true)`, [p])).rejects.toThrow(/Moderators choose/)
+    await expect(as(mod, `select public.showcase_set($1, true)`, [elsewhere])).rejects.toThrow(/Moderators choose/)
+    await as(mod, `select public.showcase_set($1, true, 'Gorgeous grain')`, [p])
+    expect((await one(mem, `public.community_showcase_list($1)`, [club])).items).toEqual([expect.objectContaining({ post_id: p, note: 'Gorgeous grain' })])
+    expect(await one(outsider, `public.community_showcase_list($1)`, [club])).toBeNull()
+    await as(mod, `select public.showcase_set($1, false)`, [p])
+    expect((await one(mem, `public.community_showcase_list($1)`, [club])).items).toHaveLength(0)
+  })
+
+  it('calendar: events, challenge deadlines, poll closings, project and own task due dates in one range', async () => {
+    await as(hostU, `insert into public.events (host, title, starts_at, community_id) values (auth.uid(), 'Darkroom night', now() + interval '5 days', $1)`, [club])
+    await one(mem, `public.poll_create($1, 'Snacks?', array['Yes', 'No'], false, now() + interval '4 days')`, [club])
+    const pr = (await one(mem2, `public.community_projects_list($1)`, [club]))[0].id
+    await one(mem2, `public.task_save($1, null, 'Order paper', $2, now() + interval '6 days')`, [pr, mem2])
+    const cal = await one(mem2, `public.community_calendar($1, now(), now() + interval '31 days')`, [club])
+    const kinds = cal.map((x: any) => x.kind)
+    expect(kinds).toEqual(expect.arrayContaining(['event', 'poll_closes', 'challenge_end', 'project_due', 'task_due']))
+    expect(cal.map((x: any) => x.at)).toEqual([...cal.map((x: any) => x.at)].sort())
+    expect((await one(mem, `public.community_calendar($1, now(), now() + interval '31 days')`, [club])).some((x: any) => x.kind === 'task_due')).toBe(false)
+    expect(await one(mem, `public.community_calendar($1, now(), now() + interval '400 days')`, [club])).toBeNull()
+    expect(await one(outsider, `public.community_calendar($1, now(), now() + interval '31 days')`, [club])).toBeNull()
+  })
+})

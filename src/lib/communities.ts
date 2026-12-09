@@ -147,6 +147,19 @@ export function auditText(r: AuditRow): string {
     case 'space.member_set': return d.role ? `made ${who('user')} ${d.role} of a Space` : `took ${who('user')} out of a Space`
     case 'post.pinned': return 'pinned a post'
     case 'post.unpinned': return 'unpinned a post'
+    case 'poll.created': return 'started a poll'
+    case 'poll.closed': return `closed the poll “${d.question}”`
+    case 'poll.deleted': return `removed the poll “${d.question}”`
+    case 'challenge.created': return `set the challenge “${d.title}”`
+    case 'challenge.deleted': return `removed the challenge “${d.title}”`
+    case 'challenge.winner': return 'picked a challenge winner'
+    case 'challenge.winner_removed': return 'took back a challenge win'
+    case 'project.created': return `started the project “${d.title}”`
+    case 'project.deleted': return `removed the project “${d.title}”`
+    case 'resource.added': return `added “${d.title}” to resources`
+    case 'resource.removed': return `removed “${d.title}” from resources`
+    case 'showcase.added': return 'added a post to the showcase'
+    case 'showcase.removed': return 'took a post out of the showcase'
     default: return r.action
   }
 }
@@ -165,3 +178,75 @@ export async function joinCommunity(id: string, uid: string): Promise<'active' |
 /** A friendly message when the database hasn't had update 65 yet. */
 export const needsUpdate = (e: unknown) => /PGRST202|Could not find the function|does not exist/i.test(String((e as Error)?.message ?? e))
   ? 'Communities need the latest database update (update 65).' : String((e as Error)?.message ?? e)
+
+/* ---------------------------------------------------------------- Phase 4 (migration 69, update 73)
+ * Polls, challenges, projects, resources, the showcase and the calendar. Reads are functions too, so who voted in a poll is
+ * never sent to anyone (only counts and the caller's own choice). Every list returns null to people who aren't members. */
+
+export interface Poll {
+  id: string; question: string; options: string[]; multi: boolean; closes_at: string | null; closed: boolean; created_at: string
+  by: Person; mine: boolean; counts: number[]; voters: number; my_votes: number[]
+}
+export interface Challenge {
+  id: string; title: string; description: string; starts_at: string; ends_at: string; state: 'soon' | 'open' | 'ended'
+  by: Person; can_judge: boolean; can_delete: boolean; entries: number; my_entry: string | null
+  list: { post_id: string; winner: boolean; by: Person; body: string }[]
+}
+export type ProjectStatus = 'planning' | 'active' | 'done'
+export interface Task { id: string; title: string; due_at: string | null; done: boolean; assignee: Person | null; mine: boolean }
+export interface Project {
+  id: string; title: string; description: string; status: ProjectStatus; due_at: string | null; created_at: string
+  my_role: 'lead' | 'member' | null; can_edit: boolean; people: (Person & { lead: boolean })[]; tasks: Task[]
+}
+export interface Resource { id: string; title: string; description: string; url: string; category: string; pinned: boolean; created_at: string; by: Person; can_remove: boolean }
+export interface Library { can_add: boolean; can_pin: boolean; items: Resource[] }
+export interface Showcase { can_curate: boolean; items: { post_id: string; note: string; created_at: string }[] }
+export type CalendarKind = 'event' | 'challenge_start' | 'challenge_end' | 'poll_closes' | 'project_due' | 'task_due'
+export interface CalendarItem { kind: CalendarKind; id: string; title: string; at: string; place?: string | null; project?: string }
+
+export const polls = (community: string) => rpc<Poll[] | null>('community_polls_list', { p_community: community })
+export const createPoll = (community: string, p: { question: string; options: string[]; multi?: boolean; closesAt?: string | null }) =>
+  rpc<string>('poll_create', { p_community: community, p_question: p.question, p_options: p.options, p_multi: p.multi ?? false, p_closes_at: p.closesAt ?? null })
+export const vote = (poll: string, options: number[]) => rpc<void>('poll_vote', { p_poll: poll, p_options: options })
+export const closePoll = (poll: string, remove = false) => rpc<void>('poll_close', { p_poll: poll, p_delete: remove })
+
+export const challenges = (community: string) => rpc<Challenge[] | null>('community_challenges_list', { p_community: community })
+export const createChallenge = (community: string, c: { title: string; description?: string; startsAt?: string | null; endsAt: string }) =>
+  rpc<string>('challenge_create', { p_community: community, p_title: c.title, p_description: c.description ?? '', p_starts_at: c.startsAt ?? null, p_ends_at: c.endsAt })
+export const enterChallenge = (challenge: string, post: string | null, enter = true) => rpc<void>('challenge_enter', { p_challenge: challenge, p_post: post, p_enter: enter })
+export const setWinner = (challenge: string, post: string, on: boolean) => rpc<void>('challenge_winner', { p_challenge: challenge, p_post: post, p_on: on })
+export const deleteChallenge = (challenge: string) => rpc<void>('challenge_delete', { p_challenge: challenge })
+
+export const projects = (community: string) => rpc<Project[] | null>('community_projects_list', { p_community: community })
+export const createProject = (community: string, p: { title: string; description?: string; dueAt?: string | null }) =>
+  rpc<string>('project_create', { p_community: community, p_title: p.title, p_description: p.description ?? '', p_due_at: p.dueAt ?? null })
+export const joinProject = (project: string, on: boolean) => rpc<void>('project_join', { p_project: project, p_join: on })
+export const updateProject = (project: string, patch: { title?: string; description?: string; status?: ProjectStatus; due_at?: string | null; lead?: string; delete?: boolean }) =>
+  rpc<void>('project_update', { p_project: project, p_patch: patch })
+export const saveTask = (project: string, t: { id?: string | null; title?: string | null; assignee?: string | null; dueAt?: string | null; done?: boolean | null; remove?: boolean }) =>
+  rpc<string>('task_save', { p_project: project, p_id: t.id ?? null, p_title: t.title ?? null, p_assignee: t.assignee ?? null, p_due_at: t.dueAt ?? null, p_done: t.done ?? null, p_delete: t.remove ?? false })
+
+export const resources = (community: string) => rpc<Library | null>('community_resources_list', { p_community: community })
+export const addResource = (community: string, r: { title: string; url: string; category?: string; description?: string }) =>
+  rpc<string>('resource_save', { p_community: community, p_title: r.title, p_url: r.url, p_category: r.category ?? 'General', p_description: r.description ?? '' })
+export const changeResource = (id: string, o: { pin?: boolean; remove?: boolean }) => rpc<void>('resource_change', { p_resource: id, p_pin: o.pin ?? null, p_delete: o.remove ?? false })
+
+export const showcase = (community: string) => rpc<Showcase | null>('community_showcase_list', { p_community: community })
+export const setShowcase = (post: string, on: boolean, note = '') => rpc<void>('showcase_set', { p_post: post, p_on: on, p_note: note })
+
+export const calendar = (community: string, from: Date, to: Date) =>
+  rpc<CalendarItem[] | null>('community_calendar', { p_community: community, p_from: from.toISOString(), p_to: to.toISOString() })
+
+/** Poll share per option, as whole percentages of voters (multi-choice polls can add up past 100). */
+export const pollShare = (p: Pick<Poll, 'counts' | 'voters'>) => p.counts.map(c => (p.voters ? Math.round((c / p.voters) * 100) : 0))
+/** Calendar items grouped by local day (YYYY-MM-DD), in time order. */
+export function byDay(items: CalendarItem[]): [string, CalendarItem[]][] {
+  const m = new Map<string, CalendarItem[]>()
+  for (const i of [...items].sort((a, b) => a.at.localeCompare(b.at))) {
+    const d = new Date(i.at); const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    m.set(k, [...(m.get(k) ?? []), i])
+  }
+  return [...m.entries()]
+}
+/** True for a well-formed https link (the database refuses anything else). */
+export const isHttps = (u: string) => /^https:\/\/[^\s/$.?#][^\s]*$/i.test(u.trim())

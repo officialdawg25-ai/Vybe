@@ -6,7 +6,7 @@ import { parseServiceAccount, sendToToken, type PushMessage } from '../fcm.ts'
  * claims a batch with the push worker key, writes a short message (who + what, never message text or chat content),
  * sends it to each of the person's phones and reports the result, switching off tokens FCM says are gone.
  */
-export interface Outgoing { id: number; type: string; entity_type: string | null; entity_id: string | null; actor: string | null; tokens: string[] }
+export interface Outgoing { id: number; type: string; entity_type: string | null; entity_id: string | null; actor: string | null; tokens: string[]; private_tokens?: string[] }
 
 const clip = (s: string, n: number) => { const t = s.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t }
 
@@ -30,13 +30,28 @@ const TEXT: Record<string, (who: string) => string> = {
   recap_invite: w => `${w} invited you to a recap`, recap_request: w => `${w} asked to join your recap`, recap_joined: w => `${w} joined your recap`,
   recap_activity: w => `${w} added to a recap`, recap_published: w => `${w} published a recap`,
   verified: () => 'Your account is verified', security: () => 'Security alert on your VYBE account',
+  message: w => `${w} sent you a message`,
+}
+
+/** Where a tap opens. */
+function routeFor(o: Outgoing) {
+  if (o.type === 'message' && o.entity_id && /^[0-9a-f-]{36}$/i.test(o.entity_id)) return `/app/messages/${o.entity_id}`
+  return '/app/notifications'
+}
+
+/** What a signed-out phone sees: no names, nothing about the content. */
+function privateLine(type: string) {
+  if (type === 'message') return 'You have a new message on VYBE. Sign in to read it.'
+  if (type === 'live_started') return 'Someone you follow is live on VYBE now.'
+  return 'You have new activity on VYBE. Sign in to see it.'
 }
 
 /** The words on the phone. Unknown types get a neutral line instead of being dropped. */
-export function compose(o: Outgoing): PushMessage {
+export function compose(o: Outgoing, signedOut = false): PushMessage {
+  if (signedOut) return { title: 'VYBE', body: privateLine(o.type), route: routeFor(o) }
   const who = clip(o.actor || 'Someone', 40)
   const line = (TEXT[o.type] ?? (() => 'You have a new notification'))(who)
-  return { title: 'VYBE', body: clip(line, 120), route: '/app/notifications' }
+  return { title: 'VYBE', body: clip(line, 120), route: routeFor(o) }
 }
 
 export interface PushDeps extends Deps {}
@@ -63,12 +78,14 @@ export async function handlePushSend(req: Request, deps: PushDeps): Promise<Resp
     const done = (p_status: string, p_error: string | null = null, dead: string[] = []) =>
       svc.rpc('push_worker_done', { p_key: key, p_id: o.id, p_status, p_error, p_dead_tokens: dead })
     const tokens = [...new Set(o.tokens ?? [])]
-    if (!tokens.length) { skipped++; await done('skipped', 'no active device'); continue }
-    const m = compose(o), dead: string[] = [], codes: string[] = []
+    const hidden = [...new Set(o.private_tokens ?? [])].filter(t => !tokens.includes(t))
+    const all = [...tokens, ...hidden]
+    if (!all.length) { skipped++; await done('skipped', 'no active device'); continue }
+    const full = compose(o), quiet = compose(o, true), dead: string[] = [], codes: string[] = []
     let ok = 0, again = 0
-    for (const t of tokens) {
+    for (const t of all) {
       try {
-        const r = await sendToToken(sa, projectId, t, m, deps)
+        const r = await sendToToken(sa, projectId, t, tokens.includes(t) ? full : quiet, deps)
         if (r.result === 'sent') ok++; else if (r.result === 'dead') dead.push(t); else if (r.result === 'retry') again++
         if (r.code) codes.push(r.code)
       } catch (e) { again++; codes.push(clip(String((e as Error)?.message ?? e), 120)) }   // never includes the key or tokens
@@ -76,7 +93,7 @@ export async function handlePushSend(req: Request, deps: PushDeps): Promise<Resp
     const err = codes.length ? [...new Set(codes)].join(', ') : null
     if (ok) { sent++; await done('sent', err, dead) }
     else if (again) { retry++; await done('pending', err, dead) }                // up to 5 attempts
-    else { failed++; await done(dead.length === tokens.length ? 'skipped' : 'failed', err, dead) }
+    else { failed++; await done(dead.length === all.length ? 'skipped' : 'failed', err, dead) }
   }
   if (batch.length < LIMIT) break
   }
