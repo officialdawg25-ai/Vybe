@@ -6,6 +6,7 @@ import { useAsync, useSubmit } from '../lib/hooks'
 import { PASS_LABEL, buyPass, cancelStage, fmtStageWhen, getStage, myPasses, reportStageIssue, setStagePrice, stageSales, type Pass, type Stage as StageRow } from '../lib/stage'
 import { centsFromRand, pct } from '../lib/commercial'
 import { money, newIdempotencyKey, submitCheckout, type Provider } from '../lib/tickets'
+import { StreamRecapLink } from '../components/EventRecap'
 import { Avatar, Empty, ErrorState, Field, Spinner, errMsg, toast } from '../ui'
 
 /** VYBE STAGE: one paid live stage. Fans buy a pass here and enter the live room with it; the host sees what sold.
@@ -47,6 +48,7 @@ export default function Stage() {
       {s.profiles && <Link to={`/app/u/${s.profiles.username}?tab=work`} className="row card" style={{ gap: 10 }}>
         <Avatar path={s.profiles.avatar_path} name={s.profiles.display_name} /><span className="grow"><span className="t-meta" style={{ display: 'block' }}>Host</span><span className="t-name">{s.profiles.display_name}</span></span>
       </Link>}
+      {(s.status === 'live' || s.status === 'ended') && <div className="row"><StreamRecapLink streamId={s.id} isHost={isHost} happened={s.status === 'ended' || s.status === 'live'} /></div>}
       {isHost ? <HostPanel s={s} sales={passes} reload={d.reload} /> : <FanPanel s={s} passes={passes} returned={Boolean(returned)} order={params.get('order')} checks={checks} cancelled={Boolean(params.get('cancelled'))} reload={d.reload} recheck={() => { setChecks(0); d.reload() }} />}
     </div>
   )

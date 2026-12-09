@@ -11,7 +11,7 @@ import {
   MODES, PHOTO_MS, ROLE_LABEL, STATES, VIA_LABEL, VISIBILITY, addAsset, arrange, canContribute, capturedAt, consent, contributorLine, contributors, create, curate,
   decide, decideSuggestion, deleteChapter, friendsToInvite, getExperience, home, invite, join, leave, myEvents, myStudio, personName, playlist, priceText,
   publish, recapUrl, removeMine, saveChapter, setRole, setState, stateLabel, suggest, suggestions, thumbPath, timeline, updateExperience, updateRecap,
-  version, vote, type Asset, type Card, type Experience, type Member, type Mode, type State, type Visibility,
+  version, vote, myStreams, createFromLive, shareToReels, myReels, reelable, type MyStream, type Asset, type Card, type Experience, type Member, type Mode, type State, type Visibility,
 } from '../lib/recaps'
 import { ReportSheet } from '../components/Report'
 import { Avatar, Empty, ErrorState, Field, Sheet, Spinner, Tabs, errMsg, toast, useSigned, useSignedState } from '../ui'
@@ -49,7 +49,7 @@ export default function Recaps() {
           : <Empty title="No public recaps yet">Published recaps their creators made public show up here.</Empty>
         return <div className="rcp-grid">{list.map(c => <RecapCard key={c.id} c={c} />)}</div>
       })()}
-      {making && <CreateSheet onClose={() => setMaking(false)} event={params.get('event')} />}
+      {making && <CreateSheet onClose={() => setMaking(false)} event={params.get('event')} stream={params.get('stream')} />}
     </div>
   )
 }
@@ -72,11 +72,13 @@ function RecapCard({ c }: { c: Card }) {
   )
 }
 
-function CreateSheet({ onClose, event }: { onClose: () => void; event: string | null }) {
+function CreateSheet({ onClose, event, stream = null }: { onClose: () => void; event: string | null; stream?: string | null }) {
   const { uid } = useAuth()
   const nav = useNavigate()
   const events = useAsync(() => (uid ? myEvents(uid) : Promise.resolve([])), [uid])
-  const [source, setSource] = useState<'manual' | 'event'>(event ? 'event' : 'manual')
+  const [source, setSource] = useState<'manual' | 'event' | 'live'>(event ? 'event' : stream ? 'live' : 'manual')
+  const streams = useAsync(() => (source === 'live' ? myStreams() : Promise.resolve([] as MyStream[])), [source])
+  const [st, setSt] = useState(stream ?? '')
   const [ev, setEv] = useState(event ?? '')
   const [title, setTitle] = useState('')
   const now = new Date()
@@ -89,7 +91,7 @@ function CreateSheet({ onClose, event }: { onClose: () => void; event: string | 
     e.preventDefault()
     void run(async () => {
       try {
-        const id = await create(source === 'event'
+        const id = source === 'live' ? await createFromLive(st, vis, mode) : await create(source === 'event'
           ? { source: 'event', event: ev, title: title || undefined, visibility: vis, mode }
           : { source: 'manual', title, starts: new Date(starts).toISOString(), ends: new Date(ends).toISOString(), visibility: vis, mode })
         const x = await getExperience(id)
@@ -103,8 +105,18 @@ function CreateSheet({ onClose, event }: { onClose: () => void; event: string | 
         <div className="seg" role="radiogroup" aria-label="What is it for">
           <button type="button" role="radio" aria-checked={source === 'manual'} className={`chip${source === 'manual' ? ' on' : ''}`} onClick={() => setSource('manual')}>Something you are doing</button>
           <button type="button" role="radio" aria-checked={source === 'event'} className={`chip${source === 'event' ? ' on' : ''}`} onClick={() => setSource('event')}>An event you organise</button>
+          <button type="button" role="radio" aria-checked={source === 'live'} className={`chip${source === 'live' ? ' on' : ''}`} onClick={() => setSource('live')}>A live or Stage you hosted</button>
         </div>
-        {source === 'event' ? (
+        {source === 'live' ? (
+          <Field label="Stream" id="rcp-st" hint="People who watched, came on stage or bought a Stage pass can join. Nothing from the stream is recorded: everyone adds their own clips.">
+            {streams.loading ? <Spinner /> : streams.error ? <ErrorState message={streams.error} onRetry={streams.reload} />
+              : (streams.data ?? []).length === 0 ? <p className="t-support">No streams from the last 60 days without a recap. Go live first, then make its recap here.</p>
+              : <select id="rcp-st" className="input" value={st} onChange={e => setSt(e.target.value)} required>
+                  <option value="">Choose a stream</option>
+                  {(streams.data ?? []).map(x => <option key={x.id} value={x.id}>{x.title} · {x.access === 'paid' ? 'Stage' : 'Live'} · {dayText(x.started_at)}{x.status === 'live' ? ' (live now)' : ''}</option>)}
+                </select>}
+          </Field>
+        ) : source === 'event' ? (
           <Field label="Event" id="rcp-ev" hint="Everyone who registered, bought a ticket or checked in can join it.">
             {events.loading ? <Spinner /> : <select id="rcp-ev" className="input" value={ev} onChange={e => setEv(e.target.value)} required>
               <option value="">Choose an event</option>
@@ -122,7 +134,7 @@ function CreateSheet({ onClose, event }: { onClose: () => void; event: string | 
           {VISIBILITY.map(v => <option key={v.id} value={v.id}>{v.label}: {v.hint}</option>)}</select></Field>
         <Field label="How people collaborate" id="rcp-mode"><select id="rcp-mode" className="input" value={mode} onChange={e => setMode(e.target.value as Mode)}>
           {MODES.map(m => <option key={m.id} value={m.id}>{m.label}: {m.hint}</option>)}</select></Field>
-        <button className="btn primary" disabled={busy || (source === 'event' && !ev)}>{busy ? 'Creating…' : 'Create recap'}</button>
+        <button className="btn primary" disabled={busy || (source === 'event' && !ev) || (source === 'live' && !st)}>{busy ? 'Creating…' : 'Create recap'}</button>
       </form>
     </Sheet>
   )
@@ -195,7 +207,9 @@ export function RecapPage() {
         <div className="row" style={{ justifyContent: 'space-between', gap: 8, alignItems: 'flex-start' }}>
           <div>
             <h1 className="t-title">{e.title}</h1>
-            <p className="t-meta">{dateText(e.starts_at)} – {timeText(e.ends_at)} · by {personName(e.owner)}{e.visibility === 'private' && <> · <Lock size={12} aria-label="Private" /></>}</p>
+            <p className="t-meta">{dateText(e.starts_at)} – {timeText(e.ends_at)} · by {personName(e.owner)}{e.visibility === 'private' && <> · <Lock size={12} aria-label="Private" /></>}
+              {e.source === 'live' && e.stream_id && <> · <Link to={`/app/live/${e.stream_id}`}>From a live</Link></>}
+              {e.source === 'event' && e.event_id && <> · <Link to={`/app/plans/${e.event_id}`}>The event</Link></>}</p>
           </div>
           <div className="row" style={{ gap: 4 }}>
             <button className="icon-btn" onClick={share} aria-label="Share"><Share2 size={18} /></button>
@@ -244,7 +258,7 @@ function JoinPanel({ e, onDone }: { e: Experience; onDone: () => void }) {
   })
   if (e.my_status === 'requested') return <div className="card rcp-join"><p>You asked to join. The creator will decide.</p></div>
   if (e.my_status === 'removed') return null
-  const why = e.signals?.checked_in ? 'You checked in at this event.' : e.signals?.ticket_holder ? 'You have a ticket to this event.' : e.signals?.registered ? 'You registered for this event.' : e.signals?.community_member ? 'You are in this community.' : null
+  const why = e.signals?.watched ? 'You were at this live.' : e.signals?.checked_in ? 'You checked in at this event.' : e.signals?.ticket_holder ? 'You have a ticket to this event.' : e.signals?.registered ? 'You registered for this event.' : e.signals?.community_member ? 'You are in this community.' : null
   const direct = e.my_status === 'invited' || e.eligible_via
   return (
     <div className="card rcp-join stack" style={{ gap: 10 }}>
@@ -449,9 +463,39 @@ function AssetSheet({ e, a, chapter, onClose, onChanged }: { e: Experience; a: A
           <select className="input" value={a.chapter_id ?? ''} aria-label="Chapter" onChange={ev => act(() => curate(a.id, { chapter: ev.target.value || null }), { ...a, chapter_id: ev.target.value || null })}>
             <option value="">No chapter</option>{e.chapters.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
           </select>)}
+        {reelable(a) && <ShareToReels recap={e.recap.id} a={a} />}
         {a.mine && <button className="btn danger" onClick={() => { if (confirm('Remove this from the recap? It also leaves every published version.')) void act(() => removeMine(a.id), null, 'Removed') }}><Trash2 size={16} aria-hidden /> Remove mine</button>}
       </div>
     </Sheet>
+  )
+}
+
+/** Your own video, posted as a Reel from your account. Someone else's clip never: their consent covers this recap only. */
+function ShareToReels({ recap, a }: { recap: string; a: Asset }) {
+  const shared = useAsync(() => myReels(recap), [recap])
+  const [open, setOpen] = useState(false)
+  const [caption, setCaption] = useState(a.caption)
+  const [vis, setVis] = useState<'public' | 'friends'>('public')
+  const [busy, run] = useSubmit()
+  const post = shared.data?.[a.id]
+  if (shared.loading) return null
+  if (post) return <Link className="btn" to={`/app/reels?start=${post}`}><Clapperboard size={16} aria-hidden /> On your Reels</Link>
+  if (!open) return <button className="btn" onClick={() => setOpen(true)}><Clapperboard size={16} aria-hidden /> Share to Reels</button>
+  return (
+    <form className="card stack rcp-reel" style={{ gap: 8 }} onSubmit={ev => { ev.preventDefault(); void run(async () => {
+      try { await shareToReels(a.id, caption, vis); toast('Shared to your Reels'); setOpen(false); shared.reload() } catch (err) { toast(errMsg(err)) }
+    }) }}>
+      <strong>Post this clip as a reel</strong>
+      <span className="t-meta">It is posted from your account. Removing it from the recap later does not delete the reel, and deleting the reel does not change the recap.</span>
+      <textarea className="input" value={caption} onChange={ev => setCaption(ev.target.value)} maxLength={2000} rows={2} placeholder="Say something about it" aria-label="Reel caption" />
+      <select className="input" value={vis} onChange={ev => setVis(ev.target.value as 'public' | 'friends')} aria-label="Who can see the reel">
+        <option value="public">Everyone</option><option value="friends">Friends</option>
+      </select>
+      <div className="row" style={{ gap: 8 }}>
+        <button className="btn primary" disabled={busy}>{busy ? 'Posting…' : 'Post reel'}</button>
+        <button type="button" className="btn ghost" onClick={() => setOpen(false)}>Cancel</button>
+      </div>
+    </form>
   )
 }
 

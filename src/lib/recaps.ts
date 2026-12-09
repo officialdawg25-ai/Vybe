@@ -31,6 +31,7 @@ export const VISIBILITY: { id: Visibility; label: string; hint: string }[] = [
 export const ROLE_LABEL: Record<Role, string> = { creator: 'Creator', producer: 'Producer', contributor: 'Contributor', viewer: 'Viewer' }
 export const VIA_LABEL: Record<string, string> = {
   creator: 'Started it', rsvp: 'Registered', ticket: 'Ticket holder', checkin: 'Checked in', community: 'Community', invite: 'Invited', request: 'Asked to join', manual: 'Added',
+  live: 'Was at the live',
 }
 export const stateLabel = (s: State) => STATES.find(x => x.id === s)?.label ?? s
 export const canContribute = (s: State, role: Role | null) => (s === 'happening' || s === 'collecting' || (s === 'production' && (role === 'creator' || role === 'producer'))) && role !== null && role !== 'viewer'
@@ -39,7 +40,7 @@ export interface Person { id: string; username: string; display_name: string; av
 export const personName = (p?: Person | null) => (p ? p.display_name || p.username : 'Someone')
 
 export interface Card {
-  id: string; short_code: string; source: 'event' | 'community' | 'manual'; event_id: string | null; community_id: string | null
+  id: string; short_code: string; source: 'event' | 'community' | 'manual' | 'live'; event_id: string | null; community_id: string | null; stream_id?: string | null
   title: string; description: string; starts_at: string; ends_at: string; visibility: Visibility; state: State; state_changed_at: string; hidden: boolean
   owner: Person; my_role: Role | null; my_status: 'invited' | 'requested' | 'active' | 'removed' | 'left' | null
   recap: { id: string; title: string; mode: Mode; cover_path: string | null; published_version: number | null; published_at: string | null }
@@ -48,7 +49,7 @@ export interface Card {
 export interface Chapter { id: string; position: number; title: string; prompt: string; opens_at: string | null; closes_at: string | null }
 export interface Experience extends Card {
   eligible_via: string | null
-  signals: { registered: boolean; ticket_holder: boolean; checked_in: boolean; community_member: boolean } | null
+  signals: { registered: boolean; ticket_holder: boolean; checked_in: boolean; community_member: boolean; watched?: boolean } | null
   consented: boolean | null; can_manage: boolean; chapters: Chapter[]; story_note: string
   counts: { accepted: number; submitted: number; mine: number }
   requests: number | null
@@ -115,6 +116,18 @@ export const arrange = (recap: string) => rpc<number>('recap_auto_arrange', { p_
 export const publish = (recap: string) => rpc<number>('recap_publish', { p_recap: recap })
 export const version = (recap: string, v: number | null = null) => rpc<Version | null>('recap_version_get', { p_recap: recap, p_version: v })
 export const myStudio = () => rpc<Studio>('my_studio')
+
+/** Live / Stage streams you hosted in the last 60 days that have no recap yet (migration 60). */
+export interface MyStream { id: string; title: string; status: 'live' | 'ended'; access: 'open' | 'ticket' | 'paid'; started_at: string; ended_at: string | null }
+export const myStreams = () => rpc<MyStream[]>('my_streams_for_recap')
+export const createFromLive = (stream: string, visibility: Visibility, mode: Mode) => rpc<string>('experience_create_from_live', { p_stream: stream, p_visibility: visibility, p_mode: mode })
+export const experienceForStream = (stream: string) => rpc<{ id: string; short_code: string; state: State; my_status: string | null } | null>('experience_for_stream', { p_stream: stream })
+/** Post one of your own recap videos as a Reel (your clip, your post). Returns the new post id. */
+export const shareToReels = (asset: string, caption: string, visibility: 'public' | 'friends') => rpc<string>('recap_asset_to_reel', { p_asset: asset, p_caption: caption, p_visibility: visibility })
+/** Which of your clips in this recap are already reels: asset id → post id. */
+export const myReels = (recap: string) => rpc<Record<string, string>>('recap_my_reels', { p_recap: recap })
+/** Only Stream videos can be reels (the Reels player plays Stream). */
+export const reelable = (a: Pick<Asset, 'kind' | 'media_path' | 'mine'>) => a.mine && a.kind === 'video' && /^[0-9a-f-]{36}\/stream-[0-9a-f]{32}$/.test(a.media_path)
 
 /** Events you organise that could get an experience (newest first). */
 export async function myEvents(uid: string): Promise<{ id: string; title: string; starts_at: string }[]> {

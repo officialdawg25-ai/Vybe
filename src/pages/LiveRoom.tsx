@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import type { Room as LkRoom, RemoteParticipant, LocalVideoTrack, RemoteVideoTrack, Participant, Track } from 'livekit-client'
 import { supabase } from '../lib/supabase'
+import { experienceForStream } from '../lib/recaps'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync } from '../lib/hooks'
 import { MAX_CHAT, MAX_POLL_OPT, MAX_POLL_Q, REACTIONS, encodeMsg, getLiveToken, liveControl, parseMsg, tallyVotes, type LiveMsg, type Reaction } from '../lib/streaming'
@@ -48,8 +49,24 @@ export default function LiveRoom({ host }: { host?: boolean }) {
   const s = stream.data
   if (!s) return <Empty title="Stream not found" action={<Link className="btn" to="/app/live">Back to Live</Link>}>It may have ended, or you may not have access.</Empty>
   if (host && s.host !== uid) { nav(`/app/live/${s.id}`, { replace: true }); return null }
-  if (s.status === 'ended' || s.status === 'cancelled') return <Empty title={s.status === 'ended' ? 'This stream has ended' : 'This stream was cancelled'} action={<Link className="btn" to="/app/live">Back to Live</Link>} />
+  if (s.status === 'cancelled') return <Empty title="This stream was cancelled" action={<Link className="btn" to="/app/live">Back to Live</Link>} />
+  if (s.status === 'ended') return <EndedStream id={s.id} isHost={s.host === uid} />
   return <LiveStage s={s} host={Boolean(host)} />
+}
+
+/** After a stream: its recap, if there is one you can see; the host can start one (Recaps, migration 60). */
+function EndedStream({ id, isHost }: { id: string; isHost: boolean }) {
+  const recap = useAsync(() => experienceForStream(id).catch(() => null), [id])
+  const back = <Link className="btn" to="/app/live">Back to Live</Link>
+  if (recap.loading) return <Spinner />
+  const x = recap.data
+  if (x) return <Empty title="This stream has ended" action={<div className="row" style={{ gap: 8, justifyContent: 'center' }}>
+    <Link className="btn primary" to={`/app/recaps/${x.short_code}`}>{x.my_status === 'active' ? 'Open the recap' : 'See the recap'}</Link>{back}</div>}>
+    {x.my_status === 'active' ? 'Add your clips and photos to its recap.' : 'There is a recap of it. If you watched, you can join and add your clips.'}</Empty>
+  if (isHost) return <Empty title="Your stream has ended" action={<div className="row" style={{ gap: 8, justifyContent: 'center' }}>
+    <Link className="btn primary" to={`/app/recaps?new=1&stream=${id}`}>Make a recap</Link>{back}</div>}>
+    Start a recap and the people who watched can add their own clips and photos. Nothing from the stream itself was recorded.</Empty>
+  return <Empty title="This stream has ended" action={back} />
 }
 
 const pollId = () => Math.random().toString(36).slice(2, 10)

@@ -58,3 +58,21 @@ describe('recaps: helpers', () => {
     expect(priceText(null)).toBe('Priced with you')
   })
 })
+
+describe('recaps: live source and Reels (migration 60)', async () => {
+  const { reelable, VIA_LABEL } = await import('../../src/lib/recaps')
+  const m60 = readFileSync(new URL('../../supabase/migrations/20261218000060_recaps_live_reels.sql', import.meta.url), 'utf8')
+  const uid = '0d0e0f00-1111-4222-8333-444455556666'
+  it('only your own Stream videos can become reels, matching the database rule', () => {
+    expect(reelable({ mine: true, kind: 'video', media_path: `${uid}/stream-0123456789abcdef0123456789abcdef` })).toBe(true)
+    expect(reelable({ mine: false, kind: 'video', media_path: `${uid}/stream-0123456789abcdef0123456789abcdef` })).toBe(false)
+    expect(reelable({ mine: true, kind: 'image', media_path: `${uid}/a.jpg` })).toBe(false)
+    expect(reelable({ mine: true, kind: 'video', media_path: `${uid}/clip.webm` })).toBe(false)
+    expect(m60).toContain(`'^[0-9a-f-]{36}/stream-[0-9a-f]{32}$'`)
+  })
+  it('every way of joining has a label, including the live', () => {
+    const via = [...(m60.match(/check \(via in \(([^)]*)\)\)/)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map(m => m[1])
+    expect(via).toContain('live')
+    expect(via.filter(v => !VIA_LABEL[v])).toEqual([])
+  })
+})
