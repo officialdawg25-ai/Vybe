@@ -468,3 +468,59 @@ export async function handleBrandMedia(req: Request, deps: Deps): Promise<Respon
   const left = Math.max(60, Math.floor((hour + 7_200_000 - nowMs) / 1000) - 3600)
   return to(await url('GET', `brand/${path}`, 7200, { now: hour }), left)
 }
+
+/**
+ * media-scan: short-lived URLs for the safety scanner (the vybe-intelligence Worker), which has no member session.
+ * Header x-worker-key: the AI worker key. The database (mod_scan_paths, service only) releases a path only while the
+ * post or comment it belongs to is claimed for checking; everything else is refused. Each answer per path:
+ *   { kind: 'file', url }                                   a picture, sound or stored video (R2 or Supabase Storage)
+ *   { kind: 'stream', mp4?, poster, duration? }             a Stream video (mp4 only once Stream's MP4 exists)
+ * A Stream video still processing is listed in `processing` (the scanner retries later; nothing is published meanwhile).
+ */
+export async function handleMediaScan(req: Request, deps: Deps): Promise<Response> {
+  if (req.method !== 'POST') return json({ error: 'POST only' }, 405)
+  const key = req.headers.get('x-worker-key') ?? ''
+  if (key.length < 32) return json({ error: 'forbidden' }, 403)
+  const body = (await req.json().catch(() => ({}))) as { paths?: unknown }
+  const asked = Array.isArray(body.paths) ? [...new Set(body.paths.filter((p): p is string => typeof p === 'string' && PATH.test(p)))].slice(0, 20) : []
+  if (!asked.length) return json({ items: {}, processing: [] })
+  const env = deps.env, nowMs = deps.now ? deps.now() : Date.now(), svc = service(deps)
+  const ok = await svc.rpc('mod_scan_paths', { p_key: key, p_paths: asked })
+  if (!ok.ok) return json({ error: ok.status === 401 || ok.status === 403 || (await ok.text()).includes('forbidden') ? 'forbidden' : 'unavailable' }, ok.status === 400 || ok.status === 401 || ok.status === 403 ? 403 : 502)
+  const allowed = ((await ok.json()) as string[] | null) ?? []
+  const items: Record<string, { kind: 'file'; url: string } | { kind: 'stream'; mp4?: string; poster: string; duration?: number }> = {}
+  const processing: string[] = []
+  const left = new Set(allowed)
+
+  const streamOn = Boolean(env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_STREAM_API_TOKEN)
+  const videoish = allowed.filter(p => STREAM_PATH.test(p) || VIDEO_EXT.test(p))
+  if (videoish.length && streamOn) {
+    const kit = streamKit(deps, nowMs)
+    const rows = await Promise.all((await kit.rows(videoish)).map(kit.refresh))
+    const d = await svc.rest(`/rest/v1/stream_videos?select=media_path,duration_s&media_path=${encodeURIComponent(inList(videoish))}`)
+    const dur = new Map(((d.ok ? await d.json() : []) as { media_path: string; duration_s: number | null }[]).map(r => [r.media_path, r.duration_s]))
+    const sk = rows.length ? await kit.signingKey() : null
+    for (const r of rows) {
+      left.delete(r.media_path)
+      if (r.status === 'error') continue                                   // nothing to check: the scanner reports it as missing
+      if (r.status !== 'ready' || !sk || !kit.host(r)) { processing.push(r.media_path); continue }
+      const t = await signToken(r.uid, sk.id, sk.jwk, nowMs)
+      const base = `${kit.host(r)}/${t}`
+      items[r.media_path] = { kind: 'stream', poster: `${base}/thumbnails/thumbnail.jpg`, ...(r.mp4_ready ? { mp4: `${base}/downloads/default.mp4` } : {}), ...(dur.get(r.media_path) != null ? { duration: Number(dur.get(r.media_path)) } : {}) }
+    }
+  }
+  for (const p of [...left]) if (STREAM_PATH.test(p)) left.delete(p)     // a Stream upload with no row: nothing to serve
+
+  const rest = [...left]
+  if (rest.length && need(env, ...R2_SECRETS).length === 0) {
+    const { url } = r2Kit(deps, nowMs)
+    const m = await svc.rest(`/rest/v1/media_objects?select=path&bucket=eq.media&path=${encodeURIComponent(inList(rest))}`)
+    for (const { path } of (m.ok ? await m.json() : []) as { path: string }[]) { items[path] = { kind: 'file', url: await url('GET', `media/${path}`, 600) }; left.delete(path) }
+  }
+  for (const p of [...left]) if (R2_PATH.test(p)) left.delete(p)
+  if (left.size) {
+    const s = await svc.rest('/storage/v1/object/sign/media', { method: 'POST', body: JSON.stringify({ expiresIn: 600, paths: [...left] }) })
+    for (const x of (s.ok ? await s.json() : []) as { path?: string; signedURL?: string | null }[]) if (x.path && x.signedURL) items[x.path] = { kind: 'file', url: `${env.SUPABASE_URL}/storage/v1${x.signedURL}` }
+  }
+  return json({ items, processing })
+}

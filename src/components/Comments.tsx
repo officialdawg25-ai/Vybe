@@ -1,3 +1,4 @@
+import { screenNow } from '../lib/intelligence'
 import { Emoji } from './Emoji'
 import { useEffect, useRef, useState } from 'react'
 import { Send, X } from 'lucide-react'
@@ -71,20 +72,23 @@ export function Comments({ postId, postAuthor, dock = false, off = false }: { po
   }
 
   const send = () => submit(async () => {
-    const { error } = await supabase.from('comments').insert({ post_id: postId, author: uid, body: body.trim(), parent_id: replyTo?.id ?? null })
+    const { data, error } = await supabase.from('comments').insert({ post_id: postId, author: uid, body: body.trim(), parent_id: replyTo?.id ?? null }).select('id').single()
     if (error) return toast(error.message.includes('rate limit') ? 'Slow down a little.' : errMsg(error))
+    screenNow(data?.id)
     playSound('comment'); setBody(''); setReplyTo(null); reload()
   })
   const sendVoice = async (a: { path: string; ms: number }) => {
-    const { error } = await supabase.from('comments').insert({ post_id: postId, author: uid, body: '', audio_path: a.path, audio_ms: a.ms, parent_id: replyTo?.id ?? null })
+    const { data, error } = await supabase.from('comments').insert({ post_id: postId, author: uid, body: '', audio_path: a.path, audio_ms: a.ms, parent_id: replyTo?.id ?? null }).select('id').single()
     if (error) throw new Error(error.message.includes('rate limit') ? 'Slow down a little.' : error.message)
+    screenNow(data?.id)
     playSound('comment'); setReplyTo(null); reload()
   }
   // Video notes go to the author's own folder like any upload, then the comment points at them.
   const sendVideo = async (clip: { blob: Blob; mime: string; ms: number }) => {
     const file = new File([clip.blob], `note.${clip.mime === 'video/mp4' ? 'mp4' : 'webm'}`, { type: clip.mime })
     const up = await uploadMedia(uid!, file)
-    const { error } = await supabase.from('comments').insert({ post_id: postId, author: uid, body: '', video_path: up.path, video_ms: Math.max(500, Math.round(clip.ms)), parent_id: replyTo?.id ?? null })
+    const { data, error } = await supabase.from('comments').insert({ post_id: postId, author: uid, body: '', video_path: up.path, video_ms: Math.max(500, Math.round(clip.ms)), parent_id: replyTo?.id ?? null }).select('id').single()
+    if (!error) screenNow(data?.id)
     if (error) { discardUploads('media', [up.path]); throw new Error(isMissingSchema(error) ? 'Video notes need the latest database update.' : error.message.includes('rate limit') ? 'Slow down a little.' : error.message) }
     playSound('comment'); setReplyTo(null); reload()
   }

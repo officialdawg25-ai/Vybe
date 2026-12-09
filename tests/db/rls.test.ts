@@ -7034,3 +7034,48 @@ describe('migration 76: trust & safety foundation', () => {
     expect((await db.query(`select report_limit, screen_new from public.safety_settings`)).rows[0]).toMatchObject({ report_limit: 4, screen_new: false })
   })
 })
+
+describe('migration 77: the scanner reads only what it is checking', () => {
+  let a = '', key = '', p = '', other = '', viewer = ''
+  const b0 = () => viewer
+  it('only media of leased items is released, and only with the worker key, and only to the service', async () => {
+    await db.exec(migration('20270103000077_safety_scan.sql'))
+    await db.exec(migration('20270103000077_safety_scan.sql'))
+    a = (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ('sf77@example.com', '{"username":"sf77"}') returning id`)).rows[0].id
+    viewer = (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ('sf77v@example.com', '{"username":"sf77v"}') returning id`)).rows[0].id
+    key = 'k'.repeat(40)
+    await db.query(`update public.safety_settings set screen_new = true`)
+    await db.query(`insert into storage.objects (bucket_id, name) values ('media', $1), ('media', $2)`, [`${a}/scan.jpg`, `${a}/old.jpg`])
+    p = (await as(a, `insert into public.posts (author, body, media_path, media_type) values (auth.uid(), 'pic', $1, 'image') returning id`, [`${a}/scan.jpg`]))[0].id
+    await db.query(`update public.safety_settings set screen_new = false`)
+    other = (await as(a, `insert into public.posts (author, body, media_path, media_type) values (auth.uid(), 'published pic', $1, 'image') returning id`, [`${a}/old.jpg`]))[0].id
+    const ask = (k: string) => db.query<{ r: string[] }>(`select public.mod_scan_paths($1, $2) as r`, [k, [`${a}/scan.jpg`, `${a}/old.jpg`, 'x/none.jpg']])
+    expect((await ask(key)).rows[0].r).toEqual([])                               // queued but not claimed yet
+    await as(null, `select public.mod_claim($1, $2, 5)`, [key, p])
+    expect((await ask(key)).rows[0].r).toEqual([`${a}/scan.jpg`])               // claimed: its photo only, never a published one
+    await expect(ask('wrong-key-wrong-key-wrong-key-xxxxx')).rejects.toThrow(/forbidden/)
+    await expect(as(null, `select public.mod_scan_paths($1, $2)`, [key, [`${a}/scan.jpg`]])).rejects.toThrow(/permission denied/)
+    await expect(as(a, `select public.mod_scan_paths($1, $2)`, [key, [`${a}/scan.jpg`]])).rejects.toThrow(/permission denied/)
+    await db.query(`update public.moderation_queue set leased_until = 'infinity' where entity_id = $1`, [p])   // parked for a person
+    expect((await ask(key)).rows[0].r).toEqual([])
+    expect(other).toBeTruthy()
+  })
+  it('a photo added to a post that is already out sends it back to its check; every shown file is checked', async () => {
+    await db.query(`update public.safety_settings set screen_new = true`)
+    const q = (await as(a, `insert into public.posts (author, body) values (auth.uid(), 'text first') returning id`))[0].id
+    await as(null, `select public.mod_claim($1, $2, 5)`, [key, q])
+    await as(null, `select public.mod_verdict($1, $2::jsonb)`, [key, JSON.stringify([{ type: 'post', id: q, signals: [{ source: 'text', model: 'm', verdict: 'safe' }] }])])
+    const st = async () => (await db.query<{ s: string }>(`select moderation_state as s from public.posts where id = $1`, [q])).rows[0].s
+    expect(await st()).toBe('published')
+    await db.query(`insert into storage.objects (bucket_id, name, metadata) values ('media', $1, '{"mimetype":"image/jpeg"}'), ('media', $2, '{"mimetype":"image/jpeg"}')`, [`${a}/late.jpg`, `${a}/late-small.jpg`])
+    await as(a, `insert into public.post_media (post_id, sort, path, type, display_path) values ($1, 0, $2, 'image', $3)`, [q, `${a}/late.jpg`, `${a}/late-small.jpg`])
+    expect(await st()).toBe('pending')
+    expect(await as(b0(), `select id from public.posts where id = $1`, [q])).toHaveLength(0)
+    const cl = (await as(null, `select public.mod_claim($1, $2, 5) as c`, [key, q]))[0].c
+    expect(cl.items[0].media.map((m: any) => m.path).sort()).toEqual([`${a}/late-small.jpg`, `${a}/late.jpg`].sort())
+    // one photo checked is not enough when the post shows two files
+    await as(null, `select public.mod_verdict($1, $2::jsonb)`, [key, JSON.stringify([{ type: 'post', id: q, signals: [{ source: 'text', model: 'm', verdict: 'safe' }, { source: 'image', model: 'c', verdict: 'safe' }] }])])
+    expect(await st()).toBe('pending')
+    await db.query(`update public.safety_settings set screen_new = false`)
+  })
+})

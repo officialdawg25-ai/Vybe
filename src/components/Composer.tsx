@@ -1,3 +1,4 @@
+import { screenNow } from '../lib/intelligence'
 import { useRef, useState } from 'react'
 import { ImagePlus, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
@@ -44,6 +45,7 @@ export function Composer({ communityId, spaceId, canAnnounce = false, eventId, o
       }
       const { data, error } = await withPostSelect(sel => supabase.from('posts').insert(row).select(sel).eq('mine_reaction.user_id', uid!).single())
       if (error) throw error
+      screenNow((data as unknown as Post).id)
       playSound('send'); onPosted(data as unknown as Post)
       setBody(''); clear(); setAnnounce(false)
     } catch (e) {

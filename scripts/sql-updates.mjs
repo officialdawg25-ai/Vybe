@@ -565,6 +565,15 @@ select public.media_auto_set(true, null, 'https://ukgtcungmisthtmknxni.supabase.
       ['the scanner calls need the Worker key', "position('ai_worker_ok' in pg_get_functiondef('public.mod_claim(text, uuid, integer)'::regprocedure)) > 0 and position('ai_worker_ok' in pg_get_functiondef('public.mod_verdict(text, jsonb)'::regprocedure)) > 0"],
       ['removal from reports no longer deletes posts', "position('delete from public.posts' in pg_get_functiondef('public.staff_remove_content(uuid)'::regprocedure)) = 0"],
     ] },
+  { n: 81, file: '20270103000077_safety_scan.sql', title: 'Trust & Safety scanner: every shown file is checked; the scanner reads only what it is checking (migration 77)',
+    need: ["to_regclass('public.moderation_queue') is not null", 'apply update 80 first.'],
+    checks: [
+      ['screening is still switched off', "not (select screen_new from public.safety_settings)"],
+      ['the scanner can only be released media through the service', "not has_function_privilege('anon', 'public.mod_scan_paths(text, text[])', 'execute') and not has_function_privilege('authenticated', 'public.mod_scan_paths(text, text[])', 'execute')"],
+      ['media release needs the Worker key and a claimed item', "position('ai_worker_ok' in pg_get_functiondef('public.mod_scan_paths(text, text[])'::regprocedure)) > 0 and position('leased_until' in pg_get_functiondef('public.mod_scan_paths(text, text[])'::regprocedure)) > 0"],
+      ['a file added to a published post sends it back to its check', "exists (select 1 from pg_trigger where tgname = 'mod_media' and tgrelid = 'public.post_media'::regclass and not tgisinternal)"],
+      ['claim and verdict count every shown file', "position('mod_post_media' in pg_get_functiondef('public.mod_claim(text, uuid, integer)'::regprocedure)) > 0 and position('mod_post_media' in pg_get_functiondef('public.mod_verdict(text, jsonb)'::regprocedure)) > 0"],
+    ] },
 ]
 
 for (const u of UPDATES) {

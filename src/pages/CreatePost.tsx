@@ -1,3 +1,4 @@
+import { screenNow } from '../lib/intelligence'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { isStreamPath, uploadToStream } from '../lib/stream'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
@@ -268,6 +269,7 @@ export default function CreatePost() {
           if (m.error && !(isMissingSchema(m.error) && uploaded.length === 1)) { if (!reused) await supabase.from('posts').delete().eq('id', postId); throw m.error }
         }
         savedId = postId
+        screenNow(postId)                       // after the gallery, so the check sees every photo and video
         // Videos are on Cloudflare Stream, which serves every size itself (adaptive): no smaller copy is made or stored.
         // Published photos and videos also go into the member's library, where the server checks each one. Best effort.
         list.forEach((x, i) => { void registerAsset({ path: uploaded[i].path, kind: x.type, mime: x.file.type, bytes: x.file.size, thumb: still[i].thumb, info: still[i].info, thumb_path: x.type === 'video' ? uploaded[i].poster : still[i].path, title: x.file.name.replace(/\.[^.]+$/, '') }).catch(() => {}) })
