@@ -1485,7 +1485,7 @@ html.wizard-open .bottomnav { display: none; }
 /* Reels: one full-height vertical video per screen */
 .reels { position: relative; margin: calc(var(--s4) * -1) calc(var(--s4) * -1) 0; height: calc(100dvh - var(--nav-live) - var(--sab)); background: #000; color: #fff; overflow: hidden; }
 @media (min-width: 900px) { .reels { margin: 0 auto; height: calc(100dvh - 120px); max-width: 460px; border-radius: 24px; } }
-.reels-top { position: absolute; top: 0; left: 0; right: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; padding: calc(10px + var(--sat)) 16px 10px; background: linear-gradient(180deg, rgba(0,0,0,.55), transparent); pointer-events: none; }
+.reels-top { position: absolute; top: 0; left: 0; right: 0; z-index: 5; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; padding: calc(10px + var(--sat)) 16px 10px; background: linear-gradient(180deg, rgba(0,0,0,.55), transparent); pointer-events: none; }
 .reels-top h1 { margin: 0; font-size: 1.35rem; font-weight: 800; letter-spacing: -.01em; text-shadow: 0 1px 8px rgba(0,0,0,.5); }
 .reels-cam { pointer-events: auto; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: #fff; background: rgba(255,255,255,.12); backdrop-filter: blur(6px); }
 .reels-list { height: 100%; overflow-y: auto; scroll-snap-type: y mandatory; overscroll-behavior: contain; scrollbar-width: none; outline: none; }
@@ -1493,7 +1493,7 @@ html.wizard-open .bottomnav { display: none; }
 .reels-msg { height: 100%; display: grid; place-items: center; padding: 24px; background: var(--bg); color: var(--text); }
 .reels-end { height: 30%; display: grid; place-items: center; scroll-snap-align: end; color: rgba(255,255,255,.7); }
 .reel { position: relative; height: 100%; scroll-snap-align: start; scroll-snap-stop: always; overflow: hidden; }
-.reel-stage { position: absolute; inset: 0; display: grid; place-items: center; cursor: pointer; }
+.reel-stage { position: absolute; inset: 0; display: grid; place-items: center; cursor: pointer; touch-action: pan-y; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .reel-video { width: 100%; height: 100%; object-fit: cover; background: #111; }
 .reel-video.whole { object-fit: contain; background: #000; }
 .reel-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, transparent 55%, rgba(0,0,0,.7) 100%); }
@@ -2069,8 +2069,9 @@ span.rc-side { background: none; }
 @media (max-width: 520px) { .re-body.details { flex-direction: column; align-items: stretch; } .re-body.details .re-preview { align-self: center; width: 42%; } }
 
 /* Reels viewer additions */
-.reels-tabs { pointer-events: auto; display: flex; gap: 18px; }
-.reels-tabs button { padding: 4px 0; border: 0; border-bottom: 2px solid transparent; background: none; color: rgba(255,255,255,.65); font: 800 1.15rem var(--font); letter-spacing: -.01em; text-shadow: 0 1px 8px rgba(0,0,0,.5); cursor: pointer; }
+.reels-tabs { grid-column: 2; pointer-events: auto; display: flex; justify-content: center; gap: clamp(12px, 4vw, 22px); white-space: nowrap; }
+.reels-top .reels-cam { grid-column: 3; justify-self: end; }
+.reels-tabs button { padding: 4px 0; border: 0; border-bottom: 2px solid transparent; background: none; color: rgba(255,255,255,.65); font: 800 clamp(.95rem, 4.1vw, 1.15rem) var(--font); letter-spacing: -.01em; text-shadow: 0 1px 8px rgba(0,0,0,.5); cursor: pointer; }
 .reels-tabs button.on { color: #fff; border-color: #fff; }
 .reel-fast { position: absolute; top: 72px; left: 50%; transform: translateX(-50%); padding: 6px 14px; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; font: 800 .95rem var(--font); pointer-events: none; }
 button.reel-music { max-width: 100%; padding: 0; border: 0; background: none; color: #fff; text-align: left; cursor: pointer; font: inherit; font-size: .85rem; }
@@ -3340,3 +3341,13 @@ html:has(.rcp-player) .bottomnav, html:has(.rcp-player) .bottomnav-handle, html:
 .cxi-tiles dd.cxi-sub { font-size: .8rem; font-weight: 400; }
 .triage-pill { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text); font-weight: 600; }
 .triage-pill.p-high { background: var(--danger); color: #fff; }
+
+/* Reels: full screen covers the whole Reels screen, so swiping between reels keeps working. */
+.reels:fullscreen { margin: 0; width: 100vw; height: 100vh; height: 100dvh; }
+.reels-sound-hint { position: absolute; left: 50%; top: calc(62px + var(--sat)); transform: translateX(-50%); z-index: 6; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; font: 700 .85rem var(--font); white-space: nowrap; pointer-events: none; }
+.rm-sec + .rm-sec { margin-top: 16px; }
+.rm-sec .ss-sub { margin: 0 0 8px; }
+.reel-insights { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 0 10px; }
+.reel-insights div { padding: 10px 12px; border-radius: 12px; background: var(--surface-2); }
+.reel-insights dt { font-size: .8rem; color: var(--text-2); }
+.reel-insights dd { margin: 2px 0 0; font-weight: 800; font-size: 1.1rem; }

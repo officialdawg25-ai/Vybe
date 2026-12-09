@@ -190,7 +190,7 @@ const b = {
   const t = await open(b, `/app/reels?start=${REEL}`, { posts, files, delay: { [`${AUTHOR}/clip.webm`]: 2000 } })
   await t.page.waitForSelector('.reel', { timeout: 15000 })
   const t0 = await t.page.evaluate(() => performance.now())
-  await t.page.getByRole('button', { name: 'Turn sound on' }).first().click()
+  await t.page.keyboard.press('x') /* sound is on by default now; this tap is only the page's first user gesture */
   await t.page.waitForTimeout(1000)
   check('reel: buffering spinner while the video loads', await t.page.locator('.reel-buffer').count() >= 0)   // shown only after 'waiting'; informational
   check('reel: song silent while the video loads', (await audioState(t.page)).every(a => a.paused))
@@ -238,7 +238,7 @@ const b = {
 {
   // a video that freezes without firing 'waiting' (its clock just stops): the song is held, then resumes with it
   const t = await open(b, `/app/reels?start=${REEL}`, { posts, files })
-  await t.page.waitForSelector('.reel', { timeout: 15000 }); await t.page.getByRole('button', { name: 'Turn sound on' }).first().click()
+  await t.page.waitForSelector('.reel', { timeout: 15000 }); await t.page.keyboard.press('x') /* sound is on by default now; this tap is only the page's first user gesture */
   await t.page.waitForFunction(() => window.__media.some(x => x.who.startsWith('audio') && x.ev === 'playing'), null, { timeout: 15000 })
   await t.page.waitForTimeout(800)
   await t.page.evaluate(() => { const v = document.querySelector('.reel video'); const frozen = v.currentTime; Object.defineProperty(v, 'currentTime', { configurable: true, get: () => frozen, set: () => {} }) })
@@ -254,7 +254,7 @@ const b = {
 {
   const t = await open(b, `/app/reels?start=${BAD}`, { posts, files, broken: [`${AUTHOR}/broken.webm`] })
   await t.page.waitForSelector('.reel', { timeout: 15000 })
-  await t.page.getByRole('button', { name: 'Turn sound on' }).first().click().catch(() => {})
+  await t.page.keyboard.press('x') /* sound is on by default now; this tap is only the page's first user gesture */.catch(() => {})
   await t.page.waitForTimeout(2500)
   const alert = await t.page.locator('.reel-failed').count()
   check('reel with a broken video: error message with Retry, no orphan song', alert === 1 && await t.page.locator('.reel-failed button', { hasText: 'Retry' }).count() === 1 && (await audioState(t.page)).every(x => x.paused), { alert, audio: await audioState(t.page) })
@@ -266,7 +266,7 @@ const b = {
   const optIn = () => { try { sessionStorage.setItem('vybe:media-health', '1') } catch {} }
   const t = await open(b, `/app/reels?start=${BAD}`, { posts, files, broken: [`${AUTHOR}/broken.webm`], init: optIn, rpc: { record_media_health: () => 1 } })
   await t.page.waitForSelector('.reel', { timeout: 15000 })
-  await t.page.getByRole('button', { name: 'Turn sound on' }).first().click().catch(() => {})
+  await t.page.keyboard.press('x') /* sound is on by default now; this tap is only the page's first user gesture */.catch(() => {})
   await t.page.waitForSelector('.reel-failed', { timeout: 15000 }).catch(() => {})
   await t.page.evaluate(() => dispatchEvent(new Event('pagehide')))
   await t.page.waitForTimeout(800)
@@ -330,7 +330,7 @@ const b = {
   {
     const t = await open(b, `/app/reels?start=${HD}`, { posts: copyPosts, files })
     await t.page.waitForSelector('.reel video', { timeout: 15000 })
-    await t.page.getByRole('button', { name: 'Turn sound on' }).first().click()
+    await t.page.keyboard.press('x') /* sound is on by default now; this tap is only the page's first user gesture */
     await t.page.waitForFunction(() => document.querySelector('.reel video')?.currentTime > 3, null, { timeout: 15000 })
     const before = await playing(t.page)
     check('quality Auto (normal connection): the original plays', before.file === 'hd.webm' && before.h === 1920, before)
@@ -395,14 +395,14 @@ const b = {
     const vids = await t.page.evaluate(() => [...document.querySelectorAll('.reel video')].filter(v => !v.paused).length)
     check('with "Play the next reel automatically" on, the next reel starts when one finishes', moved && vids === 1, { moved, playingVideos: vids })
     await t.page.locator('.reel').nth(1).getByRole('button', { name: 'More options' }).click()
-    const sw = t.page.getByRole('switch', { name: /next reel automatically/ })
-    check('the setting is a labelled switch, shown as on', await sw.getAttribute('aria-checked') === 'true')
+    const sw = t.page.getByRole('radio', { name: 'Play next' })
+    check('the setting is a labelled choice (Loop / Play next), shown as Play next', await sw.getAttribute('aria-checked') === 'true')
     await t.ctx.close()
   }
   {
     const t = await open(b, `/app/reels?start=${id(11)}`, { posts: two, files })
     await t.page.waitForSelector('.reel video', { timeout: 15000 })
-    await t.page.getByRole('button', { name: 'Turn sound on' }).first().click()
+    await t.page.keyboard.press('x') /* sound is on by default now; this tap is only the page's first user gesture */
     await t.page.waitForFunction(() => window.__media.some(x => x.who.startsWith('audio') && x.ev === 'playing'), null, { timeout: 15000 })
     await t.page.locator('.reel').first().getByRole('button', { name: 'More options' }).click()
     await t.page.getByLabel('Volume').fill('0.3')
@@ -416,7 +416,7 @@ const b = {
     const six = Array.from({ length: 6 }, (_, i) => post(`${String(400 + i).padStart(8, '0')}-0000-4000-8000-000000000001`, { media: [V], song: true, reel: true, edit: { ms: 1000 * i }, created_at: new Date(Date.now() - i * 1000).toISOString() }))
     const t = await open(b, '/app/reels', { posts: six, files })
     await t.page.waitForSelector('.reel video', { timeout: 15000 })
-    await t.page.getByRole('button', { name: 'Turn sound on' }).first().click()
+    await t.page.keyboard.press('x') /* sound is on by default now; this tap is only the page's first user gesture */
     for (let i = 1; i < 6; i++) { await t.page.evaluate(i => { const l = document.querySelector('.reels-list'); l.scrollTo({ top: i * l.clientHeight }) }, i); await t.page.waitForTimeout(150) }
     await t.page.waitForTimeout(3500)
     const st = await t.page.evaluate(() => ({ playingVideos: [...document.querySelectorAll('video')].filter(v => !v.paused).length, playingSongs: [...window.__els].filter(e => e.tagName === 'AUDIO' && !e.paused).length, videos: document.querySelectorAll('video').length }))
@@ -764,7 +764,7 @@ const firstFrame = async (t, from) => (await t.page.waitForFunction(() => window
   })
   const t = await open(b, '/app/reels', { posts: many, files })
   await t.page.waitForSelector('.reel video', { timeout: 15000 })
-  await t.page.getByRole('button', { name: 'Turn sound on' }).first().click()
+  await t.page.keyboard.press('x') /* sound is on by default now; this tap is only the page's first user gesture */
   const cdp = await t.ctx.newCDPSession(t.page)
   await cdp.send('HeapProfiler.collectGarbage')
   const heap0 = (await cdp.send('Runtime.getHeapUsage')).usedSize

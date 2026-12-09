@@ -104,6 +104,7 @@ export async function open(browser, url, w = {}) {
       return json(null)
     }
     if (p === '/rest/v1/posts') {
+      if (r.method() === 'DELETE' || r.method() === 'PATCH') { (seen.writes ??= []).push({ table: 'posts', method: r.method(), body: body(), q: decodeURIComponent(u.search) }); return json([], 200) }
       if (r.method() === 'POST') { seen.inserts.push(body()); return w.insert ? w.insert(body(), json) : json(obj ? { id: 'ffffffff-0000-4000-8000-00000000000f' } : [{ id: 'ffffffff-0000-4000-8000-00000000000f' }], 201) }
       const ids = /in\.\(([^)]*)\)/.exec(u.searchParams.get('id') ?? '')?.[1]?.split(',') ?? (u.searchParams.get('id')?.startsWith('eq.') ? [u.searchParams.get('id').slice(3)] : null)
       let rows = w.posts ?? []

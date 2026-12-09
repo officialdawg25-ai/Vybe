@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { hlsMode, isStreamPath, primeStream, useHlsAttach, useStreamSource } from '../lib/stream'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Bookmark, Camera, Flag, Heart, Link2, Maximize2, MessageCircle, Minimize2, MoreHorizontal, Music2, RotateCcw, Send, Trash2, Volume2, VolumeX, X } from 'lucide-react'
+import { Ban, BarChart3, BellOff, Bookmark, Camera, EyeOff, Flag, Heart, Link2, Maximize2, MessageCircle, MessageCircleOff, Minimize2, MoreHorizontal, Music2, Pencil, PictureInPicture2, RotateCcw, Send, ThumbsDown, Trash2, UserCheck, UserPlus, UserRound, Volume2, VolumeX, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { cursorOf, fetchPosts, friendIds, sharePost } from '../lib/posts'
@@ -24,6 +24,8 @@ import { brandUrl } from '../lib/social'
 import { ReportSheet } from '../components/Report'
 import { StudioSheet } from '../components/studio/Overlays'
 import { PUBLIC_ORIGIN } from '../lib/native'
+import { useAsync } from '../lib/hooks'
+import { allowed, feedPrefs, hidePost, mutePerson, notInterested } from '../lib/feedPrefs'
 
 /** A post can open here if it has a video (a reel, or a post's video tapped in the feed). */
 const videoOf = (p: Post) => p.post_media?.find(m => m.type === 'video') ?? (p.media_type === 'video' && p.media_path ? { path: p.media_path, type: 'video' as const, poster_path: null, display_path: null } : null)
@@ -87,7 +89,25 @@ function ReelFeed({ feed, visible, videos }: { feed: 'foryou' | 'friends'; visib
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [err, setErr] = useState('')
   const [more, setMore] = useState(true)
-  const [muted, setMuted] = useState(true)
+  // Sound is on by default and stays as the viewer leaves it (one setting for every reel, kept on this device).
+  const prefs = useReelPrefs()
+  const muted = !prefs.sound
+  const setMuted = (m: boolean) => setReelPrefs({ sound: !m })
+  // A browser that refuses sound before the first tap: the reel plays silently and the first touch, click or key turns
+  // the sound on (the native apps allow sound straight away). Nothing pretends the browser rule isn't there.
+  const [blocked, setBlocked] = useState(false)
+  useEffect(() => {
+    if (!blocked) return
+    const unlock = () => {
+      const el = reelNow.el
+      if (el && !el.dataset.keepMuted) { el.muted = false; void el.play().catch(() => {}) }
+      reelNow.unblock?.()
+      setBlocked(false)
+    }
+    const evs = ['pointerup', 'keydown', 'touchend'] as const
+    evs.forEach(e => document.addEventListener(e, unlock, { once: true, capture: true }))
+    return () => evs.forEach(e => document.removeEventListener(e, unlock, { capture: true }))
+  }, [blocked])
   const [active, setActive] = useState(0)
   const [comments, setComments] = useState<Post | null>(null)
   const loading = useRef(false)
@@ -99,7 +119,7 @@ function ReelFeed({ feed, visible, videos }: { feed: 'foryou' | 'friends'; visib
   // Opened from a suggested reel on Home, or from a video tapped in the feed (any post with a video, not only reels): that
   // video plays first (from `t` seconds when given), then the usual list follows. Back returns to where it was opened.
   const [params] = useSearchParams()
-  const [{ start, startAt }] = useState(() => ({ start: params.get('start'), startAt: Number(params.get('t')) || 0 }))
+  const [{ start, startAt }] = useState(() => (visible ? { start: params.get('start'), startAt: Number(params.get('t')) || 0 } : { start: null, startAt: 0 }))
 
   const load = useCallback(async (cursor?: string) => {
     if (loading.current) return
@@ -108,13 +128,15 @@ function ReelFeed({ feed, visible, videos }: { feed: 'foryou' | 'friends'; visib
       if (feed === 'friends' && !friends.current) friends.current = await friendIds(uid!)
       if (feed === 'friends' && !friends.current?.length) { setItems([]); setMore(false); setState('ready'); return }
       const scope = feed === 'friends' ? { authors: friends.current!.slice(0, 300) } : {}
-      const opened = !cursor && start && feed === 'foryou'
-      const [rows, found] = await Promise.all([fetchPosts({ uid: uid!, ...kind, cursor, ...scope }), opened ? fetchPosts({ uid: uid!, ids: [start] }).catch(() => null) : Promise.resolve([])])
+      const opened = !cursor && start
+      const [all, found, prefs] = await Promise.all([fetchPosts({ uid: uid!, ...kind, cursor, ...scope }), opened ? fetchPosts({ uid: uid!, ids: [start] }).catch(() => null) : Promise.resolve([]), feedPrefs(uid!).catch(() => null)])
+      // What the viewer hid, said they're not interested in, or muted never comes back (migration 73).
+      const rows = prefs ? allowed(all, prefs) : all
       // The opened video belongs to this list only (a reel never opens among feed videos, nor a feed video among reels).
       const first = (found ?? []).filter(p => videoOf(p) && Boolean((p as { is_reel?: boolean }).is_reel) === !videos)
       if (opened && !first.length) toast(found ? 'That video isn’t available any more.' : `Couldn’t open that video. Showing ${videos ? 'videos' : 'reels'} instead.`)
       setItems(x => (cursor ? [...x, ...rows.filter(r => !x.some(y => y.id === r.id))] : [...first, ...rows.filter(r => !first.some(f => f.id === r.id))]))
-      setMore(rows.length > 0); setState('ready')
+      setMore(all.length > 0); setState('ready')
     } catch (e) {
       // A failed next page keeps what is on screen (the reel being watched must not vanish); only a failed first load shows the error.
       if (cursor) { setMore(false); toast(`Couldn’t load more ${videos ? 'videos' : 'reels'}. Pull back to the top to try again.`) } else { setErr(errMsg(e)); setState('error') }
@@ -154,11 +176,14 @@ function ReelFeed({ feed, visible, videos }: { feed: 'foryou' | 'friends'; visib
             {/* Only the reel on screen holds a video element, plus the ones either side once it is playing (so on a slow link
                 they never compete with it for bandwidth; skipped on constrained devices). The rest are posters, so scrolling
                 far never piles up players or downloads. */}
-            {items.map((p, i) => <Reel key={p.id} post={p} startAt={p.id === start ? startAt : 0} active={visible && i === active} near={visible && near.has(p.id)} onStarted={() => setPlayingId(p.id)} muted={muted} setMuted={setMuted} onChange={patch} onComments={() => setComments(p)} onMore={() => setMenu(p)} onEnded={() => { if (visible && i === active && i < items.length - 1) go(1) }} onRemoved={() => setItems(x => x.filter(y => y.id !== p.id))} />)}
+            {items.map((p, i) => <Reel key={p.id} post={p} startAt={p.id === start ? startAt : 0} active={visible && i === active} near={visible && near.has(p.id)} onStarted={() => setPlayingId(p.id)} muted={muted || blocked} setMuted={setMuted} onBlocked={() => setBlocked(true)} onChange={patch} onComments={() => setComments(p)} onMore={() => setMenu(p)} onEnded={() => { if (visible && i === active && i < items.length - 1) go(1) }} onRemoved={() => setItems(x => x.filter(y => y.id !== p.id))} />)}
             {!more && <div className="reels-end">You’re all caught up.</div>}
           </div>
         )}
-      {menu && <ReelMenu post={menu} onClose={() => setMenu(null)} onRemoved={() => { setItems(x => x.filter(y => y.id !== menu.id)); setMenu(null) }} />}
+      {blocked && visible && <div className="reels-sound-hint" role="status"><VolumeX size={16} aria-hidden /> Tap anywhere for sound</div>}
+      {menu && <ReelMenu post={menu} onClose={() => setMenu(null)} onChange={patch}
+        onComments={() => { setComments(menu); setMenu(null) }}
+        onRemoved={(by = 'post') => { setItems(x => x.filter(y => (by === 'author' ? y.author !== menu.author : y.id !== menu.id))); setMenu(null) }} />}
       {comments && (
         <div className="reels-sheet" role="dialog" aria-modal="true" aria-label="Comments">
           <div className="reels-sheet-head"><b>Comments</b><button className="icon-btn" aria-label="Close comments" onClick={() => setComments(null)}><X size={22} /></button></div>
@@ -169,7 +194,7 @@ function ReelFeed({ feed, visible, videos }: { feed: 'foryou' | 'friends'; visib
   )
 }
 
-function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onChange, onComments, onMore, onEnded }: { post: Post; startAt: number; active: boolean; near: boolean; onStarted: () => void; muted: boolean; setMuted: (m: boolean) => void; onChange: (p: Post) => void; onComments: () => void; onMore: () => void; onEnded: () => void; onRemoved: () => void }) {
+function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onBlocked, onChange, onComments, onMore, onEnded }: { post: Post; startAt: number; active: boolean; near: boolean; onStarted: () => void; muted: boolean; setMuted: (m: boolean) => void; onBlocked: () => void; onChange: (p: Post) => void; onComments: () => void; onMore: () => void; onEnded: () => void; onRemoved: () => void }) {
   const prefs = useReelPrefs()
   const { uid } = useAuth()
   const media = videoOf(post)
@@ -219,14 +244,15 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onChang
   // Switching quality continues from the same moment (the element reloads with the other file; one song session).
   const switchFrom = useRef(0), shownFile = useRef(pick?.path)
   if (shownFile.current !== pick?.path) { switchFrom.current = v.current?.currentTime ?? 0; shownFile.current = pick?.path }
-  useEffect(() => { if (active) Object.assign(reelNow, { height, small: Boolean(pick?.small) }) })
+  useEffect(() => { if (active) Object.assign(reelNow, { height, small: Boolean(pick?.small), el: v.current, unblock: song.unblock, time: v.current?.currentTime ?? 0, toggleFull }) })
   const failed = rec.problem !== null
-  const [rate, setRate] = useState<number | null>(null)               // viewer's own speed (menu) or 2× while held
-  const [fast, setFast] = useState(false)
+  const [rate, setRate] = useState<number | null>(null)               // the viewer's own speed (menu)
   const holdT = useRef<number | null>(null)
   const held = useRef(false)
+  const gesture = useRef<{ x: number; y: number; moved: boolean } | null>(null)
+  const swallow = useRef(false)                                       // the click after a hold or a swipe is not a tap
   const [time, setTime] = useState(0), [dur, setDur] = useState(0)
-  const speed = fast ? 2 : rate ?? edit.speed ?? 1
+  const speed = rate ?? edit.speed ?? 1
   const trim = edit.trim
   // The song plays with the video, from the moment the creator chose, at the creator's mix. The video is its clock
   // (lib/syncAudio): it starts only once frames are moving and pauses, seeks, buffers and loops with the video.
@@ -247,7 +273,12 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onChang
 
   useEffect(() => {
     const el = v.current; if (!el) return
-    if (active && !paused) void el.play().catch(() => {}); else el.pause()
+    if (active && !paused) {
+      void el.play().catch((e: unknown) => {
+        // Sound refused before the first tap (browsers only): play muted and let the first touch turn it on.
+        if ((e as { name?: string })?.name === 'NotAllowedError' && !el.muted) { el.muted = true; onBlocked(); void el.play().catch(() => {}) }
+      })
+    } else el.pause()
   }, [active, paused, src, failed, rec.attempt, vidEl])     // vidEl: the player can mount after the Stream answer
   // Leaving the tab pauses everything (lib/syncAudio); coming back resumes the reel on screen unless it was paused by hand.
   useEffect(() => {
@@ -255,13 +286,15 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onChang
     const back = () => { if (!document.hidden && !paused) void v.current?.play().catch(() => {}) }
     document.addEventListener('visibilitychange', back); return () => document.removeEventListener('visibilitychange', back)
   }, [active, paused])
+  // Full screen takes the whole Reels screen (not one reel), so swiping to the next reel, comments, the menu and the
+  // creator's profile all keep working; only the app's own bars go away.
   useEffect(() => {
-    const on = () => setFull(document.fullscreenElement === art.current && art.current != null)
-    document.addEventListener('fullscreenchange', on); return () => document.removeEventListener('fullscreenchange', on)
+    const on = () => setFull(document.fullscreenElement != null && document.fullscreenElement === art.current?.closest('.reels'))
+    on(); document.addEventListener('fullscreenchange', on); return () => document.removeEventListener('fullscreenchange', on)
   }, [])
   const toggleFull = () => {
     if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => {})
-    else void art.current?.requestFullscreen?.().catch(() => toast('Full screen isn’t available here.'))
+    else void (art.current?.closest('.reels') as HTMLElement | null)?.requestFullscreen?.().catch(() => toast('Full screen isn’t available here.'))
   }
   const seekBy = (d: number) => { const el = v.current; if (!el || !el.duration) return; const a = trim ? trim[0] / 1000 : 0, b = trim ? trim[1] / 1000 : el.duration; el.currentTime = Math.min(b - 0.05, Math.max(a, el.currentTime + d)); setTime(el.currentTime) }
   // Keyboard, for the reel on screen: Space or K play/pause, M sound, F full screen, ← / → five seconds back / forward.
@@ -275,6 +308,7 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onChang
       if ((k === ' ' && t?.tagName !== 'BUTTON') || k === 'k') { e.preventDefault(); setPaused(p => !p) }
       else if (k === 'm') { setMuted(!muted); song.unblock() }
       else if (k === 'f') toggleFull()
+      else if (k === 'c') onComments()
       else if (k === 'arrowright') { e.preventDefault(); seekBy(5) }
       else if (k === 'arrowleft') { e.preventDefault(); seekBy(-5) }
     }
@@ -308,11 +342,37 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onChang
     if (error && error.code !== '23505') { onChange(prev); toast(errMsg(error)) } else toast(saved ? 'Removed from saved' : 'Saved')
   }
   const share = async () => { const r = await sharePost(post.id, post.body.slice(0, 80) || 'A reel on VYBE'); if (r !== 'cancelled') playSound('share'); if (r === 'copied') toast('Link copied') }
-  // Tap pauses or plays; a double tap likes; press and hold plays at 2×.
-  const press = () => { held.current = false; holdT.current = window.setTimeout(() => { held.current = true; setFast(true) }, 380) }
-  const release = () => { if (holdT.current) window.clearTimeout(holdT.current); holdT.current = null; if (held.current) setFast(false) }
+  // On the video: a tap pauses or plays, a double tap likes, press and hold opens the comments, and a sideways swipe opens
+  // the creator's profile. Up and down stay the browser's own scrolling (touch-action: pan-y), so swiping between reels is
+  // never taken over. The buttons are outside this area, so none of this fires on them. Every gesture has a button too.
+  const [, setParams] = useSearchParams()
+  const openProfile = () => {
+    // Back from the profile returns to this reel, at the same moment.
+    setParams(x => { const n = new URLSearchParams(x); n.set('start', post.id); n.set('t', String(Math.floor(v.current?.currentTime ?? 0))); return n }, { replace: true })
+    nav(`/app/u/${author.username}`)
+  }
+  const press = (e: React.PointerEvent) => {
+    if (e.button > 0) return
+    held.current = false; swallow.current = false
+    gesture.current = { x: e.clientX, y: e.clientY, moved: false }
+    holdT.current = window.setTimeout(() => { if (gesture.current && !gesture.current.moved) { held.current = true; swallow.current = true; navigator.vibrate?.(12); onComments() } }, 520)
+  }
+  const move = (e: React.PointerEvent) => {
+    const g = gesture.current
+    if (g && !g.moved && (Math.abs(e.clientX - g.x) > 10 || Math.abs(e.clientY - g.y) > 10)) { g.moved = true; if (holdT.current) window.clearTimeout(holdT.current) }
+  }
+  const release = (e: React.PointerEvent) => {
+    if (holdT.current) window.clearTimeout(holdT.current); holdT.current = null
+    const g = gesture.current; gesture.current = null
+    if (!g || !g.moved) return
+    swallow.current = true
+    const dx = e.clientX - g.x, dy = e.clientY - g.y
+    const edge = g.x < 24 || g.x > window.innerWidth - 24                // the system's own back gesture lives at the edges
+    if (!edge && Math.abs(dx) > 70 && Math.abs(dx) > 1.6 * Math.abs(dy)) openProfile()
+  }
+  const cancel = () => { if (holdT.current) window.clearTimeout(holdT.current); holdT.current = null; gesture.current = null }
   const tap = () => {
-    if (held.current) { held.current = false; return }
+    if (swallow.current) { swallow.current = false; held.current = false; return }
     const now = Date.now()
     if (now - lastTap.current < 300) { lastTap.current = 0; setBurst(b => b + 1); void setLike(true); return }
     lastTap.current = now
@@ -321,8 +381,8 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onChang
 
   return (
     <article ref={art} className="reel" aria-label={`Reel by ${author.display_name || author.username}`}>
-      <div className="reel-stage" onClick={tap} onPointerDown={press} onPointerUp={release} onPointerCancel={release} onPointerLeave={release} onContextMenu={e => e.preventDefault()}>
-        {src && !failed && !stream.pending ? <video key={`${rec.attempt}:${hls ? 'hls' : pick?.path}`} ref={setVideo} className={`reel-video${fit === 'contain' ? ' whole' : ''}`} src={hls ? (hlsMode() === 'native' ? hls : undefined) : rec.src ?? src} poster={poster ?? undefined} muted={muted || hasSong && edit.ov === 0} loop={!prefs.autoNext} onEnded={() => { if (active) onEnded() }} playsInline preload={active ? 'auto' : 'metadata'}
+      <div className="reel-stage" onClick={tap} onPointerDown={press} onPointerMove={move} onPointerUp={release} onPointerCancel={cancel} onContextMenu={e => e.preventDefault()}>
+        {src && !failed && !stream.pending ? <video key={`${rec.attempt}:${hls ? 'hls' : pick?.path}`} ref={setVideo} className={`reel-video${fit === 'contain' ? ' whole' : ''}`} src={hls ? (hlsMode() === 'native' ? hls : undefined) : rec.src ?? src} poster={poster ?? undefined} muted={muted || hasSong && edit.ov === 0} data-keep-muted={hasSong && edit.ov === 0 ? '1' : undefined} loop={!prefs.autoNext} onEnded={() => { if (active) onEnded() }} playsInline preload={active ? 'auto' : 'metadata'}
           onPlaying={() => { setBuffering(false); rec.onPlaying(); onPlaying() }} onWaiting={onWaiting} onPause={() => setBuffering(false)} onCanPlay={() => setBuffering(false)}
           onError={() => { setBuffering(false); if (hls) stream.fail(); else if (pick?.small && media?.display_path) { switchFrom.current = time; markCopyBroken(media.display_path) } else rec.onError() }}
           style={edit.filter ? { filter: filterCss(edit.filter) } : undefined}
@@ -348,7 +408,6 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onChang
         {rec.slow && active && !failed && <div className="reel-slow" role="status" onClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()}><span>Taking longer than usual…</span><button className="btn" onClick={retry}><RotateCcw size={16} aria-hidden /> Retry</button></div>}
         {buffering && active && !paused && !failed && <span className="reel-buffer" role="status" aria-label="Loading video" />}
         {failed && <div className="reel-failed" role="alert" onClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()}><span>{problemText(rec.problem)}</span><button className="btn" onClick={retry}><RotateCcw size={16} aria-hidden /> Retry</button></div>}
-        {fast && <span className="reel-fast" aria-hidden>2× ▸▸</span>}
         {burst > 0 && <span key={burst} className="reel-burst" aria-hidden><Emoji k="heart" /></span>}
       </div>
       <div className="reel-shade" aria-hidden />
@@ -363,7 +422,6 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onChang
         <button aria-label={`Comments ${count(comments)}`} onClick={onComments}><MessageCircle size={30} /><span>{count(comments)}</span></button>
         <button aria-label="Share" onClick={() => void share()}><Send size={28} /><span>Share</span></button>
         <button aria-label="Save" aria-pressed={saved} className={saved ? 'on' : ''} onClick={() => void toggleSave()}><Bookmark size={28} fill={saved ? 'currentColor' : 'none'} /><span>{saved ? 'Saved' : 'Save'}</span></button>
-        <button aria-label={muted ? 'Turn sound on' : 'Turn sound off'} aria-pressed={!muted} onClick={() => { setMuted(!muted); song.unblock() }}>{muted ? <VolumeX size={26} /> : <Volume2 size={26} />}</button>
         <button aria-label={full ? 'Exit full screen' : 'Full screen'} onClick={toggleFull}>{full ? <Minimize2 size={24} /> : <Maximize2 size={24} />}</button>
         <button aria-label="More options" onClick={onMore}><MoreHorizontal size={26} /></button>
         {post.music_title && <button className="reel-disc" aria-label={`Use this audio: ${post.music_title}`} onClick={useAudio} style={post.track?.artwork_path ? { backgroundImage: `url(${brandUrl(post.track.artwork_path)})` } : undefined}>{!post.track?.artwork_path && <Music2 size={16} />}</button>}
@@ -378,12 +436,12 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onChang
 }
 
 /**
- * Viewer settings for Reels on this device: volume (where the browser honours it; iOS does not, so the slider is hidden
- * there) and whether a finished reel moves on to the next one (off by default: reels loop, as before).
+ * Viewer settings for Reels on this device: sound (on unless turned off), volume (where the browser honours it; iOS does
+ * not, so the slider is hidden there) and what happens when a reel ends (loop, or move on to the next one).
  */
 const PREFS_KEY = 'vybe:reels-prefs'
-let reelPrefs: { volume: number; autoNext: boolean } = (() => {
-  try { const v = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}'); return { volume: Math.min(1, Math.max(0, Number(v.volume ?? 1))), autoNext: Boolean(v.autoNext) } } catch { return { volume: 1, autoNext: false } }
+let reelPrefs: { volume: number; autoNext: boolean; sound: boolean } = (() => {
+  try { const v = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}'); return { volume: Math.min(1, Math.max(0, Number(v.volume ?? 1))), autoNext: Boolean(v.autoNext), sound: v.sound !== false } } catch { return { volume: 1, autoNext: false, sound: true } }
 })()
 const prefSubs = new Set<() => void>()
 const setReelPrefs = (p: Partial<typeof reelPrefs>) => { reelPrefs = { ...reelPrefs, ...p }; try { localStorage.setItem(PREFS_KEY, JSON.stringify(reelPrefs)) } catch { /* this visit only */ } prefSubs.forEach(f => f()) }
@@ -392,51 +450,202 @@ const volumeWorks = (() => { try { const a = document.createElement('audio'); a.
 
 /** The speed chosen in the menu applies to the reel being watched. */
 const reelRate: { set: ((r: number | null) => void) | null } = { set: null }
-/** What the reel on screen is playing, for the menu. */
-const reelNow = { height: 0, small: false }
+/** The reel on screen, for the menu and the first-tap sound switch. */
+const reelNow: { height: number; small: boolean; el: HTMLVideoElement | null; unblock?: () => void; time: number; toggleFull?: () => void } = { height: 0, small: false, el: null, time: 0 }
 
-function ReelMenu({ post, onClose, onRemoved }: { post: Post; onClose: () => void; onRemoved: () => void }) {
+type Removed = 'post' | 'author'
+const VIS_LABEL: Record<string, string> = { public: 'Everyone', friends: 'Friends' }
+
+/**
+ * Reel options: one sheet, grouped (Playback, This reel, Sharing, Your feed, Creator tools for the owner, Safety). Every
+ * row does something real; options the device or the reel can't support are left out rather than shown disabled.
+ */
+function ReelMenu({ post, onClose, onRemoved, onChange, onComments }: { post: Post; onClose: () => void; onRemoved: (by?: Removed) => void; onChange: (p: Post) => void; onComments: () => void }) {
   const { uid } = useAuth()
-  const [report, setReport] = useState(false)
+  const nav = useNavigate()
+  const [view, setView] = useState<'menu' | 'report' | 'edit' | 'delete' | 'block' | 'insights'>('menu')
   const [rate, setRate] = useState<number | null>(null)
   const mine = post.author === uid
+  const author = post.profiles
+  const who = author.display_name || author.username
   const prefs = useReelPrefs()
   const quality = useVideoQuality(), stalledLow = useStalledLow(), menuPolicy = usePolicy()
   const media = videoOf(post)
   const hasCopy = media ? pickVideoPath(media, quality, pickContext(menuPolicy, stalledLow)).hasCopy : false
-  const copy = async () => { try { await navigator.clipboard.writeText(`${PUBLIC_ORIGIN}/app/posts/${post.id}`); toast('Link copied') } catch { toast('Could not copy the link') } onClose() }
-  const del = async () => {
-    if (!confirm('Delete this reel?')) return
-    const { error } = await supabase.from('posts').delete().eq('id', post.id)
-    if (error) return toast(errMsg(error))
-    toast('Reel deleted'); onRemoved()
-  }
-  if (report) return <ReportSheet target={{ type: 'post', id: post.id }} onClose={onClose} />
+  const liked = post.mine_reaction.length > 0, saved = post.mine_save.length > 0
+  const likes = post.reactions[0]?.count ?? 0, comments = post.comments[0]?.count ?? 0
+  const commentsOff = Boolean((post as { comments_off?: boolean }).comments_off)
+  const [busy, setBusy] = useState(false)
+  const following = useAsync(async () => {
+    if (mine) return false
+    const { data } = await supabase.from('follows').select('target_id').eq('follower', uid!).eq('target_type', 'profile').eq('target_id', post.author).maybeSingle()
+    return Boolean(data)
+  }, [post.author])
+  const pip = typeof document !== 'undefined' && 'pictureInPictureEnabled' in document && (document as Document & { pictureInPictureEnabled?: boolean }).pictureInPictureEnabled && reelNow.el && !reelNow.el.disablePictureInPicture
+  const fullOk = typeof document !== 'undefined' && document.fullscreenEnabled
+
+  const act = (fn: () => Promise<unknown>) => async () => { setBusy(true); try { await fn() } catch (e) { toast(errMsg(e)) } finally { setBusy(false) } }
+  const link = `${PUBLIC_ORIGIN}/app/posts/${post.id}`
+  const copy = act(async () => { await navigator.clipboard.writeText(link); toast('Link copied'); onClose() })
+  const share = act(async () => { const r = await sharePost(post.id, post.body.slice(0, 80) || 'A reel on VYBE'); if (r === 'copied') toast('Link copied'); onClose() })
+  const like = act(async () => {
+    const { error } = liked ? await supabase.from('reactions').delete().eq('post_id', post.id).eq('user_id', uid!) : await supabase.from('reactions').insert({ post_id: post.id, user_id: uid })
+    if (error && error.code !== '23505') throw error
+    onChange({ ...post, mine_reaction: liked ? [] : [{ user_id: uid! }], reactions: [{ count: Math.max(0, likes + (liked ? -1 : 1)) }] })
+  })
+  const save = act(async () => {
+    const { error } = saved ? await supabase.from('saves').delete().eq('post_id', post.id).eq('user_id', uid!) : await supabase.from('saves').insert({ post_id: post.id, user_id: uid })
+    if (error && error.code !== '23505') throw error
+    onChange({ ...post, mine_save: saved ? [] : [{ user_id: uid! }] }); toast(saved ? 'Removed from saved' : 'Saved')
+  })
+  const follow = act(async () => {
+    const { error } = following.data ? await supabase.from('follows').delete().eq('follower', uid!).eq('target_type', 'profile').eq('target_id', post.author)
+      : await supabase.from('follows').insert({ follower: uid, target_type: 'profile', target_id: post.author })
+    if (error && error.code !== '23505') throw error
+    toast(following.data ? `Unfollowed ${who}` : `Following ${who}`); following.reload()
+  })
+  const hide = act(async () => { await hidePost(uid!, post.id); toast('Hidden. You won’t see this reel again.'); onRemoved('post') })
+  const less = act(async () => { await notInterested(uid!, post.id); toast(`Got it. You’ll see less like this from ${who}.`); onRemoved('post') })
+  const mute = act(async () => { await mutePerson(uid!, post.author); toast(`Muted ${who}. They aren’t told; unmute from their profile menu.`); onRemoved('author') })
+  const block = act(async () => {
+    const { error } = await supabase.from('blocks').insert({ blocker: uid, blocked: post.author })
+    if (error && error.code !== '23505') throw error
+    toast(`Blocked ${who}`); onRemoved('author')
+  })
+  const setVis = (visibility: 'public' | 'friends') => act(async () => {
+    const { error } = await supabase.from('posts').update({ visibility }).eq('id', post.id).eq('author', uid!)
+    if (error) throw error
+    onChange({ ...post, visibility }); toast(`Now visible to: ${VIS_LABEL[visibility]}`)
+  })
+  const toggleComments = act(async () => {
+    const { error } = await supabase.from('posts').update({ comments_off: !commentsOff }).eq('id', post.id).eq('author', uid!)
+    if (error) throw error
+    onChange({ ...post, comments_off: !commentsOff } as Post); toast(commentsOff ? 'Comments are on' : 'Comments are off')
+  })
+  const del = act(async () => {
+    const { error } = await supabase.from('posts').delete().eq('id', post.id).eq('author', uid!)
+    if (error) throw error
+    toast('Reel deleted'); onRemoved('post')
+  })
+
+  if (view === 'report') return <ReportSheet target={{ type: 'post', id: post.id }} onClose={onClose} />
+  if (view === 'edit') return <EditCaption post={post} onClose={() => setView('menu')} onSaved={p => { onChange(p); onClose() }} />
+  if (view === 'delete' || view === 'block') return (
+    <StudioSheet title={view === 'delete' ? 'Delete this reel?' : `Block ${who}?`} onClose={() => setView('menu')}>
+      <p className="t-support" style={{ marginTop: 0 }}>{view === 'delete' ? 'It is removed for everyone, with its likes and comments. This can’t be undone.' : 'They won’t be able to see your posts or message you, and you won’t see theirs. They aren’t told.'}</p>
+      <div className="row" style={{ gap: 8 }}>
+        <button className="btn danger grow" disabled={busy} onClick={() => void (view === 'delete' ? del() : block())}>{view === 'delete' ? 'Delete reel' : 'Block'}</button>
+        <button className="btn ghost" onClick={() => setView('menu')}>Cancel</button>
+      </div>
+    </StudioSheet>
+  )
+  if (view === 'insights') return (
+    <StudioSheet title="Reel insights" onClose={() => setView('menu')}>
+      <dl className="reel-insights">
+        <div><dt>Likes</dt><dd>{likes.toLocaleString()}</dd></div>
+        <div><dt>Comments</dt><dd>{comments.toLocaleString()}</dd></div>
+        <div><dt>Posted</dt><dd>{new Date(post.created_at).toLocaleDateString()}</dd></div>
+        <div><dt>Who can see it</dt><dd>{VIS_LABEL[post.visibility] ?? post.visibility}</dd></div>
+      </dl>
+      <p className="t-meta">VYBE doesn’t count views per reel yet, so none are shown.</p>
+    </StudioSheet>
+  )
   return (
     <StudioSheet title="Reel options" onClose={onClose}>
-      <h3 className="ss-sub">Playback speed</h3>
-      <div className="re-seg" role="radiogroup" aria-label="Playback speed">
-        {[0.5, 1, 1.5, 2].map(s => <button key={s} role="radio" aria-checked={(rate ?? 1) === s} className={(rate ?? 1) === s ? 'on' : ''} onClick={() => { setRate(s); reelRate.set?.(s === 1 ? null : s) }}>{s}×</button>)}
-      </div>
-      {/* Only real files: a video without a smaller copy has no quality choice. */}
-      {hasCopy && <>
-        <h3 className="ss-sub" style={{ marginTop: 14 }}>Quality</h3>
-        <div className="re-seg" role="radiogroup" aria-label="Video quality">
-          {([['auto', 'Auto'], ['original', 'Original'], ['small', 'Data saver']] as const).map(([q, l]) => <button key={q} role="radio" aria-checked={quality === q} className={quality === q ? 'on' : ''} onClick={() => setVideoQuality(q)}>{l}</button>)}
+      <section className="rm-sec" aria-labelledby="rm-play">
+        <h3 id="rm-play" className="ss-sub">Playback</h3>
+        <div className="re-seg" role="radiogroup" aria-label="Playback speed">
+          {[0.5, 1, 1.5, 2].map(x => <button key={x} role="radio" aria-checked={(rate ?? 1) === x} className={(rate ?? 1) === x ? 'on' : ''} onClick={() => { setRate(x); reelRate.set?.(x === 1 ? null : x) }}>{x}×</button>)}
         </div>
-        <p className="t-meta" style={{ margin: '6px 0 0' }}>{reelNow.height ? `Playing ${reelNow.height}p (${reelNow.small ? 'data saver copy, up to 480p' : 'original upload'}). ` : ''}Auto uses the smaller copy on Data saver, older phones or a slow connection.</p>
+        {hasCopy && <div className="re-seg" role="radiogroup" aria-label="Video quality" style={{ marginTop: 8 }}>
+          {([['auto', 'Auto'], ['original', 'Original'], ['small', 'Data saver']] as const).map(([q, l]) => <button key={q} role="radio" aria-checked={quality === q} className={quality === q ? 'on' : ''} onClick={() => setVideoQuality(q)}>{l}</button>)}
+        </div>}
+        <div className="re-seg" role="radiogroup" aria-label="When a reel ends" style={{ marginTop: 8 }}>
+          <button role="radio" aria-checked={!prefs.autoNext} className={!prefs.autoNext ? 'on' : ''} onClick={() => setReelPrefs({ autoNext: false })}>Loop</button>
+          <button role="radio" aria-checked={prefs.autoNext} className={prefs.autoNext ? 'on' : ''} onClick={() => setReelPrefs({ autoNext: true })}>Play next</button>
+        </div>
+        <button className="re-toggle" role="switch" aria-checked={prefs.sound} onClick={() => { setReelPrefs({ sound: !prefs.sound }); reelNow.unblock?.() }} style={{ marginTop: 8 }}>
+          <span>Sound</span><span className={`re-switch${prefs.sound ? ' on' : ''}`} aria-hidden />
+        </button>
+        {volumeWorks && prefs.sound && <input aria-label="Volume" type="range" min={0} max={1} step={0.05} value={prefs.volume} onChange={e => setReelPrefs({ volume: Number(e.target.value) })} aria-valuetext={`${Math.round(prefs.volume * 100)}%`} style={{ width: '100%', marginTop: 6 }} />}
+        <div className="ss-menu" style={{ marginTop: 8 }}>
+          {fullOk && <Row busy={busy} icon={Maximize2} label={document.fullscreenElement ? 'Exit full screen' : 'Full screen'} onClick={() => { reelNow.toggleFull?.(); onClose() }} />}
+          {pip && <Row busy={busy} icon={PictureInPicture2} label="Picture in picture" onClick={() => { void reelNow.el?.requestPictureInPicture().catch(() => toast('Picture in picture isn’t available for this video.')); onClose() }} />}
+        </div>
+      </section>
+      <section className="rm-sec" aria-labelledby="rm-this">
+        <h3 id="rm-this" className="ss-sub">This reel</h3>
+        <div className="ss-menu">
+          <Row busy={busy} icon={Heart} label={liked ? 'Unlike' : 'Like'} pressed={liked} onClick={() => void like()} />
+          <Row busy={busy} icon={MessageCircle} label={commentsOff ? 'Comments (turned off)' : 'Comments'} onClick={onComments} />
+          <Row busy={busy} icon={Bookmark} label={saved ? 'Remove from saved' : 'Save'} pressed={saved} onClick={() => void save()} />
+          {post.music_title && <Row busy={busy} icon={Music2} label={`Audio: ${post.music_title}${post.music_artist ? ` · ${post.music_artist}` : ''}`} onClick={() => { onClose(); if (post.music_track_id) nav('/app/reels/new', { state: { song: { track_id: post.music_track_id, title: post.music_title, artist: post.music_artist ?? '', preview_path: post.track?.preview_path ?? null, artwork_path: post.track?.artwork_path ?? null, start_ms: readReelEdit(post.reel_edit).ms ?? 0 } } }); else toast('This song was added from the creator’s device, so it can’t be reused.') }} />}
+          <Row busy={busy} icon={UserRound} label={mine ? 'Your profile' : `View ${who}’s profile`} onClick={() => { onClose(); nav(`/app/u/${author.username}`) }} />
+          {!mine && following.data !== undefined && <Row busy={busy} icon={following.data ? UserCheck : UserPlus} label={following.data ? `Unfollow ${who}` : `Follow ${who}`} onClick={() => void follow()} />}
+        </div>
+      </section>
+      <section className="rm-sec" aria-labelledby="rm-share">
+        <h3 id="rm-share" className="ss-sub">Sharing</h3>
+        <div className="ss-menu">
+          <Row busy={busy} icon={Send} label="Share" onClick={() => void share()} />
+          <Row busy={busy} icon={Link2} label="Copy link" onClick={() => void copy()} />
+        </div>
+      </section>
+      {mine ? (
+        <section className="rm-sec" aria-labelledby="rm-tools">
+          <h3 id="rm-tools" className="ss-sub">Creator tools</h3>
+          <div className="re-seg" role="radiogroup" aria-label="Who can see it">
+            {(['public', 'friends'] as const).map(x => <button key={x} role="radio" aria-checked={post.visibility === x} className={post.visibility === x ? 'on' : ''} disabled={busy || Boolean(post.community_id)} onClick={() => void setVis(x)()}>{VIS_LABEL[x]}</button>)}
+          </div>
+          <div className="ss-menu" style={{ marginTop: 8 }}>
+            <Row busy={busy} icon={Pencil} label="Edit caption" onClick={() => setView('edit')} />
+            <Row busy={busy} icon={MessageCircleOff} label={commentsOff ? 'Turn comments on' : 'Turn comments off'} onClick={() => void toggleComments()} />
+            <Row busy={busy} icon={BarChart3} label="Insights" onClick={() => setView('insights')} />
+            <Row busy={busy} icon={Trash2} label="Delete reel" danger onClick={() => setView('delete')} />
+          </div>
+        </section>
+      ) : <>
+        <section className="rm-sec" aria-labelledby="rm-feed">
+          <h3 id="rm-feed" className="ss-sub">Your feed</h3>
+          <div className="ss-menu">
+            <Row busy={busy} icon={ThumbsDown} label="Not interested" onClick={() => void less()} />
+            <Row busy={busy} icon={EyeOff} label="Hide this reel" onClick={() => void hide()} />
+            <Row busy={busy} icon={BellOff} label={`Mute ${who}`} onClick={() => void mute()} />
+          </div>
+        </section>
+        <section className="rm-sec" aria-labelledby="rm-safe">
+          <h3 id="rm-safe" className="ss-sub">Safety</h3>
+          <div className="ss-menu">
+            <Row busy={busy} icon={Flag} label="Report" onClick={() => setView('report')} />
+            <Row busy={busy} icon={Ban} label={`Block ${who}`} danger onClick={() => setView('block')} />
+          </div>
+        </section>
       </>}
-      {volumeWorks && <>
-        <h3 className="ss-sub" style={{ marginTop: 14 }}><label htmlFor="reel-volume">Volume</label></h3>
-        <input id="reel-volume" type="range" min={0} max={1} step={0.05} value={prefs.volume} onChange={e => setReelPrefs({ volume: Number(e.target.value) })} aria-valuetext={`${Math.round(prefs.volume * 100)}%`} style={{ width: '100%' }} />
-      </>}
-      <button className="re-toggle" role="switch" aria-checked={prefs.autoNext} onClick={() => setReelPrefs({ autoNext: !prefs.autoNext })} style={{ marginTop: 14 }}>
-        <span>Play the next reel automatically</span><span className={`re-switch${prefs.autoNext ? ' on' : ''}`} aria-hidden />
-      </button>
-      <div className="ss-menu" style={{ marginTop: 14 }}>
-        <button onClick={() => void copy()}><Link2 size={20} aria-hidden /> Copy link</button>
-        {!mine && <button onClick={() => setReport(true)}><Flag size={20} aria-hidden /> Report</button>}
-        {mine && <button className="danger" onClick={() => void del()}><Trash2 size={20} aria-hidden /> Delete reel</button>}
+    </StudioSheet>
+  )
+}
+
+function Row({ icon: I, label, onClick, danger, pressed, busy }: { icon: typeof Link2; label: string; onClick: () => void; danger?: boolean; pressed?: boolean; busy: boolean }) {
+  return <button className={danger ? 'danger' : undefined} disabled={busy} aria-pressed={pressed} onClick={onClick}><I size={20} aria-hidden /> {label}</button>
+}
+
+function EditCaption({ post, onClose, onSaved }: { post: Post; onClose: () => void; onSaved: (p: Post) => void }) {
+  const { uid } = useAuth()
+  const [body, setBody] = useState(post.body)
+  const [busy, setBusy] = useState(false)
+  const save = async () => {
+    setBusy(true)
+    const { error } = await supabase.from('posts').update({ body: body.trim() }).eq('id', post.id).eq('author', uid!)
+    setBusy(false)
+    if (error) return toast(errMsg(error))
+    toast('Caption saved'); onSaved({ ...post, body: body.trim() })
+  }
+  return (
+    <StudioSheet title="Edit caption" onClose={onClose}>
+      <textarea className="textarea" aria-label="Caption" rows={4} maxLength={2200} value={body} onChange={e => setBody(e.target.value)} />
+      <div className="row" style={{ gap: 8, marginTop: 10 }}>
+        <button className="btn primary grow" disabled={busy || body.trim() === post.body} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</button>
+        <button className="btn ghost" onClick={onClose}>Cancel</button>
       </div>
     </StudioSheet>
   )
