@@ -640,6 +640,22 @@ update public.safety_settings set screen_new = true;`,
       ['something different shows only published public posts', "position('published' in pg_get_functiondef('public.discovery_surprise(integer)'::regprocedure)) > 0 and not has_function_privilege('anon', 'public.discovery_surprise(integer)', 'execute')"],
       ['the new notices are allowed', "pg_get_constraintdef((select oid from pg_constraint where conname = 'notifications_type_check')) like '%collab_invite%'"],
     ] },
+  // Read-only: why uploads fail. Reports the app's own upload telemetry (media_health) and what reached the database.
+  { n: 87, sql: `select 1;`,
+    title: 'Check uploads (read-only)',
+    need: ["to_regclass('public.media_health') is not null", 'apply update 60 first.'],
+    checks: [
+      ['uploads in the last 3 days', "true",
+        "(select coalesce(string_agg(event || ' ' || outcome || ' ' || reason || ' x' || total, '; ' order by event, outcome, reason), 'none') from (select event, outcome, reason, sum(n) total from public.media_health where day > current_date - 3 and event like 'upload%' group by 1, 2, 3) h)"],
+      ['signing in the last 3 days', "true",
+        "(select coalesce(string_agg(outcome || ' ' || reason || ' x' || total, '; '), 'none') from (select outcome, reason, sum(n) total from public.media_health where day > current_date - 3 and event in ('sign_media', 'play_video') group by 1, 2) h)"],
+      ['files recorded in the last 3 days', "true",
+        "(select count(*) || ' media_objects; newest ' || coalesce(max(created_at)::text, 'never') from public.media_objects where created_at > now() - interval '3 days')"],
+      ['posts in the last 3 days', "true",
+        "(select count(*) || ' posts (' || count(*) filter (where media_path is not null or exists (select 1 from public.post_media m where m.post_id = p.id)) || ' with media, ' || count(*) filter (where music_path is not null) || ' with a song); states: ' || coalesce((select string_agg(moderation_state || ' ' || c, ', ') from (select moderation_state, count(*) c from public.posts where created_at > now() - interval '3 days' group by 1) s), '-') from public.posts p where created_at > now() - interval '3 days')"],
+      ['last post overall', "true", "(select coalesce(max(created_at)::text, 'never') from public.posts)"],
+      ['moderation queue', "true", "(select count(*) || ' waiting; oldest ' || coalesce(min(created_at)::text, '-') || '; errors: ' || coalesce(string_agg(distinct left(last_error, 80), ' | '), 'none') from public.moderation_queue)"],
+    ] },
 ]
 
 for (const u of UPDATES) {
