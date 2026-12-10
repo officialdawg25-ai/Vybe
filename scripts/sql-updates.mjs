@@ -796,6 +796,12 @@ end $$;`,
       ['both checks still run as triggers', "exists (select 1 from pg_trigger where tgname = 'post_media_display_ok') and exists (select 1 from pg_trigger where tgname = 'profiles_motion_ok')"],
       ['not callable over the API', "not has_function_privilege('authenticated', 'public.trg_post_media_display_ok()', 'execute')"],
     ] },
+  { n: 101, file: '20270119000093_r2_video_objects.sql', title: 'Videos stored in R2 (migration 93)',
+    need: ["(select prosrc from pg_proc where proname = 'trg_post_media_display_ok') like '%media_objects%'", 'apply update 100 first.'],
+    checks: [
+      ['R2 videos can be recorded', "pg_get_constraintdef((select oid from pg_constraint where conname = 'media_objects_content_type_check')) like '%video/(mp4|quicktime|webm)%'"],
+      ['pictures and sounds still allowed', "pg_get_constraintdef((select oid from pg_constraint where conname = 'media_objects_content_type_check')) like '%image/(jpeg|png|webp|gif)%'"],
+    ] },
 ]
 
 for (const u of UPDATES) {
