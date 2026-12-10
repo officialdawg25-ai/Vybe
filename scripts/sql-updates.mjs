@@ -720,6 +720,15 @@ end $$;`,
     checks: [
       ['the new reactions are allowed and the old ones still are', "pg_get_constraintdef((select oid from pg_constraint where conname = 'reactions_kind_check')) like '%count_me_in%' and pg_get_constraintdef((select oid from pg_constraint where conname = 'reactions_kind_check')) like '%made_my_day%'"],
     ] },
+  { n: 92, file: '20270110000084_plans_pulse_next.sql', title: 'Plans as shared experiences: five kinds, lifecycle, Pulse (decisions, jobs, costs) and What is next (migration 84)',
+    need: ["to_regclass('public.user_consents') is not null", 'apply update 89 first.'],
+    checks: [
+      ['plans have a kind and existing plans are experiences', "exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'events' and column_name = 'plan_kind') and not exists (select 1 from public.events where plan_kind is null)"],
+      ['only people taking part can read the planning', "(select bool_and(c.relrowsecurity) from pg_class c where c.relname in ('plan_decisions', 'plan_decision_options', 'plan_decision_votes', 'plan_tasks', 'plan_costs', 'next_dismissals') and c.relnamespace = 'public'::regnamespace) and (select count(*) from pg_class c where c.relname in ('plan_decisions', 'plan_decision_options', 'plan_decision_votes', 'plan_tasks', 'plan_costs', 'next_dismissals') and c.relnamespace = 'public'::regnamespace) = 6"],
+      ['members cannot write planning rows directly', "not has_table_privilege('authenticated', 'public.plan_decision_votes', 'insert') and not has_table_privilege('authenticated', 'public.plan_costs', 'update') and not has_table_privilege('authenticated', 'public.plan_tasks', 'delete')"],
+      ['the planning and next functions exist and are not open to visitors', "to_regprocedure('public.plan_pulse(uuid)') is not null and to_regprocedure('public.vybe_next(integer)') is not null and not has_function_privilege('anon', 'public.plan_vote(uuid,uuid)', 'execute')"],
+      ['the switches are on', "(select count(*) from public.feature_switches where key in ('plans_pulse', 'vybe_next') and enabled) = 2"],
+    ] },
 ]
 
 for (const u of UPDATES) {

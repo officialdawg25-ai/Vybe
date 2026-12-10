@@ -28,6 +28,8 @@ import { formatPrice } from '../lib/format'
 import { playSound } from '../lib/sounds'
 import type { EventRow, PublicProfile } from '../lib/types'
 import { PUBLIC_ORIGIN } from '../lib/native'
+import { PlanPulse } from '../components/PlanPulse'
+import { kindLabel } from '../lib/plans'
 
 type Status = 'going' | 'maybe' | 'declined'
 type Vis = 'public' | 'friends' | 'private'
@@ -110,7 +112,7 @@ export default function PlanDetail() {
   const attending = canManage || mineStatus === 'going'
   const dirs = format !== 'online' ? directionsUrl(e, 'google') : null
   const past = new Date(e.ends_at ?? e.starts_at).getTime() < Date.now()
-  const eyebrow = cancelled ? 'CANCELLED' : `${past ? 'Past' : 'Upcoming'} ${(categoryLabel ?? 'plan').toLowerCase()}`.toUpperCase()
+  const eyebrow = cancelled ? 'CANCELLED' : `${past ? 'Past' : 'Upcoming'} ${(categoryLabel ?? 'plan').toLowerCase()}${e.plan_kind && e.plan_kind !== 'experience' ? ` · ${kindLabel(e.plan_kind)}` : ''}`.toUpperCase()
   const where = [e.venue, e.city].filter(Boolean).join(' · ') || (format === 'online' ? 'Online' : e.location || '')
 
   const rsvp = (status: Status) => submit(async () => {
@@ -219,6 +221,7 @@ export default function PlanDetail() {
         org={org.data} orgFollowing={Boolean(orgFollow.data)} onOrgFollow={() => orgFollow.reload()} />
 
       {e.description && <p style={{ whiteSpace: 'pre-wrap', marginBottom: 16 }}>{e.description}</p>}
+      {!isDraft && <PlanPulse eventId={e.id} reloadKey={mineStatus} />}
       <WhereCard e={e} />
       <LineupSection eventId={e.id} manage={canManage} />
       <LiveCard eventId={e.id} />

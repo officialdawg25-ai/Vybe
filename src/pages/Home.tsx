@@ -18,6 +18,7 @@ import { Avatar, ErrorState, Spinner, Tabs } from '../ui'
 import type { Post } from '../lib/types'
 import { POSTED_EVENT } from '../lib/publisher'
 import { allowed, feedPrefs } from '../lib/feedPrefs'
+import { NextPanel } from '../components/NextPanel'
 import { learnedWeights, myAffinity } from '../lib/engagement'
 
 /** Fired by the header logo / Home tab when tapped while already on Home: re-check the server for new posts. */
@@ -118,6 +119,7 @@ export default function Home() {
 
         <LiveNow />
         <MemoryRail />
+        <NextPanel />
         {goLive && <GoLiveSheet onClose={() => setGoLive(false)} />}
 
         <Tabs value={tab} onChange={setTab} items={[{ id: 'all', label: 'For you' }, { id: 'friends', label: 'Friends' }, { id: 'pages', label: 'Pages' }, { id: 'plans', label: 'Plans' }, { id: 'saved', label: 'Saved' }]} />
