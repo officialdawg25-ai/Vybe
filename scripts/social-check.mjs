@@ -629,7 +629,7 @@ check('chat: ending the call tells the database', t.seen.rpc.some(r => r.name ==
 check('chat: no horizontal overflow', !(await overflow(t.page)))
 await t.ctx.close()
 
-/* ----------------------------------------------------------------------------------------------------------- End-to-end encrypted chat */
+/* ----------------------------------------------------------------------------------------------------------- Secure chat (encryption) chat */
 const E = await import('../src/lib/e2ee.ts')
 const bob = await E.generateIdentity()
 const srv = { keys: { [OTHER]: bob.publicKey }, backups: {}, recovery: {}, escrow: {}, links: [], messages: [], blobs: {} }
@@ -639,13 +639,13 @@ const alicePub = srv.keys[ME]
 check('secure chat: keys are created automatically the first time (nothing to type, no prompt)', typeof alicePub === 'string' && alicePub.length === 88 && await t.page.getByRole('dialog').count() === 0 && t.seen.chatKeys.length === 1)
 check('secure chat: only the PUBLIC key is published; the backup is sealed with a thrown-away secret and marked automatic, with no recovery key', srv.backups[ME]?.auto === true && srv.recovery[ME] == null && !JSON.stringify(srv.backups[ME]).includes(alicePub))
 await shot(t.page, 'secure-auto')
-check('secure chat: the thread is now marked end-to-end encrypted and the composer is back', await t.page.getByRole('button', { name: /End-to-end encrypted/ }).isVisible() && await t.page.getByLabel('Message', { exact: true }).isVisible())
+check('secure chat: the thread is now marked as secure chat (no unaudited end-to-end claim) and the composer is back', await t.page.getByRole('button', { name: /Secure chat · encrypted on your devices/ }).isVisible() && await t.page.getByLabel('Message', { exact: true }).isVisible())
 await t.page.getByLabel('Message', { exact: true }).fill('Top secret plan'); await t.page.getByRole('button', { name: 'Send message' }).click(); await t.page.waitForTimeout(800)
 const sent = t.seen.messages.at(-1) ?? {}
 check('secure chat: a sent message is stored as ciphertext only (flagged e2ee), never as plain text', sent.e2ee === true && sent.body?.startsWith('e2ee1.') && !sent.body.includes('secret') && sent.sender === ME)
 check('secure chat: the sender still reads their own message', await t.page.getByText('Top secret plan').isVisible())
 const code = await E.securityCode(alicePub, bob.publicKey)
-await t.page.getByRole('button', { name: /End-to-end encrypted/ }).click()
+await t.page.getByRole('button', { name: /Secure chat · encrypted on your devices/ }).click()
 check('secure chat: the security code on screen matches what Bob’s phone computes', (await t.page.locator('.e2-code').textContent()) === code)
 await shot(t.page, 'secure-code')
 await t.page.getByRole('button', { name: 'Close', exact: true }).click()
@@ -700,7 +700,7 @@ check('secure chat: after acknowledging, chatting resumes', await t.page.getByLa
 // Someone who has not turned on secure chat: messages go the ordinary way, with an honest notice.
 delete srv.keys[OTHER]
 await t.page.reload(); await t.page.waitForTimeout(1500)
-check('secure chat: if the other person has no keys yet, the thread says it is not end-to-end encrypted and still works', await t.page.getByRole('button', { name: /Not end-to-end encrypted yet/ }).isVisible() && await t.page.getByLabel('Message', { exact: true }).isVisible())
+check('secure chat: if the other person has no keys yet, the thread says secure chat is off and still works', await t.page.getByRole('button', { name: /Secure chat is off/ }).isVisible() && await t.page.getByLabel('Message', { exact: true }).isVisible())
 await t.page.getByLabel('Message', { exact: true }).fill('plain hi'); await t.page.getByRole('button', { name: 'Send message' }).click(); await t.page.waitForTimeout(600)
 check('secure chat: such a message is plain and not flagged e2ee', t.seen.messages.at(-1)?.body === 'plain hi' && !t.seen.messages.at(-1)?.e2ee)
 await t.ctx.close()
@@ -810,14 +810,14 @@ t = await open({ url: '/app/messages/cg1', e2ee: true, srv: srv2 })
 await t.page.waitForTimeout(500)
 check('group: a plain group on a locked device offers to unlock secure chat in order to encrypt it', await t.page.getByRole('button', { name: /secure chat to encrypt this group/ }).isVisible())
 await t.page.getByRole('button', { name: /secure chat to encrypt this group/ }).click(); await t.page.getByLabel('Chat passphrase').fill(PASS2); await unlockSheet(t).getByRole('button', { name: 'Unlock', exact: true }).click(); await t.page.waitForTimeout(2500)
-check('group: a plain group offers to turn on end-to-end encryption', await t.page.getByRole('button', { name: /Turn on encryption for this group/ }).isVisible() && await t.page.getByLabel('Message', { exact: true }).isVisible())
+check('group: a plain group offers to turn on secure chat', await t.page.getByRole('button', { name: /Turn it on for this group/ }).isVisible() && await t.page.getByLabel('Message', { exact: true }).isVisible())
 await shot(t.page, 'group-plain')
-await t.page.getByRole('button', { name: /Turn on encryption for this group/ }).click(); await t.page.getByRole('dialog', { name: 'Security code' }).getByRole('button', { name: 'Turn on encryption' }).click(); await t.page.waitForTimeout(2500)
+await t.page.getByRole('button', { name: /Turn it on for this group/ }).click(); await t.page.getByRole('dialog', { name: 'Security code' }).getByRole('button', { name: 'Turn on encryption' }).click(); await t.page.waitForTimeout(2500)
 const rowFor = id => t.seen.convKeyRows.find(r => r.user_id === id)
 check('group: encryption starts at epoch 1 and the key is delivered sealed to each member who has secure chat on (not to members without keys)', t.seen.rpc.some(r => r.name === 'start_group_encryption') && Boolean(rowFor(ME)) && Boolean(rowFor(OTHER)) && t.seen.convKeyRows.length === 2 && t.seen.convKeyRows.every(r => r.epoch === 1 && r.wrapped_by === ME))
 const bobGroup = await E.unwrapGroupKey(bob.privateKey, aliceId.publicKey, rowFor(OTHER).wrapped, 'cg1', 1, OTHER)
 check('group: Bob can open his copy with his own private key (the server cannot)', bobGroup.raw.length === 32)
-check('group: the thread now says it is end-to-end encrypted', await t.page.getByRole('button', { name: /End-to-end encrypted/ }).isVisible())
+check('group: the thread now says it uses secure chat', await t.page.getByRole('button', { name: /Secure chat · encrypted on your devices/ }).isVisible())
 await t.page.getByLabel('Message', { exact: true }).fill('Group secret'); await t.page.getByRole('button', { name: 'Send message' }).click(); await t.page.waitForTimeout(1000)
 const gm = t.seen.messages.at(-1) ?? {}
 check('group: a group message is stored as ciphertext with its key epoch, and every member with the key can read it', gm.e2ee === true && gm.key_epoch === 1 && gm.body?.startsWith('e2ee1.') && !gm.body.includes('secret') && (await E.decryptEnvelope(bobGroup.key, gm.body, 'cg1', ME, 1)).m === 'Group secret')

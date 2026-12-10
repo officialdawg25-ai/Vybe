@@ -16,7 +16,7 @@ export default function WorldPrivacy() {
   const [local, setLocal] = useState<Partial<Record<Section, Audience>>>({})
   if (w.loading && !w.data) return <Spinner />
   if (w.error || !w.data) return <ErrorState message={w.error ?? 'Could not load'} onRetry={w.reload} />
-  const aud = { ...(w.data.audiences ?? {}), ...local } as Record<Section, Audience>
+  const aud = { experiences: 'friends', participation: 'friends', ...(w.data.audiences ?? {}), ...local } as Record<Section, Audience>
   const pick = async (s: Section, a: Audience) => {
     setSaving(s); setLocal(l => ({ ...l, [s]: a }))
     try { await setAudience(s, a); toast('Saved') } catch (e) { setLocal(l => ({ ...l, [s]: undefined })); toast(errMsg(e)) } finally { setSaving(null) }

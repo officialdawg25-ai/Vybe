@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { bookApplicant } from '../lib/network'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync, useSubmit } from '../lib/hooks'
 import { httpsUrl, listDisciplines } from '../lib/creator'
@@ -108,6 +109,40 @@ export function ApplicationsList({ oppId }: { oppId: string }) {
           {a.status !== 'accepted' && <button className="btn sm primary" disabled={busy} onClick={() => act(a.id, 'accepted')}>Accept</button>}
           {a.status !== 'declined' && <button className="btn sm ghost" disabled={busy} onClick={() => act(a.id, 'declined')}>Decline</button>}
         </div>
+        {a.status === 'accepted' && <BookApplicant appId={a.id} name={a.person?.display_name ?? 'them'} />}
       </li>))}</ul>
+  )
+}
+
+/** After accepting someone who takes bookings: request a booking with them. It is a request through the normal booking
+ *  flow: they accept and set the price, then you pay inside the booking. Nothing is charged here. */
+function BookApplicant({ appId, name }: { appId: string; name: string }) {
+  const nav = useNavigate()
+  const [open, setOpen] = useState(false)
+  const [date, setDate] = useState(''), [time, setTime] = useState(''), [hours, setHours] = useState('2'), [where, setWhere] = useState(''), [msg, setMsg] = useState('')
+  const [busy, submit] = useSubmit()
+  if (!open) return <button className="btn sm" onClick={() => setOpen(true)}>Request a booking with {name}</button>
+  const send = () => submit(async () => {
+    const start = new Date(`${date}T${time}`), mins = Math.round(Number(hours) * 60)
+    if (!date || !time || Number.isNaN(start.getTime())) return toast('Pick a date and time')
+    if (!Number.isFinite(mins) || mins < 15 || mins > 1440) return toast('How long? (15 minutes to 24 hours)')
+    if (msg.trim().length < 10) return toast('Say what the booking is for')
+    try { const id = await bookApplicant(appId, start.toISOString(), mins, where, msg); toast('Request sent'); nav(`/app/bookings/${id}`) } catch (e) { toast(errMsg(e)) }
+  })
+  return (
+    <div className="stack opp-book" style={{ gap: 8 }}>
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <Field id={`ob-d-${appId}`} label="Date"><input id={`ob-d-${appId}`} type="date" className="input" value={date} onChange={e => setDate(e.target.value)} /></Field>
+        <Field id={`ob-t-${appId}`} label="Start"><input id={`ob-t-${appId}`} type="time" className="input" value={time} onChange={e => setTime(e.target.value)} /></Field>
+        <Field id={`ob-h-${appId}`} label="Hours"><input id={`ob-h-${appId}`} className="input" inputMode="decimal" style={{ maxWidth: 80 }} value={hours} onChange={e => setHours(e.target.value)} /></Field>
+      </div>
+      <Field id={`ob-w-${appId}`} label="Where (optional)"><input id={`ob-w-${appId}`} className="input" maxLength={200} value={where} onChange={e => setWhere(e.target.value)} /></Field>
+      <Field id={`ob-m-${appId}`} label="What is it for?"><textarea id={`ob-m-${appId}`} className="input" rows={3} maxLength={2000} value={msg} onChange={e => setMsg(e.target.value)} /></Field>
+      <p className="t-support" style={{ margin: 0 }}>Nothing is charged now. {name} accepts and sets the price first; you pay inside the booking.</p>
+      <div className="row" style={{ gap: 6 }}>
+        <button className="btn sm primary" disabled={busy} onClick={send}>Send booking request</button>
+        <button className="btn sm ghost" onClick={() => setOpen(false)}>Cancel</button>
+      </div>
+    </div>
   )
 }

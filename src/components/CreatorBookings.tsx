@@ -8,6 +8,7 @@ import { STATUS_LABEL, addService, fmtLength, fmtWhen, listServices, myBookings,
 import { centsFromRand, myCommercialTerms, pct } from '../lib/commercial'
 import { money } from '../lib/tickets'
 import { ErrorState, Field, Spinner, errMsg, toast } from '../ui'
+import { WEEKDAYS, addHours, minToTime, myHours, removeHours, timeToMin } from '../lib/network'
 
 /** Creator HQ → Bookings: switch bookings on, list what you offer, and see requests waiting for you. */
 export function CreatorBookings() {
@@ -43,6 +44,7 @@ export function CreatorBookings() {
       <Link className="btn" to="/app/bookings">All bookings</Link>
 
       <Services services={services} reload={d.reload} />
+      <BookingHours />
     </div>
   )
 }
@@ -95,6 +97,40 @@ function Services({ services, reload }: { services: Service[]; reload: () => voi
         <Field id="sv-d" label="Description (optional)"><textarea id="sv-d" className="input" rows={2} maxLength={1000} value={f.description} onChange={e => setF({ ...f, description: e.target.value })} /></Field>
         <div><button className="btn primary" disabled={busy} onClick={add}>Add service</button></div>
       </fieldset>
+    </section>
+  )
+}
+
+/** Weekly booking hours. Optional: with none set, clients may ask for any time (as before). With hours set, requests must
+ *  fall inside them, and clients see only free start times, never what is booked. */
+function BookingHours() {
+  const h = useAsync(myHours, [])
+  const [day, setDay] = useState(1), [from, setFrom] = useState('09:00'), [to, setTo] = useState('17:00')
+  const [busy, submit] = useSubmit()
+  if (h.data === null) return null // server without update 99
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Africa/Johannesburg'
+  const add = () => submit(async () => {
+    const a = timeToMin(from), b = to === '00:00' ? 1440 : timeToMin(to)
+    if (!(b > a)) return toast('The end time must be after the start time')
+    try { await addHours(day, a, b, tz); toast('Hours added'); h.reload() } catch (e) { toast(errMsg(e)) }
+  })
+  const del = (id: string) => submit(async () => { try { await removeHours(id); h.reload() } catch (e) { toast(errMsg(e)) } })
+  return (
+    <section className="card stack" style={{ gap: 8 }} aria-labelledby="cb-hours">
+      <h2 id="cb-hours" className="t-section">Booking hours</h2>
+      <p className="t-support">Optional. With no hours set, clients can ask for any time. Once you add hours, requests must fit inside them and clients pick from your free times. Nobody sees what is already booked.</p>
+      {h.error && <ErrorState message={h.error} onRetry={h.reload} />}
+      {h.data && h.data.length > 0 && <ul className="list">{h.data.map(w => (
+        <li key={w.id} className="item row" style={{ gap: 8 }}>
+          <span className="grow">{WEEKDAYS[w.weekday]} {minToTime(w.start_min)}–{w.end_min === 1440 ? '24:00' : minToTime(w.end_min)} <span className="t-meta">{w.timezone}</span></span>
+          <button className="btn icon" aria-label={`Remove ${WEEKDAYS[w.weekday]} ${minToTime(w.start_min)}`} disabled={busy} onClick={() => del(w.id)}><Trash2 size={16} aria-hidden /></button>
+        </li>))}</ul>}
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+        <Field id="cb-hd" label="Day"><select id="cb-hd" className="input" value={day} onChange={e => setDay(Number(e.target.value))}>{WEEKDAYS.map((w, i) => <option key={w} value={i}>{w}</option>)}</select></Field>
+        <Field id="cb-hf" label="From"><input id="cb-hf" type="time" className="input" step={900} value={from} onChange={e => setFrom(e.target.value)} /></Field>
+        <Field id="cb-ht" label="To"><input id="cb-ht" type="time" className="input" step={900} value={to} onChange={e => setTo(e.target.value)} /></Field>
+        <button className="btn" disabled={busy} onClick={add}>Add hours</button>
+      </div>
     </section>
   )
 }

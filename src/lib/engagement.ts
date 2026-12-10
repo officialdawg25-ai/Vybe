@@ -9,7 +9,7 @@ import { configured, supabase, supabaseKey, supabaseUrl } from './supabase'
  *    ignores them when the member switched learning off.
  *  - ui(screen, action): an anonymous tally, no user, device or content id.
  */
-export type Screen = 'home' | 'reels' | 'discover' | 'recaps' | 'friends' | 'trending' | 'opportunities' | 'communities' | 'profile'
+export type Screen = 'home' | 'reels' | 'discover' | 'recaps' | 'friends' | 'trending' | 'opportunities' | 'communities' | 'profile' | 'search' | 'messages'
 type Ev = { t: 'view'; p: string; ms: number; c: boolean } | { t: 'learn'; k: 'rail' | 'creator'; key: string; d: number } | { t: 'ui'; s: Screen; a: string }
 
 const views = new Map<string, { ms: number; c: boolean }>()

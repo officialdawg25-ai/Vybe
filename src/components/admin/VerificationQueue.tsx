@@ -76,6 +76,25 @@ export function FeatureSwitches() {
           <span className="grow"><b>{x.note || x.key}</b><span className="t-meta" style={{ display: 'block' }}>{x.key}</span></span>
           <label className="row" style={{ gap: 6 }}><input type="checkbox" checked={x.enabled} onChange={e => void flip(x.key, e.target.checked)} /> {x.enabled ? 'On' : 'Off'}</label>
         </li>))}</ul>
+      <OutboxHealth />
     </section>
+  )
+}
+
+/** The event outbox (migration 90): counts only, never contents. */
+function OutboxHealth() {
+  const o = useAsync(async () => {
+    const { data, error } = await supabase.rpc('admin_domain_events')
+    if (error) return null
+    return data as { pending: number; failed: number; oldest_pending: string | null; last_day: Record<string, number> }
+  }, [])
+  if (!o.data) return null
+  const kinds = Object.entries(o.data.last_day).sort((a, b) => b[1] - a[1])
+  return (
+    <div className="stack" style={{ gap: 4, marginTop: 12 }} aria-label="Event outbox">
+      <h3 className="t-name">Event outbox</h3>
+      <p className="t-meta">{o.data.pending} waiting · {o.data.failed} failed after 5 tries{o.data.oldest_pending ? ` · oldest waiting since ${new Date(o.data.oldest_pending).toLocaleString()}` : ''}</p>
+      {kinds.length > 0 && <p className="t-meta">Last 24 hours: {kinds.map(([k, n]) => `${k} ${n}`).join(' · ')}</p>}
+    </div>
   )
 }
