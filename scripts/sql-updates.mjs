@@ -796,6 +796,16 @@ end $$;`,
       ['both checks still run as triggers', "exists (select 1 from pg_trigger where tgname = 'post_media_display_ok') and exists (select 1 from pg_trigger where tgname = 'profiles_motion_ok')"],
       ['not callable over the API', "not has_function_privilege('authenticated', 'public.trg_post_media_display_ok()', 'execute')"],
     ] },
+  { n: 101, file: '20270119000093_group_bookings.sql', title: 'Group bookings where each person pays their own share, outbox for ticket orders, looking-for by meaning (migration 93)',
+    need: ["to_regclass('public.intents') is not null and to_regclass('public.booking_orders') is not null and to_regclass('public.ai_embeddings') is not null", 'apply update 99 (network phases) and the intelligence update (embeddings) first.'],
+    checks: [
+      ['shares exist and only the server writes them', "to_regclass('public.booking_shares') is not null and not has_table_privilege('authenticated', 'public.booking_shares', 'insert')"],
+      ['payments only through the checked functions', "not has_function_privilege('authenticated', 'public.fulfill_booking_order(uuid,text,text,bigint)', 'execute') and has_column_privilege('authenticated', 'public.booking_orders', 'share_id', 'select')"],
+      ['unpaid splits are released as refunds', "exists (select 1 from pg_trigger where tgname = 'booking_release_held' and tgrelid = 'public.bookings'::regclass)"],
+      ['ticket orders and tickets write outbox events', "(select count(*) from pg_trigger where tgname = 'domain_event' and tgrelid in ('public.orders'::regclass, 'public.tickets'::regclass)) = 2"],
+      ['share invitations can be sent', "pg_get_constraintdef((select oid from pg_constraint where conname = 'notifications_type_check')) like '%booking_share%'"],
+      ['group bookings have an off switch', "exists (select 1 from public.feature_switches where key = 'group_bookings')"],
+    ] },
 ]
 
 for (const u of UPDATES) {

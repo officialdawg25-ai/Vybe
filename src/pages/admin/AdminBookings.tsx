@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAsync, useSubmit } from '../../lib/hooks'
-import { adminOpenBookings, adminRefunded, adminResolve, fmtWhen, type BookingView } from '../../lib/bookings'
+import { adminBookingPayments, adminOpenBookings, adminRefunded, adminResolve, fmtWhen, type BookingView } from '../../lib/bookings'
 import { money } from '../../lib/tickets'
 import { Empty, ErrorState, Field, Spinner, errMsg, toast } from '../../ui'
 
@@ -32,7 +32,8 @@ function Row({ b, reload }: { b: BookingView; reload: () => void }) {
           <button className="btn danger" disabled={busy} onClick={() => act(() => adminResolve(b.id, false, note), 'Refund due to the client')}>Refund the client</button>
         </div>
       </> : <>
-        <p className="notice" style={{ margin: 0 }}>Refund owed to the client: <strong>{money(b.refund_due_cents)}</strong>{b.cancel_reason ? ` (“${b.cancel_reason}”)` : ''}. Refund it at the payment provider, then record the reference.</p>
+        <p className="notice" style={{ margin: 0 }}>Refund owed: <strong>{money(b.refund_due_cents)}</strong>{b.cancel_reason ? ` (“${b.cancel_reason}”)` : ''}. Refund each payment below at its provider, then record the reference.</p>
+        <Payments id={b.id} />
         <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'end' }}>
           <Field id={`ab-r-${b.id}`} label="Provider refund reference"><input id={`ab-r-${b.id}`} className="input" maxLength={120} value={ref} onChange={e => setRef(e.target.value)} /></Field>
           <button className="btn primary" disabled={busy} onClick={() => act(() => adminRefunded(b.id, ref), 'Refund recorded')}>Mark refunded</button>
@@ -40,4 +41,11 @@ function Row({ b, reload }: { b: BookingView; reload: () => void }) {
       </>}
     </li>
   )
+}
+
+/** Every payment on a booking (a split booking has one per person), so each is refunded to whoever made it. */
+function Payments({ id }: { id: string }) {
+  const p = useAsync(() => adminBookingPayments(id).catch(() => null), [id])
+  if (!p.data?.length) return null
+  return <ul className="list">{p.data.map(x => <li key={x.order} className="item t-meta">@{x.username} paid {money(x.cents)} by {x.provider === 'payfast' ? 'PayFast' : 'Ozow'}{x.provider_ref ? ` · ref ${x.provider_ref}` : ''}{x.share ? ' · share' : ''}</li>)}</ul>
 }

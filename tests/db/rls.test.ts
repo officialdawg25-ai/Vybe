@@ -7550,7 +7550,7 @@ describe('migration 82: actionable posts, challenge entries in the feed, why am 
 })
 
 describe('updates 89-91: legal consent, home actions, reactions, packaged', () => {
-  for (const n of [89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99]) it(`supabase/manual/update-${n}/run-me.sql runs again cleanly and every check row is true`, async () => {
+  for (const n of [89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101]) it(`supabase/manual/update-${n}/run-me.sql runs again cleanly and every check row is true`, async () => {
     await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`)
     const results = await db.exec(readFileSync(new URL(`../../supabase/manual/update-${n}/run-me.sql`, import.meta.url), 'utf8'))
     const rows = results[results.length - 1].rows as { item: string; ok: boolean; detail?: string }[]
@@ -8090,5 +8090,129 @@ describe('migration 91: opportunity bookings, availability, looking-for alerts, 
     expect((await as(amy, `select public.participation_facts($1) j`, [amy]))[0].j).toBeNull()
     expect(await as(ben, `select * from public.creator_open_slots($1, 60, 21)`, [amy])).toHaveLength(0)
     await server(`update public.feature_switches set enabled = true where key in ('opportunity_booking', 'intents', 'my_pulse', 'participation', 'availability')`)
+  })
+})
+
+describe('migration 93: group bookings (each pays their own share), outbox for tickets, intents by meaning', () => {
+  let cli = '', cre = '', fr1 = '', fr2 = '', str = '', bk = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n, display_name: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const journal = async (key: string) => (await server(`select coalesce(sum(l.amount_cents), 0)::int s, count(*)::int n from public.journal_lines l join public.journal_entries e on e.id = l.entry_id where e.idempotency_key = $1`, [key]))[0]
+  const friends = async (a: string, b: string) => { const f = (await as(a, `insert into public.friendships (requester, addressee) values (auth.uid(), $1) returning id`, [b]))[0].id; await as(b, `update public.friendships set status = 'accepted' where id = $1`, [f]) }
+  let day = 4
+  const newBooking = async (msg: string) => {
+    day += 1
+    const id = (await as(cli, `select public.booking_request($1, null, now() + make_interval(days => $3), 120, 'Durban', $2) id`, [cre, msg, day]))[0].id
+    await as(cre, `select public.booking_respond($1, true, 300000, '')`, [id])
+    return id
+  }
+  const pay = async (who: string, b: string, key: string) => {
+    const o = (await as(who, `select public.create_booking_order($1, 'payfast', $2) o`, [b, key]))[0].o
+    await server(`select public.fulfill_booking_order($1, 'payfast', $2, $3)`, [o.id, 'pf-' + key, o.total_cents])
+    return o
+  }
+
+  it('setup: apply 92 (twice)', async () => {
+    await db.exec(migration('20270119000093_group_bookings.sql'))
+    await db.exec(migration('20270119000093_group_bookings.sql'))
+    cli = await mk('m92cli'); cre = await mk('m92cre'); fr1 = await mk('m92fr1'); fr2 = await mk('m92fr2'); str = await mk('m92str')
+    await as(cre, `insert into public.creator_profiles (user_id, headline, open_to, visibility) values (auth.uid(), 'm92 band', '{bookings}', 'public')`)
+    await friends(cli, fr1); await friends(cli, fr2)
+    bk = await newBooking('Play at our engagement party please.')
+  })
+  it('only the person who booked invites, only friends, only sensible amounts', async () => {
+    await expect(as(fr1, `select public.booking_share_invite($1, $2, 100000)`, [bk, fr2])).rejects.toThrow(/not found/i)
+    await expect(as(cli, `select public.booking_share_invite($1, $2, 100000)`, [bk, str])).rejects.toThrow(/only share with friends/)
+    await expect(as(cli, `select public.booking_share_invite($1, $2, 1000)`, [bk, fr1])).rejects.toThrow(/at least R50/)
+    await expect(as(cli, `select public.booking_share_invite($1, $2, 298000)`, [bk, fr1])).rejects.toThrow(/too big/)
+    await as(cli, `select public.booking_share_invite($1, $2, 100000)`, [bk, fr1])
+    await as(cli, `select public.booking_share_invite($1, $2, 100000)`, [bk, fr2])
+    expect((await server(`select count(*)::int n from public.notifications where type = 'booking_share' and user_id in ($1, $2)`, [fr1, fr2]))[0].n).toBe(2)
+    expect((await as(fr1, `select status from public.bookings where id = $1`, [bk]))[0].status).toBe('awaiting_payment') // invitees can read it
+    expect(await as(str, `select * from public.bookings where id = $1`, [bk])).toHaveLength(0)
+    const v = (await as(cli, `select public.booking_split_view($1) j`, [bk]))[0].j
+    expect(v).toMatchObject({ price: 300000, shares: 200000, client_due: 100000, paid: 0 })
+    expect((await as(fr1, `select public.booking_split_view($1) j`, [bk]))[0].j.rows).toHaveLength(1) // sees only their own share
+  })
+  it('nobody pays before accepting, and each pays exactly their own share', async () => {
+    await expect(as(fr1, `select public.create_booking_order($1, 'payfast', 'm92-f1-a-key00')`, [bk])).rejects.toThrow(/Accept your share first/)
+    await expect(as(str, `select public.create_booking_order($1, 'payfast', 'm92-s-a-key00')`, [bk])).rejects.toThrow(/not found/i)
+    const s1 = (await as(fr1, `select id from public.booking_shares where booking_id = $1 and member = auth.uid()`, [bk]))[0].id
+    await as(fr1, `select public.booking_share_respond($1, true)`, [s1])
+    const o1 = await pay(fr1, bk, 'm92-f1-b-key00')
+    expect(o1.total_cents).toBe(100000)
+    expect((await server(`select status from public.bookings where id = $1`, [bk]))[0].status).toBe('awaiting_payment') // not yet fully paid
+    expect(await journal(`booking-held:${o1.id}`)).toEqual({ s: 0, n: 2 })
+    const oc = await pay(cli, bk, 'm92-c-a-key00')
+    expect(oc.total_cents).toBe(100000)
+    const s2 = (await as(fr2, `select id from public.booking_shares where booking_id = $1 and member = auth.uid()`, [bk]))[0].id
+    await as(fr2, `select public.booking_share_respond($1, true)`, [s2])
+    await pay(fr2, bk, 'm92-f2-a-key00')
+    const b = (await server(`select status, sale_posted from public.bookings where id = $1`, [bk]))[0]
+    expect(b).toEqual({ status: 'confirmed', sale_posted: true })
+    expect(await journal(`booking-sale:${bk}`)).toMatchObject({ s: 0 })
+    // held money left refunds_payable exactly once: the three payments net to the price in cash, nothing owed back
+    const rp = (await server(`select coalesce(sum(l.amount_cents), 0)::int s from public.journal_lines l join public.journal_entries e on e.id = l.entry_id
+                               where l.account = 'refunds_payable' and (e.idempotency_key like 'booking-held:%' or e.idempotency_key = $1)
+                                 and e.idempotency_key in (select 'booking-held:' || id from public.booking_orders where booking_id = $2 union select $1)`, [`booking-sale:${bk}`, bk]))[0].s
+    expect(rp).toBe(0)
+    const cash = (await server(`select sum(l.amount_cents)::int s from public.journal_lines l join public.journal_entries e on e.id = l.entry_id
+                                 where l.account = 'platform_cash' and e.idempotency_key in (select 'booking-held:' || id from public.booking_orders where booking_id = $1 union select $2)`, [bk, `booking-sale:${bk}`]))[0].s
+    expect(cash).toBe(300000)
+    expect((await server(`select count(*)::int n from public.ledger_entries where booking_id = $1`, [bk]))[0].n).toBe(1)
+  })
+  it('a split booking cancelled before it is fully paid turns every payment into a refund due', async () => {
+    const b2 = await newBooking('Second party, same band please.')
+    await as(cli, `select public.booking_share_invite($1, $2, 150000)`, [b2, fr1])
+    const s = (await as(fr1, `select id from public.booking_shares where booking_id = $1 and member = auth.uid()`, [b2]))[0].id
+    await as(fr1, `select public.booking_share_respond($1, true)`, [s])
+    await pay(fr1, b2, 'm92-b2-f1-key00')
+    await as(cre, `select public.booking_cancel($1, 'Double booked, sorry')`, [b2])
+    expect((await server(`select status, refund_due_cents from public.bookings where id = $1`, [b2]))[0]).toEqual({ status: 'cancelled', refund_due_cents: 150000 })
+    expect((await server(`select count(*)::int n from public.reconciliation_exceptions where kind = 'booking_refund_due' and ref_key = $1`, [b2]))[0].n).toBeGreaterThan(0)
+    const adm = await mk('m92adm'); await server(`insert into public.staff (user_id, role) values ($1, 'admin')`, [adm])
+    expect((await as(adm, `select public.admin_booking_payments($1) j`, [b2]))[0].j).toEqual([expect.objectContaining({ buyer: fr1, cents: 150000 })])
+    await expect(as(cli, `select public.admin_booking_payments($1)`, [b2])).rejects.toThrow(/forbidden/)
+    await as(adm, `select public.admin_mark_booking_refunded($1, 'PF-SPLIT-1')`, [b2])
+    const rp = (await server(`select coalesce(sum(l.amount_cents), 0)::int s from public.journal_lines l join public.journal_entries e on e.id = l.entry_id
+                               where l.account = 'refunds_payable' and e.idempotency_key in ((select 'booking-held:' || id from public.booking_orders where booking_id = $1 limit 1), $2)`, [b2, `booking-late-refund:${b2}`]))[0].s
+    expect(rp).toBe(0)
+  })
+  it('a split still short an hour before it starts is cancelled; a booking without shares is untouched', async () => {
+    const b3 = await newBooking('Third gig, short notice.')
+    await as(cli, `select public.booking_share_invite($1, $2, 100000)`, [b3, fr2])
+    const b4 = await newBooking('Fourth gig, paying alone.')
+    await server(`update public.bookings set starts_at = now() + interval '30 minutes' where id in ($1, $2)`, [b3, b4])
+    expect((await server(`select public.booking_shares_expire() n`))[0].n).toBe(1)
+    expect((await server(`select id, status from public.bookings where id in ($1, $2) order by status`, [b3, b4])).map((r: any) => [r.id, r.status])).toEqual([[b4, 'awaiting_payment'], [b3, 'cancelled']])
+  })
+  it('an invitee who declines is never charged; the booker can take back an unpaid share', async () => {
+    const b5 = await newBooking('Fifth gig for the family.')
+    const s = (await as(cli, `select public.booking_share_invite($1, $2, 100000) id`, [b5, fr1]))[0].id
+    await as(fr1, `select public.booking_share_respond($1, false)`, [s])
+    await expect(as(fr1, `select public.create_booking_order($1, 'payfast', 'm92-b5-f1-key00')`, [b5])).rejects.toThrow(/Accept your share first/)
+    expect((await as(cli, `select public.booking_split_view($1) j`, [b5]))[0].j.client_due).toBe(300000)
+    const s2 = (await as(cli, `select public.booking_share_invite($1, $2, 100000) id`, [b5, fr2]))[0].id
+    await as(cli, `select public.booking_share_remove($1)`, [s2])
+    expect((await as(cli, `select public.booking_split_view($1) j`, [b5]))[0].j.client_due).toBe(300000)
+  })
+  it('switch off: no new splits', async () => {
+    await server(`update public.feature_switches set enabled = false where key = 'group_bookings'`)
+    const b6 = await newBooking('Sixth gig, testing the switch.')
+    await expect(as(cli, `select public.booking_share_invite($1, $2, 100000)`, [b6, fr1])).rejects.toThrow(/switched off/)
+    await server(`update public.feature_switches set enabled = true where key = 'group_bookings'`)
+  })
+  it('the outbox also hears ticket orders, and intents and plans are embedded for meaning matches', async () => {
+    expect((await server(`select count(*)::int n from pg_trigger where tgname = 'domain_event' and tgrelid in ('public.orders'::regclass, 'public.tickets'::regclass)`))[0].n).toBe(2)
+    const host = await mk('m92host')
+    const ev = (await server(`insert into public.events (host, title, description, starts_at, visibility, city) values ($1, 'm92 Sunset drum circle', 'Bring a drum', now() + interval '3 days', 'public', 'Durban') returning id`, [host]))[0].id
+    const it_ = (await as(fr2, `select public.intent_save('percussion jam outdoors', 'Durban') id`))[0].id
+    const src = await server(`select kind from public.ai_embed_source() where id in ($1, $2)`, [ev, it_])
+    expect(src.map((r: any) => r.kind).sort()).toEqual(['intent', 'plan'])
+    const v = Array.from({ length: 64 }, (_, i) => (i % 7) / 7)
+    await server(`insert into public.ai_embeddings (kind, id, vec, hash) values ('plan', $1, $3, 'h'), ('intent', $2, $3, 'h')`, [ev, it_, v])
+    expect((await server(`select public.intents_semantic_sweep() n`))[0].n).toBe(1)
+    expect((await server(`select count(*)::int n from public.notifications where user_id = $1 and type = 'intent_match' and entity_id = $2`, [fr2, ev]))[0].n).toBe(1)
+    expect((await server(`select public.intents_semantic_sweep() n`))[0].n).toBe(0) // once only
   })
 })

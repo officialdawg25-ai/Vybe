@@ -13,7 +13,9 @@ const later = new Date(Date.now() + 7 * 86400_000).toISOString()
 const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url')
 const session = uid => ({ access_token: `${b64({ alg: 'none' })}.${b64({ sub: uid, aud: 'authenticated', exp: Math.floor(Date.now() / 1000) + 3600 })}.sig`, refresh_token: 'r', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: uid, aud: 'authenticated', email: 'x@example.com', app_metadata: {}, user_metadata: {} } })
 const prof = (id, username, display_name) => ({ id, username, display_name, bio: '', avatar_path: null, cover_path: null, interests: [], onboarded_at: now, verified_until: null, show_followers: 'public', follow_policy: 'everyone', dm_policy: 'everyone', created_at: now })
-const PEOPLE = [prof(ME, 'alice', 'Alice'), prof(BOB, 'bob', 'Bob Beats')]
+const CAROL = 'cccccccc-0000-4000-8000-000000000003'
+const DAN = 'dddddddd-0000-4000-8000-000000000004'
+const PEOPLE = [prof(ME, 'alice', 'Alice'), prof(BOB, 'bob', 'Bob Beats'), prof(CAROL, 'carol', 'Carol'), prof(DAN, 'dan', 'Dan')]
 const creatorOf = (uid, open_to) => ({ user_id: uid, headline: 'DJ', about: '', open_to, visibility: 'public', links: [] })
 const service = { id: SV, creator: BOB, title: 'DJ set', description: 'Two hours of amapiano.', duration_minutes: 120, price_cents: 250000, active: true, sort: 0 }
 const booking = (o = {}) => ({ id: BK, client: ME, creator: BOB, service_id: SV, title: 'DJ set', starts_at: later, duration_minutes: 120, location: 'Durban', message: 'Birthday party for 80 people.', status: 'requested', price_cents: 250000, commission_bps: null, commission_cents: null, commission_vat_cents: null, creator_net_cents: null, creator_note: '', paid_at: null, completed_at: null, cancel_reason: '', cancelled_by: null, issue_note: '', refund_due_cents: 0, refunded_at: null, created_at: now, ...o })
@@ -47,6 +49,8 @@ async function open(url, w = {}, viewport = { width: 390, height: 844 }) {
       if (fn === 'commercial_terms') return json([])
       if (fn === 'booking_request') return json(BK)
       if (fn === 'create_booking_order') return json({ id: 'order-1' })
+      if (fn === 'booking_split_view') return json(w.split ?? null)
+      if (fn === 'booking_share_invite') return json('share-new')
       return json(null)
     }
     if (p === '/rest/v1/creator_disciplines') return json([{ slug: 'dj', label: 'DJ', category: 'music' }])
@@ -57,6 +61,7 @@ async function open(url, w = {}, viewport = { width: 390, height: 844 }) {
       return json(obj ? c : c ? [c] : [])
     }
     if (p === '/rest/v1/creator_profile_disciplines') return json([])
+    if (p === '/rest/v1/friendships') return json(w.friends ?? [])
     if (p === '/rest/v1/creator_brand_kits') return json(null)
     if (p === '/rest/v1/booking_services') return m === 'GET' ? json(w.services ?? [service]) : json(null, 201)
     if (p === '/rest/v1/bookings') {
@@ -159,6 +164,42 @@ async function open(url, w = {}, viewport = { width: 390, height: 844 }) {
   check('then asks pay-start for the signed checkout', t.seen.fn.some(x => x.name === 'pay-start' && x.body?.order_id === 'order-1'))
   check('no page errors (pay)', t.errors.length === 0, t.errors.join(' | '))
   await t.ctx.close()
+}
+
+// 4b. Group booking (migration 93): the client invites a friend for a share; the friend accepts, then pays only their share.
+{
+  const acc = booking({ status: 'awaiting_payment' })
+  const split = { enabled: true, price: 250000, paid: 0, client_due: 200000, rows: [{ id: 'share-1', member: CAROL, username: 'carol', name: 'Carol', avatar_path: null, cents: 50000, status: 'invited' }] }
+  const t = await open(`/app/bookings/${BK}`, { bookings: [acc], split, friends: [{ requester: ME, addressee: CAROL }, { requester: DAN, addressee: ME }] })
+  await t.page.waitForSelector('#bk-split', { timeout: 15000 })
+  const text = await t.page.locator('main').innerText()
+  check('client sees the split, the invited share and their own part', /Split with friends/.test(text) && /Carol/.test(text) && /R\s?2[\s,]?000/.test(text), text.slice(0, 500))
+  await t.page.getByRole('button', { name: 'Add a friend’s share' }).click()
+  await t.page.locator(`#bk-sw option[value="${DAN}"]`).waitFor({ state: 'attached', timeout: 5000 }).catch(() => {})
+  check('friends already in the split are not offered again', !(await t.page.locator(`#bk-sw option[value="${CAROL}"]`).count()))
+  await t.page.locator('#bk-sw').selectOption(DAN)
+  await t.page.locator('#bk-sa').fill('300')
+  await t.page.getByRole('button', { name: 'Invite' }).click(); await t.page.waitForTimeout(500)
+  const inv = t.seen.rpc.find(x => x.fn === 'booking_share_invite')?.args
+  check('inviting goes through booking_share_invite in cents', inv?.p_booking === BK && inv?.p_member === DAN && inv?.p_cents === 30000, JSON.stringify(inv))
+  await shot(t.page, 'b04b-split-client-phone')
+  check('no horizontal scroll (split, client)', await noOverflow(t.page))
+  check('no page errors (split, client)', t.errors.length === 0, t.errors.join(' | '))
+  await t.ctx.close()
+  const mine = { enabled: true, client_due: 200000, rows: [{ ...split.rows[0], status: 'accepted' }] }
+  const f = await open(`/app/bookings/${BK}`, { uid: CAROL, bookings: [acc], split: mine })
+  await f.page.waitForSelector('#bk-ms', { timeout: 15000 })
+  const ft = await f.page.locator('main').innerText()
+  check('the friend sees only their share and no full-price pay button', /Your share: R\s?500/.test(ft) && !/Pay securely/.test(ft), ft.slice(0, 400))
+  await f.page.getByRole('button', { name: /^Pay R/ }).click(); await f.page.waitForTimeout(800)
+  const o = f.seen.rpc.find(x => x.fn === 'create_booking_order')?.args
+  check('the friend pays through create_booking_order (server prices the share)', o?.p_booking === BK, JSON.stringify(o))
+  check('no page errors (split, friend)', f.errors.length === 0, f.errors.join(' | '))
+  await f.ctx.close()
+  const n = await open(`/app/bookings/${BK}`, { uid: CAROL, bookings: [acc], split: { ...mine, rows: [{ ...mine.rows[0], status: 'invited' }] } })
+  await n.page.waitForSelector('#bk-ms', { timeout: 15000 })
+  check('an invited friend must accept before any payment is offered', await n.page.getByRole('button', { name: 'Accept my share' }).isVisible() && !(await n.page.getByRole('button', { name: /^Pay R/ }).count()))
+  await n.ctx.close()
 }
 
 // 5. Coming back from checkout never shows success until the server says so (phone).
