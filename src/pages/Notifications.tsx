@@ -51,6 +51,7 @@ const TEXT: Record<string, string> = {
   collab_accepted: 'is now collaborating on your post',
   plan_decision: 'asked the group something on a plan you’re part of',
   plan_task: 'gave you a job on a plan',
+  discussion_invite: 'invited you into the conversation on a post',
 }
 function href(n: N, actor?: PublicProfile | null) {
   if (n.type === 'security') return '/app/settings/chat-security'

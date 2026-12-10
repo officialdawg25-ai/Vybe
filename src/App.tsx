@@ -26,6 +26,8 @@ const ProfilePage = lazy(() => import('./pages/ProfilePage'))
 const Settings = lazy(() => import('./pages/Settings'))
 const PostPage = lazy(() => import('./pages/PostPage'))
 const OrderPage = lazy(() => import('./pages/Orders'))
+const PlanCheckout = lazy(() => import('./pages/Checkout').then(m => ({ default: m.PlanCheckout })))
+const CheckoutResult = lazy(() => import('./pages/Checkout').then(m => ({ default: m.CheckoutResult })))
 const Earnings = lazy(() => import('./pages/Earnings'))
 const CreatorHQ = lazy(() => import('./pages/CreatorHQ'))
 const Opportunities = lazy(() => import('./pages/Opportunities'))
@@ -281,6 +283,8 @@ export function App() {
           <Route path="recaps/:key/play" element={<RecapPlayer />} />
           <Route path="videos" element={<Reels key="videos" mode="videos" />} />
           <Route path="orders/:id" element={<OrderPage />} />
+          <Route path="checkout/plan/:kind/:id" element={<PlanCheckout />} />
+          <Route path="checkout/:id" element={<CheckoutResult />} />
           <Route path="orders/:id/receipt" element={<Receipt />} />
           <Route path="earnings" element={<Earnings />} />
           <Route path="hq" element={<CreatorHQ />} />

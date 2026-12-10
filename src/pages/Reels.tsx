@@ -9,7 +9,7 @@ import { cursorOf, fetchPosts, friendIds, sharePost } from '../lib/posts'
 import { useChromeless } from '../lib/chrome'
 import { playSound } from '../lib/sounds'
 import { Avatar, Empty, ErrorState, Spinner, errMsg, toast, useSigned, useSignedState } from '../ui'
-import { Comments } from '../components/Comments'
+import { Comments, type CommentAudience } from '../components/Comments'
 import { Emoji } from '../components/Emoji'
 import { NameTick } from '../components/VerifiedBadge'
 import type { Post } from '../lib/types'
@@ -190,7 +190,7 @@ function ReelFeed({ feed, visible, videos }: { feed: 'foryou' | 'friends'; visib
       {comments && (
         <div className="reels-sheet" role="dialog" aria-modal="true" aria-label="Comments">
           <div className="reels-sheet-head"><b>Comments</b><button className="icon-btn" aria-label="Close comments" onClick={() => setComments(null)}><X size={22} /></button></div>
-          <div className="reels-sheet-body"><Comments postId={comments.id} postAuthor={comments.author} off={Boolean((comments as { comments_off?: boolean }).comments_off)} /></div>
+          <div className="reels-sheet-body"><Comments postId={comments.id} postAuthor={comments.author} off={Boolean((comments as { comments_off?: boolean }).comments_off)} body={comments.body} audience={(comments as { comment_audience?: CommentAudience }).comment_audience ?? 'everyone'} /></div>
         </div>
       )}
     </div>

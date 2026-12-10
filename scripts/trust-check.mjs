@@ -8,7 +8,7 @@ const check = (name, ok, detail = '') => { console.log(`${ok ? '✓' : '✗'} ${
 const b = await launch()
 const vp = { width: 390, height: 844 }
 const future = new Date(Date.now() + 300 * 864e5).toISOString(), past = new Date(Date.now() - 40 * 864e5).toISOString()
-const thandi = { id: '00000000-0000-4000-8000-0000000000aa', username: 'thandi', display_name: 'Thandi', bio: '', avatar_path: null, interests: [], created_at: past, verified_until: null }
+const thandi = { id: '00000000-0000-4000-8000-0000000000aa', username: 'thandi', display_name: 'Thandi', bio: '', avatar_path: null, interests: [], created_at: past, verified_until: future }
 
 // ---- Personal World on someone else's profile
 const world = {
@@ -26,6 +26,7 @@ check('the World tab shows what VYBE checked, interests, experiences and contrib
 check('what you share is stated as facts, with no score', pw.includes('2 mutual friends') && pw.includes('You both went to 1 plan') && !/score|rank|\d+\s?%/i.test(pw))
 check('actions fit what they offer: Book and Plan something', await t.page.locator('.pw-actions').getByRole('link', { name: 'Book' }).count() === 1 && await t.page.getByRole('link', { name: 'Plan something' }).count() === 1)
 check('a past plan with a published memory opens the memory', (await t.page.getByRole('link', { name: /Lion’s Head sunrise/ }).getAttribute('href')) === '/app/recaps/abcdefghij')
+check('a paid tick says it is paid and does not check identity', (await t.page.locator('.pf-paid').innerText()).includes('paid, identity not checked') && (await t.page.locator('.pf-name .vbadge').getAttribute('aria-label')) === 'VYBE Verified: paid, identity not checked')
 await t.page.screenshot({ path: `${SHOTS}/trust-world.png` }).catch(() => {})
 check('no page errors (world)', t.errors.length === 0, t.errors.join(' | '))
 await t.ctx.close()
@@ -66,6 +67,9 @@ await ask.getByRole('radio', { name: /Personal ID/ }).click()
 check('Personal ID is not offered: it needs a provider, and nothing is collected', (await ask.innerText()).includes('Needs an identity provider') && await ask.getByRole('button', { name: /Send for review/ }).count() === 0)
 await ask.getByRole('radio', { name: /Professional/ }).click()
 await ask.getByLabel('What should we confirm?').fill('Sound engineer at Kwaito FM')
+await ask.getByLabel('Kind of evidence').selectOption('file')
+check('evidence can be a file (PDF or picture), kept in private storage, and nothing sends until it has uploaded', await ask.getByText('Choose a file').count() === 1 && (await ask.innerText()).includes('private storage') && await ask.getByRole('button', { name: /Send for review/ }).isDisabled())
+await ask.getByLabel('Kind of evidence').selectOption('link')
 await ask.getByLabel('Evidence', { exact: true }).fill('http://not-secure.example')
 check('a link must be https before it can be sent', await ask.getByRole('button', { name: /Send for review/ }).isDisabled())
 await ask.getByLabel('Evidence', { exact: true }).fill('https://kwaito.example/team')

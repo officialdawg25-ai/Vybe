@@ -7,7 +7,7 @@ import { useAsync } from '../lib/hooks'
 import { useChromeless } from '../lib/chrome'
 import { loadRelations } from '../lib/friends'
 import { MOTION_MAX_SECONDS, checkAvatarFile, readClip, saveAvatar, saveCover, saveMotionAvatar } from '../lib/avatar'
-import { compactNumber, getProfileDetails, profileStats } from '../lib/social'
+import { compactNumber, getProfileDetails, isVerified, profileStats } from '../lib/social'
 import { isMissingSchema } from '../lib/tickets'
 import { FriendButton } from '../components/FriendButton'
 import { FollowButton } from '../components/discover/FollowButton'
@@ -18,16 +18,19 @@ import { ImageCropper } from '../components/ImageCropper'
 import { DetailsCard } from '../components/ProfileDetails'
 import { VerifiedBadge } from '../components/VerifiedBadge'
 import { CreatorWork, useCreatorPage } from '../components/CreatorWork'
+import { OPEN_TO } from '../lib/creator'
 import { Avatar, Empty, ErrorState, Sheet, Spinner, errMsg, toast, useSigned } from '../ui'
 import type { Profile } from '../lib/types'
 import { PersonalWorld } from '../components/PersonalWorld'
 import { PUBLIC_ORIGIN } from '../lib/native'
 
 type Tab = 'posts' | 'shots' | 'tagged' | 'about' | 'work' | 'world'
+const OPEN_LABEL: Record<string, string> = Object.fromEntries(OPEN_TO.map(([k, l]) => [k, l.toLowerCase()]))
 const COLS = 'id,username,display_name,bio,avatar_path,location,interests,dm_policy'
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
-/** Instagram-style profile: top bar, avatar with a ring when there are live memories, posts/followers/following, bio, mutual followers, wide action buttons, highlights, icon tabs and a media grid. */
+/** VYBE Identity: top bar, avatar (ringed when there are live memories), name, bio, what they're into and open to, actions
+ *  that fit the account, then their Personal World first. Counts sit quietly below; posts, shots and tagged are a tap away. */
 export default function ProfilePage() {
   const { username } = useParams()
   const [params, setParams] = useSearchParams()
@@ -39,7 +42,9 @@ export default function ProfilePage() {
   const [people, setPeople] = useState<'followers' | 'following' | null>(null)
   const gridTop = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = useState(false)
-  const [tab, setTab] = useState<Tab>(() => (params.get('tab') === 'work' ? 'work' : params.get('tab') === 'world' ? 'world' : 'posts'))
+  // A profile opens on the person's world (who they are, what they're into, what they bring, what they're open to), not on
+  // counts and a post grid; ?tab= still opens any section directly.
+  const [tab, setTab] = useState<Tab>(() => { const t = params.get('tab'); return t === 'posts' || t === 'shots' || t === 'tagged' || t === 'about' || t === 'work' ? t : 'world' })
   const [crop, setCrop] = useState<{ file: File; kind: 'avatar' | 'cover' } | null>(null)
   const avatarIn = useRef<HTMLInputElement>(null), coverIn = useRef<HTMLInputElement>(null)
   const viewAs = params.get('as') === 'public' ? 'public' : params.get('as') === 'friend' ? 'friend' : null
@@ -154,13 +159,11 @@ export default function ProfilePage() {
           {owner && <button className="ig-plus pf-av-plus" aria-label="Change profile picture, GIF or short clip" onClick={() => avatarIn.current?.click()}><Camera size={14} strokeWidth={2.4} /></button>}
         </div>
         <h1 className="pf-name">{name}<VerifiedBadge profile={p} size={20} /></h1>
+        {isVerified(p) && <p className="pf-paid">Blue tick: paid, identity not checked</p>}
         <p className="pf-handle">@{p.username}{s && (s.friends > 0 || (!mine && s.follows_me)) ? <span> · {s.friends > 0 ? `${compactNumber(s.friends)} ${s.friends === 1 ? 'friend' : 'friends'}` : ''}{!mine && s.follows_me ? `${s.friends > 0 ? ' · ' : ''}Follows you` : ''}</span> : null}</p>
-        <ul className="pf-stats" aria-label="Profile statistics">
-          <li><button className="pf-stat" onClick={() => { setTab('posts'); window.setTimeout(() => gridTop.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30) }} aria-label={`${s?.posts ?? 0} posts. Show posts`}><b>{s?.posts != null ? compactNumber(s.posts) : '–'}</b><span>Posts</span></button></li>
-          <li><button className="pf-stat" disabled={s?.followers == null} onClick={() => setPeople('followers')} aria-haspopup="dialog" aria-label={s?.followers != null ? `${s.followers} followers. Show who` : 'Followers are private'}><b>{s?.followers != null ? compactNumber(s.followers) : '–'}</b><span>Followers</span></button></li>
-          <li><button className="pf-stat" disabled={s?.following == null} onClick={() => setPeople('following')} aria-haspopup="dialog" aria-label={s?.following != null ? `Following ${s.following}. Show who` : 'Following is private'}><b>{s?.following != null ? compactNumber(s.following) : '–'}</b><span>Following</span></button></li>
-        </ul>
         {p.bio && <p className="pf-bio">{p.bio}</p>}
+        {(p.interests?.length ?? 0) > 0 && <p className="pf-into" aria-label="Into">{p.interests!.slice(0, 5).map(x => <span key={x} className="pf-chip">{x}</span>)}</p>}
+        {(creatorPage.data?.open_to.length ?? 0) > 0 && <p className="pf-open"><b>Open to</b> {creatorPage.data!.open_to.map(o => OPEN_LABEL[o] ?? o).join(' · ')}</p>}
         {link && <a className="igbio-link" href={link.url} target="_blank" rel="noopener noreferrer nofollow ugc"><Link2 size={14} aria-hidden /> {link.label || link.url.replace(/^https:\/\//, '')}</a>}
         {fby.data && fby.data.count > 0 && (
           <p className="igbio-by"><span className="avatar-stack">{fby.data.people.map(x => <Avatar key={x.username} size="sm" path={x.avatar_path} name={x.display_name || x.username} />)}</span>
@@ -177,6 +180,11 @@ export default function ProfilePage() {
             </>}
           </div>
         )}
+        <ul className="pf-stats pf-stats-quiet" aria-label="Profile statistics">
+          <li><button className="pf-stat" onClick={() => { setTab('posts'); window.setTimeout(() => gridTop.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30) }} aria-label={`${s?.posts ?? 0} posts. Show posts`}><b>{s?.posts != null ? compactNumber(s.posts) : '–'}</b><span>Posts</span></button></li>
+          <li><button className="pf-stat" disabled={s?.followers == null} onClick={() => setPeople('followers')} aria-haspopup="dialog" aria-label={s?.followers != null ? `${s.followers} followers. Show who` : 'Followers are private'}><b>{s?.followers != null ? compactNumber(s.followers) : '–'}</b><span>Followers</span></button></li>
+          <li><button className="pf-stat" disabled={s?.following == null} onClick={() => setPeople('following')} aria-haspopup="dialog" aria-label={s?.following != null ? `Following ${s.following}. Show who` : 'Following is private'}><b>{s?.following != null ? compactNumber(s.following) : '–'}</b><span>Following</span></button></li>
+        </ul>
       </section>
 
       {(memories.data?.hl.length ?? 0) > 0 && (
@@ -184,7 +192,7 @@ export default function ProfilePage() {
       )}
 
       <div className="igtabs pf-tabs" role="tablist" aria-label="Profile sections">
-        {([['posts', LayoutGrid, 'Posts'], ['shots', Clapperboard, 'Shots'], ['tagged', UserSquare, 'Tagged'], ...(creatorPage.data ? [['work', Briefcase, 'Work'] as const] : []), ['world', Globe2, 'World'], ['about', UserRound, 'About']] as const).map(([k, Ico, label]) => (
+        {([['world', Globe2, 'World'], ['posts', LayoutGrid, 'Posts'], ['shots', Clapperboard, 'Shots'], ['tagged', UserSquare, 'Tagged'], ...(creatorPage.data ? [['work', Briefcase, 'Work'] as const] : []), ['about', UserRound, 'About']] as const).map(([k, Ico, label]) => (
           <button key={k} role="tab" aria-selected={tab === k} aria-label={label} title={label} className={`igtab pf-tab${tab === k ? ' on' : ''}`} onClick={() => setTab(k)}><Ico size={22} /><span>{label}</span></button>
         ))}
       </div>
@@ -197,7 +205,7 @@ export default function ProfilePage() {
         </div>
       )}
       {tab === 'work' && <CreatorWork userId={p.id} name={name} owner={owner} />}
-      {tab === 'world' && <PersonalWorld userId={p.id} username={p.username} name={name} owner={owner} />}
+      {tab === 'world' && <PersonalWorld userId={p.id} username={p.username} name={name} owner={owner} friend={rel.data?.status === 'accepted'} />}
       {tab !== 'about' && tab !== 'work' && tab !== 'world' && <Grid authorId={p.id} kind={tab} publicOnly={Boolean(preview && viewAs === 'public')} owner={owner} name={name} />}
 
       {menu && (

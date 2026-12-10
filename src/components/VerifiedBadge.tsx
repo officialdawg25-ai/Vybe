@@ -3,9 +3,12 @@ import { isVerified } from '../lib/social'
 import type { PublicProfile } from '../lib/types'
 
 /** Blue tick shown only while a paid VYBE Verified period is active (verified_until in the future). */
+/** What the blue tick is, said wherever it shows: it is bought, and VYBE has not checked who the person is. */
+export const PAID_TICK = 'VYBE Verified: paid, identity not checked'
+
 export function VerifiedBadge({ profile, size = 16 }: { profile?: Pick<PublicProfile, 'verified_until'> | null; size?: number }) {
   if (!isVerified(profile)) return null
-  return <BadgeCheck className="vbadge" size={size} fill="#1d9bf0" color="#fff" strokeWidth={2} role="img" aria-label="VYBE Verified" />
+  return <BadgeCheck className="vbadge" size={size} fill="#1d9bf0" color="#fff" strokeWidth={2} role="img" aria-label={PAID_TICK}><title>{PAID_TICK}</title></BadgeCheck>
 }
 
 /**

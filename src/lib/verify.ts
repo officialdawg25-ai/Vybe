@@ -1,4 +1,6 @@
 import { supabase } from './supabase'
+import { callFunction } from './functions'
+import { uploadToR2 } from './media'
 
 /** VYBE Trust (migration 85). Credentials are issued only by staff on the server; the app can only ask, add evidence, share and stop sharing. */
 export type Scope = 'account' | 'professional' | 'organisation' | 'organiser' | 'achievement' | 'personal_id'
@@ -22,7 +24,12 @@ export const STEP_TEXT: Record<string, string> = {
   resubmitted: 'Sent again', approved: 'Approved', rejected: 'Not approved', withdrawn: 'Withdrawn', credential_issued: 'Credential issued',
   credential_shared: 'Shared', share_revoked: 'Sharing stopped', credential_expired: 'Expired', credential_revoked: 'Revoked', evidence_purged: 'Evidence deleted',
 }
-export type Evidence = { kind: 'link' | 'reference' | 'note'; value: string }
+export type Evidence = { kind: 'link' | 'reference' | 'note' | 'file'; value: string; name?: string }
+/** Evidence files (PDF or picture, up to 10 MB) go to VYBE's private storage only; a link is signed for 10 minutes. */
+export const EVIDENCE_ACCEPT = 'application/pdf,image/jpeg,image/png,image/webp'
+export const EVIDENCE_MAX_MB = 10
+export const uploadEvidence = (uid: string, file: File) => uploadToR2(uid, file, {}, 'evidence')
+export const openEvidence = async (path: string) => (await callFunction<{ url: string }>('media-url', { action: 'evidence', path })).url
 export type Request = { id: string; scope: Scope; claim: string; state: State; note: string; submitted_at: string; decided_at: string | null; purge_after: string | null; evidence: Evidence[]; history: { step: string; at: string }[] }
 export type Credential = { id: string; scope: Scope; label: string; issued_at: string; expires_at: string; revoked: boolean; valid: boolean }
 export type Share = { id: string; credential_id: string; audience: 'person' | 'plan' | 'link'; token: string | null; expires_at: string; revoked: boolean; views: number; target_name: string | null }

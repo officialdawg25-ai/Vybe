@@ -12,7 +12,7 @@ const kp = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusL
 const JWK = btoa(JSON.stringify(await crypto.subtle.exportKey('jwk', kp.privateKey)))
 const HLS = `https://customer-abc.cloudflarestream.com/${UIDV}/manifest/video.m3u8`
 
-type W = { visible?: string[]; objects?: { path: string }[]; streams?: any[]; r2?: Record<string, Uint8Array>; stored?: Record<string, Uint8Array>; admin?: boolean; cors?: string | null; candidates?: any[]; videoCandidates?: any[]; orphans?: string[]; inUse?: string[]; env?: Record<string, string>; files?: string[]; attachments?: Record<string, Uint8Array>; workerKey?: string; autoOn?: boolean; brand?: Record<string, Uint8Array>; brandCopied?: string[]; brandOrphans?: string[]; scannable?: string[] }
+type W = { visible?: string[]; objects?: { path: string }[]; streams?: any[]; r2?: Record<string, Uint8Array>; stored?: Record<string, Uint8Array>; admin?: boolean; cors?: string | null; candidates?: any[]; videoCandidates?: any[]; orphans?: string[]; inUse?: string[]; env?: Record<string, string>; files?: string[]; attachments?: Record<string, Uint8Array>; evidence?: string[]; workerKey?: string; autoOn?: boolean; brand?: Record<string, Uint8Array>; brandCopied?: string[]; brandOrphans?: string[]; scannable?: string[] }
 function world(o: W = {}) {
   const calls: { url: string; method: string; auth?: string; body?: any; headers: Record<string, string> }[] = []
   const objects = [...(o.objects ?? [])] as any[], r2 = { ...(o.r2 ?? {}) }, failures: any[] = [], types: Record<string, string> = {}, autoSet: any[] = [], ran: string[] = []
@@ -42,6 +42,7 @@ function world(o: W = {}) {
     if (url.includes('/rest/v1/rpc/media_auto_set')) { autoSet.push(body); return new Response(null, { status: 204 }) }
     if (url.includes('/rest/v1/rpc/media_auto_ran')) { ran.push(body.p_result); return new Response(null, { status: 204 }) }
     if (url.includes('/rest/v1/rpc/media_worker_ok')) return j(h.authorization === 'Bearer svc' && body.p_key === o.workerKey && Boolean(o.autoOn))
+    if (url.includes('/rest/v1/rpc/evidence_visible')) return j(h.authorization === 'Bearer good' && (o.evidence ?? []).includes(body.p))
     if (url.includes('/rest/v1/rpc/attachment_visible')) return j(h.authorization === 'Bearer good' && (body.p.startsWith(`${ME}/`) || (o.files ?? []).includes(body.p)))
     if (url.includes('/rest/v1/media_objects')) {
       if (h.authorization !== 'Bearer svc') return j({}, 403)
@@ -226,6 +227,27 @@ describe('media-url sounds and chat files straight to R2 (migration 53)', () => 
     w.r2[`attachments/${enc}`] = new Uint8Array(500).fill(9); w.types[`attachments/${enc}`] = 'application/octet-stream'
     expect((await w.call({ action: 'confirm', kind: 'file', path: enc })).body).toEqual({ path: enc })
     expect(w.objects).toEqual([{ path: enc, owner: ME, bytes: 500, content_type: 'application/octet-stream', source: 'upload', bucket: 'attachments' }])
+  })
+  it('verification evidence: PDF or picture up to 10 MB, private bucket under evidence/, bytes checked; a link only for the request owner or staff', async () => {
+    const w = world()
+    const u = await w.call({ action: 'upload-url', kind: 'evidence', type: 'application/pdf', bytes: 2_000_000 })
+    expect(u.body.path).toMatch(new RegExp(`^${ME}/r2-[0-9a-f-]{36}\\.pdf$`))
+    expect(u.body.url).toContain('/vybe/evidence/')
+    expect((await w.call({ action: 'upload-url', kind: 'evidence', type: 'application/zip', bytes: 10 })).status).toBe(400)
+    expect((await w.call({ action: 'upload-url', kind: 'evidence', type: 'application/pdf', bytes: 11 * 1024 * 1024 })).status).toBe(413)
+    const pdf = `${ME}/r2-11111111-2222-4333-8444-555555555555.pdf`, fake = `${ME}/r2-11111111-2222-4333-8444-666666666666.pdf`
+    w.r2[`evidence/${pdf}`] = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, ...new Array(100).fill(1)])
+    w.r2[`evidence/${fake}`] = PNG
+    expect((await w.call({ action: 'confirm', kind: 'evidence', path: pdf })).body).toEqual({ path: pdf })
+    expect(w.objects).toEqual([{ path: pdf, owner: ME, bytes: 108, content_type: 'application/pdf', source: 'upload', bucket: 'evidence' }])
+    expect((await w.call({ action: 'confirm', kind: 'evidence', path: fake })).status).toBe(400)
+    expect(w.r2[`evidence/${fake}`]).toBeUndefined()
+    const v = world({ evidence: [pdf] })
+    const ok = await v.call({ action: 'evidence', path: pdf })
+    expect(ok.body.url).toMatch(/^https:\/\/acct\.r2\.cloudflarestorage\.com\/vybe\/evidence\//)
+    expect(ok.body.url).toContain('X-Amz-Expires=600')
+    expect((await v.call({ action: 'evidence', path: `${OTHER}/r2-11111111-2222-4333-8444-555555555555.pdf` })).status).toBe(404)
+    expect((await v.call({ action: 'evidence', path: '../media/x' })).status).toBe(404)
   })
   it('file: only the sender or the conversation gets a link; from R2 once copied (saved under its name), else from storage', async () => {
     const onR2 = `${OTHER}/r2-11111111-2222-4333-8444-555555555555.pdf`, old = `${OTHER}/doc.pdf`, hidden = `${OTHER}/secret.pdf`

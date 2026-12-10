@@ -9,7 +9,7 @@ import { PlanCard } from '../components/PlanCard'
 import { CategoryRail, type Tile } from '../components/discover/CategoryRail'
 import { buildTiles } from '../lib/tiles'
 import { useCategories } from '../lib/discover'
-import { Empty, ErrorState, Spinner } from '../ui'
+import { Empty, ErrorState, Spinner, toast } from '../ui'
 import type { EventRow } from '../lib/types'
 import { NextPanel } from '../components/NextPanel'
 import { PLAN_KINDS, type PlanKind } from '../lib/plans'
@@ -53,7 +53,19 @@ export default function Plans() {
     return (data ?? []) as unknown as (EventRow & { _rsvp?: string })[]
   }, [tab, uid, kind])
 
-  if (params.get('new')) return <PlanForm onSaved={id => nav(`/app/plans/${id}`, { replace: true })} onCancel={() => setParams({})} />
+  if (params.get('new')) {
+    // "Invite to a plan" from a friend's profile: once the plan is saved, they are invited to it (the same invite the
+    // plan's Invite friends sheet sends; the database only lets hosts invite their friends).
+    const invite = params.get('invite')
+    const saved = async (id: string) => {
+      if (invite && /^[0-9a-f-]{36}$/.test(invite)) {
+        const { error } = await supabase.from('event_rsvps').insert({ event_id: id, user_id: invite, status: 'invited' })
+        toast(error ? 'The plan is saved, but the invite didn’t go through. Use Invite friends on the plan.' : 'Plan saved and your friend is invited')
+      }
+      nav(`/app/plans/${id}`, { replace: true })
+    }
+    return <PlanForm onSaved={id => void saved(id)} onCancel={() => setParams({})} />
+  }
   const TABS: { id: Tab; label: string }[] = [{ id: 'discover', label: 'Discover' }, { id: 'upcoming', label: 'Your upcoming' }, { id: 'together', label: 'Planning together' }, { id: 'past', label: 'Your experiences' }]
   return (
     <div className="shz">

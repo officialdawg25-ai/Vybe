@@ -1,9 +1,11 @@
+import { Link } from 'react-router-dom'
 import { useAsync } from '../lib/hooks'
 import { PRODUCTS, commercialTerms, myCommercialTerms, pct, priceLabel } from '../lib/commercial'
 import { ErrorState, Spinner } from '../ui'
 
 /** Creator HQ → Plans & fees: what the creator is on and exactly what VYBE keeps from each kind of sale, read from the
- *  server (the same numbers the server will use). No sign-up button: paid-plan checkout is not built yet. */
+ *  server (the same numbers the server will use). A plan an admin has put on sale (active, with a price) can be bought at
+ *  checkout, once per period. */
 export function CreatorFees() {
   const d = useAsync(async () => { const [mine, plans] = await Promise.all([myCommercialTerms(), commercialTerms()]); return { mine, plans } }, [])
   if (d.loading) return <Spinner />
@@ -29,8 +31,9 @@ export function CreatorFees() {
               <strong>{priceLabel(p)}</strong>
               {p.description && <span className="t-meta">{p.description}</span>}
               <ul className="t-support" style={{ margin: 0, paddingLeft: 18 }}>{PRODUCTS.map(([k, l]) => <li key={k}>{l}: {pct(p.rates[k])}</li>)}</ul>
+              {p.id !== mine.plan && p.active && (p.price_cents ?? 0) > 0 && <Link className="btn sm primary" style={{ alignSelf: 'flex-start' }} to={`/app/checkout/plan/creator/${p.id}`}>Get {p.name}</Link>}
             </article>))}</div>
-          <p className="t-meta">Changing plan in the app is not available yet.</p>
+          <p className="t-meta">Paid plans are bought at checkout, once per period; nothing renews by itself.</p>
         </section>
       )}
     </div>

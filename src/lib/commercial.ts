@@ -3,7 +3,7 @@ import { supabase } from './supabase'
 /** Commercial model (migration 47). Prices and commission rates live in the database and are set by admins; the app
  *  only reads and shows them. Nothing here computes what VYBE keeps from a sale: that is commission_for() on the server. */
 
-export const PRODUCTS = [['music_sale', 'Music sales'], ['booking', 'Bookings'], ['stage_ticket', 'Stage tickets'], ['tip', 'Tips']] as const
+export const PRODUCTS = [['music_sale', 'Music sales'], ['booking', 'Bookings'], ['stage_ticket', 'Stage tickets'], ['tip', 'Tips'], ['community_plan', 'Community plans']] as const
 export type Product = (typeof PRODUCTS)[number][0]
 export type Rates = Partial<Record<Product, number | null>>
 export interface Plan { id: string; name: string; description: string; price_cents: number | null; currency: string; billing_interval: 'month' | 'year'; active: boolean; rates: Rates }

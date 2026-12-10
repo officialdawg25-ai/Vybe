@@ -7550,7 +7550,7 @@ describe('migration 82: actionable posts, challenge entries in the feed, why am 
 })
 
 describe('updates 89-91: legal consent, home actions, reactions, packaged', () => {
-  for (const n of [89, 90, 91, 92, 93]) it(`supabase/manual/update-${n}/run-me.sql runs again cleanly and every check row is true`, async () => {
+  for (const n of [89, 90, 91, 92, 93, 94, 95, 96]) it(`supabase/manual/update-${n}/run-me.sql runs again cleanly and every check row is true`, async () => {
     await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`)
     const results = await db.exec(readFileSync(new URL(`../../supabase/manual/update-${n}/run-me.sql`, import.meta.url), 'utf8'))
     const rows = results[results.length - 1].rows as { item: string; ok: boolean; detail?: string }[]
@@ -7720,5 +7720,146 @@ describe('migration 85: identity and trust', () => {
     await db.exec(`reset role; update public.verification_requests set purge_after = now() - interval '1 day' where id = '${req}'; select public.verification_housekeeping()`)
     expect((await db.query(`select count(*)::int n from public.verification_evidence where request_id = $1`, [req])).rows[0]).toEqual({ n: 0 })
     expect((await db.query(`select count(*)::int n from public.verification_events where request_id = $1 and step = 'evidence_purged'`, [req])).rows[0]).toEqual({ n: 1 })
+  })
+})
+
+describe('migration 86: verification evidence files in private storage', () => {
+  const mk = async (name: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${name}@example.com`, JSON.stringify({ username: name })])).rows[0].id
+  let amy: string, ben: string, staff: string, req: string, file: string
+  it('applies', async () => {
+    await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`)
+    await db.exec(migration('20270112000086_evidence_files.sql'))
+    amy = await mk('t86amy'); ben = await mk('t86ben'); staff = await mk('t86staff')
+    await db.query(`insert into public.staff (user_id, role) values ($1, 'admin')`, [staff])
+    file = `${amy}/r2-11111111-2222-4333-8444-555555555555.pdf`
+  })
+  it('takes a file only once its upload was checked into the evidence bucket, and only the uploader’s own', async () => {
+    await expect(as(amy, `select public.verification_request('organiser', 'Ran 12 socials', $1::jsonb)`, [JSON.stringify([{ kind: 'file', value: file }])])).rejects.toThrow(/finished uploading/)
+    await db.exec(`reset role`)
+    await db.query(`insert into public.media_objects (path, owner, bytes, content_type, source, bucket) values ($1, $2, 1000, 'application/pdf', 'upload', 'evidence')`, [file, amy])
+    await db.query(`insert into public.media_objects (path, owner, bytes, content_type, source, bucket) values ($1, $2, 1000, 'application/pdf', 'upload', 'evidence')`, [`${ben}/r2-11111111-2222-4333-8444-666666666666.pdf`, ben])
+    await expect(as(amy, `select public.verification_request('organiser', 'Ran 12 socials', $1::jsonb)`, [JSON.stringify([{ kind: 'file', value: `${ben}/r2-11111111-2222-4333-8444-666666666666.pdf` }])])).rejects.toThrow(/own uploads/)
+    await expect(as(amy, `select public.verification_request('organiser', 'Ran 12 socials', '[{"kind":"file","value":"../media/x.pdf"}]')`)).rejects.toThrow(/own uploads|check/)
+    req = (await as(amy, `select public.verification_request('organiser', 'Ran 12 socials', $1::jsonb) id`, [JSON.stringify([{ kind: 'file', value: file }])]))[0].id
+  })
+  it('opens only for the member and staff; the file counts as in use only while its evidence exists', async () => {
+    expect((await as(amy, `select public.evidence_visible($1) v`, [file]))[0].v).toBe(true)
+    expect((await as(staff, `select public.evidence_visible($1) v`, [file]))[0].v).toBe(true)
+    expect((await as(ben, `select public.evidence_visible($1) v`, [file]))[0].v).toBe(false)
+    await db.exec(`reset role`)
+    expect((await db.query(`select public.media_in_use($1) v`, [file])).rows[0]).toEqual({ v: true })
+    await as(amy, `select public.verification_withdraw($1)`, [req])
+    await db.exec(`reset role; select public.verification_housekeeping()`)
+    expect((await db.query(`select public.media_in_use($1) v`, [file])).rows[0]).toEqual({ v: false })
+    expect((await as(amy, `select public.evidence_visible($1) v`, [file]))[0].v).toBe(false)
+    await db.exec(`reset role; update public.media_objects set created_at = now() - interval '3 hours' where path = '${file}'`)
+    expect((await db.query(`select path, bucket from public.r2_orphans(50)`)).rows).toContainEqual({ path: file, bucket: 'evidence' })
+  })
+})
+
+describe('migration 87: richer conversations on posts', () => {
+  const mk = async (name: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${name}@example.com`, JSON.stringify({ username: name })])).rows[0].id
+  let ann: string, bo: string, cy: string, post: string, c1: string, c2: string
+  it('applies', async () => {
+    await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`)
+    await db.exec(migration('20270113000087_conversations.sql'))
+    ann = await mk('t87ann'); bo = await mk('t87bo'); cy = await mk('t87cy')
+    await db.query(`insert into public.friendships (requester, addressee, status) values ($1, $2, 'accepted')`, [ann, bo])
+    post = (await as(ann, `insert into public.posts (author, body, visibility) values (auth.uid(), 'Sunday hike, who is in?', 'public') returning id`))[0].id
+  })
+  it('keeps replies to replies in the thread, and on the same post', async () => {
+    c1 = (await as(bo, `insert into public.comments (post_id, author, body) values ($1, auth.uid(), 'Me!') returning id`, [post]))[0].id
+    c2 = (await as(cy, `insert into public.comments (post_id, author, body, parent_id) values ($1, auth.uid(), 'Me too', $2) returning id`, [post, c1]))[0].id
+    expect((await as(ann, `insert into public.comments (post_id, author, body, parent_id) values ($1, auth.uid(), 'Great', $2) returning parent_id`, [post, c2]))[0].parent_id).toBe(c2)
+    const other = (await as(ann, `insert into public.posts (author, body, visibility) values (auth.uid(), 'Other', 'public') returning id`))[0].id
+    await expect(as(bo, `insert into public.comments (post_id, author, body, parent_id) values ($1, auth.uid(), 'x', $2)`, [other, c1])).rejects.toThrow(/another post/)
+  })
+  it('lets only the post author highlight (up to 3) or hide; writers cannot set either', async () => {
+    await expect(as(bo, `select public.comment_set_flag($1, 'highlight', true)`, [c1])).rejects.toThrow(/post's author/)
+    await expect(as(bo, `update public.comments set highlighted_at = now(), hidden_at = now() where id = $1`, [c1])).rejects.toThrow(/permission denied/)
+    expect((await as(bo, `select highlighted_at, hidden_at from public.comments where id = $1`, [c1]))[0]).toEqual({ highlighted_at: null, hidden_at: null })
+    await as(ann, `select public.comment_set_flag($1, 'highlight', true)`, [c1])
+    expect((await as(cy, `select highlighted_at from public.comments where id = $1`, [c1]))[0].highlighted_at).not.toBeNull()
+    await as(ann, `select public.comment_set_flag($1, 'hide', true)`, [c2])
+    expect(await as(bo, `select id from public.comments where id = $1`, [c2])).toHaveLength(0)
+    expect(await as(cy, `select id from public.comments where id = $1`, [c2])).toHaveLength(1)   // its writer still sees it
+    expect(await as(ann, `select id from public.comments where id = $1`, [c2])).toHaveLength(1)
+    await as(ann, `select public.comment_set_flag($1, 'hide', false)`, [c2])
+    expect(await as(bo, `select id from public.comments where id = $1`, [c2])).toHaveLength(1)
+  })
+  it('honours who can comment', async () => {
+    await as(ann, `update public.posts set comment_audience = 'friends' where id = $1`, [post])
+    await expect(as(cy, `insert into public.comments (post_id, author, body) values ($1, auth.uid(), 'hi')`, [post])).rejects.toThrow(/Only friends/)
+    await as(bo, `insert into public.comments (post_id, author, body) values ($1, auth.uid(), 'friend here')`, [post])
+    await as(ann, `update public.posts set comment_audience = 'followers' where id = $1`, [post])
+    await expect(as(cy, `insert into public.comments (post_id, author, body) values ($1, auth.uid(), 'hi')`, [post])).rejects.toThrow(/follow/)
+    await as(cy, `insert into public.follows (follower, target_type, target_id) values (auth.uid(), 'profile', $1)`, [ann])
+    await as(cy, `insert into public.comments (post_id, author, body) values ($1, auth.uid(), 'following now')`, [post])
+    await as(ann, `update public.posts set comment_audience = 'everyone' where id = $1`, [post])
+  })
+  it('invites friends into the conversation, never strangers', async () => {
+    expect((await as(ann, `select public.discussion_invite($1, $2::uuid[]) n`, [post, [bo, cy]]))[0].n).toBe(1)
+    await db.exec(`reset role`)
+    expect((await db.query(`select user_id, type, actor_id from public.notifications where type = 'discussion_invite' and entity_id = $1`, [post])).rows).toEqual([{ user_id: bo, type: 'discussion_invite', actor_id: ann }])
+  })
+})
+
+describe('migration 88: checkout for plans (Studio, creator, community)', () => {
+  let owner = '', mem = '', outsider = '', admin = '', club = '', vip = '', plan = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n, display_name: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const one = async (uid: string, sql: string, params: any[] = []) => (await as(uid, `select ${sql} r`, params))[0].r
+
+  it('setup: apply 88 (twice); nothing is on sale', async () => {
+    await db.exec(migration('20270114000088_plan_checkout.sql'))
+    await db.exec(migration('20270114000088_plan_checkout.sql'))
+    owner = await mk('m88own'); mem = await mk('m88mem'); outsider = await mk('m88out'); admin = await mk('m88adm')
+    await server(`insert into public.staff (user_id, role) values ($1, 'admin')`, [admin])
+    club = (await as(owner, `insert into public.communities (name, created_by, visibility) values ('Jazz Club', auth.uid(), 'public') returning id`))[0].id
+    expect(await one(mem, `public.community_join($1)`, [club])).toBe('active')
+    vip = await one(owner, `public.space_create($1, 'Green room', 'discussion', '', '', 'restricted')`, [club])
+    plan = await one(owner, `public.community_plan_save($1, null, $2)`, [club, JSON.stringify({ name: 'Regular', price_cents: 5000, space_ids: [vip] })])
+    expect((await one(mem, `public.plan_offer('studio', 'studio_plus')`)).on_sale).toBe(false)
+    await expect(as(mem, `select public.create_plan_order('studio', 'studio_plus', 'payfast', 'idem-88-s0')`)).rejects.toThrow(/isn’t on sale yet/)
+    await expect(as(mem, `select public.create_plan_order('community', $1, 'payfast', 'idem-88-c0')`, [plan])).rejects.toThrow(/isn’t on sale yet/)
+    await expect(as(mem, `insert into public.plan_orders (buyer, plan_kind, plan_id, period_days, total_cents, provider, idempotency_key, expires_at) values (auth.uid(), 'studio', 'studio_plus', 30, 100, 'payfast', 'idem-88-x', now())`)).rejects.toThrow(/permission denied/)
+  })
+
+  it('a Studio plan, once an admin puts it on sale, is priced by the server and paid once', async () => {
+    await server(`update public.plans set active = true where id = 'studio_plus'`)
+    const o = await one(mem, `public.create_plan_order('studio', 'studio_plus', 'payfast', 'idem-88-s1')`)
+    expect(o).toMatchObject({ status: 'pending', total_cents: 9900 })
+    expect((await one(mem, `public.create_plan_order('studio', 'studio_plus', 'payfast', 'idem-88-s1')`)).id).toBe(o.id)   // idempotent
+    await expect(as(mem, `select public.fulfill_plan_order($1, 'payfast', 'pf-88', 9900)`, [o.id])).rejects.toThrow(/permission denied/)
+    await expect(server(`select public.fulfill_plan_order($1, 'payfast', 'pf-88', 100)`, [o.id])).rejects.toThrow(/Amount mismatch/)
+    await server(`select public.fulfill_plan_order($1, 'payfast', 'pf-88', 9900)`, [o.id])
+    await server(`select public.fulfill_plan_order($1, 'payfast', 'pf-88', 9900)`, [o.id])            // notification retry: one period only
+    const ent = await server(`select plan_id, source, source_ref, round(extract(epoch from ends_at - starts_at) / 86400)::int days from public.studio_entitlements where user_id = $1`, [mem])
+    expect(ent).toEqual([{ plan_id: 'studio_plus', source: 'order', source_ref: o.id, days: 30 }])
+    expect((await server(`select (public.studio_plan_for($1)).id`, [mem]))[0].id).toBe('studio_plus')
+    expect((await as(mem, `select status, total_cents from public.plan_orders where id = $1`, [o.id]))[0]).toEqual({ status: 'paid', total_cents: 9900 })
+    expect(await as(outsider, `select id from public.plan_orders`)).toHaveLength(0)
+    await server(`update public.plans set active = false where id = 'studio_plus'`)
+  })
+
+  it('a community plan needs approval, an admin to put it on sale and a commission rate; the owner is paid their share', async () => {
+    await as(owner, `select public.community_plan_save($1, $2, '{"status":"submitted"}')`, [club, plan])
+    await as(admin, `select public.community_plan_review($1, true)`, [plan])
+    await expect(as(owner, `select public.community_plan_set_on_sale($1, true)`, [plan])).rejects.toThrow(/Admins only/)
+    await as(admin, `select public.community_plan_set_on_sale($1, true)`, [plan])
+    expect((await one(mem, `public.plan_offer('community', $1)`, [plan])).on_sale).toBe(false)          // no commission rate yet
+    await as(admin, `select public.admin_set_commission('creator_free', 'community_plan', 1000, 'Launch rate')`)
+    expect(await one(mem, `public.plan_offer('community', $1)`, [plan])).toMatchObject({ on_sale: true, price_cents: 5000, period_days: 30 })
+    expect((await one(outsider, `public.plan_offer('community', $1)`, [plan])).reason).toBe('Join the community first.')
+    await expect(as(owner, `select public.create_plan_order('community', $1, 'ozow', 'idem-88-own')`, [plan])).rejects.toThrow(/your own community/)
+    const o = await one(mem, `public.create_plan_order('community', $1, 'ozow', 'idem-88-c1')`, [plan])
+    await server(`select public.fulfill_plan_order($1, 'ozow', 'oz-88', 5000)`, [o.id])
+    expect((await server(`select count(*)::int n from public.space_members where space_id = $1 and user_id = $2`, [vip, mem]))[0].n).toBe(1)
+    expect((await server(`select source from public.community_plan_members where plan_id = $1 and user_id = $2`, [plan, mem]))[0].source).toBe('payment')
+    expect((await server(`select payee_user, kind, amount_cents::int a from public.ledger_entries where plan_order_id = $1`, [o.id]))).toEqual([{ payee_user: owner, kind: 'sale', a: 4500 }])
+    // Editing the price sends it back to review and takes it off sale.
+    await as(owner, `select public.community_plan_save($1, $2, '{"price_cents":6000}')`, [club, plan])
+    expect((await server(`select status, on_sale from public.community_plans where id = $1`, [plan]))[0]).toEqual({ status: 'submitted', on_sale: false })
+    await expect(as(mem, `select public.create_plan_order('community', $1, 'ozow', 'idem-88-c2')`, [plan])).rejects.toThrow(/isn’t on sale yet/)
   })
 })

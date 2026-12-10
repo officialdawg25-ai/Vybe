@@ -738,6 +738,30 @@ end $$;`,
       ['only staff can decide', "pg_get_functiondef('public.admin_verification_decide(uuid,text,text,text,integer)'::regprocedure) like '%is_admin()%' and not has_function_privilege('anon', 'public.profile_world(uuid)', 'execute')"],
       ['the switches are on', "(select count(*) from public.feature_switches where key in ('identity_world', 'verification_centre', 'trust_passport') and enabled) = 3"],
     ] },
+  { n: 94, file: '20270112000086_evidence_files.sql', title: 'Verification evidence files, in the private bucket only, opened by the member and staff only (migration 86)',
+    need: ["to_regclass('public.verification_evidence') is not null", 'apply update 93 first.'],
+    checks: [
+      ['evidence files are allowed and stored only under the private evidence bucket', "pg_get_constraintdef((select oid from pg_constraint where conname = 'media_objects_bucket_check')) like '%evidence%' and pg_get_constraintdef((select oid from pg_constraint where conname = 'verification_evidence_file_path')) like '%r2-%'"],
+      ['only the member and staff can open them', "to_regprocedure('public.evidence_visible(text)') is not null and not has_function_privilege('anon', 'public.evidence_visible(text)', 'execute')"],
+      ['a file is checked before it can be evidence', "exists (select 1 from pg_trigger where tgname = 'verification_evidence_guard' and not tgisinternal)"],
+      ['purged evidence files are swept from storage', "pg_get_functiondef('public.media_in_use(text)'::regprocedure) like '%verification_evidence%'"],
+    ] },
+  { n: 95, file: '20270113000087_conversations.sql', title: 'Richer conversations: threads, highlighted and hidden comments, who can comment, discussion invitations (migration 87)',
+    need: ["to_regclass('public.comments') is not null", 'apply update 94 first.'],
+    checks: [
+      ['comments can be highlighted or hidden, and posts say who can comment', "exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'comments' and column_name = 'highlighted_at') and exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'posts' and column_name = 'comment_audience') and not exists (select 1 from public.posts where comment_audience <> 'everyone')"],
+      ['hidden comments are seen only by their writer, the post author and staff', "exists (select 1 from pg_policies where tablename = 'comments' and policyname = 'comments_not_hidden' and permissive = 'RESTRICTIVE')"],
+      ['only the post author can highlight or hide', "pg_get_functiondef('public.comment_set_flag(uuid,text,boolean)'::regprocedure) like '%post''''s author%' and not has_function_privilege('anon', 'public.comment_set_flag(uuid,text,boolean)', 'execute')"],
+      ['discussion invitations reach friends only', "pg_get_functiondef('public.discussion_invite(uuid,uuid[])'::regprocedure) like '%are_friends%'"],
+    ] },
+  { n: 96, file: '20270114000088_plan_checkout.sql', title: 'Checkout for plans: Studio, creator and community plans pay through the same payment path (migration 88)',
+    need: ["to_regclass('public.community_plans') is not null and to_regclass('public.studio_entitlements') is not null", 'apply updates 72 (communities) and 63 (recaps) first.'],
+    checks: [
+      ['plan orders exist, and people cannot write them directly', "to_regclass('public.plan_orders') is not null and not has_table_privilege('authenticated', 'public.plan_orders', 'insert') and not has_table_privilege('anon', 'public.plan_orders', 'select')"],
+      ['only the payment notifications can fulfil a plan order', "not has_function_privilege('authenticated', 'public.fulfill_plan_order(uuid,text,text,bigint)', 'execute') and not has_function_privilege('anon', 'public.fulfill_plan_order(uuid,text,text,bigint)', 'execute')"],
+      ['nothing was put on sale by this update', "not exists (select 1 from public.community_plans where on_sale) and not exists (select 1 from public.commission_rates where product = 'community_plan')"],
+      ['an edited community plan goes off sale', "exists (select 1 from pg_trigger where tgname = 'community_plan_off_sale' and not tgisinternal)"],
+    ] },
 ]
 
 for (const u of UPDATES) {

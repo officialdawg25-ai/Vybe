@@ -3,6 +3,7 @@ import { supabase } from '../../lib/supabase'
 import { useAsync } from '../../lib/hooks'
 import { Avatar, Spinner, errMsg, toast } from '../../ui'
 import { scopeLabel, type Evidence, type Scope } from '../../lib/verify'
+import { EvidenceItem } from '../EvidenceItem'
 
 type Item = { id: string; scope: Scope; claim: string; state: string; submitted_at: string; evidence: Evidence[]
   user: { id: string; username: string; display_name: string | null; avatar_path: string | null; joined: string }; organization: { id: string; name: string; slug: string } | null }
@@ -24,7 +25,7 @@ export function VerificationQueue() {
   return (
     <section className="card" aria-labelledby="vq-h">
       <h2 id="vq-h" className="t-section">Verification requests</h2>
-      <p className="t-meta">Check each link or reference yourself. Approve only what the evidence shows. You can’t review your own request.</p>
+      <p className="t-meta">Check each link, file or reference yourself. Files open from private storage for 10 minutes. Approve only what the evidence shows. You can’t review your own request.</p>
       {q.loading ? <Spinner /> : q.error ? <p className="error">{q.error}</p> : !q.data?.length ? <p className="t-support">Nothing waiting.</p> : (
         <ul className="vq">
           {q.data.map(it => (
@@ -35,7 +36,7 @@ export function VerificationQueue() {
                 <span className="tc-state">{it.state === 'in_review' ? 'In review' : 'New'}</span>
               </div>
               <p><b>{scopeLabel(it.scope)}:</b> {it.claim}{it.organization ? <> · <a href={`/${it.organization.slug}`}>{it.organization.name}</a></> : null}</p>
-              <ul className="tc-ev">{it.evidence.map((e, i) => <li key={i}><span className="t-meta">{e.kind}: </span>{e.kind === 'link' ? <a href={e.value} target="_blank" rel="noopener noreferrer nofollow">{e.value}</a> : e.value}</li>)}</ul>
+              <ul className="tc-ev">{it.evidence.map((e, i) => <EvidenceItem key={i} e={e} label />)}</ul>
               <label className="field"><span>Note to the member (needed to ask for more or decline)</span><input className="input" value={note[it.id] ?? ''} maxLength={1000} onChange={e => setNote({ ...note, [it.id]: e.target.value })} /></label>
               <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                 {it.state === 'submitted' && <button className="btn sm" onClick={() => void decide(it, 'review')}>Start review</button>}

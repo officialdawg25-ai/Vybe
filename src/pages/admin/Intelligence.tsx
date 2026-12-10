@@ -130,11 +130,12 @@ function Bank() {
     <section className="stack" style={{ gap: 8 }}>
       <h2 className="t-section">VYBE credit bank</h2>
       <p className="t-name">{Math.floor(d.balance / d.neurons_per_credit).toLocaleString()} credits banked{d.held ? ` · ${d.held.toLocaleString()} Neurons held` : ''} <span className="t-meta">of {Math.floor(d.max / d.neurons_per_credit).toLocaleString()} credits · {d.balance.toLocaleString()} Neurons</span></p>
+      <p className="t-meta">Amounts are in credits: 1 credit = {d.neurons_per_credit.toLocaleString()} Neurons, so a day when nothing was used banks the whole 10,000 Neurons as {Math.floor(10000 / d.neurons_per_credit).toLocaleString()} credits.</p>
       <p className="t-meta">Each finished UTC day, whatever nobody used of the free 10,000 is banked here. VYBE features and members’ Studio plan AI credits are paid from it. Cloudflare doesn’t carry unused Neurons over, so the bank is VYBE’s own record of spare capacity: anything paid from it still has to fit inside that day’s free 10,000, and it can never cause paid usage.</p>
       <p className="t-meta">Studio plans (sold through the existing checkout) give their AI credits once a plan is switched on with a price in Admin → Recaps.</p>
       {spent.length > 0 && <p className="t-meta">Spent in the last 30 days: {spent.map(([k, n]) => `${k} ${n.toLocaleString()}`).join(' · ')}</p>}
       {!d.days.length ? <Empty title="Nothing banked yet">The first deposit is made after today ends (UTC).</Empty> : (
-        <ul className="list">{d.days.map(x => <li key={x.day} className="item"><span className="t-name">{x.day}</span> <span className="t-meta">+{x.deposited.toLocaleString()} banked · {x.spent.toLocaleString()} spent{x.spent_plans ? ` (${x.spent_plans.toLocaleString()} by plan credits)` : ''}</span></li>)}</ul>)}
+        <ul className="list">{d.days.map(x => <li key={x.day} className="item"><span className="t-name">{x.day}</span> <span className="t-meta">+{x.deposited.toLocaleString()} Neurons banked ({Math.floor(x.deposited / d.neurons_per_credit).toLocaleString()} credits) · {x.spent.toLocaleString()} Neurons spent{x.spent_plans ? ` (${x.spent_plans.toLocaleString()} by plan credits)` : ''}</span></li>)}</ul>)}
     </section>
   )
 }
