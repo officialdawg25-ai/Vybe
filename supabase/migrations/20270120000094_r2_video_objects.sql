@@ -1,7 +1,7 @@
--- Migration 93: videos stored in R2.
+-- Migration 94: videos stored in R2.
 --
 -- When Cloudflare Stream will not take an upload, the app stores the video in R2 (media-url kind 'video', checked on
--- arrival: MP4/MOV/WebM, 50 MB). media_objects' type rule for the media bucket only listed pictures and sounds, so the
+-- arrival: MP4/MOV/WebM, 200 MB). media_objects' type rule for the media bucket only listed pictures and sounds, so the
 -- record of every such video was refused ("Could not record the file") and the post failed. The rule now also allows
 -- those three video types. Everything else in the rule is unchanged; no rows are touched.
 
