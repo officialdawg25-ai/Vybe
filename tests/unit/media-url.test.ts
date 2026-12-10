@@ -220,7 +220,8 @@ describe('media-url sounds and chat files straight to R2 (migration 53)', () => 
     const u = await w.call({ action: 'upload-url', kind: 'video', type: 'video/mp4', bytes: 8_000_000 })
     expect(u.body.path).toMatch(new RegExp(`^${ME}/r2-[0-9a-f-]{36}\\.mp4$`))
     expect(u.body.url).toContain('/vybe/media/')
-    expect((await w.call({ action: 'upload-url', kind: 'video', type: 'video/mp4', bytes: 60 * 1024 * 1024 })).status).toBe(413)
+    expect((await w.call({ action: 'upload-url', kind: 'video', type: 'video/mp4', bytes: 201 * 1024 * 1024 })).status).toBe(413)
+    expect((await w.call({ action: 'upload-url', kind: 'video', type: 'video/mp4', bytes: 120 * 1024 * 1024 })).status).toBe(200)
     expect((await w.call({ action: 'upload-url', kind: 'video', type: 'image/png', bytes: 10 })).status).toBe(400)
     const MP4 = new Uint8Array([0, 0, 0, 0x20, ...[...'ftypisom'].map(c => c.charCodeAt(0)), ...new Array(80).fill(3)])
     const vid = `${ME}/r2-11111111-2222-4333-8444-555555555555.mp4`, web = `${ME}/r2-11111111-2222-4333-8444-666666666666.webm`, fake = `${ME}/r2-11111111-2222-4333-8444-777777777777.mp4`

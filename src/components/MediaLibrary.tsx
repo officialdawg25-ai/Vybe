@@ -49,7 +49,7 @@ export function MediaLibrary({ orgId, canManage = true }: { orgId?: string | nul
   return (
     <section aria-label="Media library" className="lib">
       <div className="row between" style={{ marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
-        <p className="t-meta grow">{orgId ? 'Shared with everyone in this organisation.' : 'Only you can see your library.'} Photos up to 25 MB, videos up to 50 MB. Each file is checked on the server after it uploads.</p>
+        <p className="t-meta grow">{orgId ? 'Shared with everyone in this organisation.' : 'Only you can see your library.'} Photos up to 25 MB, videos up to 200 MB. Each file is checked on the server after it uploads.</p>
         <button className="btn primary sm" onClick={() => input.current?.click()}><Upload size={16} aria-hidden /> Upload</button>
         <input ref={input} type="file" multiple accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime" className="sr-only" aria-label="Choose photos or videos for the library" onChange={e => { add(e.target.files); e.target.value = '' }} />
       </div>

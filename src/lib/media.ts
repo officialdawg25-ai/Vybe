@@ -14,7 +14,7 @@ export { UploadError }
 export const putObject = (bucket: 'brand' | 'brand-draft', path: string, file: Blob, contentType: string, t: Transfer = {}) => put(bucket, path, file, contentType, '31536000', t)
 
 export const MAX_IMAGE_BYTES = 25 * 1024 * 1024
-export const MAX_VIDEO_BYTES = 50 * 1024 * 1024
+export const MAX_VIDEO_BYTES = 200 * 1024 * 1024
 const IMAGE = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
 const VIDEO = ['video/mp4', 'video/webm', 'video/quicktime']
 export const AUDIO_TYPES = ['audio/webm', 'audio/mp4', 'audio/ogg', 'audio/mpeg']
@@ -27,7 +27,7 @@ export function validateMedia(file: { type: string; size: number }): MediaCheck 
     return file.size <= MAX_IMAGE_BYTES ? { ok: true, type: 'image' } : { ok: false, error: `Images must be ${MAX_IMAGE_BYTES / 1024 / 1024} MB or smaller.` }
   }
   if (VIDEO.includes(file.type)) {
-    return file.size <= MAX_VIDEO_BYTES ? { ok: true, type: 'video' } : { ok: false, error: 'Videos must be 50 MB or smaller.' }
+    return file.size <= MAX_VIDEO_BYTES ? { ok: true, type: 'video' } : { ok: false, error: 'Videos must be 200 MB or smaller.' }
   }
   return { ok: false, error: 'Use a JPG, PNG, WebP, GIF, MP4, WebM or MOV file.' }
 }
