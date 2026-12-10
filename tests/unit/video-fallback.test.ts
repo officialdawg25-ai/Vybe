@@ -19,8 +19,8 @@ describe('video posting does not depend on Cloudflare Stream alone', () => {
     expect(uploadToR2).toHaveBeenCalledTimes(2)
   })
   it('a real problem with the video (too large) is reported, not hidden by the fallback', async () => {
-    callFunction.mockRejectedValue(new Error('Videos must be 50 MB or smaller.'))
-    await expect(uploadToStream(file)).rejects.toThrow(/50 MB/)
+    callFunction.mockRejectedValue(new Error('Videos must be 200 MB or smaller.'))
+    await expect(uploadToStream(file)).rejects.toThrow(/200 MB/)
     expect(uploadToR2).not.toHaveBeenCalled()
   })
 })

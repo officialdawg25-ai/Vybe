@@ -46,9 +46,9 @@ const MIME = /^[a-z]+\/[A-Za-z0-9.+-]{1,100}$/
 const PART = 16 * 1024 * 1024
 type Kind = 'image' | 'audio' | 'file' | 'evidence' | 'video'
 /** Videos stored in R2 (played as a plain MP4/WebM): used when Cloudflare Stream will not take an upload, so posting a video
- *  never depends on Stream alone. Same 50 MB limit as the app's video limit. */
+ *  never depends on Stream alone. Same 200 MB limit as the app's video limit. */
 export const VIDEO_TYPES: Record<string, string> = { 'video/mp4': 'mp4', 'video/x-m4v': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm' }
-export const MAX_VIDEO_BYTES = 50 * 1024 * 1024
+export const MAX_VIDEO_BYTES = 200 * 1024 * 1024
 /** Verification evidence (migration 86): documents and pictures, private bucket only, under 'evidence/<path>'. */
 export const EVIDENCE_TYPES: Record<string, string> = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }
 export const MAX_EVIDENCE_BYTES = 10 * 1024 * 1024
@@ -378,7 +378,7 @@ export async function handleMediaUrl(req: Request, deps: Deps): Promise<Response
       if (!MIME.test(ctype)) ctype = 'application/octet-stream'
     }
     if (!Number.isFinite(bytes) || bytes <= 0) return json({ error: 'Choose a file first.' }, 400)
-    if (bytes > max) return json({ error: kind === 'image' ? 'Images must be 25 MB or smaller.' : kind === 'video' ? 'Videos must be 50 MB or smaller.' : kind === 'audio' ? 'Sounds must be 50 MB or smaller.' : kind === 'evidence' ? 'Evidence files must be 10 MB or smaller.' : 'Files must be 200 MB or smaller.' }, 413)
+    if (bytes > max) return json({ error: kind === 'image' ? 'Images must be 25 MB or smaller.' : kind === 'video' ? 'Videos must be 200 MB or smaller.' : kind === 'audio' ? 'Sounds must be 50 MB or smaller.' : kind === 'evidence' ? 'Evidence files must be 10 MB or smaller.' : 'Files must be 200 MB or smaller.' }, 413)
     await ensureCors()
     const path = `${me.id}/r2-${crypto.randomUUID()}.${ext}`
     return json({ url: await r2url('PUT', keyOf(bucketOf(kind), path), 900, { headers: { 'content-type': ctype } }), path, headers: { 'content-type': ctype } })
@@ -411,7 +411,7 @@ export async function handleMediaUrl(req: Request, deps: Deps): Promise<Response
       // MP4 and MOV share the ISO container (phones label them loosely); WebM must really be WebM.
       const fits = found?.kind === 'video' && (ext === 'webm' ? found.mime === 'video/webm' : found.mime !== 'video/webm')
       if (!fits || !Object.values(VIDEO_TYPES).includes(ext)) return reject('This file is not the video type it claims to be.')
-      if (!total || total > MAX_VIDEO_BYTES) return reject('Videos must be 50 MB or smaller.')
+      if (!total || total > MAX_VIDEO_BYTES) return reject('Videos must be 200 MB or smaller.')
       ctype = ext === 'webm' ? 'video/webm' : ext === 'mov' ? 'video/quicktime' : 'video/mp4'
     } else if (kind === 'evidence') {
       const pic = sniff(first)

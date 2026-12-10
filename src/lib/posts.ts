@@ -40,9 +40,10 @@ export async function withPostSelect<T>(run: (select: string) => PromiseLike<{ d
 }
 
 /**
- * Reels and feed posts never mix: `reels: true` lists reels only, `videos: true` lists feed posts whose main item is a video
- * (the post-video player), and every other list (the feed, profiles, pages, communities) leaves reels out. A lookup by id
- * (`ids`) returns whatever it names.
+ * `reels: true` lists reels only and `videos: true` lists feed posts whose main item is a video (the post-video player, which
+ * leaves reels to Reels). Every other list (Home, profiles, pages, communities) shows reels too, as ordinary posts: a reel
+ * shared from Reels also reaches people's Home feed, and tapping its video opens it in Reels. A lookup by id (`ids`) returns
+ * whatever it names.
  */
 export async function fetchPosts(opts: { uid: string; reels?: boolean; videos?: boolean; cursor?: string; authors?: string[]; communityId?: string; author?: string; ids?: string[]; or?: string; publicOnly?: boolean; excludeAuthors?: string[]; matching?: string; pagesOnly?: boolean; withEvent?: boolean; organizationId?: string; spaceId?: string | null }) {
   const build = (select: string) => {
@@ -67,7 +68,7 @@ export async function fetchPosts(opts: { uid: string; reels?: boolean; videos?: 
   if (opts.pagesOnly) q = q.not('organization_id', 'is', null)
   if (opts.withEvent) q = q.not('event_id', 'is', null)
   if (opts.reels) q = q.eq('is_reel', true)
-  else if (!opts.ids) q = q.eq('is_reel', false)
+  else if (opts.videos) q = q.eq('is_reel', false)
   if (opts.videos) q = q.eq('media_type', 'video')
   // Trust & Safety (migration 76): lists that discover things (Home, Reels, videos, search) leave out limited and removed
   // posts. Pending ones are only ever returned to their author (row security), who sees "Checking". Profiles, pages,

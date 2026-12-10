@@ -138,7 +138,7 @@ describe('stream-video function', () => {
     expect(Date.parse(d.body.expiry)).toBe(NOW + 30 * 60_000)
     expect(w.rows).toEqual([expect.objectContaining({ media_path: `${ME}/stream-${UIDV}`, owner: ME, status: 'uploading' })])
     expect(w.calls.some(c => c.url.includes('/storage/'))).toBe(false)
-    expect((await w.call({ action: 'upload-url', bytes: 60 * 1024 * 1024 })).status).toBe(413)
+    expect((await w.call({ action: 'upload-url', bytes: 201 * 1024 * 1024 })).status).toBe(413)
     expect((await world({ recent: 30 }).call({ action: 'upload-url', bytes: 1000 })).status).toBe(429)
   })
   it('confirm: only the uploader, only once Stream has the file; sets the poster frame', async () => {

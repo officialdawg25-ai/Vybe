@@ -27,7 +27,7 @@ const VIDEO_EXT = /\.(mp4|mov|webm|m4v)$/i
 export const STREAM_PATH = /^([0-9a-f-]{36})\/stream-([0-9a-f]{32})(\.jpg)?$/
 const MAX_PATHS = 40
 const RECHECK_MS = 20_000
-const MAX_BYTES = 50 * 1024 * 1024                     // the app's video limit (Stream's basic upload allows 200 MB)
+const MAX_BYTES = 200 * 1024 * 1024                    // the app's video limit: the most Stream's basic (single request) upload takes
 const UPLOADS_PER_HOUR = 30
 
 export interface StreamRow { media_path: string; uid: string; owner: string; status: 'uploading' | 'queued' | 'ready' | 'error'; hls_url: string | null; mp4_ready?: boolean; checked_at: string }
@@ -198,7 +198,7 @@ export async function handleStreamVideo(req: Request, deps: Deps): Promise<Respo
   if (body.action === 'upload-url') {
     const bytes = Number(body.bytes)
     if (!Number.isFinite(bytes) || bytes <= 0) return json({ error: 'Choose a video first.' }, 400)
-    if (bytes > MAX_BYTES) return json({ error: 'Videos must be 50 MB or smaller.' }, 413)
+    if (bytes > MAX_BYTES) return json({ error: 'Videos must be 200 MB or smaller.' }, 413)
     const since = new Date(now - 3_600_000).toISOString()
     const c = await svc.rest(`/rest/v1/stream_videos?select=uid&owner=eq.${me.id}&created_at=gte.${encodeURIComponent(since)}&media_path=like.*%2Fstream-*`, { headers: { prefer: 'count=exact', range: '0-0' } })
     const count = Number(c.headers.get('content-range')?.split('/')[1] ?? 0)
