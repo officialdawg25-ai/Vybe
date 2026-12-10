@@ -10,6 +10,7 @@ import { recoverFromStaleCode, startUpdateChecks } from './lib/appUpdate'
 import './lib/fieldMetrics'
 import './lib/engagement'
 import { startMediaHealth } from './lib/mediaHealth'
+import { startNetworkIntelligence } from './lib/velocity/network'
 import { ConnectionBanner, registerServiceWorker } from './lib/offlineMode'
 import './styles.css'
 
@@ -20,6 +21,7 @@ unlockAudioOnGesture()
 void initNative()
 startUpdateChecks()
 recoverFromStaleCode()
+startNetworkIntelligence()
 startMediaHealth()
 registerServiceWorker()
 

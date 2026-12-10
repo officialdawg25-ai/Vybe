@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { FileText, ShieldCheck } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
-import { acceptLegal, legalHref, legalPending, type LegalDoc, type Pending } from '../lib/legal'
+import { acceptLegal, legalHref, legalPending, takeLegalPending, type LegalDoc, type Pending } from '../lib/legal'
 import { Spinner, errMsg } from '../ui'
 
 /**
@@ -21,7 +21,7 @@ export default function ConsentGate({ docs, source, title, intro, children }: {
   useEffect(() => {
     let live = true
     if (!uid) { setPending([]); return }
-    void legalPending(uid, docs).then(p => { if (live) setPending(p) })
+    void ((!docs && takeLegalPending(uid)) || legalPending(uid, docs)).then(p => { if (live) setPending(p) })
     return () => { live = false }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uid, key])

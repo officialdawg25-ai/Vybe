@@ -25,6 +25,22 @@ export async function legalPending(uid: string, docs?: LegalDoc[]): Promise<Pend
   return (data as Pending[]).filter(p => !accepted.has(`${uid}|${p.doc}|${p.version}`))
 }
 
+/**
+ * Opening the app: the default consent check (terms and privacy) is asked for at the same moment as the profile and the
+ * first page of posts, instead of after the profile has arrived (it used to be a third round trip in a row before Home could
+ * show anything). Same rules as the posts prefetch: tied to the account, used once, only for 15 seconds; otherwise
+ * ConsentGate asks again. The server's answer is used exactly as before: nothing is assumed and nothing is skipped.
+ */
+let early: { uid: string; at: number; p: Promise<Pending[]> } | null = null
+export function prefetchLegalPending(uid: string) {
+  if (early?.uid === uid && Date.now() - early.at < 15_000) return
+  early = { uid, at: Date.now(), p: legalPending(uid).catch(() => []) }
+}
+export function takeLegalPending(uid: string): Promise<Pending[]> | null {
+  const e = early; early = null
+  return e && e.uid === uid && Date.now() - e.at < 15_000 ? e.p.then(list => list.filter(p => !accepted.has(`${uid}|${p.doc}|${p.version}`))) : null
+}
+
 /** Records agreement to exactly the versions shown. The server refuses a version that is no longer current. */
 export async function acceptLegal(uid: string, items: Pending[], source: string): Promise<void> {
   const { error } = await supabase.rpc('accept_legal', { p_docs: items.map(i => i.doc), p_versions: items.map(i => i.version), p_source: source })

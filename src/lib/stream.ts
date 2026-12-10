@@ -1,4 +1,5 @@
 import { useEffect, useReducer, useRef } from 'react'
+import { noteThroughput } from './velocity/network'
 import { callFunction } from './functions'
 import { UploadError, backoff, queued, tracked, xhrRequest } from './upload'
 
@@ -131,6 +132,8 @@ export function useHlsAttach(video: HTMLVideoElement | null, hls: string | null,
         parsed = true
         if (small) { const ok = d.levels.map((l, i) => ({ i, h: l.height || 0 })).filter(l => l.h > 0 && l.h <= 480); if (ok.length) player.autoLevelCapping = ok[ok.length - 1].i }
       })
+      // hls.js's own bandwidth estimate feeds the shared network measurement (no extra traffic).
+      player.on(Hls.Events.FRAG_LOADED, () => { if (player.bandwidthEstimate > 0) noteThroughput(player.bandwidthEstimate) })
       player.on(Hls.Events.ERROR, (_e, d) => {
         if (!d.fatal) return
         // Before the playlist has loaded there is nothing to resume (hls.js already retried it): use the stored file.

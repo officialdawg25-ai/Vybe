@@ -22,9 +22,10 @@ export type LivePref = 'auto' | ProfileId
  */
 export function chooseProfile(pref: LivePref, mode: DataMode, c: Conditions): ProfileId {
   if (pref !== 'auto') return pref
-  const slow2g = /(^|-)2g$/.test(c.effectiveType)
+  // Measured class first (see Conditions.net); the browser's effectiveType only until enough has been measured.
+  const slow2g = c.net ? c.net === 'weak' : /(^|-)2g$/.test(c.effectiveType)
   if (mode === 'saver' || (mode === 'auto' && (c.saveData || slow2g))) return slow2g ? 'low' : 'sd'
-  if (c.effectiveType === '3g') return 'sd'
+  if (c.net ? c.net === 'moderate' : c.effectiveType === '3g') return 'sd'
   const weak = mode === 'device' || (c.memoryGb != null && c.memoryGb <= 2) || c.cores <= 2
   if (weak) return 'hd'
   const mid = (c.memoryGb != null && c.memoryGb <= 4) || c.cores <= 4

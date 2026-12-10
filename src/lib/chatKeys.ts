@@ -28,6 +28,16 @@ async function myServerKey(uid: string): Promise<string | null> {
   if (error) throw error
   return (data as { public_key: string } | null)?.public_key ?? null
 }
+/**
+ * The same read for every useChatKeys() on screen at once (Home mounts several, and a key change refreshes all of them):
+ * calls made while one is on its way share it. Nothing is kept once it answers, so every later check reads the server again.
+ */
+const serverKeyInflight = new Map<string, Promise<string | null>>()
+function sharedServerKey(uid: string): Promise<string | null> {
+  let p = serverKeyInflight.get(uid)
+  if (!p) { p = myServerKey(uid).finally(() => serverKeyInflight.delete(uid)); serverKeyInflight.set(uid, p) }
+  return p
+}
 export async function peerPublicKey(userId: string): Promise<string | null> {
   const { data, error } = await supabase.from('chat_keys').select('public_key').eq('user_id', userId).maybeSingle()
   if (error) { if (/chat_keys|relation|schema cache/i.test(error.message)) return null; throw error }   // before the migration there are no keys
@@ -106,7 +116,7 @@ export function useChatKeys(): ChatKeys {
     if (!uid) return
     if (!e2eeSupported()) return setState('unsupported')
     try {
-      const [local, server] = await Promise.all([loadLocal(uid).catch(() => undefined), myServerKey(uid).catch(() => 'error' as const)])
+      const [local, server] = await Promise.all([loadLocal(uid).catch(() => undefined), sharedServerKey(uid).catch(() => 'error' as const)])
       if (server === 'error') return setState('unsupported')                      // migration not applied yet or offline: standard chat
       if (local && server && local.publicKey === server) { current = { uid, key: local }; keepStorage(); return setState('ready') }
       current = null
