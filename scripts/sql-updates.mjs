@@ -831,6 +831,14 @@ end $$;`,
       ['saving event weights makes a new version', "exists (select 1 from pg_trigger where tgname = 'event_ranking_version')"],
       ['the purge is not callable by people', "not has_function_privilege('authenticated', 'public.rec_exposures_purge()', 'execute')"],
     ] },
+  { n: 105, file: '20270123000097_rum_tiers.sql', title: 'Field performance by network tier (migration 97)',
+    need: ["to_regclass('public.client_metrics') is not null and to_regprocedure('public.record_client_metrics(jsonb)') is not null", 'apply the field metrics update (migration 25) first.'],
+    checks: [
+      ['samples can carry a network tier', "exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'client_metrics' and column_name = 'tier')"],
+      ['feed timings are accepted', "pg_get_constraintdef((select oid from pg_constraint where conname = 'client_metrics_name_check')) like '%feed_next_page%'"],
+      ['only signed-in members can send samples', "has_function_privilege('authenticated', 'public.record_client_metrics(jsonb)', 'execute') and not has_function_privilege('anon', 'public.record_client_metrics(jsonb)', 'execute')"],
+      ['tier summary is for admins only', "not has_function_privilege('anon', 'public.client_metrics_by_tier(integer)', 'execute')"],
+    ] },
 ]
 
 for (const u of UPDATES) {

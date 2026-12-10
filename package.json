@@ -10,7 +10,8 @@
     "test": "vitest run",
     "preview": "vite preview",
     "deploy": "npm run build && wrangler deploy",
-    "check:headers": "node scripts/check-headers.mjs"
+    "check:headers": "node scripts/check-headers.mjs",
+    "check:budget": "node scripts/check-budget.mjs"
   },
   "dependencies": {
     "@capacitor/android": "8.6.3",

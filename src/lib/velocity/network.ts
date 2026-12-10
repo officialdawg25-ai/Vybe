@@ -17,8 +17,24 @@
  */
 export type NetClass = 'excellent' | 'moderate' | 'weak' | 'offline' | 'unknown'
 
+/**
+ * Finer five-level tier (Phase 2) for decisions that need more than three steps: how much video quality to start at, what
+ * to prefetch, and the field metrics. Offline and unknown as for NetClass.
+ *   excellent ≥ 5 Mbps and ≤ 600 ms · good ≥ 2 Mbps and ≤ 900 ms · moderate ≥ 0.8 Mbps and ≤ 1.5 s
+ *   poor ≥ 0.15 Mbps and ≤ 3 s · critical below that.
+ */
+export type NetTier = 'excellent' | 'good' | 'moderate' | 'poor' | 'critical' | 'offline' | 'unknown'
+export const TIERS = [
+  { tier: 'excellent', mbps: 5, rtt: 600 },
+  { tier: 'good', mbps: 2, rtt: 900 },
+  { tier: 'moderate', mbps: 0.8, rtt: 1500 },
+  { tier: 'poor', mbps: 0.15, rtt: 3000 },
+] as const
+
 export interface NetSnapshot {
   cls: NetClass
+  /** The five-level tier (see NetTier). */
+  tier: NetTier
   /** Recent round-trip time of the app's API calls, ms (EWMA), or null before any. */
   rttMs: number | null
   /** Recent throughput, megabits per second (EWMA), or null before any download could be measured. */
@@ -46,9 +62,10 @@ export const lowPercentile = (xs: number[], p = 0.25) => { const s = [...xs].sor
 
 const subs = new Set<() => void>()
 let lastCls: NetClass | null = null
+let lastTier: NetTier | null = null
 function changed() {
-  const c = snapshot().cls
-  if (c !== lastCls) { lastCls = c; subs.forEach(f => f()) }
+  const { cls: c, tier: t } = snapshot()
+  if (c !== lastCls || t !== lastTier) { lastCls = c; lastTier = t; subs.forEach(f => f()) }
 }
 
 export function noteRtt(ms: number) {
@@ -77,12 +94,27 @@ export function classify(s: { rtt: number | null; mbps: number | null; rttN: num
   return { cls: 'unknown', source: 'none' }
 }
 
+/** Pure: the five-level tier for a set of figures and browser hints (unit-tested). Each figure must meet a level's bar. */
+export function tierOf(s: { rtt: number | null; mbps: number | null; rttN: number; mbpsN: number }, hint: { online: boolean; effectiveType?: string }): NetTier {
+  if (!hint.online) return 'offline'
+  const rtt = s.rttN >= LIMITS.minRtt ? s.rtt : null, mbps = s.mbpsN >= LIMITS.minMbps ? s.mbps : null
+  if (rtt != null || mbps != null) {
+    for (const t of TIERS) if ((mbps == null || mbps >= t.mbps) && (rtt == null || rtt <= t.rtt)) return t.tier
+    return 'critical'
+  }
+  // The browser's own label (Chrome and Android only) until enough is measured. Chrome never reports better than "4g".
+  const et = hint.effectiveType ?? ''
+  return et === 'slow-2g' ? 'critical' : et === '2g' ? 'poor' : et === '3g' ? 'moderate' : et === '4g' ? 'good' : 'unknown'
+}
+
 export function snapshot(): NetSnapshot {
   const n = (typeof navigator !== 'undefined' ? navigator : {}) as Navigator & { connection?: { effectiveType?: string } }
-  const { cls, source } = classify({ rtt: st.rtt, mbps: st.mbps, rttN: st.rttN, mbpsN: st.mbpsN }, { online: n.onLine !== false, effectiveType: n.connection?.effectiveType })
-  return { cls, source, rttMs: st.rtt == null ? null : Math.round(st.rtt), mbps: st.mbps == null ? null : Math.round(st.mbps * 100) / 100, rttN: st.rttN, mbpsN: st.mbpsN }
+  const figures = { rtt: st.rtt, mbps: st.mbps, rttN: st.rttN, mbpsN: st.mbpsN }, hint = { online: n.onLine !== false, effectiveType: n.connection?.effectiveType }
+  const { cls, source } = classify(figures, hint)
+  return { cls, tier: tierOf(figures, hint), source, rttMs: st.rtt == null ? null : Math.round(st.rtt), mbps: st.mbps == null ? null : Math.round(st.mbps * 100) / 100, rttN: st.rttN, mbpsN: st.mbpsN }
 }
 export const netClass = () => snapshot().cls
+export const netTier = () => snapshot().tier
 
 export function onNetChange(f: () => void) { subs.add(f); return () => { subs.delete(f) } }
 
@@ -115,4 +147,4 @@ export function startNetworkIntelligence() {
 }
 
 /** Test helper. */
-export const _resetNetwork = () => { rtts.length = 0; st.rtt = null; st.mbps = null; st.rttN = 0; st.mbpsN = 0; lastCls = null }
+export const _resetNetwork = () => { rtts.length = 0; st.rtt = null; st.mbps = null; st.rttN = 0; st.mbpsN = 0; lastCls = null; lastTier = null }
