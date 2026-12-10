@@ -99,7 +99,9 @@ export default function Settings() {
         <Link className="chip" to="/app/live">Live</Link>
         <Link className="chip" to="/org">Organization portal</Link>
         <Link className="chip" to="/app/settings/chat-security">Chat security</Link>
-        <Link className="chip" to="/privacy">Privacy &amp; safety</Link>
+        <Link className="chip" to="/terms">Terms of Service</Link>
+        <Link className="chip" to="/privacy">Privacy Policy</Link>
+        <Link className="chip" to="/legal">All policies</Link>
         {staff && <Link className="chip" to="/admin">Admin portal</Link>}
       </nav>
       <section aria-labelledby="s-profile">

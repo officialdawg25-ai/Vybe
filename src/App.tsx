@@ -78,7 +78,8 @@ const AdminSponsorship = lazy(() => import('./pages/admin/Sponsorship'))
 const Boost = lazy(() => import('./pages/Boost'))
 const BoostPost = lazy(() => import('./pages/BoostPost'))
 const People = lazy(() => import('./pages/People'))
-const Privacy = lazy(() => import('./pages/Privacy'))
+const Legal = lazy(() => import('./pages/Legal'))
+import ConsentGate from './components/ConsentGate'
 const Guidelines = lazy(() => import('./pages/Guidelines'))
 const Download = lazy(() => import('./pages/Download'))
 
@@ -206,7 +207,10 @@ export function App() {
         <Route path="/" element={<Landing />} />
         <Route path="/signin" element={<AuthPages mode="signin" />} />
         <Route path="/signup" element={<AuthPages mode="signup" />} />
-        <Route path="/privacy" element={<Privacy />} />
+        <Route path="/privacy" element={<Legal doc="privacy" />} />
+        <Route path="/terms" element={<Legal doc="terms" />} />
+        <Route path="/legal" element={<Legal />} />
+        <Route path="/legal/:doc" element={<Legal />} />
         <Route path="/guidelines" element={<Guidelines />} />
         <Route path="/download" element={<Download />} />
         <Route path="/forgot" element={<AuthPages mode="forgot" />} />
@@ -229,8 +233,8 @@ export function App() {
           <Route path="plans" element={<Plans />} />
           <Route path="plans/:id" element={<PlanDetail />} />
           <Route path="pages/:slug" element={<OrgPage />} />
-          <Route path="music" element={<Music />} />
-          <Route path="music/r/:id" element={<ReleasePage />} />
+          <Route path="music" element={<ConsentGate docs={['music']} source="music" title="VYBE music" intro="The music library and the VYBE music player have their own terms: how you may listen to and use songs, and what you may upload."><Music /></ConsentGate>} />
+          <Route path="music/r/:id" element={<ConsentGate docs={['music']} source="player" title="VYBE music" intro="The music library and the VYBE music player have their own terms: how you may listen to and use songs, and what you may upload."><ReleasePage /></ConsentGate>} />
           <Route path="book/:username" element={<Book />} />
           <Route path="bookings" element={<Bookings />} />
           <Route path="bookings/:id" element={<BookingPage />} />

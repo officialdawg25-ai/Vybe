@@ -84,7 +84,7 @@ export default function Download() {
           </section>
         )}
 
-        <p className="dl-foot"><Link to="/app">Open VYBE</Link> · <Link to="/privacy">Privacy &amp; safety</Link></p>
+        <p className="dl-foot"><Link to="/app">Open VYBE</Link> · <Link to="/terms">Terms</Link> · <Link to="/privacy">Privacy</Link></p>
       </main>
     </div>
   )

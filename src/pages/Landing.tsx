@@ -131,7 +131,7 @@ export default function Landing() {
         <div className="l-wrap row between" style={{ flexWrap: 'wrap' }}>
           <Lockup height={16} />
           <nav className="row" aria-label="Footer" style={{ flexWrap: 'wrap' }}>
-            <Link to="/signin">Sign in</Link><Link to="/signup">Join VYBE</Link><Link to="/download">Get the app</Link><Link to="/privacy">Privacy &amp; safety</Link><ThemeButton />
+            <Link to="/signin">Sign in</Link><Link to="/signup">Join VYBE</Link><Link to="/download">Get the app</Link><Link to="/terms">Terms</Link><Link to="/legal">Policies</Link><Link to="/privacy">Privacy &amp; safety</Link><ThemeButton />
           </nav>
           <p className="t-meta" style={{ width: '100%' }}>© {new Date().getFullYear()} VYBE</p>
         </div>

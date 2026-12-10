@@ -19,6 +19,7 @@ import { savePrivate, updateProfile } from '../lib/profile'
 import { playSound } from '../lib/sounds'
 import { Lockup } from '../brand/Logo'
 import type { Community, PublicProfile } from '../lib/types'
+import { acceptLegal, legalPending } from '../lib/legal'
 
 const INTENTS: [string, string, string][] = [
   ['meet_people', 'Meet new people', 'Find friends who share your interests'],
@@ -119,7 +120,7 @@ export default function Onboarding() {
             <div className="choices" role="group" aria-labelledby="why">{INTENTS.map(([id, label, hint]) => (
               <button key={id} type="button" className={`choice${intents.includes(id) ? ' on' : ''}`} aria-pressed={intents.includes(id)} onClick={() => setIntents(c => c.includes(id) ? c.filter(x => x !== id) : c.length < 8 ? [...c, id] : c)}>
                 <span className="t-name">{label}</span><span className="t-meta">{hint}</span>{intents.includes(id) && <Check size={18} aria-hidden className="choice-check" />}</button>))}</div></div>
-          <label className="row" style={{ minHeight: 44, alignItems: 'flex-start' }}><input type="checkbox" checked={agree} onChange={e => setAgree(e.target.checked)} style={{ marginTop: 4 }} /> <span>I’m 13 or older and I’ve read the <a href="/privacy" target="_blank" rel="noopener" style={{ textDecoration: 'underline' }}>privacy &amp; safety summary</a>.</span></label>
+          <label className="row" style={{ minHeight: 44, alignItems: 'flex-start' }}><input type="checkbox" checked={agree} onChange={e => setAgree(e.target.checked)} style={{ marginTop: 4 }} /> <span>I’m 13 or older (and if I’m under 18, a parent or guardian agrees with me) and I agree to the <a href="/terms" target="_blank" rel="noopener" style={{ textDecoration: 'underline' }}>Terms of Service</a> and the <a href="/privacy" target="_blank" rel="noopener" style={{ textDecoration: 'underline' }}>Privacy Policy</a>.</span></label>
           {err && <p className="error" role="alert">{err}</p>}
           <div className="onb-actions"><button className="btn primary" disabled={busy || name.trim().length < 1 || !/^[a-z0-9_]{3,30}$/.test(uname) || !agree || age == null || age < 13} onClick={() => next(async () => {
             if (age == null || age < 13) throw new Error('You must be at least 13 to use VYBE.')
@@ -128,6 +129,8 @@ export default function Onboarding() {
               if (r.error && r.error.code !== 'PGRST202') throw new Error(r.error.message)
             }
             await savePrivate(uid!, { birth_date: birth, terms_accepted_at: new Date().toISOString() })
+            const owed = await legalPending(uid!)
+            if (owed.length) await acceptLegal(uid!, owed, 'onboarding')
             await updateProfile(uid!, { display_name: name.trim().slice(0, 60), intents })
           })}>Continue</button></div>
           {birth && age != null && age < 13 && <p className="error" role="alert">VYBE is for people aged 13 and over.</p>}

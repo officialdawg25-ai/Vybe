@@ -227,7 +227,7 @@ export function PrivacyCenter() {
         <li><Link to="/app/profile/settings/view-as" className="ps-row"><Eye size={24} aria-hidden /><span className="grow"><b>View as</b><span className="t-meta" style={{ display: 'block' }}>Check what others can see</span></span><ChevronRight size={20} aria-hidden /></Link></li>
         <li><Link to="/app/profile/settings/tags" className="ps-row"><Tag size={24} aria-hidden /><span className="grow"><b>Review tags</b></span><ChevronRight size={20} aria-hidden /></Link></li>
         <li><Link to="/app/settings" className="ps-row"><Lock size={24} aria-hidden /><span className="grow"><b>Blocked accounts and data</b><span className="t-meta" style={{ display: 'block' }}>Manage blocks, export or delete your data</span></span><ChevronRight size={20} aria-hidden /></Link></li>
-        <li><Link to="/privacy" className="ps-row"><FileText size={24} aria-hidden /><span className="grow"><b>Privacy &amp; safety policy</b></span><ChevronRight size={20} aria-hidden /></Link></li>
+        <li><Link to="/legal" className="ps-row"><FileText size={24} aria-hidden /><span className="grow"><b>Terms and policies</b><span className="t-meta" style={{ display: 'block' }}>Terms of Service, Privacy Policy, music terms and more</span></span><ChevronRight size={20} aria-hidden /></Link></li>
       </ul>
     </>
   )

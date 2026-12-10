@@ -700,6 +700,14 @@ end $$;`,
       ['comment', "coalesce((select ok from vybe_smoke where step = 'comment'), false)", "coalesce((select detail from vybe_smoke where step = 'comment'), 'not run')"],
       ['nothing was kept', "not exists (select 1 from public.posts where body in ('Checking that posting works', 'Photo check', 'Song check') and created_at > now() - interval '10 minutes')"],
     ] },
+  { n: 89, file: '20270107000081_legal_consent.sql', title: 'Legal documents and consent records: Agree and continue for the terms, privacy policy and music (migration 81)',
+    need: ["to_regclass('public.profile_private') is not null", 'the profile_private table is missing.'],
+    checks: [
+      ['the documents are published', "(select count(*) from public.legal_current) >= 8 and exists (select 1 from public.legal_current where doc = 'terms' and requires_consent)"],
+      ['members cannot write consent records themselves', "not has_table_privilege('authenticated', 'public.user_consents', 'insert') and not has_table_privilege('authenticated', 'public.user_consents', 'update')"],
+      ['members see only their own consent records', "(select relrowsecurity from pg_class where oid = 'public.user_consents'::regclass) and exists (select 1 from pg_policy where polname = 'user_consents_own')"],
+      ['only the current version can be accepted', "position('has been updated' in pg_get_functiondef('public.accept_legal(text[], text[], text)'::regprocedure)) > 0 and not has_function_privilege('anon', 'public.accept_legal(text[], text[], text)', 'execute')"],
+    ] },
 ]
 
 for (const u of UPDATES) {

@@ -7464,3 +7464,44 @@ describe('update 88: posting check, rolled back', () => {
     expect((await db.query<{ n: number }>(`select count(*)::int n from public.posts`)).rows[0].n).toBe(before)
   })
 })
+
+describe('migration 81: legal documents and consent records', () => {
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n })])).rows[0].id
+  it('applies twice; members accept only the current version, through the server, and see only their own records', async () => {
+    await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`)
+    await db.exec(migration('20270107000081_legal_consent.sql'))
+    await db.exec(migration('20270107000081_legal_consent.sql'))
+    const a = await mk('lg81a'), b = await mk('lg81b')
+    // signed out: documents are readable, nothing to accept
+    expect((await as(null, `select doc from public.legal_current order by doc`)).map(r => r.doc)).toContain('terms')
+    await expect(as(null, `select public.accept_legal(array['terms'], array['2026-12-10'])`)).rejects.toThrow(/permission denied|Sign in/)
+    // a new member must accept terms and privacy; music only when asked about
+    expect((await as(a, `select doc from public.legal_pending()`)).map(r => r.doc)).toEqual(['privacy', 'terms'])
+    expect((await as(a, `select doc from public.legal_pending(array['music'])`)).map(r => r.doc)).toEqual(['music'])
+    // the app cannot write consent rows itself
+    await expect(as(a, `insert into public.user_consents (user_id, doc, version) values (auth.uid(), 'terms', '2026-12-10')`)).rejects.toThrow(/permission denied/)
+    // a stale or unknown version is refused
+    await expect(as(a, `select public.accept_legal(array['terms'], array['2020-01-01'])`)).rejects.toThrow(/has been updated/)
+    await expect(as(a, `select public.accept_legal(array['nope'], array['2026-12-10'])`)).rejects.toThrow(/Unknown document/)
+    await expect(as(a, `select public.accept_legal(array['terms','privacy'], array['2026-12-10'])`)).rejects.toThrow(/Choose what/)
+    expect((await as(a, `select public.accept_legal(array['terms','privacy'], array['2026-12-10','2026-12-10'], 'onboarding') n`))[0].n).toBe(2)
+    expect(await as(a, `select doc from public.legal_pending()`)).toEqual([])
+    expect((await as(a, `select terms_accepted_at is not null ok from public.profile_private where user_id = auth.uid()`))[0].ok).toBe(true)
+    // accepting again is harmless; music separately from the music screen
+    await as(a, `select public.accept_legal(array['terms'], array['2026-12-10'])`)
+    await as(a, `select public.accept_legal(array['music'], array['2026-12-10'], 'music')`)
+    expect(await as(a, `select doc from public.legal_pending(array['music'])`)).toEqual([])
+    const mine = await as(a, `select doc, source from public.user_consents order by doc`)
+    expect(mine.map(r => `${r.doc}:${r.source}`)).toEqual(['music:music', 'privacy:onboarding', 'terms:onboarding'])
+    // b sees none of a's records and still has to accept
+    expect(await as(b, `select * from public.user_consents`)).toEqual([])
+    expect((await as(b, `select doc from public.legal_pending()`)).length).toBe(2)
+    // a new version of the terms asks everyone again
+    await db.exec(`reset role; insert into public.legal_documents (doc, version, title, requires_consent, published_at) values ('terms', '2026-12-11', 'Terms of Service', true, now())`)
+    expect((await as(a, `select doc, version from public.legal_pending()`))).toEqual([{ doc: 'terms', version: '2026-12-11' }])
+    await expect(as(a, `select public.accept_legal(array['terms'], array['2026-12-10'])`)).rejects.toThrow(/has been updated/)
+    await db.exec(`reset role; delete from public.legal_documents where version = '2026-12-11'`)
+    // counts are for admins only
+    await expect(as(a, `select * from public.legal_consent_counts()`)).rejects.toThrow(/Admins only/)
+  })
+})
