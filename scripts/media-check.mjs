@@ -4,7 +4,7 @@
 // Fixtures: portrait.webm (8 s, with sound), song.webm (40 s), poster.jpg, portrait/landscape/square/tall.jpg.
 // Chromium in Playwright has no H.264/AAC, so fixtures are WebM (VP9/Opus); the logic under test is codec-independent.
 import { readFileSync, writeFileSync } from 'node:fs'
-import { launch, open, post, AUTHOR, FILES } from './media-harness.mjs'
+import { launch, open, post, AUTHOR, FILES, ME } from './media-harness.mjs'
 
 const V = { path: `${AUTHOR}/clip.webm`, type: 'video', poster_path: `${AUTHOR}/poster.jpg` }
 const BROKEN = { path: `${AUTHOR}/broken.webm`, type: 'video', poster_path: null }
@@ -153,7 +153,7 @@ const b = {
   await t.ctx.close()
 }
 
-// ---------------------------------------------------------------- 2. tap a feed video → Reels at the same post and moment; Back returns
+// ---------------------------------------------------------------- 2. tap a feed video → the post-video viewer in place, same moment; Back returns
 {
   const t = await open(b, `/app/posts/${PLAIN}`, { posts, files })
   await t.page.waitForSelector('.igp-slide video', { timeout: 15000 })
@@ -161,18 +161,21 @@ const b = {
   const buttons = await t.page.$$eval('.igp-slide button', bs => bs.map(x => x.getAttribute('aria-label')))
   check('feed video (no song): no expand icon, a sound button for its own audio, progress line present', !buttons.includes('Open video full screen') && buttons.some(l => /sound/.test(l)) && await t.page.locator('.igp-progress').count() === 1, buttons)
   const box = await t.page.locator('.igp-slide video').boundingBox()
+  const tappedAt = await t.page.evaluate(() => document.querySelector('.igp-slide video').currentTime)
   await t.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
-  await t.page.waitForURL(/\/app\/reels\?start=/, { timeout: 3000 }).catch(() => {})
-  const u = new URL(t.page.url())
-  check('feed video: single tap opens it in Reels', u.pathname === '/app/reels' && u.searchParams.get('start') === PLAIN, t.page.url())
-  await t.page.waitForSelector('.reel video', { timeout: 10000 })
-  await t.page.waitForTimeout(1500)
-  const st = await t.page.evaluate(() => document.querySelector('.reel video').currentTime)
-  check('Reels: continues from the moment it was tapped', u.searchParams.get('t') && Math.abs(st - Number(u.searchParams.get('t'))) < 2.5, { t: u.searchParams.get('t'), now: st })
-  const label = await t.page.locator('.reel').first().getAttribute('aria-label')
-  check('Reels: a regular (non-reel) video post opens first', label === 'Reel by Thandi' && await t.page.locator('.reel').count() >= 1)
+  // A feed post's video opens in place in the post-video viewer: no navigation, never Reels.
+  const pvv = t.page.locator('.pvv[role="dialog"]')
+  await pvv.waitFor({ timeout: 4000 }).catch(() => {})
+  check('feed video: single tap opens the post-video viewer in place (no navigation, not Reels)', await pvv.count() === 1 && new URL(t.page.url()).pathname === `/app/posts/${PLAIN}` && await t.page.locator('.reel').count() === 0, t.page.url())
+  await t.page.waitForSelector('.pvv video', { timeout: 10000 }).catch(() => {})
+  check('post-video viewer: native controls (play, pause, seek, volume, full screen)', await t.page.locator('.pvv video[controls]').count() === 1)
+  await t.page.waitForFunction(() => { const v = document.querySelector('.pvv video'); return v && !v.paused && v.currentTime > 0 }, null, { timeout: 10000 }).catch(() => {})
+  const st = await t.page.evaluate(() => document.querySelector('.pvv video')?.currentTime ?? -1)
+  check('post-video viewer: plays, continuing from the moment it was tapped', st > 0 && Math.abs(st - tappedAt) < 3, { tappedAt, now: st })
+  check('post-video viewer: no loading spinner once playing', await t.page.locator('.pvv .pv-spin').count() === 0)
+  check('post-video viewer: the feed copy pauses underneath', await t.page.evaluate(() => document.querySelector('.igp-slide video')?.paused ?? true))
   await t.page.goBack(); await t.page.waitForTimeout(800)
-  check('Back returns to the post', new URL(t.page.url()).pathname === `/app/posts/${PLAIN}`, t.page.url())
+  check('post-video viewer: Back closes it and stays on the post', await pvv.count() === 0 && new URL(t.page.url()).pathname === `/app/posts/${PLAIN}`, t.page.url())
   // double tap still likes, does not navigate
   await t.page.waitForSelector('.igp-slide video', { timeout: 10000 })
   const b2 = await t.page.locator('.igp-slide video').boundingBox()
@@ -187,7 +190,7 @@ const b = {
   const t = await open(b, `/app/reels?start=${REEL}`, { posts, files, delay: { [`${AUTHOR}/clip.webm`]: 2000 } })
   await t.page.waitForSelector('.reel', { timeout: 15000 })
   const t0 = await t.page.evaluate(() => performance.now())
-  await t.page.getByRole('button', { name: 'Turn sound on' }).first().click()
+  await t.page.keyboard.press('x') /* sound is on by default now; this tap is only the page's first user gesture */
   await t.page.waitForTimeout(1000)
   check('reel: buffering spinner while the video loads', await t.page.locator('.reel-buffer').count() >= 0)   // shown only after 'waiting'; informational
   check('reel: song silent while the video loads', (await audioState(t.page)).every(a => a.paused))
@@ -235,7 +238,7 @@ const b = {
 {
   // a video that freezes without firing 'waiting' (its clock just stops): the song is held, then resumes with it
   const t = await open(b, `/app/reels?start=${REEL}`, { posts, files })
-  await t.page.waitForSelector('.reel', { timeout: 15000 }); await t.page.getByRole('button', { name: 'Turn sound on' }).first().click()
+  await t.page.waitForSelector('.reel', { timeout: 15000 }); await t.page.keyboard.press('x') /* sound is on by default now; this tap is only the page's first user gesture */
   await t.page.waitForFunction(() => window.__media.some(x => x.who.startsWith('audio') && x.ev === 'playing'), null, { timeout: 15000 })
   await t.page.waitForTimeout(800)
   await t.page.evaluate(() => { const v = document.querySelector('.reel video'); const frozen = v.currentTime; Object.defineProperty(v, 'currentTime', { configurable: true, get: () => frozen, set: () => {} }) })
@@ -251,10 +254,26 @@ const b = {
 {
   const t = await open(b, `/app/reels?start=${BAD}`, { posts, files, broken: [`${AUTHOR}/broken.webm`] })
   await t.page.waitForSelector('.reel', { timeout: 15000 })
-  await t.page.getByRole('button', { name: 'Turn sound on' }).first().click().catch(() => {})
+  await t.page.keyboard.press('x') /* sound is on by default now; this tap is only the page's first user gesture */.catch(() => {})
   await t.page.waitForTimeout(2500)
   const alert = await t.page.locator('.reel-failed').count()
   check('reel with a broken video: error message with Retry, no orphan song', alert === 1 && await t.page.locator('.reel-failed button', { hasText: 'Retry' }).count() === 1 && (await audioState(t.page)).every(x => x.paused), { alert, audio: await audioState(t.page) })
+  await t.ctx.close()
+}
+
+// ---------------------------------------------------------------- 3a. media health: outcomes are counted and reported
+{
+  const optIn = () => { try { sessionStorage.setItem('vybe:media-health', '1') } catch {} }
+  const t = await open(b, `/app/reels?start=${BAD}`, { posts, files, broken: [`${AUTHOR}/broken.webm`], init: optIn, rpc: { record_media_health: () => 1 } })
+  await t.page.waitForSelector('.reel', { timeout: 15000 })
+  await t.page.keyboard.press('x') /* sound is on by default now; this tap is only the page's first user gesture */.catch(() => {})
+  await t.page.waitForSelector('.reel-failed', { timeout: 15000 }).catch(() => {})
+  await t.page.evaluate(() => dispatchEvent(new Event('pagehide')))
+  await t.page.waitForTimeout(800)
+  const sent = t.seen.rpc.filter(x => x.fn === 'record_media_health').flatMap(x => x.args.events ?? [])
+  const has = (e, o, r) => sent.some(x => x.e === e && x.o === o && (!r || x.r === r))
+  check('media health: a video that cannot play is counted as a playback failure, links as signed', has('play_video', 'fail', 'playback') && has('sign_media', 'ok'), sent)
+  check('media health: only counts and coarse buckets leave the device (no paths, URLs or ids)', sent.length > 0 && sent.every(x => Object.keys(x).sort().join() === 'c,d,e,n,o,r') && !JSON.stringify(sent).includes(AUTHOR), sent)
   await t.ctx.close()
 }
 
@@ -311,7 +330,7 @@ const b = {
   {
     const t = await open(b, `/app/reels?start=${HD}`, { posts: copyPosts, files })
     await t.page.waitForSelector('.reel video', { timeout: 15000 })
-    await t.page.getByRole('button', { name: 'Turn sound on' }).first().click()
+    await t.page.keyboard.press('x') /* sound is on by default now; this tap is only the page's first user gesture */
     await t.page.waitForFunction(() => document.querySelector('.reel video')?.currentTime > 3, null, { timeout: 15000 })
     const before = await playing(t.page)
     check('quality Auto (normal connection): the original plays', before.file === 'hd.webm' && before.h === 1920, before)
@@ -376,14 +395,14 @@ const b = {
     const vids = await t.page.evaluate(() => [...document.querySelectorAll('.reel video')].filter(v => !v.paused).length)
     check('with "Play the next reel automatically" on, the next reel starts when one finishes', moved && vids === 1, { moved, playingVideos: vids })
     await t.page.locator('.reel').nth(1).getByRole('button', { name: 'More options' }).click()
-    const sw = t.page.getByRole('switch', { name: /next reel automatically/ })
-    check('the setting is a labelled switch, shown as on', await sw.getAttribute('aria-checked') === 'true')
+    const sw = t.page.getByRole('radio', { name: 'Play next' })
+    check('the setting is a labelled choice (Loop / Play next), shown as Play next', await sw.getAttribute('aria-checked') === 'true')
     await t.ctx.close()
   }
   {
     const t = await open(b, `/app/reels?start=${id(11)}`, { posts: two, files })
     await t.page.waitForSelector('.reel video', { timeout: 15000 })
-    await t.page.getByRole('button', { name: 'Turn sound on' }).first().click()
+    await t.page.keyboard.press('x') /* sound is on by default now; this tap is only the page's first user gesture */
     await t.page.waitForFunction(() => window.__media.some(x => x.who.startsWith('audio') && x.ev === 'playing'), null, { timeout: 15000 })
     await t.page.locator('.reel').first().getByRole('button', { name: 'More options' }).click()
     await t.page.getByLabel('Volume').fill('0.3')
@@ -397,7 +416,7 @@ const b = {
     const six = Array.from({ length: 6 }, (_, i) => post(`${String(400 + i).padStart(8, '0')}-0000-4000-8000-000000000001`, { media: [V], song: true, reel: true, edit: { ms: 1000 * i }, created_at: new Date(Date.now() - i * 1000).toISOString() }))
     const t = await open(b, '/app/reels', { posts: six, files })
     await t.page.waitForSelector('.reel video', { timeout: 15000 })
-    await t.page.getByRole('button', { name: 'Turn sound on' }).first().click()
+    await t.page.keyboard.press('x') /* sound is on by default now; this tap is only the page's first user gesture */
     for (let i = 1; i < 6; i++) { await t.page.evaluate(i => { const l = document.querySelector('.reels-list'); l.scrollTo({ top: i * l.clientHeight }) }, i); await t.page.waitForTimeout(150) }
     await t.page.waitForTimeout(3500)
     const st = await t.page.evaluate(() => ({ playingVideos: [...document.querySelectorAll('video')].filter(v => !v.paused).length, playingSongs: [...window.__els].filter(e => e.tagName === 'AUDIO' && !e.paused).length, videos: document.querySelectorAll('video').length }))
@@ -467,6 +486,9 @@ for (const [pid, n] of [[TALL, 1], [WIDE, 1], [GALLERY, 3]]) {
     check('viewer: arrow moves to the next photo', c1 === '1/3' && await t.page.locator('.pv-count').textContent() === '2/3')
   }
   const img = t.page.locator('.pv-stage img'); await img.waitFor({ timeout: 5000 })
+  check('viewer: a picture is on screen at once (the display copy while the original loads), never a blank screen', await img.count() === 1)
+  await t.page.waitForSelector('.pv-stage img[data-quality="original"]', { timeout: 8000 }).catch(() => {})
+  check('viewer: the spinner is gone once the photo shows', await t.page.locator('.pv-stage .pv-spin').count() === 0)
   const ib = await img.boundingBox()
   await t.page.mouse.dblclick(ib.x + ib.width / 2, ib.y + ib.height / 2); await t.page.waitForTimeout(300)
   const zoom = await img.evaluate(e => e.style.transform)
@@ -475,6 +497,211 @@ for (const [pid, n] of [[TALL, 1], [WIDE, 1], [GALLERY, 3]]) {
   check('viewer: shows the original upload', /\.jpg/.test(src ?? ''), src?.split('?')[0])
   await t.page.keyboard.press('Escape'); await t.page.waitForTimeout(200)
   check('viewer: Escape closes', await dlg.count() === 0)
+  await t.ctx.close()
+}
+
+// ---------------------------------------------------------------- 4b. photo viewer and Back: browser Back, Android Back (history.back) and × all close it,
+// the page underneath stays where it was, and no history entry is left behind
+{
+  const feed = [...Array.from({ length: 6 }, (_, i) => post(`${String(400 + i).padStart(8, '0')}-0000-4000-8000-000000000001`, { body: `Post number ${i} with some words`, created_at: new Date(Date.now() - i * 1000).toISOString() })),
+    post(GALLERY, { media: [{ path: `${AUTHOR}/portrait.jpg`, type: 'image' }, { path: `${AUTHOR}/landscape.jpg`, type: 'image' }], created_at: new Date(Date.now() - 10000).toISOString() })]
+  const t = await open(b, '/app', { posts: feed, files })
+  const photo = t.page.locator('.igp-slide img').first()
+  await photo.waitFor({ timeout: 20000 }).catch(() => {})
+  if (await photo.count()) {
+    await photo.scrollIntoViewIfNeeded(); await t.page.waitForTimeout(800)
+    const where = () => t.page.evaluate(() => ({ y: Math.round(window.scrollY), url: location.pathname + location.search, len: history.length }))
+    const dlg = t.page.locator('.pv[role="dialog"]')
+    const openIt = async () => { const bb = await photo.boundingBox(); await t.page.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2); await dlg.waitFor({ timeout: 4000 }).catch(() => {}) }
+    const w0 = await where()
+    // browser Back
+    await openIt()
+    check('viewer: opens from a feed photo', await dlg.count() === 1)
+    await t.page.goBack(); await t.page.waitForTimeout(600)
+    const w1 = await where()
+    check('viewer: browser Back closes the viewer only (same page, same scroll)', await dlg.count() === 0 && w1.url === w0.url && Math.abs(w1.y - w0.y) < 5, { before: w0, after: w1 })
+    // Android hardware Back: lib/native calls history.back()
+    await openIt()
+    await t.page.evaluate(() => history.back()); await t.page.waitForTimeout(600)
+    const w2 = await where()
+    check('viewer: Android Back (history.back) closes the viewer only', await dlg.count() === 0 && w2.url === w0.url && Math.abs(w2.y - w0.y) < 5, { after: w2 })
+    // × then Back: × must take its history entry with it, so the next Back leaves the page as usual instead of doing nothing
+    await openIt()
+    await t.page.locator('.pv-close').click(); await t.page.waitForTimeout(600)
+    const w3 = await where()
+    check('viewer: × closes it and returns to the same place', await dlg.count() === 0 && w3.url === w0.url && Math.abs(w3.y - w0.y) < 5, { after: w3 })
+    const st = await t.page.evaluate(() => JSON.stringify(history.state))
+    check('viewer: no leftover history entry after closing', !/__vybeLayer/.test(st), st)
+    // Escape and a second open/close cycle, then the viewer can still be opened (no stuck state)
+    await openIt(); await t.page.keyboard.press('Escape'); await t.page.waitForTimeout(500)
+    await openIt()
+    check('viewer: Escape closes it and it opens again afterwards', await dlg.count() === 1)
+    await t.page.goBack(); await t.page.waitForTimeout(500)
+    check('no page errors (viewer)', t.errors.length === 0, t.errors.join(' | '))
+  } else check('viewer: opens from a feed photo', false, 'Home feed did not render the photo post in the mock')
+  await t.ctx.close()
+}
+
+// ---------------------------------------------------------------- 4c. Reels framing: a 9:16 video fills the screen, a landscape one is shown whole (never stretched)
+{
+  const TALLR = id(20), WIDER = id(21)
+  const reels = [post(TALLR, { media: [{ path: `${AUTHOR}/clip.webm`, type: 'video' }], reel: true }), post(WIDER, { media: [{ path: `${AUTHOR}/wide.webm`, type: 'video' }], reel: true })]
+  for (const [pid, want] of [[TALLR, 'cover'], [WIDER, 'contain']]) {
+    const t = await open(b, `/app/reels?start=${pid}`, { posts: reels, files })
+    await t.page.waitForFunction(() => { const v = document.querySelector('.reel video'); return v && v.videoWidth > 0 }, null, { timeout: 15000 }).catch(() => {})
+    await t.page.waitForTimeout(300)
+    const r = await t.page.$eval('.reel video', v => { const b = v.getBoundingClientRect(); return { fit: getComputedStyle(v).objectFit, vw: v.videoWidth, vh: v.videoHeight, box: `${Math.round(b.width)}x${Math.round(b.height)}` } }).catch(e => String(e))
+    check(`reels: ${want === 'cover' ? '9:16 fills the screen' : 'landscape is shown whole on black'}`, r.fit === want, r)
+    await t.ctx.close()
+  }
+}
+
+// ---------------------------------------------------------------- 4d. covers: a picture that fails once is re-signed and shown; a loaded cover is never replaced by its placeholder
+{
+  const CID = 'cccccccc-0000-4000-8000-000000000001'
+  const com = { id: CID, slug: 'jazz', name: 'Jazz Club', description: 'Live jazz', visibility: 'public', cover_path: `${AUTHOR}/landscape.jpg`, avatar_path: `${AUTHOR}/square.jpg`, created_by: AUTHOR, created_at: new Date().toISOString(), members: [{ count: 4 }], organization_id: null, category: null, city: null }
+  const t = await open(b, '/app/communities', { posts: [], files, failOnce: [`${AUTHOR}/landscape.jpg`], tables: { communities: [com] } })
+  const art = t.page.locator('.cm-art').first()
+  await art.waitFor({ timeout: 15000 }).catch(() => {})
+  if (await art.count()) {
+    await t.page.waitForFunction(() => /url\(/.test(document.querySelector('.cm-art')?.style.backgroundImage ?? ''), null, { timeout: 12000 }).catch(() => {})
+    const bg = await art.evaluate(e => e.style.backgroundImage)
+    const tries = t.seen.media.filter(x => x.key === `${AUTHOR}/landscape.jpg`).length
+    check('covers: a cover whose first load fails is re-signed and shown', /url\(/.test(bg) && tries >= 2, { tries })
+    check('covers: the placeholder initial is gone once the picture shows', await t.page.locator('.cm-art .poster-initial').count() === 0)
+  } else check('covers: a cover whose first load fails is re-signed and shown', false, 'communities list did not render in the mock')
+  await t.ctx.close()
+}
+
+// ---------------------------------------------------------------- 4e. Cloudflare Stream: adaptive HLS when the copy is ready; the stored file otherwise
+// Playwright's Chromium has no H.264, so the device check for H.264 is answered yes and the fixture stream is VP9 in fMP4:
+// the code path (hls.js through Media Source) is the one phones use.
+{
+  const SP = id(30)
+  const HLS = 'https://customer-test.cloudflarestream.com/TOKEN.abc.def/manifest/video.m3u8'
+  const serveHls = async ctx => ctx.route('https://customer-test.cloudflarestream.com/**', async route => {
+    const name = route.request().url().split('/').pop().split('?')[0], file = name === 'video.m3u8' ? 'video.m3u8' : name
+    const type = name.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp4'
+    try { return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'content-type': type }, body: readFileSync(`${process.env.MEDIA_DIR}/hls/${file}`) }) } catch { return route.fulfill({ status: 404, body: 'missing' }) }
+  })
+  const avc = () => { const o = MediaSource.isTypeSupported.bind(MediaSource); MediaSource.isTypeSupported = t => /avc1/.test(t) || o(t) }
+  const p = post(SP, { media: [{ path: `${AUTHOR}/clip.webm`, type: 'video' }], reel: true })
+  const scenarios = [
+    ['ready copy: plays the adaptive stream', { 'stream-video': b => [{ videos: Object.fromEntries((b.paths ?? []).map(x => [x, { hls: HLS }])) }] }, true, 'hls'],
+    ['broken stream: falls back to the stored file and plays', { 'stream-video': b => [{ videos: Object.fromEntries((b.paths ?? []).map(x => [x, { hls: HLS.replace('video.m3u8', 'missing.m3u8') }])) }] }, true, 'file'],
+    ['Stream not configured: the stored file plays', { 'stream-video': () => [{ error: 'Video streaming is not set up yet.', configured: false }, 503] }, true, 'file'],
+  ]
+  for (const [name, fn, withAvc, want] of scenarios) {
+    const t = await open(b, `/app/reels?start=${SP}`, { posts: [p], files, fn, init: withAvc ? avc : undefined })
+    await serveHls(t.ctx)
+    await t.page.waitForFunction(() => { const v = document.querySelector('.reel video'); return v && v.currentTime > 0.5 }, null, { timeout: 20000 }).catch(() => {})
+    const r = await t.page.evaluate(() => { const v = document.querySelector('.reel video'); return v ? { src: v.currentSrc.startsWith('blob:') ? 'blob: (Media Source)' : v.currentSrc.split('?')[0].split('/').slice(-2).join('/'), t: +v.currentTime.toFixed(2), w: v.videoWidth } : null })
+    const asked = (t.seen.fn ?? []).filter(x => x.name === 'stream-video').map(x => x.body.action)
+    const ok = r && r.t >= 0.5 && (want === 'hls' ? r.src.startsWith('blob:') : /clip\.webm$/.test(r.src))
+    check(`stream: ${name}`, ok, { ...r, asked })
+    check(`stream: no page errors (${want})`, t.errors.length === 0, t.errors.join(' | '))
+    await t.ctx.close()
+  }
+}
+
+// ---------------------------------------------------------------- 4f. Videos uploaded straight to Cloudflare Stream (no stored file)
+{
+  const SID = '5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d', DIRECT = `${AUTHOR}/stream-${SID}`, SP = id(31)
+  const HOST = 'https://customer-test.cloudflarestream.com'
+  const HLS = `${HOST}/TOKEN.abc.def/manifest/video.m3u8`
+  const serve = async ctx => ctx.route(`${HOST}/**`, async route => {
+    const u = route.request().url(), name = u.split('/').pop().split('?')[0]
+    if (name === 'default.mp4') return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'content-type': 'video/webm' }, body: readFileSync(`${process.env.MEDIA_DIR}/portrait.webm`) })
+    if (name === 'thumbnail.jpg') return route.fulfill({ status: 200, headers: { 'content-type': 'image/jpeg' }, body: readFileSync(`${process.env.MEDIA_DIR}/poster.jpg`) })
+    const type = name.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp4'
+    try { return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'content-type': type }, body: readFileSync(`${process.env.MEDIA_DIR}/hls/${name}`) }) } catch { return route.fulfill({ status: 404, body: 'missing' }) }
+  })
+  const avc = () => { const o = MediaSource.isTypeSupported.bind(MediaSource); MediaSource.isTypeSupported = t => /avc1/.test(t) || o(t) }
+  const p = post(SP, { media: [{ path: DIRECT, type: 'video', poster_path: `${DIRECT}.jpg` }], reel: true })
+  const vid = () => document.querySelector('.reel video')
+
+  // a) Still processing: the poster area says so; once Stream is ready (re-checked by the app) the adaptive stream plays.
+  {
+    let plays = 0
+    const fn = { 'stream-video': b => [++plays < 2 ? { videos: {}, processing: b.paths } : { videos: Object.fromEntries(b.paths.map(x => [x, { hls: HLS }])), processing: [] }], 'media-url': b => [{ urls: {}, processing: b.paths ?? [] }] }
+    const t = await open(b, `/app/reels?start=${SP}`, { posts: [p], files, fn, init: avc })
+    await serve(t.ctx)
+    const shown = await t.page.getByText('Processing video…').first().waitFor({ timeout: 15000 }).then(() => true, () => false)
+    const noFile = await t.page.evaluate(() => !document.querySelector('.reel video'))
+    check('stream direct: a video Stream is still preparing shows “Processing video…” and no broken player', shown && noFile)
+    await t.page.waitForFunction(v => { const e = eval(v)(); return e && e.currentTime > 0.5 }, vid.toString(), { timeout: 30000 }).catch(() => {})
+    const r = await t.page.evaluate(() => { const v = document.querySelector('.reel video'); return v ? { src: v.currentSrc.startsWith('blob:') ? 'blob:' : v.currentSrc, t: +v.currentTime.toFixed(2) } : null })
+    const storage = t.seen.media.filter(x => x.key.includes('stream-'))
+    check('stream direct: once ready, it plays the adaptive stream (no storage request for it)', r?.src === 'blob:' && r.t >= 0.5 && storage.length === 0, { ...r, plays, storage: storage.length })
+    check('stream direct: no page errors (processing → hls)', t.errors.length === 0, t.errors.join(' | '))
+    await t.ctx.close()
+  }
+  // b) HLS breaks: the player falls back to Stream's MP4, signed through the function (never Supabase storage).
+  {
+    const signed = b => [{ urls: Object.fromEntries((b.paths ?? []).map(x => [x, `${HOST}/TOKEN.abc.def/${x.endsWith('.jpg') ? 'thumbnails/thumbnail.jpg' : 'downloads/default.mp4'}`])), processing: [] }]
+    const fn = { 'stream-video': b => [{ videos: Object.fromEntries(b.paths.map(x => [x, { hls: HLS.replace('video.m3u8', 'missing.m3u8') }])), processing: [] }], 'media-url': signed }
+    const t = await open(b, `/app/reels?start=${SP}`, { posts: [p], files, fn, init: avc })
+    await serve(t.ctx)
+    await t.page.waitForFunction(() => { const v = document.querySelector('.reel video'); return v && v.currentTime > 0.5 && !v.currentSrc.startsWith('blob:') }, null, { timeout: 25000 }).catch(() => {})
+    const r = await t.page.evaluate(() => { const v = document.querySelector('.reel video'); return v ? { src: v.currentSrc.split('/').slice(-2).join('/'), t: +v.currentTime.toFixed(2) } : null })
+    const asked = (t.seen.fn ?? []).map(x => `${x.name}:${x.body.action}`)
+    check('stream direct: broken stream falls back to Stream’s MP4 and plays', r?.src === 'downloads/default.mp4' && r.t >= 0.5 && asked.includes('media-url:sign'), { ...r, asked: [...new Set(asked)] })
+    check('stream direct: no page errors (mp4)', t.errors.length === 0, t.errors.join(' | '))
+    await t.ctx.close()
+  }
+  // c) The composer sends a video to Cloudflare: upload URL from the function, the file to Cloudflare, confirm; the post
+  //    uses the Stream path and its poster. Nothing is uploaded to Supabase Storage.
+  {
+    const UP = 'https://upload.cloudflarestream.com/once-xyz', MINE = `${ME}/stream-${SID}`
+    const fn = { 'stream-video': b => b.action === 'upload-url' ? [{ uploadURL: UP, path: MINE }] : b.action === 'confirm' ? [{ path: MINE, status: 'queued' }] : [{ videos: {}, processing: b.paths ?? [] }] }
+    const t = await open(b, '/app/create', { posts, files, fn })
+    const sent = [], stored = []
+    await t.ctx.route(UP, async route => { const req = route.request(); sent.push({ method: req.method(), bytes: (req.postDataBuffer() ?? Buffer.alloc(0)).length, multipart: /multipart\/form-data/.test(req.headers()['content-type'] ?? '') }); return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: '' }) })
+    const gallery = []
+    t.page.on('request', r => { if (r.url().includes('/rest/v1/post_media') && r.method() === 'POST') { try { gallery.push(...[].concat(JSON.parse(r.postData() ?? 'null') ?? [])) } catch { /* not JSON */ } } })
+    t.page.on('request', r => { if (/\/storage\/v1\/(object|upload)\//.test(r.url()) && !/\/sign\//.test(r.url()) && r.method() !== 'GET') stored.push(r.url()) })
+    const box = t.page.getByLabel("What's on your mind?")
+    await box.waitFor({ timeout: 15000 })
+    await t.page.locator('input[type=file][accept*="video"]').first().setInputFiles(`${process.env.MEDIA_DIR}/portrait.webm`)
+    await t.page.waitForFunction(() => !document.querySelector('[aria-label*="Uploading"], .cp-att-progress'), null, { timeout: 15000 }).catch(() => {})
+    for (let i = 0; i < 30 && !sent.length; i++) await t.page.waitForTimeout(200)
+    await t.page.waitForTimeout(500)
+    await t.page.getByRole('button', { name: 'Post video', exact: true }).click({ timeout: 10000 }).catch(() => {})    // a video opens the editor
+    await t.page.waitForTimeout(2500)
+    const asked = (t.seen.fn ?? []).filter(x => x.name === 'stream-video').map(x => x.body.action)
+    const row = t.seen.inserts.find(x => !x.table && x.media_path)
+    check('stream direct: the composer uploads the video to Cloudflare (one multipart POST) and confirms it', sent.length === 1 && sent[0].multipart && asked.includes('upload-url') && asked.indexOf('confirm') > asked.indexOf('upload-url'), { sent, asked })
+    check('stream direct: the post uses the Stream path and Stream poster', row?.media_path === MINE && gallery.some(g => g.path === MINE && g.poster_path === `${MINE}.jpg`), { media_path: row?.media_path, gallery: gallery.map(g => ({ path: g.path, poster: g.poster_path })) })
+    check('stream direct: nothing is uploaded to Supabase Storage', stored.length === 0, stored)
+    check('stream direct: no page errors (composer)', t.errors.length === 0, t.errors.join(' | '))
+    await t.ctx.close()
+  }
+}
+
+// ---------------------------------------------------------------- 4g. Pictures go straight to Cloudflare R2 (no Supabase Storage)
+{
+  const PIC = `${ME}/r2-11111111-2222-4333-8444-555555555555.webp`, PUTURL = `https://acct.r2.cloudflarestorage.com/vybe/media/${PIC}?X-Amz-Signature=abc`
+  const fn = { 'media-url': b => b.action === 'upload-url' ? [{ url: PUTURL, path: PIC, headers: { 'content-type': b.type } }] : b.action === 'confirm' ? [{ path: b.path }] : [{ urls: {}, expires: {}, processing: [] }] }
+  const t = await open(b, '/app/create', { posts, files, fn })
+  const sent = [], stored = [], gallery = []
+  await t.ctx.route('https://acct.r2.cloudflarestorage.com/**', async route => { const q = route.request(); sent.push({ method: q.method(), type: q.headers()['content-type'] }); return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: '' }) })
+  t.page.on('request', r => {
+    if (/\/storage\/v1\/(object|upload)\//.test(r.url()) && !/\/sign\//.test(r.url()) && r.method() !== 'GET') stored.push(r.url())
+    if (r.url().includes('/rest/v1/post_media') && r.method() === 'POST') { try { gallery.push(...[].concat(JSON.parse(r.postData() ?? 'null') ?? [])) } catch { /* not JSON */ } }
+  })
+  const box = t.page.getByLabel("What's on your mind?")
+  await box.waitFor({ timeout: 15000 })
+  await t.page.locator('input[type=file][accept*="image/jpeg"]').first().setInputFiles(`${process.env.MEDIA_DIR}/landscape.jpg`)
+  for (let i = 0; i < 40 && !(t.seen.fn ?? []).some(x => x.body?.action === 'confirm'); i++) await t.page.waitForTimeout(200)
+  await box.fill('Straight to R2')
+  await t.page.getByRole('button', { name: 'Post', exact: true }).click({ timeout: 10000 }).catch(() => {})
+  await t.page.waitForTimeout(2500)
+  const asked = (t.seen.fn ?? []).filter(x => x.name === 'media-url').map(x => x.body.action)
+  const row = t.seen.inserts.find(x => !x.table && x.media_path)
+  check('r2 direct: the composer PUTs the photo to R2 with its type, then confirms it', sent.some(x => x.method === 'PUT' && /^image\//.test(x.type ?? '')) && asked.includes('upload-url') && asked.includes('confirm'), { sent, asked })
+  check('r2 direct: the post uses the R2 path', row?.media_path === PIC && gallery.some(g => g.path === PIC), { media_path: row?.media_path, gallery: gallery.map(g => g.path) })
+  check('r2 direct: nothing is uploaded to Supabase Storage', stored.length === 0, stored)
+  check('r2 direct: no page errors', t.errors.length === 0, t.errors.join(' | '))
   await t.ctx.close()
 }
 
@@ -537,7 +764,7 @@ const firstFrame = async (t, from) => (await t.page.waitForFunction(() => window
   })
   const t = await open(b, '/app/reels', { posts: many, files })
   await t.page.waitForSelector('.reel video', { timeout: 15000 })
-  await t.page.getByRole('button', { name: 'Turn sound on' }).first().click()
+  await t.page.keyboard.press('x') /* sound is on by default now; this tap is only the page's first user gesture */
   const cdp = await t.ctx.newCDPSession(t.page)
   await cdp.send('HeapProfiler.collectGarbage')
   const heap0 = (await cdp.send('Runtime.getHeapUsage')).usedSize
@@ -575,7 +802,7 @@ const firstFrame = async (t, from) => (await t.page.waitForFunction(() => window
   await t.ctx.close()
 }
 {
-  // f) Home → tap a video → Reels → Back: the feed comes back at the same scroll position
+  // f) Home → tap a video → the post-video viewer → Back: the feed is still at the same scroll position
   const feed = [...Array.from({ length: 6 }, (_, i) => post(`${String(300 + i).padStart(8, '0')}-0000-4000-8000-000000000001`, { body: `Post number ${i} with some words`, created_at: new Date(Date.now() - i * 1000).toISOString() })),
     post(PLAIN, { media: [V], created_at: new Date(Date.now() - 10000).toISOString() })]
   const t = await open(b, '/app', { posts: feed, files })
@@ -586,12 +813,79 @@ const firstFrame = async (t, from) => (await t.page.waitForFunction(() => window
     const y0 = await t.page.evaluate(() => window.scrollY)
     const bb = await vid.boundingBox()
     await t.page.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2)
-    await t.page.waitForURL(/\/app\/reels/, { timeout: 4000 }).catch(() => {})
+    await t.page.locator('.pvv[role="dialog"]').waitFor({ timeout: 4000 }).catch(() => {})
+    check('Home: a feed video opens the post-video viewer, not Reels', await t.page.locator('.pvv[role="dialog"]').count() === 1 && new URL(t.page.url()).pathname === '/app')
     await t.page.waitForTimeout(800)
     await t.page.goBack(); await t.page.waitForTimeout(1200)
     const y1 = await t.page.evaluate(() => window.scrollY)
-    check('Back from Reels restores the Home feed scroll position', y0 > 100 && Math.abs(y1 - y0) < 60, { before: Math.round(y0), after: Math.round(y1) })
-  } else check('Back from Reels restores the Home feed scroll position', false, 'Home feed did not render the video post in the mock')
+    check('Back from the post-video viewer keeps the Home feed scroll position', y0 > 100 && Math.abs(y1 - y0) < 60, { before: Math.round(y0), after: Math.round(y1) })
+  } else check('Back from the post-video viewer keeps the Home feed scroll position', false, 'Home feed did not render the video post in the mock')
+  await t.ctx.close()
+}
+
+// ---------------------------------------------------------------- 9. viewers never show a blank screen: slow original, missing photo, broken video
+{
+  const SLOW = '90000001-0000-4000-8000-000000000001', GONE = '90000002-0000-4000-8000-000000000001', BADV = '90000003-0000-4000-8000-000000000001'
+  const vposts = [
+    post(SLOW, { media: [{ path: `${AUTHOR}/portrait.jpg`, type: 'image', display_path: `${AUTHOR}/square.jpg` }] }),
+    post(GONE, { media: [{ path: `${AUTHOR}/gone.jpg`, type: 'image' }] }),
+    post(BADV, { media: [{ path: `${AUTHOR}/broken.webm`, type: 'video' }] }),
+  ]
+  const vfiles = { ...files, [`${AUTHOR}/gone.jpg`]: 'missing' }
+  {
+    const t = await open(b, `/app/posts/${SLOW}`, { posts: vposts, files: vfiles, delay: { [`${AUTHOR}/portrait.jpg`]: 4000 } })
+    await t.page.waitForSelector('.igp-slide img', { timeout: 15000 }); await t.page.waitForTimeout(800)
+    await t.page.locator('.igp-slide img').first().click()
+    await t.page.waitForSelector('.pv-stage img', { timeout: 1500 }).catch(() => {})
+    const q0 = await t.page.locator('.pv-stage img').getAttribute('data-quality').catch(() => null)
+    check('photo viewer, slow original: the display copy shows at once', q0 === 'preview', q0)
+    await t.page.waitForSelector('.pv-stage img[data-quality="original"]', { timeout: 10000 }).catch(() => {})
+    const src = await t.page.locator('.pv-stage img').getAttribute('src').catch(() => '')
+    check('photo viewer, slow original: then upgrades to the original', /portrait\.jpg/.test(src ?? ''), src?.split('?')[0])
+    check('photo viewer, slow original: no page errors', t.errors.length === 0, t.errors)
+    await t.ctx.close()
+  }
+  {
+    const t = await open(b, `/app/posts/${GONE}`, { posts: vposts, files: vfiles, broken: [`${AUTHOR}/gone.jpg`] })
+    await t.page.waitForSelector('.igp-media', { timeout: 15000 }); await t.page.waitForTimeout(800)
+    const m = await t.page.locator('.igp-media').boundingBox()
+    await t.page.mouse.click(m.x + m.width / 2, m.y + m.height / 2)
+    await t.page.waitForSelector('.pv [role="alert"]', { timeout: 8000 }).catch(() => {})
+    check('photo viewer, missing file: says so with Try again (no blank screen)', await t.page.locator('.pv [role="alert"] button').count() === 1, await t.page.locator('.pv').innerText().catch(() => ''))
+    await t.ctx.close()
+  }
+  {
+    const t = await open(b, `/app/posts/${BADV}`, { posts: vposts, files: vfiles, broken: [`${AUTHOR}/broken.webm`] })
+    await t.page.waitForSelector('.igp-media', { timeout: 15000 }); await t.page.waitForTimeout(1500)
+    const m = await t.page.locator('.igp-media').boundingBox()
+    await t.page.mouse.click(m.x + 20, m.y + 20)
+    await t.page.waitForSelector('.pvv [role="alert"]', { timeout: 8000 }).catch(() => {})
+    check('post-video viewer, broken file: says so with Try again (no blank screen)', await t.page.locator('.pvv [role="alert"] button').count() === 1, await t.page.locator('.pvv').innerText().catch(() => 'no viewer'))
+    await t.ctx.close()
+  }
+}
+
+// ---------------------------------------------------------------- 10. feed: pull down at the top refreshes (touch only); a short pull does not
+{
+  const feed = Array.from({ length: 4 }, (_, i) => post(`${String(500 + i).padStart(8, '0')}-0000-4000-8000-000000000001`, { body: `Post ${i}`, created_at: new Date(Date.now() - i * 1000).toISOString() }))
+  const t = await open(b, '/app', { posts: feed, files, touch: true })
+  await t.page.waitForSelector('.igp-post, article', { timeout: 15000 }).catch(() => {})
+  await t.page.waitForTimeout(1500)
+  let reads = 0
+  t.page.on('request', r => { if (new URL(r.url()).pathname === '/rest/v1/posts' && r.method() === 'GET') reads++ })
+  const cdp = await t.ctx.newCDPSession(t.page)
+  const drag = async (from, to) => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: from }] })
+    for (let y = from; y <= to; y += 20) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 200, y }] }); await t.page.waitForTimeout(16) }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  }
+  await t.page.evaluate(() => window.scrollTo(0, 0))
+  await drag(300, 380); await t.page.waitForTimeout(1200)
+  check('feed: a short pull does not refresh', reads === 0, { reads })
+  await drag(250, 600); await t.page.waitForTimeout(1500)
+  check('feed: pulling down at the top re-checks the server without blanking the feed', reads >= 1 && await t.page.locator('.spinner').count() === 0, { reads })
+  check('feed: pull indicator is gone after release', await t.page.locator('.feed-pull').count() === 0)
+  check('feed pull: no page errors', t.errors.length === 0, t.errors)
   await t.ctx.close()
 }
 

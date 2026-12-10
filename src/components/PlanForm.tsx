@@ -7,17 +7,21 @@ import { localTimeZone, utcToZonedLocal, zonedLocalToUtc } from '../lib/format'
 import type { EventRow } from '../lib/types'
 import { LocationPicker } from './LocationPicker'
 import { usePlace, type Place } from '../lib/location'
-import { Globe2, Lock, MapPin, Monitor, Search, Users, Wifi } from 'lucide-react'
+import { DoorOpen, Globe2, Lock, MapPin, Monitor, Search, Sparkles, Target, Users, UsersRound, Wifi, Zap } from 'lucide-react'
+import { PLAN_KINDS, type PlanKind } from '../lib/plans'
 import { Collapse } from './Collapse'
 import { Choice, Wizard } from './Wizard'
 import { useCategories } from '../lib/discover'
 import { placeDetails, searchPlaces, useMapsConfigured, type Suggestion } from '../lib/maps'
+import { WriteHelp } from './WriteHelp'
 
+const KIND_ICON: Record<PlanKind, React.ReactNode> = { spontaneous: <Zap size={22} />, experience: <Sparkles size={22} />, open_invite: <DoorOpen size={22} />, mission: <Target size={22} />, gathering: <UsersRound size={22} /> }
 const ZONES: string[] = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone') ?? ['UTC']
 
 export function PlanForm({ initial, communityId, organizationId, onSaved, onCancel }: { initial?: EventRow; communityId?: string; organizationId?: string; onSaved: (id: string) => void; onCancel: () => void }) {
   const { uid } = useAuth()
   const tzDefault = initial?.timezone ?? localTimeZone()
+  const [kind, setKind] = useState<PlanKind>(initial?.plan_kind ?? 'experience')
   const [title, setTitle] = useState(initial?.title ?? '')
   const [description, setDescription] = useState(initial?.description ?? '')
   const [tz, setTz] = useState(tzDefault)
@@ -78,7 +82,7 @@ export function PlanForm({ initial, communityId, organizationId, onSaved, onCanc
       title: title.trim(), description: description.trim(), starts_at: startIso, ends_at: endIso, timezone: tz,
       location: location.trim() || null, visibility, capacity: cap, price_cents: cents, currency: cents ? currency.toUpperCase() : null,
       ticket_url: ticketUrl.trim() || null,
-      category: category || null, format, online_url: format === 'in_person' ? null : onlineUrl.trim() || null,
+      category: category || null, plan_kind: kind, format, online_url: format === 'in_person' ? null : onlineUrl.trim() || null,
     }
     if (initial) {
       const publishNow = initial.status === 'draft' && !asDraft
@@ -100,7 +104,7 @@ export function PlanForm({ initial, communityId, organizationId, onSaved, onCanc
   const price$ = price ? `${currency.toUpperCase()} ${price}` : 'Free / not set'
   const dirty = Boolean(title || description || starts || venue || address || where)
   const rows: [string, string, string][] = [
-    ['Plan', title || 'No title yet', 'idea'], ['Format', FMT[format], 'format'], ['When', whenText, 'when'], ['Who can see it', VIS[visibility], 'access'],
+    ['Kind', PLAN_KINDS.find(k => k.id === kind)!.label, 'kind'], ['Plan', title || 'No title yet', 'idea'], ['Format', FMT[format], 'format'], ['When', whenText, 'when'], ['Who can see it', VIS[visibility], 'access'],
     ...(format !== 'online' ? [['Where', whereText, 'where'] as [string, string, string]] : []),
     ...(format !== 'in_person' ? [['Online link', onlineUrl || 'Not set', 'online'] as [string, string, string]] : []),
     ['Capacity & price', `${capacity ? `${capacity} places` : 'No limit'} · ${price$}`, 'tickets'],
@@ -114,6 +118,8 @@ export function PlanForm({ initial, communityId, organizationId, onSaved, onCanc
           ...((!initial || initial.status === 'draft') ? [{ label: 'Save as draft', busy, onClick: () => save(true) }] : []),
         ]}
         steps={[
+          { id: 'kind', phase: 'The idea', title: 'What kind of plan is it?', hint: 'It shapes how people join and plan it with you. You can change it later.', body:
+            <Choice label="Kind of plan" value={kind} onChange={setKind} options={PLAN_KINDS.map(k => ({ value: k.id, title: k.label, text: k.text, icon: KIND_ICON[k.id] }))} /> },
           { id: 'idea', phase: 'The idea', title: 'What are you planning?', hint: 'A short, clear name people will recognise.', check: () => (title.trim().length < 2 ? 'Give your plan a title.' : null), body: <>
             <Field id="p-title" label="Title"><input id="p-title" className="input" value={title} maxLength={120} autoFocus onChange={e => setTitle(e.target.value)} placeholder="e.g. Sunset beach braai" /></Field>
             <Collapse title="Category" summary={cats.find(c => c.slug === category)?.label ?? 'Optional'}>
@@ -122,7 +128,7 @@ export function PlanForm({ initial, communityId, organizationId, onSaved, onCanc
             </Collapse>
           </> },
           { id: 'about', phase: 'The idea', title: 'Tell people more', hint: 'What should they expect? What should they bring?', optional: !description, body:
-            <Field id="p-desc" label="Description"><textarea id="p-desc" className="textarea" rows={6} value={description} maxLength={4000} onChange={e => setDescription(e.target.value)} /></Field> },
+            <><Field id="p-desc" label="Description"><textarea id="p-desc" className="textarea" rows={6} value={description} maxLength={4000} onChange={e => setDescription(e.target.value)} /></Field>{description.trim().length > 0 && <div className="wh-row"><WriteHelp value={description} onChange={setDescription} context="event" max={4000} /></div>}</> },
           { id: 'format', phase: 'When & where', title: 'How will people join?', body:
             <Choice label="Format" value={format} onChange={setFormat} options={[
               { value: 'in_person', title: 'In person', text: 'Everyone meets at a place', icon: <MapPin size={22} /> },

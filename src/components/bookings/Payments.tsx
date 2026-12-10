@@ -17,7 +17,7 @@ export function Payments({ b, party, allocs, onChange }: { b: Booking; party: Pa
     setBusy(a.id); setErr('')
     const key = keys[a.id] ?? newIdempotencyKey(); setKeys(k => ({ ...k, [a.id]: key }))
     try {
-      const o = await rpc<{ id: string; status: string }>('create_booking_order', { p_booking: b.id, p_kind: a.kind, p_idem: key })
+      const o = await rpc<{ id: string; status: string }>('create_artist_booking_order', { p_booking: b.id, p_kind: a.kind, p_idem: key })
       if (o.status !== 'pending') { setKeys(k => { const n = { ...k }; delete n[a.id]; return n }); throw new Error(`That payment is already ${o.status}.`) }
       submitCheckout(await startPayment(o.id))
     } catch (e) { setErr(errMsg(e)); setBusy('') }

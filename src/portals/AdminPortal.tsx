@@ -1,9 +1,18 @@
 import { useEffect } from 'react'
-import { Navigate } from 'react-router-dom'
+import { Navigate, useLocation } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAsync } from '../lib/hooks'
 import { Empty, ErrorState, Spinner } from '../ui'
 import { PortalShell } from './PortalShell'
+import type { NavGroup } from '../components/GroupNav'
+
+/** Admin pages by category. Moderators see Moderation only; every page is still re-checked on the server. */
+const ADMIN_GROUPS: { label: string; items: [string, string][] }[] = [
+  { label: 'Safety', items: [['/admin/resolution', 'Resolution Centre'], ['/admin/bookings', 'Artist bookings'], ['/admin/trust', 'Tickets & Trust'], ['/admin/verification', 'Verified'], ['/admin/privacy', 'Privacy & retention']] },
+  { label: 'Money', items: [['/admin/finance', 'Finance'], ['/admin/sponsorship', 'Sponsored posts'], ['/admin/promos', 'Promotions'], ['/admin/community-plans', 'Community plans']] },
+  { label: 'Content', items: [['/admin/brand', 'Brand & Experience'], ['/admin/discover', 'Discover'], ['/admin/music', 'Music'], ['/admin/recaps', 'Recaps']] },
+  { label: 'Platform', items: [['/admin/performance', 'Performance'], ['/admin/intelligence', 'Intelligence']] },
+]
 
 /** Role flags for the signed-in user. UX only: every admin action is re-checked by RLS / RPCs. */
 function useRoles() {
@@ -17,12 +26,18 @@ function useRoles() {
 /** /admin — platform staff only (moderators and administrators). Not reachable from the user portal's navigation unless staff. */
 export function AdminPortal() {
   const roles = useRoles()
+  const loc = useLocation()
   useEffect(() => { document.title = 'Admin · VYBE' }, [])
   if (roles.loading) return <Spinner />
   if (roles.error) return <ErrorState message={roles.error} onRetry={roles.reload} />
   if (!roles.data?.staff) return <main className="portal-main"><Empty title="Not available">The admin portal is for VYBE staff.</Empty></main>
-  const nav = [{ to: '/admin', label: 'Moderation', end: true }, { to: '/admin/resolution', label: 'Resolution Centre' }, ...(roles.data.admin ? [{ to: '/admin/bookings', label: 'Bookings' }, { to: '/admin/trust', label: 'Tickets & Trust' }, { to: '/admin/finance', label: 'Finance' }, { to: '/admin/brand', label: 'Brand & Experience' }, { to: '/admin/promos', label: 'Promotions' }, { to: '/admin/discover', label: 'Discover' }, { to: '/admin/music', label: 'Music' }, { to: '/admin/verification', label: 'Verified' }, { to: '/admin/sponsorship', label: 'Sponsored posts' }, { to: '/admin/performance', label: 'Performance' }] : [])]
-  return <PortalShell kind="admin" label="Admin" nav={nav} />
+  const nav = [{ to: '/admin', label: 'Moderation', end: true }]
+  const here = loc.pathname.replace(/\/$/, '')
+  const groups: NavGroup[] = [
+    { label: 'Moderation', items: [{ key: '/admin', label: 'Moderation', to: '/admin', active: here === '/admin' }] },
+    ...(roles.data.admin ? ADMIN_GROUPS.map(g => ({ label: g.label, items: g.items.map(([to, label]) => ({ key: to, label, to, active: here === to || here.startsWith(to + '/') })) })) : []),
+  ]
+  return <PortalShell kind="admin" label="Admin" nav={nav} groups={groups} />
 }
 
 /** Administrator-only pages inside the portal. */

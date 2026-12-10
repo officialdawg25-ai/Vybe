@@ -43,7 +43,7 @@ export default function BookingRequest() {
     try {
       const ends = new Date(startMs + Number(hours) * 3600_000).toISOString()
       const id = await rpc<string>('create_booking', { p_org: org.id, p_title: title.trim(), p_venue: venue.trim(), p_starts: new Date(startMs).toISOString(), p_ends: ends, p_fee_cents: cents, p_notes: notes.trim() })
-      nav(`/app/bookings/${id}`)
+      nav(`/app/artist-bookings/${id}`)
     } catch (e) { setErr(errMsg(e)); setBusy(false) }
   }
 

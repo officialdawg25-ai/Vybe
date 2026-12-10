@@ -20,17 +20,90 @@ jobs:
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       PROJECT_REF: ukgtcungmisthtmknxni
+      CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       UPDATES: ${{ inputs.updates }}
     steps:
       - uses: actions/checkout@v4
       - name: Check the token and the requested updates
         run: |
           if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then echo "::error::SUPABASE_ACCESS_TOKEN is empty."; exit 1; fi
+          [ "$UPDATES" = "logs" ] || [ "$UPDATES" = "r2-cors" ] || [ "$UPDATES" = "bank" ] && exit 0
           for n in $UPDATES; do
-            [[ "$n" =~ ^[0-9]{2}$ ]] || { echo "::error::'$n' is not an update number"; exit 1; }
+            [[ "$n" =~ ^[0-9]{2,3}$ ]] || { echo "::error::'$n' is not an update number"; exit 1; }
             [ -f "supabase/manual/update-$n/run-me.sql" ] || { echo "::error::supabase/manual/update-$n/run-me.sql does not exist"; exit 1; }
           done
+      # updates: "r2-cors" adds the app's browser upload rule to the R2 buckets when missing (existing rules are kept).
+      - name: Let the app upload to R2 from the browser
+        if: inputs.updates == 'r2-cors'
+        run: node scripts/r2-cors.mjs && node scripts/r2-cors.mjs --check
+      # updates: "logs" reads (never changes) the last day of Edge Function calls and errors, to diagnose uploads and signing.
+      - name: Read Edge Function logs (read-only)
+        if: inputs.updates == 'logs'
+        run: |
+          set -euo pipefail
+          start=$(date -u -d '-1 day' +%Y-%m-%dT%H:%M:%SZ); end=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          q() { curl -sS -G "https://api.supabase.com/v1/projects/$PROJECT_REF/analytics/endpoints/logs" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+                  --data-urlencode "sql=$1" --data-urlencode "iso_timestamp_start=$start" --data-urlencode "iso_timestamp_end=$end"; echo; }
+          echo "::group::Calls by function and status"
+          q "select log_attributes['request.pathname'] as fn, log_attributes['response.status_code'] as status, count() as n from logs where source = 'function_edge_logs' group by fn, status order by fn, status limit 200"
+          echo "::endgroup::"
+          echo "::group::Recent errors"
+          q "select timestamp, log_attributes['function_id'] as fid, substring(event_message, 1, 400) as msg from logs where source = 'function_logs' and match(lower(event_message), 'error|fail|denied|refused|not set|missing') order by timestamp desc limit 60"
+          q "select arrayJoin(mapKeys(log_attributes)) as key, count() as n from logs where source = 'function_edge_logs' group by key order by n desc limit 60"
+          echo "::endgroup::"
+          echo "::group::Picture storage: browser upload rules"
+          for b in vybe-private-media vybe-public-media; do
+            echo "bucket $b rules:"; curl -sS "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/r2/buckets/$b/cors" -H "Authorization: Bearer $CF_TOKEN"; echo
+          done
+          for o in https://vybe.officialdawg25.workers.dev https://localhost capacitor://localhost; do
+            echo "preflight PUT from $o:"
+            curl -sS -o /dev/null -D - -X OPTIONS "https://$CF_ACCOUNT.r2.cloudflarestorage.com/vybe-private-media/media/check.jpg" \
+              -H "Origin: $o" -H "Access-Control-Request-Method: PUT" -H "Access-Control-Request-Headers: content-type" | grep -i "^HTTP\|^access-control" || true
+          done
+          echo "::endgroup::"
+          # Which bucket and account the functions sign uploads for. The API gives each secret's SHA-256, never its value,
+          # so this compares digests against the real names and prints only "matches" / "does not match".
+          echo "::group::Function secrets for uploads (digests only)"
+          curl -sS "https://api.supabase.com/v1/projects/$PROJECT_REF/secrets" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" > secrets.json
+          jq -r '.[].name' secrets.json | sort | tr '\n' ' '; echo
+          d() { jq -r --arg n "$1" '.[] | select(.name == $n) | .value' secrets.json; }
+          h() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
+          for b in $(curl -sS "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/r2/buckets" -H "Authorization: Bearer $CF_TOKEN" | jq -r '.result.buckets[].name'); do
+            [ "$(d R2_BUCKET)" = "$(h "$b")" ] && echo "R2_BUCKET is the bucket '$b'"
+          done
+          echo "buckets visible to the token: $(curl -sS "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/r2/buckets" -H "Authorization: Bearer $CF_TOKEN" | jq -r '[.result.buckets[]?.name] | join(", ")')"
+          [ -n "$(d R2_BUCKET)" ] || echo "R2_BUCKET is not set"
+          for b in vybe-private-media vybe-public-media; do
+            for v in "$b" "$b " " $b" "$(printf '%s\n' "$b")" "\"$b\"" "'$b'" "$b/" "/$b" "https://$CF_ACCOUNT.r2.cloudflarestorage.com/$b" "https://$CF_ACCOUNT.r2.cloudflarestorage.com" "$CF_ACCOUNT.r2.cloudflarestorage.com/$b" "VYBE-PRIVATE-MEDIA" "vybe_private_media" "vybe-media" "vybe" "media" "vybe-private" "private-media"; do
+              [ "$(d R2_BUCKET)" = "$(h "$v")" ] && echo "R2_BUCKET is a variant of '$b' (form: $(printf '%s' "$v" | sed "s/$CF_ACCOUNT/<account>/" | od -c | head -2 | tr -s ' ' | tr '\n' ' '))"
+            done
+          done
+          [ "$(d CLOUDFLARE_R2_ENDPOINT)" = "$(h "https://$CF_ACCOUNT.r2.cloudflarestorage.com")" ] && echo "CLOUDFLARE_R2_ENDPOINT is the account endpoint"
+          [ "$(d CLOUDFLARE_ACCOUNT_ID)" = "$(h "$CF_ACCOUNT")" ] && echo "CLOUDFLARE_ACCOUNT_ID matches the Cloudflare account" || echo "CLOUDFLARE_ACCOUNT_ID does NOT match the Cloudflare account"
+          [ "$(d APP_ORIGIN)" = "$(h https://vybe.officialdawg25.workers.dev)" ] && echo "APP_ORIGIN is the workers.dev address" || echo "APP_ORIGIN is something else or unset"
+          echo "digest of R2_BUCKET looks like a SHA-256: $(d R2_BUCKET | grep -cE '^[0-9a-f]{64}$')"
+          echo "Stream (read-only): storage usage and the newest upload's state"
+          curl -sS "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/stream/storage-usage" -H "Authorization: Bearer $CF_TOKEN" | jq -c '{success, errors, result}'
+          curl -sS "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/stream?limit=3" -H "Authorization: Bearer $CF_TOKEN" | jq -c '{success, errors, n: (.result|length?), states: [.result[]?.status.state], created: [.result[]?.created]}'
+          rm -f secrets.json
+          echo "::endgroup::"
+      # updates: "bank" reads (never changes) the AI budget and credit bank figures for the last 14 days.
+      - name: Read the AI budget and credit bank (read-only)
+        if: inputs.updates == 'bank'
+        run: |
+          set -euo pipefail
+          sql="select jsonb_pretty(jsonb_build_object(
+            'settings', (select to_jsonb(s) - 'updated_at' from public.ai_settings s),
+            'closed_through', (select closed_through from public.ai_bank_state),
+            'balance_neurons', public.ai_bank_balance(),
+            'days', (select jsonb_agg(to_jsonb(b) order by b.day desc) from public.ai_budget_days b where b.day > current_date - 14),
+            'ledger', (select jsonb_agg(jsonb_build_object('at', l.created_at, 'kind', l.kind, 'neurons', l.neurons, 'day', l.day, 'feature', l.feature, 'note', l.note) order by l.created_at desc) from (select * from public.ai_bank_ledger order by created_at desc limit 40) l)
+          )) as report"
+          jq -n --arg q "$sql" '{query: $q}' > body.json
+          curl -sS -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' --data @body.json | jq -r '.[0].report // .'
       - name: Apply, in order, stopping at the first failure
+        if: inputs.updates != 'logs' && inputs.updates != 'r2-cors' && inputs.updates != 'bank'
         run: |
           set -euo pipefail
           for n in $UPDATES; do

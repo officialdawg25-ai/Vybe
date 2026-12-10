@@ -9,11 +9,26 @@ import { PlanCard } from '../components/PlanCard'
 import { CategoryRail, type Tile } from '../components/discover/CategoryRail'
 import { buildTiles } from '../lib/tiles'
 import { useCategories } from '../lib/discover'
-import { Empty, ErrorState, Spinner } from '../ui'
+import { Empty, ErrorState, Spinner, toast } from '../ui'
 import type { EventRow } from '../lib/types'
+import { NextPanel } from '../components/NextPanel'
+import { PLAN_KINDS, type PlanKind } from '../lib/plans'
 
-type Tab = 'discover' | 'mine' | 'hosting'
+type Tab = 'discover' | 'upcoming' | 'together' | 'past'
 const SEL = '*, profiles:host(id,username,display_name,avatar_path)'
+
+const BLURB: Record<Tab, string> = {
+  discover: 'What’s coming up. Say you’re going and your friends can see.',
+  upcoming: 'Plans you’re going to or hosting, drafts included.',
+  together: 'Plans with a decision or a job still open. Vote and pitch in.',
+  past: 'Where you’ve been. Add to the shared memories.',
+}
+const EMPTY: Record<Tab, [string, string]> = {
+  discover: ['No upcoming plans', 'Start something and invite your people.'],
+  upcoming: ['Nothing coming up', 'Say you’re going to a plan from Discover and it will appear here.'],
+  together: ['Nothing to plan together', 'Open a plan you’re going to and ask the group a question or add a job.'],
+  past: ['No experiences yet', 'Plans you went to show up here afterwards.'],
+}
 
 export default function Plans() {
   const { uid } = useAuth()
@@ -23,22 +38,35 @@ export default function Plans() {
   useEffect(() => { document.title = 'Plans · VYBE' }, [])
 
   const cats = useCategories()
+  const [kind, setKind] = useState<PlanKind | ''>('')
   const list = useAsync(async () => {
-    const now = new Date().toISOString()
-    if (tab === 'mine') {
-      const { data, error } = await supabase.from('event_rsvps').select(`status, events!inner(${SEL})`).eq('user_id', uid!).in('status', ['going', 'maybe', 'invited']).gte('events.starts_at', now).limit(50)
+    if (tab !== 'discover') {
+      // The member's own plans, worked out on the server (migration 84): going or hosting, planning together, or past.
+      const { data, error } = await supabase.rpc('my_plans', { p_tab: tab }).select(SEL)
       if (error) throw error
-      return ((data ?? []) as unknown as { status: string; events: EventRow }[]).map(r => ({ ...r.events, _rsvp: r.status })).sort((a, b) => a.starts_at.localeCompare(b.starts_at))
+      return (data ?? []) as unknown as (EventRow & { _rsvp?: string })[]
     }
-    let q = supabase.from('events').select(SEL).gte('starts_at', now).order('starts_at').limit(50)
-    q = tab === 'hosting' ? q.eq('host', uid!).in('status', ['active', 'draft']) : q.eq('status', 'active')
+    let q = supabase.from('events').select(SEL).gte('starts_at', new Date().toISOString()).eq('status', 'active').order('starts_at').limit(50)
+    if (kind) q = q.eq('plan_kind', kind)
     const { data, error } = await q
     if (error) throw error
     return (data ?? []) as unknown as (EventRow & { _rsvp?: string })[]
-  }, [tab, uid])
+  }, [tab, uid, kind])
 
-  if (params.get('new')) return <PlanForm onSaved={id => nav(`/app/plans/${id}`, { replace: true })} onCancel={() => setParams({})} />
-  const TABS: { id: Tab; label: string }[] = [{ id: 'discover', label: 'Discover' }, { id: 'mine', label: 'My plans' }, { id: 'hosting', label: 'Hosting' }]
+  if (params.get('new')) {
+    // "Invite to a plan" from a friend's profile: once the plan is saved, they are invited to it (the same invite the
+    // plan's Invite friends sheet sends; the database only lets hosts invite their friends).
+    const invite = params.get('invite')
+    const saved = async (id: string) => {
+      if (invite && /^[0-9a-f-]{36}$/.test(invite)) {
+        const { error } = await supabase.from('event_rsvps').insert({ event_id: id, user_id: invite, status: 'invited' })
+        toast(error ? 'The plan is saved, but the invite didn’t go through. Use Invite friends on the plan.' : 'Plan saved and your friend is invited')
+      }
+      nav(`/app/plans/${id}`, { replace: true })
+    }
+    return <PlanForm onSaved={id => void saved(id)} onCancel={() => setParams({})} />
+  }
+  const TABS: { id: Tab; label: string }[] = [{ id: 'discover', label: 'Discover' }, { id: 'upcoming', label: 'Your upcoming' }, { id: 'together', label: 'Planning together' }, { id: 'past', label: 'Your experiences' }]
   return (
     <div className="shz">
       <header className="shz-head">
@@ -46,14 +74,21 @@ export default function Plans() {
           <h1 className="t-display-sm">Plans</h1>
           <button className="btn primary sm" onClick={() => setParams({ new: '1' })}><Plus size={18} aria-hidden /> New plan</button>
         </div>
-        <p className="shz-blurb">{tab === 'discover' ? 'What’s coming up. Say you’re going and your friends can see.' : tab === 'mine' ? 'Plans you’re going to, are interested in, or were invited to.' : 'Plans you’re hosting, drafts included.'}</p>
+        <p className="shz-blurb">{BLURB[tab]}</p>
         <div className="dfilters" role="tablist" aria-label="Plans">
           {TABS.map(t => <button key={t.id} role="tab" type="button" className="dfilter" aria-selected={tab === t.id} onClick={() => setTab(t.id)}>{t.label}</button>)}
         </div>
+        {tab === 'discover' && (
+          <div className="chips pl-kinds" role="radiogroup" aria-label="Kind of plan">
+            <button type="button" role="radio" aria-checked={!kind} className="chip" onClick={() => setKind('')}>All</button>
+            {PLAN_KINDS.map(k => <button key={k.id} type="button" role="radio" aria-checked={kind === k.id} className="chip" onClick={() => setKind(k.id)}>{k.label}</button>)}
+          </div>
+        )}
       </header>
+      <NextPanel />
       {list.loading ? <Spinner /> : list.error ? <ErrorState message={list.error} onRetry={list.reload} /> : !list.data?.length ? (
-        <Empty title={tab === 'discover' ? 'No upcoming plans' : tab === 'mine' ? "You haven't joined any plans" : "You aren't hosting anything"} action={<button className="btn primary" onClick={() => setParams({ new: '1' })}>Create a plan</button>}>
-          {tab === 'mine' ? 'RSVP to a plan from Discover and it will appear here.' : 'Start something and invite your people.'}
+        <Empty title={EMPTY[tab][0]} action={<button className="btn primary" onClick={() => setParams({ new: '1' })}>Create a plan</button>}>
+          {EMPTY[tab][1]}
         </Empty>
       ) : (() => {
         // Category by category, like Discover: a gliding row of categories, then one swipeable row per category.

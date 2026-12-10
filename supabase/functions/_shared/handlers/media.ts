@@ -8,6 +8,7 @@
 // It then sets status "ready" (with the measured values) or "failed" (with a reason people can read). Members cannot set
 // the status themselves (migration 20). Transcoding to other formats is not done here: that needs a media service.
 import { json, preflight, service, whoami, asUser, type Deps } from '../http.ts'
+import { presign } from '../sigv4.ts'
 
 export const LIMITS = { image: 25 * 1024 * 1024, video: 50 * 1024 * 1024 }
 const HEAD_BYTES = 256 * 1024
@@ -119,10 +120,35 @@ export async function handleMediaProcess(req: Request, deps: Deps): Promise<Resp
   const patch = (p: Record<string, unknown>) => svc.rest(`/rest/v1/media_assets?id=eq.${a.id}`, { method: 'PATCH', headers: { prefer: 'return=minimal' }, body: JSON.stringify(p) })
   const fail = async (error: string) => { await patch({ status: 'failed', error, processed_at: new Date().toISOString() }); return json({ status: 'failed', error }) }
   await patch({ status: 'processing', error: null })
+  const env = deps.env
+  /** Reads a file from R2 when it was uploaded there directly ('<owner>/r2-…'), else from Supabase Storage. */
+  const read = async (path: string, o: { range?: string; method?: 'GET' | 'HEAD' } = {}) => {
+    const method = o.method ?? 'GET'
+    if (/^[0-9a-f-]{36}\/r2-/.test(path) && env.R2_BUCKET && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY && env.CLOUDFLARE_ACCOUNT_ID) {
+      const url = await presign({ method, host: `${env.CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com`, path: `/${env.R2_BUCKET}/media/${path}`, accessKeyId: env.R2_ACCESS_KEY_ID, secretAccessKey: env.R2_SECRET_ACCESS_KEY, expires: 60, now: new Date() })
+      return deps.fetch(url, { method, headers: o.range ? { range: o.range } : {} })
+    }
+    return deps.fetch(`${env.SUPABASE_URL}/storage/v1/object/authenticated/media/${path.split('/').map(encodeURIComponent).join('/')}`, {
+      method, headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY!, authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`, ...(o.range ? { range: o.range } : {}) },
+    })
+  }
+  /** A thumbnail exists: in R2, Supabase Storage, or (a Stream poster '….jpg') whenever its video is on Stream. */
+  const exists = async (path: string) => /\/stream-[0-9a-f]{32}\.jpg$/.test(path) || (await read(path, { method: 'HEAD' })).ok
 
-  const obj = await deps.fetch(`${deps.env.SUPABASE_URL}/storage/v1/object/authenticated/media/${a.path.split('/').map(encodeURIComponent).join('/')}`, {
-    headers: { apikey: deps.env.SUPABASE_SERVICE_ROLE_KEY!, authorization: `Bearer ${deps.env.SUPABASE_SERVICE_ROLE_KEY}`, range: `bytes=0-${HEAD_BYTES - 1}` },
-  })
+  // Where the bytes are: a video uploaded straight to Stream (checked by Stream itself), a picture uploaded straight to R2
+  // (migration 52), or Supabase Storage.
+  if (/^[0-9a-f-]{36}\/stream-[0-9a-f]{32}$/.test(a.path)) {
+    if (a.kind !== 'video') return fail('The file is a video, not a photo.')
+    const sv = await svc.rest(`/rest/v1/stream_videos?select=status,width,height,duration_s&media_path=eq.${encodeURIComponent(a.path)}`)
+    const v = sv.ok ? ((await sv.json()) as { status: string; width: number | null; height: number | null; duration_s: number | null }[])[0] : undefined
+    if (!v || v.status === 'uploading') return fail('The video did not finish uploading. Upload it again.')
+    if (v.status === 'error') return fail('Cloudflare could not process this video.')
+    const done: Record<string, unknown> = { status: 'ready', error: null, processed_at: new Date().toISOString(), ...(v.width && v.height ? { width: v.width, height: v.height } : {}), ...(v.duration_s != null ? { duration_ms: Math.round(Number(v.duration_s) * 1000) } : {}) }
+    if (a.thumb_path && !(await exists(a.thumb_path))) done.thumb_path = null
+    const w = await patch(done)
+    return w.ok ? json({ status: 'ready' }) : json({ error: 'Could not save the result. Try again.' }, 500)
+  }
+  const obj = await read(a.path, { range: `bytes=0-${HEAD_BYTES - 1}` })
   if (obj.status === 404 || obj.status === 400) return fail('The file is missing. Upload it again.')
   if (!obj.ok) { await patch({ status: 'uploaded' }); return json({ error: 'Storage is unavailable. Try again shortly.' }, 503) }
   const head = await firstBytes(obj, HEAD_BYTES)
@@ -141,10 +167,7 @@ export async function handleMediaProcess(req: Request, deps: Deps): Promise<Resp
     if (m.width && m.height && m.width <= 20000 && m.height <= 20000) Object.assign(done, { width: m.width, height: m.height })
   }
   if (a.thumb_path) {
-    const t = await deps.fetch(`${deps.env.SUPABASE_URL}/storage/v1/object/authenticated/media/${a.thumb_path.split('/').map(encodeURIComponent).join('/')}`, {
-      method: 'HEAD', headers: { apikey: deps.env.SUPABASE_SERVICE_ROLE_KEY!, authorization: `Bearer ${deps.env.SUPABASE_SERVICE_ROLE_KEY}` },
-    })
-    if (!t.ok) done.thumb_path = null
+    if (!(await exists(a.thumb_path))) done.thumb_path = null
   }
   const w = await patch(done)
   if (!w.ok) return json({ error: 'Could not save the result. Try again.' }, 500)

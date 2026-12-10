@@ -47,7 +47,7 @@ export const RECORDER = () => {
 export async function launch() { return chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--autoplay-policy=user-gesture-required'] }) }
 
 export async function open(browser, url, w = {}) {
-  const ctx = await browser.newContext({ viewport: w.viewport ?? { width: 390, height: 844 }, hasTouch: Boolean(w.touch) })
+  const ctx = await browser.newContext({ viewport: w.viewport ?? { width: 390, height: 844 }, hasTouch: Boolean(w.touch), serviceWorkers: w.sw ? 'allow' : 'block' })
   const seen = { rpc: [], inserts: [], deletes: [], media: [] }
   await ctx.addInitScript(s => { try { sessionStorage.setItem('vybe:splash:v1', '1'); localStorage.setItem('sb-mock-auth-token', s) } catch {} }, JSON.stringify(session))
   await ctx.addInitScript(RECORDER)
@@ -83,14 +83,28 @@ export async function open(browser, url, w = {}) {
       if (m) { const a = Number(m[1]), b = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1; return route.fulfill({ status: 206, headers: { ...h, 'content-type': type, 'accept-ranges': 'bytes', 'content-range': `bytes ${a}-${b}/${size}`, 'content-length': String(b - a + 1) }, body: buf.subarray(a, b + 1) }) }
       return route.fulfill({ status: 200, headers: { ...h, 'content-type': type, 'accept-ranges': 'bytes', 'content-length': String(size) }, body: buf })
     }
+    if (p.startsWith('/functions/v1/')) {
+      const name = p.slice('/functions/v1/'.length); (seen.fn ??= []).push({ name, body: body() })
+      if (w.fn?.[name]) { const [b, status] = w.fn[name](body()); return json(b, status ?? 200) }
+      // media-url sign (lib/media signs every file through it): files not moved anywhere are served from the mock storage
+      if (name === 'media-url' && body()?.action === 'sign') {
+        const urls = {}, expires = {}
+        for (const x of body().paths ?? []) if (FILES[x] || w.files?.[x]) { urls[x] = `https://mock.supabase.test/storage/v1/object/sign/media/${x}?token=t`; expires[x] = Date.now() + 3600_000 }
+        return json({ urls, expires, processing: [], missing: (body().paths ?? []).filter(x => !urls[x]) })
+      }
+      return json({ error: 'not mocked' }, 404)
+    }
     if (p.startsWith('/rest/v1/rpc/')) {
       const fn = p.slice('/rest/v1/rpc/'.length); seen.rpc.push({ fn, args: body() })
       if (fn === 'my_profile') return json(me)
-      if (fn === 'is_admin' || fn === 'is_staff') return json(false)
+      if ((fn === 'is_admin' || fn === 'is_staff') && !w.rpc?.[fn]) return json(false)
+      // w.rpcError: answer like PostgREST does for a function the database does not have yet (or any other error)
+      if (w.rpcError?.[fn]) return json(w.rpcError[fn], w.rpcError[fn].status ?? 404)
       if (w.rpc?.[fn]) return json(w.rpc[fn](body()))
       return json(null)
     }
     if (p === '/rest/v1/posts') {
+      if (r.method() === 'DELETE' || r.method() === 'PATCH') { (seen.writes ??= []).push({ table: 'posts', method: r.method(), body: body(), q: decodeURIComponent(u.search) }); return json([], 200) }
       if (r.method() === 'POST') { seen.inserts.push(body()); return w.insert ? w.insert(body(), json) : json(obj ? { id: 'ffffffff-0000-4000-8000-00000000000f' } : [{ id: 'ffffffff-0000-4000-8000-00000000000f' }], 201) }
       const ids = /in\.\(([^)]*)\)/.exec(u.searchParams.get('id') ?? '')?.[1]?.split(',') ?? (u.searchParams.get('id')?.startsWith('eq.') ? [u.searchParams.get('id').slice(3)] : null)
       let rows = w.posts ?? []
@@ -99,7 +113,11 @@ export async function open(browser, url, w = {}) {
       return json(obj ? rows[0] ?? null : rows)
     }
     if (p === '/rest/v1/saves' || p === '/rest/v1/reactions') { if (r.method() === 'POST') seen.inserts.push({ table: p, ...body() }); if (r.method() === 'DELETE') seen.deletes.push({ table: p, q: u.search }); return json([], 201) }
+    // w.profile: another person's profile, served when the query names their username
+    if (p === '/rest/v1/profiles' && w.profile && u.search.includes(w.profile.username)) return json(obj ? w.profile : [w.profile])
     if (p === '/rest/v1/profiles') return json(obj ? me : [me])
+    if (p.startsWith('/rest/v1/') && r.method() !== 'GET') (seen.writes ??= []).push({ table: p.slice('/rest/v1/'.length), method: r.method(), body: body(), q: u.search })
+    if (w.tables && p.startsWith('/rest/v1/') && w.tables[p.slice('/rest/v1/'.length)]) { const rows = w.tables[p.slice('/rest/v1/'.length)]; return json(obj ? rows[0] ?? null : rows) }
     return json(obj ? null : [])
   })
   const page = await ctx.newPage()

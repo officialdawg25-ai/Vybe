@@ -24,6 +24,13 @@ async function ctxWith({ signedIn = true, profile = me(), width = 1280, pay = 'o
   const ctx = await browser.newContext({ viewport: { width, height: 900 }, permissions: ['microphone'] })
   await ctx.addInitScript(([s, signed]) => { try { sessionStorage.setItem('vybe:splash:v1', '1'); if (signed) localStorage.setItem('sb-mock-auth-token', s) } catch {} }, [JSON.stringify(session), signedIn])
   const state = { profile, calls: recordCalls, uploads: [], orders: [] }
+  // Pictures go straight to R2 (media-url): record the PUT like a storage upload.
+  await ctx.route('https://r2.mock.test/**', async route => {
+    const r = route.request()
+    if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' } })
+    state.uploads.push({ path: `/r2/object/${new URL(r.url()).pathname.slice('/vybe/'.length)}`, type: r.headers()['content-type'], size: r.postDataBuffer()?.length ?? 0 })
+    return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: '' })
+  })
   await ctx.route('https://mock.supabase.test/**', async route => {
     const r = route.request(), u = new URL(r.url()), h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-expose-headers': 'content-range' }
     const json = (b, s = 200) => route.fulfill({ status: s, headers: h, contentType: 'application/json', body: JSON.stringify(b) })
@@ -35,6 +42,16 @@ async function ctxWith({ signedIn = true, profile = me(), width = 1280, pay = 'o
       if (fn === 'pay-start') return pay === 'ok' ? json({ action: 'https://pay.ozow.com', method: 'POST', fields: { SiteCode: 'X', Amount: '175.50', HashCheck: 'abc' } }) : json({ error: 'Ozow is not configured yet.' }, 503)
       if (fn === 'livekit-token') return live === 'ticket' ? json({ error: 'You need a ticket for this event to watch' }, 403) : json({ error: 'Live streaming is not configured yet.' }, 503)
       if (fn === 'refund-process') return json({ status: 'succeeded' })
+      if (fn === 'media-url') {
+        const b = r.postDataJSON?.() ?? {}
+        if (b.action === 'upload-url') {
+          const ext = b.kind === 'file' ? (String(b.name ?? '').split('.').pop() || 'bin') : ({ 'image/jpeg': 'jpg', 'audio/webm': 'weba', 'audio/mp4': 'm4a', 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3' })[b.type] ?? 'webp'
+          const path = `${ME}/r2-${crypto.randomUUID()}.${ext}`
+          return json({ url: `https://r2.mock.test/vybe/${b.kind === 'file' ? 'attachments' : 'media'}/${path}?X-Amz-Signature=x`, path, headers: { 'content-type': b.type || 'application/octet-stream' } })
+        }
+        if (b.action === 'confirm') return json({ path: b.path })
+        if (b.action === 'sign') return json({ urls: Object.fromEntries((b.paths ?? []).map(x => [x, `https://mock.supabase.test/storage/v1/object/sign/media/${x}?token=t`])), expires: {}, processing: [], missing: [] })
+      }
       return json({ error: 'unknown function' }, 404)
     }
     if (p.startsWith('/storage/v1/')) {
@@ -89,12 +106,12 @@ async function ctxWith({ signedIn = true, profile = me(), width = 1280, pay = 'o
   await page.addInitScript(() => { window.__osc = 0; const o = AudioContext.prototype.createOscillator; AudioContext.prototype.createOscillator = function () { window.__osc++; return o.call(this) } })
   await page.goto(BASE + '/app'); await page.waitForTimeout(600)
   await page.mouse.click(5, 5)
-  await page.getByRole('button', { name: 'Like' }).first().click(); await page.waitForTimeout(300)
+  await page.locator('.rctx-btn').first().click(); await page.waitForTimeout(300)
   check('sounds: liking a post plays a chime (oscillators created)', (await page.evaluate(() => window.__osc)) >= 2)
   await page.goto(BASE + '/app/settings'); await page.waitForTimeout(400)
   await page.getByRole('checkbox', { name: /Interface sounds/ }).uncheck()
   await page.goto(BASE + '/app'); await page.waitForTimeout(500); await page.evaluate(() => { window.__osc = 0 })
-  await page.getByRole('button', { name: 'Like' }).first().click(); await page.waitForTimeout(300)
+  await page.locator('.rctx-btn').first().click(); await page.waitForTimeout(300)
   check('sounds: switching them off in Settings silences everything', (await page.evaluate(() => window.__osc)) === 0)
   await ctx.close()
 }
@@ -110,7 +127,7 @@ async function ctxWith({ signedIn = true, profile = me(), width = 1280, pay = 'o
   await page.getByRole('button', { name: 'Done' }).click(); await page.waitForTimeout(500)
   check('voice: after stopping you can review, discard or send', await page.getByRole('group', { name: 'Review voice note' }).isVisible())
   await page.getByRole('button', { name: 'Send' }).click(); await page.waitForTimeout(700)
-  check('voice: sending uploads audio under your folder and inserts the comment with its length', state.uploads.some(u => new RegExp(`/object/media/${ME}/[0-9a-f-]+\\.(webm|m4a|ogg)$`).test(u.path)) && state.calls.some(c => c.startsWith('POST comments') && c.includes('audio_path') && c.includes('audio_ms')), JSON.stringify(state.uploads.map(u => u.path)))
+  check('voice: sending uploads audio straight to R2 under your folder and inserts the comment with its length', state.uploads.some(u => new RegExp(`/r2/object/media/${ME}/r2-[0-9a-f-]+\\.(weba|m4a|ogg)$`).test(u.path) && /^audio\//.test(u.type ?? '')) && state.calls.some(c => c.startsWith('POST comments') && c.includes('audio_path') && c.includes('audio_ms')), JSON.stringify(state.uploads.map(u => u.path)))
   // No time limit: still recording well past a minute (fake clock)
   const p2 = await ctx.newPage(); await p2.clock.install(); await p2.goto(BASE + '/app/posts/p1'); await p2.waitForTimeout(800)
   await p2.getByRole('button', { name: /Record a voice note/ }).click(); await p2.waitForTimeout(600)
@@ -131,10 +148,16 @@ async function ctxWith({ signedIn = true, profile = me(), width = 1280, pay = 'o
   check('cropper: opens after choosing a photo', await page.getByRole('dialog', { name: 'Position your photo' }).isVisible())
   const stage = page.locator('.crop-stage'); const box = await stage.boundingBox()
   const before = await stage.locator('img').evaluate(i => i.style.transform)
+  const w0 = await stage.locator('img').evaluate(i => i.style.width)
+  // React listens for the native input event: set the slider through the element's own value setter.
+  await page.locator('[role=dialog] input[type=range]').first().evaluate(el => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '2.4'); el.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await page.waitForTimeout(100)
+  // Zoomed in, there is room to drag.
   await page.mouse.move(box.x + 140, box.y + 140); await page.mouse.down(); await page.mouse.move(box.x + 60, box.y + 90, { steps: 5 }); await page.mouse.up()
-  await page.locator('.crop-stage ~ label input[type=range], dialog input[type=range], [role=dialog] input[type=range]').first().fill('2.4')
-  const after = await stage.locator('img').evaluate(i => i.style.transform + i.style.width)
-  check('cropper: dragging and zooming move the picture', after !== before + (await stage.locator('img').evaluate(i => i.style.width)))
+  const w1 = await stage.locator('img').evaluate(i => i.style.width); const after = await stage.locator('img').evaluate(i => i.style.transform)
+  check('cropper: zooming enlarges the picture and dragging moves it', w1 !== w0 && after !== before, JSON.stringify({ before, after, w0, w1 }))
   await page.getByRole('button', { name: 'Use photo' }).click(); await page.waitForTimeout(900)
   const up = state.uploads.find(u => new RegExp(`/object/media/${ME}/`).test(u.path))
   check('cropper: uploads a square WebP (not the raw file) under your folder', Boolean(up) && up.path.endsWith('.webp') && up.size < 1_500_000, JSON.stringify(up))
@@ -145,10 +168,13 @@ async function ctxWith({ signedIn = true, profile = me(), width = 1280, pay = 'o
 {
   const { ctx, state } = await ctxWith(); const page = await ctx.newPage()
   await page.goto(BASE + '/app'); await page.waitForTimeout(900)
-  const batch = state.calls.filter(c => c === 'POST /storage/v1/object/sign/media')
-  check('images: avatars and photos are signed in ONE batch request per page of posts', batch.length >= 1 && !state.calls.some(c => /^POST \/storage\/v1\/object\/sign\/media\/.+/.test(c)), state.calls.filter(c => /storage/.test(c)).join(' | '))
+  // Every file is signed by the media-url function (R2, Stream or storage, wherever it is), batched: never one call per picture.
+  const batch = state.calls.filter(c => /^fn media-url .*"action":"sign"/.test(c))
+  check('images: avatars and photos are signed in ONE batch request per page of posts', batch.length >= 1 && batch.length <= 3 && !state.calls.some(c => /^POST \/storage\/v1\/object\/sign\/media/.test(c)), state.calls.filter(c => /storage|media-url/.test(c)).join(' | ').slice(0, 400))
   const fit = await page.locator('.igp-slide img').first().evaluate(i => getComputedStyle(i).objectFit)
-  check('images: post photos use object-fit: contain (never cropped)', fit === 'contain')
+  // Instagram-style frames (update 36): the frame takes the photo's own aspect (within 4:5…1.91:1) and the photo fills it.
+  const frame = await page.locator('.igp-slide').first().evaluate(e => { const r = e.getBoundingClientRect(); return r.width / r.height })
+  check('images: post photos fill an Instagram-style frame (cover, aspect between 4:5 and 1.91:1)', fit === 'cover' && frame >= 0.79 && frame <= 1.92, JSON.stringify({ fit, frame }))
   await ctx.close()
 }
 
@@ -203,18 +229,18 @@ async function ctxWith({ signedIn = true, profile = me(), width = 1280, pay = 'o
   const href = await page.getByRole('link', { name: /Directions/ }).getAttribute('href')
   check('event: directions link targets the venue coordinates', /destination=-33\.92%2C18\.42/.test(href), href)
   await page.getByRole('button', { name: 'More General' }).click(); await page.getByRole('button', { name: 'More General' }).click()
-  check('tickets: quantity stepper respects the live total', await page.getByText(/2 tickets · R/).isVisible())
-  await page.getByRole('button', { name: 'Checkout' }).click()
-  await page.getByText('Ozow').first().click()
+  check('tickets: quantity stepper respects the live total', await page.locator('.tix-bar').getByText('2 tickets').isVisible() && /Checkout · R\s?300/.test(await page.locator('.tix-cta').innerText()), (await page.locator('main').innerText()).slice(0, 1500))
+  await page.getByRole('button', { name: /^Checkout/ }).click()
+  await page.locator('label.co-opt').nth(1).click()   // PayFast, then Ozow (shown by their official marks)
   const navP = page.waitForRequest(r => r.url().startsWith('https://pay.ozow.com'), { timeout: 5000 }).catch(() => null)
-  await page.getByRole('button', { name: 'Continue to payment' }).click()
+  await page.getByRole('button', { name: /^Pay .* securely/ }).click()
   const req = await navP
   check('tickets: order is created server-side with ids and quantities only (no prices sent)', state.orders.length === 1 && JSON.stringify(state.orders[0].p_items) === JSON.stringify([{ ticket_type_id: 't1', qty: 2 }]) && state.orders[0].p_provider === 'ozow' && /^co-/.test(state.orders[0].p_idem))
   check('tickets: browser is handed to the provider with a form POST', Boolean(req) && req.method() === 'POST' && (req.postData() ?? '').includes('HashCheck=abc'))
   await ctx.close()
   const f = await ctxWith({ pay: 'down' }); const p2 = await f.ctx.newPage()
   await p2.goto(BASE + '/app/plans/e1'); await p2.waitForTimeout(800)
-  await p2.getByRole('button', { name: 'More General' }).click(); await p2.getByRole('button', { name: 'Checkout' }).click(); await p2.getByRole('button', { name: 'Continue to payment' }).click(); await p2.waitForTimeout(700)
+  await p2.getByRole('button', { name: 'More General' }).click(); await p2.getByRole('button', { name: /^Checkout/ }).click(); await p2.getByRole('button', { name: /^Pay .* securely/ }).click(); await p2.waitForTimeout(700)
   check('tickets: if payment cannot start, the error is shown and the held order is cancelled', await p2.getByRole('alert').filter({ hasText: /not configured/ }).isVisible() && f.state.calls.includes('rpc cancel_my_order'))
   await f.ctx.close()
 }
@@ -223,7 +249,7 @@ async function ctxWith({ signedIn = true, profile = me(), width = 1280, pay = 'o
 {
   const { ctx, state } = await ctxWith({ live: 'ticket' }); const page = await ctx.newPage()
   await page.goto(BASE + '/app/live'); await page.waitForTimeout(800)
-  check('live: viewers see Watch, hosts see Go live', await page.getByRole('link', { name: 'Watch' }).isVisible() && await page.getByRole('link', { name: 'Go live' }).isVisible())
+  check('live: viewers see Watch, hosts see Go live', await page.getByRole('region', { name: 'Live now' }).getByRole('link', { name: 'Watch' }).isVisible() && await page.getByRole('link', { name: 'Go live' }).isVisible())
   await page.goto(BASE + '/app/live/s1'); await page.waitForTimeout(1200)
   check('live: the token function is asked (as a viewer) as soon as the page opens', state.calls.some(c => c.startsWith('fn livekit-token') && c.includes('"publish":false')))
   check('live: a ticket-gated stream explains why and links to the tickets', await page.getByText('You need a ticket for this event to watch').isVisible() && await page.getByRole('link', { name: 'Get tickets' }).isVisible())

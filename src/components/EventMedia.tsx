@@ -32,7 +32,7 @@ export function EventMediaSheet({ eventId, cover, video, onSaved, onClose }: { e
     setErr('')
     if (slot === 'cover' && !file.type.startsWith('image/')) return setErr('Choose a photo (JPG, PNG, WebP or GIF).')
     if (slot === 'video' && !file.type.startsWith('video/')) return setErr('Choose a video (MP4, WebM or MOV).')
-    if (slot === 'video' && file.size > MAX_VIDEO_BYTES) return setErr('Background videos must be 50 MB or smaller. A short loop of 5 to 15 seconds works best.')
+    if (slot === 'video' && file.size > MAX_VIDEO_BYTES) return setErr('Background videos must be 200 MB or smaller. A short loop of 5 to 15 seconds works best.')
     setBusy(slot); setPct(0)
     try {
       const up = await uploadMedia(uid, slot === 'cover' ? await shrinkImage(file, 2400) : file, { first: true, onProgress: (s, t) => setPct(t ? Math.round((s / t) * 100) : 0) })

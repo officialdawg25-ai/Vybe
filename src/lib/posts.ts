@@ -1,8 +1,9 @@
 import { supabase } from './supabase'
 import { isMissingSchema } from './tickets'
 import type { Post } from './types'
+import { PUBLIC_ORIGIN } from './native'
 
-export const BASE_SELECT = '*, profiles:author(id,username,display_name,avatar_path), reactions(count), comments(count), mine_reaction:reactions(user_id), mine_save:saves(user_id)'
+export const BASE_SELECT = '*, profiles:author(id,username,display_name,avatar_path), reactions(count), comments!comments_post_id_fkey(count), mine_reaction:reactions(user_id), mine_save:saves(user_id)'
 /** Adds the organization ("page") and shared-plan embeds. Needs migration 6; fetchPosts falls back to BASE_SELECT without it. */
 export const POST_SELECT_6 = `${BASE_SELECT}, org:organizations!organization_id(id,name,slug), event:events!event_id(id,title,starts_at,timezone,city,venue,status)`
 /** Migration 11: gallery, tagged friends, song preview and the author's verified badge. */
@@ -38,7 +39,12 @@ export async function withPostSelect<T>(run: (select: string) => PromiseLike<{ d
   return run(BASE_SELECT)
 }
 
-export async function fetchPosts(opts: { uid: string; reels?: boolean; cursor?: string; authors?: string[]; communityId?: string; author?: string; ids?: string[]; or?: string; publicOnly?: boolean; excludeAuthors?: string[]; matching?: string; pagesOnly?: boolean; withEvent?: boolean; organizationId?: string }) {
+/**
+ * Reels and feed posts never mix: `reels: true` lists reels only, `videos: true` lists feed posts whose main item is a video
+ * (the post-video player), and every other list (the feed, profiles, pages, communities) leaves reels out. A lookup by id
+ * (`ids`) returns whatever it names.
+ */
+export async function fetchPosts(opts: { uid: string; reels?: boolean; videos?: boolean; cursor?: string; authors?: string[]; communityId?: string; author?: string; ids?: string[]; or?: string; publicOnly?: boolean; excludeAuthors?: string[]; matching?: string; pagesOnly?: boolean; withEvent?: boolean; organizationId?: string; spaceId?: string | null }) {
   const build = (select: string) => {
   let q = supabase.from('posts').select(select).eq('mine_reaction.user_id', opts.uid).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(PAGE)
   const c = opts.cursor ? cursorFilter(opts.cursor) : null
@@ -48,6 +54,9 @@ export async function fetchPosts(opts: { uid: string; reels?: boolean; cursor?: 
   if (opts.ids) q = q.in('id', opts.ids)
   if (opts.author) q = q.eq('author', opts.author)
   if (opts.communityId) q = q.eq('community_id', opts.communityId)
+  // A Space's discussion (migration 61), or with null the community's general discussion only.
+  if (opts.spaceId) q = q.eq('space_id', opts.spaceId)
+  else if (opts.spaceId === null) q = q.is('space_id', null)
   // Two OR groups must both hold: combined into one so PostgREST cannot read them as alternatives.
   if (c && 'or' in c) q = opts.or ? q.or(`and(or(${c.or}),or(${opts.or}))`) : q.or(c.or)
   else if (opts.or) q = q.or(opts.or)
@@ -58,6 +67,12 @@ export async function fetchPosts(opts: { uid: string; reels?: boolean; cursor?: 
   if (opts.pagesOnly) q = q.not('organization_id', 'is', null)
   if (opts.withEvent) q = q.not('event_id', 'is', null)
   if (opts.reels) q = q.eq('is_reel', true)
+  else if (!opts.ids) q = q.eq('is_reel', false)
+  if (opts.videos) q = q.eq('media_type', 'video')
+  // Trust & Safety (migration 76): lists that discover things (Home, Reels, videos, search) leave out limited and removed
+  // posts. Pending ones are only ever returned to their author (row security), who sees "Checking". Profiles, pages,
+  // communities and direct links still show what the viewer may see.
+  if (!opts.ids && !opts.author && !opts.communityId && !opts.organizationId && opts.spaceId === undefined) q = q.in('moderation_state', ['published', 'pending'])
   return q
   }
   let { data, error } = await build(POST_SELECT)
@@ -79,6 +94,12 @@ export function prefetchFirstPage(uid: string) {
   if (warm?.uid === uid && Date.now() - warm.at < 15_000) return
   const p = fetchPosts({ uid }); p.catch(() => {})
   warm = { uid, at: Date.now(), p }
+  // As soon as the page arrives, sign its pictures and look up its videos, so they are ready when Home renders instead of
+  // starting another round trip only after the posts are on screen. The same calls the feed makes; they are deduplicated.
+  void p.then(async posts => {
+    const [{ pagePaths, videoPaths }, { primeSignedUrls }, { primeStream }] = await Promise.all([import('./feedCache'), import('./media'), import('./stream')])
+    void primeSignedUrls(pagePaths(posts)); primeStream(videoPaths(posts))
+  }).catch(() => {})
 }
 export function takeFirstPage(uid: string): Promise<Post[]> | null {
   const w = warm; warm = null
@@ -93,7 +114,7 @@ export async function friendIds(uid: string): Promise<string[]> {
 }
 
 export async function sharePost(id: string, text: string) {
-  const url = `${window.location.origin}/app/posts/${id}`
+  const url = `${PUBLIC_ORIGIN}/app/posts/${id}`
   if (navigator.share) {
     try { await navigator.share({ url, text }); return 'shared' } catch { return 'cancelled' }
   }

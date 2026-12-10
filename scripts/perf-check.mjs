@@ -63,6 +63,7 @@ async function measure(path) {
   if (process.env.LCP_EL) console.log(`  LCP element: ${m.el}`)
   if (process.env.TIMELINE) console.log(timeline.join('\n'))
   const counts = new Map(); for (const k of reqs) counts.set(k, (counts.get(k) ?? 0) + 1)
+  if (process.env.DUPES) for (const [k, n] of counts) if (n > 1) console.log(`  dup ×${n} ${k.replace(BASE, "").replace("https://mock.supabase.test", "[api]").slice(0, 150)}`)
   const dupes = [...counts.values()].filter(n => n > 1).reduce((a, n) => a + n - 1, 0)
   await ctx.close()
   return { ...m, js, requests: reqs.length, dupes, signs }

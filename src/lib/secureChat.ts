@@ -2,8 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { acceptPeerKey, checkPeerKey, getConversationKey, peerPublicKey, type ChatKeys } from './chatKeys'
 import { decryptBlob, decryptEnvelope, encryptBlob, encryptEnvelope, securityCode, type Envelope } from './e2ee'
 import { distributeGroupKey, dropOwnKey, loadGroupKeys, startGroupEncryption, type HeldKey } from './groupKeys'
-import { supabase } from './supabase'
-import { UploadError, queued, uploadObject } from './upload'
+import { signedFileUrl, uploadToR2 } from './media'
 
 export type SecureStatus =
   | 'loading'          // working out which mode applies; sending waits so nothing goes out the wrong way
@@ -124,9 +123,9 @@ export function openAttachment(path: string, key: string, iv: string, mime: stri
   let p = cache.get(id)
   if (!p) {
     p = (async () => {
-      const { data, error } = await supabase.storage.from('attachments').createSignedUrl(path, 600)
-      if (error || !data) throw new Error('Could not open this file.')
-      const res = await fetch(data.signedUrl)
+      const link = await signedFileUrl(path)
+      if (!link) throw new Error('Could not open this file.')
+      const res = await fetch(link)
       if (!res.ok) throw new Error('Could not download this file.')
       return URL.createObjectURL(await decryptBlob(await res.arrayBuffer(), key, iv, mime))
     })()
@@ -139,10 +138,9 @@ export function openAttachment(path: string, key: string, iv: string, mime: stri
 /** Encrypts a file and uploads the ciphertext; returns the stored path and the key material for the message envelope. */
 export async function uploadEncrypted(uid: string, data: ArrayBuffer, t: { onProgress?: (sent: number, total: number) => void; signal?: AbortSignal } = {}): Promise<{ path: string; key: string; iv: string; size: number }> {
   const { cipher, key, iv } = await encryptBlob(data)
-  const path = `${uid}/${crypto.randomUUID()}.enc`
-  // Only ciphertext leaves the device; big files go up in resumable chunks (lib/upload.ts).
-  try { await queued(() => uploadObject({ bucket: 'attachments', path, file: cipher, contentType: 'application/octet-stream', cacheControl: '3600', ...t })) }
-  catch (e) { throw new Error(e instanceof UploadError && e.kind === 'too_large' ? 'That file is larger than your storage upload limit.' : (e as Error).message) }
+  // Only ciphertext leaves the device, straight to Cloudflare R2 (a chat file: only the conversation can fetch it, and only
+  // its members hold the key).
+  const path = await uploadToR2(uid, cipher, t, 'file', 'x.enc')
   return { path, key, iv, size: cipher.size }
 }
 

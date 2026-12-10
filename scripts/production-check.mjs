@@ -142,7 +142,7 @@ try {
   check('the public key is published without an upsert (update, then insert)', srv.keyWrites.filter(w => w.t === 'chat_keys' && w.upsert).length === 0 && srv.keyWrites.some(w => w.t === 'chat_keys' && w.patch), JSON.stringify(srv.keyWrites))
   check('the passphrase-encrypted backup is stored, and never the passphrase itself', Boolean(srv.backups[ME]?.ct) && !JSON.stringify(srv.backups).includes('horse'))
   await page.waitForTimeout(600)
-  check('the composer appears and the thread says it is end-to-end encrypted', await page.getByRole('textbox', { name: 'Message' }).isVisible() && await page.getByText('End-to-end encrypted').isVisible())
+  check('the composer appears and the thread says secure chat is on', await page.getByRole('textbox', { name: 'Message' }).isVisible() && await page.getByText('Secure chat · encrypted on your devices').isVisible())
   await page.getByRole('textbox', { name: 'Message' }).fill('See you at 7', { timeout: 3000 })
   await page.getByRole('button', { name: 'Send message' }).click(); await page.waitForTimeout(800)
   const sent = srv.messageWrites[0]

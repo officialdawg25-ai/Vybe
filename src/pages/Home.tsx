@@ -7,7 +7,8 @@ import { MemoryRail } from '../components/MemoryRail'
 import { GoLiveSheet, LiveNow } from '../components/LiveNow'
 import { usePlace } from '../lib/location'
 import { Feed } from '../components/Feed'
-import { FeedSuggestion, SUGGESTION_KINDS, railsWithContent, setSuggestionPlace, snoozedKinds } from '../components/FeedSuggestions'
+import { FeedSuggestion, RAIL_WEIGHTS, SUGGESTION_KINDS, railsWithContent, setRecState, setSuggestionPlace, snoozedKinds } from '../components/FeedSuggestions'
+import { banditWeights, placementOdds, recConfig } from '../lib/recs'
 import { DEFAULT_CITY } from '../lib/cities'
 import { fetchPosts, friendIds, savedIds, takeFirstPage } from '../lib/posts'
 import { RAILS_PER_VISIT, friendsAndMe, pickRails, railSlot } from '../lib/feeds'
@@ -17,6 +18,9 @@ import { formatEventTime } from '../lib/format'
 import { Avatar, ErrorState, Spinner, Tabs } from '../ui'
 import type { Post } from '../lib/types'
 import { POSTED_EVENT } from '../lib/publisher'
+import { allowed, feedPrefs } from '../lib/feedPrefs'
+import { NextPanel } from '../components/NextPanel'
+import { learnedWeights, myAffinity } from '../lib/engagement'
 
 /** Fired by the header logo / Home tab when tapped while already on Home: re-check the server for new posts. */
 export const HOME_REFRESH = 'vybe:home-refresh'
@@ -36,11 +40,13 @@ export default function Home() {
   const [goLive, setGoLive] = useState(false)
   const loc = useLocation()
   // A post the server just confirmed (from the composer). Taken once, then cleared from history so a reload never replays it.
-  const [posted, setPosted] = useState<Post | null>(() => (loc.state as { posted?: Post } | null)?.posted ?? null)
+  // Reels never appear in Home's feed (only in the reels suggestions rail), so a just-posted reel is never put at the top.
+  const notReel = (p: Post | null | undefined) => p && !(p as { is_reel?: boolean }).is_reel ? p : null
+  const [posted, setPosted] = useState<Post | null>(() => notReel((loc.state as { posted?: Post } | null)?.posted))
   useEffect(() => { if (posted) nav('.', { replace: true, state: null }) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   // Published in the background (lib/publisher): shown at the top as soon as the server confirms it.
   useEffect(() => {
-    const on = (e: Event) => setPosted((e as CustomEvent<Post>).detail)
+    const on = (e: Event) => { const p = notReel((e as CustomEvent<Post>).detail); if (p) setPosted(p) }
     window.addEventListener(POSTED_EVENT, on); return () => window.removeEventListener(POSTED_EVENT, on)
   }, [])
   useEffect(() => { document.title = 'Home · VYBE' }, [])
@@ -48,7 +54,27 @@ export default function Home() {
   // A few suggestion rails between "For you" posts: every kind is checked at once and the first few (random order, each
   // kind once, hidden kinds left out) that have enough content take the slots, so a slot is never left empty while
   // another kind has something to show.
-  const [order] = useState(() => pickRails(SUGGESTION_KINDS, snoozedKinds()))
+  // This visit's order: weighted by kind, nudged by what this reader opened or hid before (migration 75), drawn once.
+  const [roll] = useState(() => Math.random().toString())
+  const learned = useAsync(() => myAffinity().catch(() => null), [uid])
+  // Who gets what (migration 98): personalisation off means base weights only and no People rail; the experiment group
+  // (version 2) also weighs each rail kind by its real action rate across everyone. Each rail records its placement odds.
+  const cfg = useAsync(() => (uid ? recConfig() : Promise.resolve(null)), [uid])
+  const plan = useMemo(() => {
+    if (learned.loading || cfg.loading) return null
+    const c = cfg.data
+    if (c) setRecState(c)
+    const personal = c?.personal_home ?? true
+    const kinds = personal ? SUGGESTION_KINDS : SUGGESTION_KINDS.filter(k => k !== 'people')
+    let weights = personal ? learnedWeights(RAIL_WEIGHTS, kinds, learned.data?.rails) : { ...RAIL_WEIGHTS }
+    const bandit = personal && c?.variant === 'bandit'
+    if (bandit) weights = banditWeights(weights, kinds, c?.rail_stats ?? null)
+    let seed = [...roll].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 2147483647, 7)
+    const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
+    const order = pickRails(kinds, snoozedKinds(), rand, weights)
+    return { order, version: bandit ? 2 : 1, odds: placementOdds(order, weights) }
+  }, [learned.loading, learned.data, cfg.loading, cfg.data, roll])
+  const order = plan?.order ?? null
   // Distance ranking only from a place the member chose or has on their profile, never Discover's default city.
   const real = place === DEFAULT_CITY ? null : place
   // Checked once the browser is idle after Home opens (at most ~2 s), so the first posts and their pictures go first.
@@ -59,13 +85,16 @@ export default function Home() {
     const t = window.setTimeout(() => setIdle(true), 1200); return () => window.clearTimeout(t)
   }, [])
   const rails = useAsync(async () => {
-    if (!idle || !uid) return []
+    if (!idle || !uid || !order) return []
     setSuggestionPlace(real)
     return (await railsWithContent(order, uid)).slice(0, RAILS_PER_VISIT)
   }, [idle, uid, order, real?.lat, real?.lng])
-  const between = useMemo(() => (i: number) => { const k = rails.data?.[railSlot(i)]; return k ? <FeedSuggestion key={`sug-${k}`} kind={k} /> : null }, [rails.data])
+  const between = useMemo(() => (i: number) => { const k = rails.data?.[railSlot(i)]; return k ? <FeedSuggestion key={`sug-${k}`} kind={k} position={railSlot(i)} version={plan?.version} odds={plan?.odds[k]} /> : null }, [rails.data, plan])
 
   const friends = useAsync(() => friendIds(uid!), [uid])
+  // The reader's own Hide / Not interested / Mute (migration 73): applied as posts are shown, so paging is unaffected.
+  const prefs = useAsync(() => feedPrefs(uid!).catch(() => null), [uid])
+  const hidden = useMemo(() => (prefs.data ? (p: Post) => !allowed([p], prefs.data!).length : undefined), [prefs.data])
 
   // Only the Friends tab depends on the friend list; tying every tab to it fetched the feed twice on each visit.
   const friendDep = tab === 'friends' ? friends.data : null
@@ -105,13 +134,14 @@ export default function Home() {
 
         <LiveNow />
         <MemoryRail />
+        <NextPanel />
         {goLive && <GoLiveSheet onClose={() => setGoLive(false)} />}
 
         <Tabs value={tab} onChange={setTab} items={[{ id: 'all', label: 'For you' }, { id: 'friends', label: 'Friends' }, { id: 'pages', label: 'Pages' }, { id: 'plans', label: 'Plans' }, { id: 'saved', label: 'Saved' }]} />
         {friends.loading && tab === 'friends' ? <Spinner /> : friends.error && tab === 'friends' ? <ErrorState message={friends.error} onRetry={friends.reload} /> : (
           <Feed key={tab} load={load} deps={[tab, friendDep]} empty={empty[tab]}
             cacheKey={`home:${uid}:${tab}`} refreshOn={HOME_REFRESH} prepend={tab === 'all' || tab === 'friends' ? posted : null}
-            after={tab === 'all' ? between : undefined} ads={tab === 'all' ? 'home' : undefined} />
+            after={tab === 'all' ? between : undefined} ads={tab === 'all' ? 'home' : undefined} hidden={tab === 'saved' ? undefined : hidden} />
         )}
       </section>
       <aside className="col-side" aria-label="Your plans and shortcuts">

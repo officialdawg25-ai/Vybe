@@ -70,7 +70,7 @@ export function ArtistSetup({ orgId, orgName }: { orgId: string; orgName: string
           {el.cta === 'book'
             ? <p className="notice ok" role="status"><BadgeCheck size={16} aria-hidden style={{ verticalAlign: '-3px' }} /> <b>{orgName} can take protected bookings.</b> People see a Book button on this page. They pay a {feePercent(el.buyer_fee_bps)} booking fee on top of your fee. You receive your full agreed fee.</p>
             : <div className="notice" role="status"><b>Not taking bookings yet.</b><ul className="vf-list">{el.reasons.length ? el.reasons.map(r => <li key={r}>{REASON[r] ?? r}</li>) : <li>{REASON.platform_off}</li>}</ul></div>}
-          <p className="t-meta" style={{ marginTop: 8 }}>Bookings for this page: <Link to="/app/bookings" style={{ textDecoration: 'underline' }}>open Bookings</Link>.</p>
+          <p className="t-meta" style={{ marginTop: 8 }}>Bookings for this page: <Link to="/app/artist-bookings" style={{ textDecoration: 'underline' }}>open Bookings</Link>.</p>
         </>}
       </Section>
       <Section id="as-set" title="Your booking terms">

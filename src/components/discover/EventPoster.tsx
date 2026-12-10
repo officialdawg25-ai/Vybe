@@ -1,7 +1,6 @@
 import { Link } from 'react-router-dom'
 import { BadgeCheck, Radio, Wifi } from 'lucide-react'
-import { useSigned } from '../../ui'
-import { artStyle, useReadyImage } from '../../lib/imgCache'
+import { artStyle, useArtwork } from '../../lib/imgCache'
 import { money } from '../../lib/tickets'
 import { shortDate, type DiscoverEvent } from '../../lib/discover'
 
@@ -11,8 +10,7 @@ import { shortDate, type DiscoverEvent } from '../../lib/discover'
  * privacy choice applies. Everything shown is backed by the record; with no artwork the card uses a colour field and the initial.
  */
 export function EventPoster({ e, index, rail = false }: { e: DiscoverEvent; index?: number; rail?: boolean }) {
-  const signed = useSigned(e.cover_path)
-  const ok = useReadyImage(signed)
+  const { url: signed, ok } = useArtwork(e.cover_path)
   const cover = ok ? signed : null
   const where = e.format === 'online' ? 'Online' : [e.venue, e.city].filter(Boolean).join(', ') || e.location || 'Location to be announced'
   const price = e.price_from_cents ?? (e.price_cents && e.price_cents > 0 ? e.price_cents : null)

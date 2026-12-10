@@ -25,7 +25,7 @@ await ctx.route('https://mock.supabase.test/**', route => {
   if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h })
   const json = b => route.fulfill({ status: 200, headers: h, contentType: 'application/json', body: JSON.stringify(b) })
   const obj = (r.headers().accept ?? '').includes('vnd.pgrst.object'), p = u.pathname
-  if (p.startsWith('/storage/v1/object/public/brand/')) return route.fulfill({ status: 200, headers: { ...h, 'content-type': 'audio/wav' }, body: wav })
+  if (/^\/(storage\/v1\/object\/public\/brand|functions\/v1\/brand-media)\//.test(p)) return route.fulfill({ status: 200, headers: { ...h, 'content-type': 'audio/wav' }, body: wav })
   if (p === '/rest/v1/rpc/my_profile') return json(me)
   if (p === '/rest/v1/rpc/music_catalog') return json([{ id: 't1', title: 'Nobody', artist: 'Some Artist', genre: null, preview_path: 'music/nobody.wav', artwork_path: null, duration_ms: 75000, external_url: null, saved: false }])
   if (p === '/rest/v1/profiles') return json(obj ? me : [me])

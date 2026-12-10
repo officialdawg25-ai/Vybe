@@ -1,12 +1,13 @@
+import { screenNow } from '../lib/intelligence'
 import { useEffect, useRef, useState } from 'react'
+import { setStreamPoster, uploadToStream } from '../lib/stream'
+import { registerAsset } from '../lib/library'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { ArrowLeft, Film, Gauge, Globe, ImageIcon, Music2, Scissors, Sparkles, Users, Volume2 } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { publish } from '../lib/publisher'
-import { fetchPosts } from '../lib/posts'
-import { discardUploads, uploadMedia, uploadSong, validateMedia, MAX_VIDEO_BYTES } from '../lib/media'
-import { makeThumb, registerAsset, uploadThumb } from '../lib/library'
+import { discardUploads, uploadSong, validateMedia, MAX_VIDEO_BYTES } from '../lib/media'
 import { createMemory } from '../lib/social'
 import { FILTERS, SPEEDS, filterCss, fmtMs, songUrl, useSongPlayer, type FilterKey, type ReelEdit, type StudioSong } from '../lib/studio'
 import { isMissingSchema } from '../lib/tickets'
@@ -15,8 +16,6 @@ import { ReelCamera } from '../components/studio/ReelCamera'
 import { MusicSheet } from '../components/studio/MusicSheet'
 import { TrackArt } from './create/pickers'
 import { errMsg, toast } from '../ui'
-import { attachSmallCopy } from '../lib/videoCopyAttach'
-import { currentPolicy } from '../lib/dataMode'
 
 type Step = 'camera' | 'edit' | 'details'
 type Panel = 'music' | 'volume' | 'effects' | 'speed' | 'trim' | 'cover' | null
@@ -72,7 +71,8 @@ export default function ReelCreate() {
     setFile(f); setUrl(URL.createObjectURL(f)); setPct(0); setUp(null); setFailed(''); setDur(0); setTrim([0, 0]); setCover(0)
     setSpeed(opts.speed ?? 1); setFilter(opts.filter ?? 'none'); setStep('edit')
     const ctrl = new AbortController()
-    const promise = uploadMedia(uid, f, { signal: ctrl.signal, first: true, onProgress: (s, t) => setPct(Math.round((s / t) * 100)) })
+    // Straight to Cloudflare Stream (lib/stream): nothing of the reel is stored in Supabase.
+    const promise = uploadToStream(f, { signal: ctrl.signal, first: true, onProgress: (s, t) => setPct(Math.round((s / t) * 100)) })
     job.current = { ctrl, promise }
     promise.then(r => setUp(r), e => { if (!ctrl.signal.aborted) setFailed(errMsg(e)) })
   }
@@ -98,18 +98,19 @@ export default function ReelCreate() {
     const j = job.current; if (!j || !file || !uid || busy) return
     setBusy(true)
     posted.current = true                                   // leaving now must not cancel or delete the upload
-    const me = uid, f = file, picked = song, at = cover / 1000, text = caption.trim(), vis = visibility, alsoMemory = toMemory, fx = filter
+    const me = uid, f = file, picked = song, at = cover / 1000, length = dur, text = caption.trim(), vis = visibility, alsoMemory = toMemory, fx = filter
     const edit: ReelEdit = {
       ...(filter !== 'none' ? { filter } : {}), ...(speed !== 1 ? { speed } : {}), ...(trim[0] > 0 || (trim[1] && trim[1] < dur) ? { trim: [trim[0], end] as [number, number] } : {}),
       ...(ov !== 1 ? { ov } : {}), ...(song ? { mv, ms: song.start_ms } : {}),
     }
-    let songPath: string | null = null, stillPath: string | null = null, savedId: string | null = null, thumbUsed: Awaited<ReturnType<typeof makeThumb>> | null = null
+    let songPath: string | null = null, stillPath: string | null = null, savedId: string | null = null
     let upload = j.promise
     publish('reel', 'reel', null, async report => {
       if (!savedId) {
         let r: { path: string }
-        try { r = await upload } catch { upload = uploadMedia(me, f, { onProgress: v => report(Math.min(0.9, v / f.size)) }); r = await upload }
-        if (!stillPath) { thumbUsed = await makeThumb(f, { at }).catch(() => null); stillPath = thumbUsed ? await uploadThumb(me, thumbUsed).catch(() => null) : null }
+        try { r = await upload } catch { upload = uploadToStream(f, { onProgress: v => report(Math.min(0.9, v / f.size)) }); r = await upload }
+        // The cover the member chose becomes Stream's poster frame; Stream makes and serves the picture.
+        if (!stillPath) { stillPath = `${r.path}.jpg`; if (length > 0) await setStreamPoster(r.path, Math.min(1, at * 1000 / length)) }
         if (picked?.file && !songPath) songPath = await uploadSong(me, picked.file)
         report(0.95)
         const base = {
@@ -122,15 +123,15 @@ export default function ReelCreate() {
         const pm = await supabase.from('post_media').insert({ post_id: ins.data.id, sort: 0, path: r.path, type: 'video', ...(stillPath ? { poster_path: stillPath } : {}) })
         if (pm.error) await supabase.from('post_media').insert({ post_id: ins.data.id, sort: 0, path: r.path, type: 'video' })
         savedId = ins.data.id as string
-        // The smaller copy for slow connections, made after publishing (lib/videoCopy); never blocks the reel.
-        if (!currentPolicy().lowEnd) void attachSmallCopy(me, f, savedId, 0)
-        void registerAsset({ path: r.path, kind: 'video', mime: f.type, bytes: f.size, thumb: thumbUsed, thumb_path: stillPath, title: text.slice(0, 120) || 'Reel' }).catch(() => {})
+        screenNow(savedId)
+        void registerAsset({ path: r.path, kind: 'video', mime: f.type, bytes: f.size, thumb_path: stillPath, title: text.slice(0, 120) || 'Reel' }).catch(() => {})
         if (alsoMemory) await createMemory(me, { kind: 'video', reuse_path: r.path, text, visibility: vis, filter: fx, song: picked ? { track_id: picked.track_id, title: picked.title, artist: picked.artist, start_ms: picked.start_ms } : null }).catch(e => toast(`Reel shared; the memory was not: ${errMsg(e)}`))
         playSound('share')
       }
-      return fetchPosts({ uid: me, ids: [savedId] }).then(x => x[0] ?? null, () => null)
-    }, { onDiscard: () => { void upload.then(r => discardUploads('media', [r.path]), () => {}); discardUploads('media', [songPath, stillPath]) } })
-    nav('/app', { replace: true })
+      // A reel stays in Reels: nothing is handed to Home (no "posted" event), and the member goes back to Reels.
+      return null
+    }, { onDiscard: () => discardUploads('media', [songPath]) })     // an unused Stream upload is swept by stream-video cleanup
+    nav('/app/reels', { replace: true })
   }
 
   if (step === 'camera') return (

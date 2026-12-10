@@ -105,3 +105,39 @@ export function useVideoSong(video: HTMLVideoElement | null, src: string | null,
   useEffect(() => { if (audio) { audio.muted = o.muted; audio.volume = Math.max(0, Math.min(1, o.volume ?? 1)) } binding.current?.refresh() }, [audio, o.muted, o.volume])
   return { blocked, audio, unblock: () => binding.current?.refresh() }
 }
+
+/* ---------------------------------------------------------------- quiet while recording */
+let holds = 0
+const heldByUs = new Set<HTMLMediaElement>()
+const shush = (e: Event) => { const m = e.target as HTMLMediaElement; if (holds > 0 && m.dataset.ownRecording === undefined) { if (!m.paused) heldByUs.add(m); m.pause() } }
+const playing = (m: HTMLMediaElement) => !m.paused && !m.ended
+const allMedia = () => [...document.querySelectorAll<HTMLMediaElement>('video, audio'), ...extra]
+
+/**
+ * Silences the app while the member records a voice note: everything playing is paused (a post's or reel's song stops with
+ * its video), and anything that tries to start meanwhile (a feed video scrolling into view, autoplay) is paused straight
+ * away. The returned function ends the hold and resumes exactly what was playing before, if it is still on the page and
+ * nothing else has started it. Holds nest; media marked data-own-recording (the member's own preview) is left alone.
+ */
+export function holdMedia(): () => void {
+  if (typeof document === 'undefined') return () => {}
+  if (holds++ === 0) {
+    heldByUs.clear()
+    document.addEventListener('play', shush, true)
+    for (const m of allMedia()) if (playing(m) && m.dataset.ownRecording === undefined) { heldByUs.add(m); m.pause() }
+    extra.forEach(m => m.addEventListener('play', shush))
+  }
+  let done = false
+  return () => {
+    if (done) return; done = true
+    if (--holds > 0) return
+    document.removeEventListener('play', shush, true)
+    extra.forEach(m => m.removeEventListener('play', shush))
+    const back = [...heldByUs]; heldByUs.clear()
+    // Videos first: a song follows its video by itself (bindSong), so it is only played directly when it has no video.
+    for (const m of back) if (m.tagName === 'VIDEO' && m.isConnected && m.paused) void m.play().catch(() => {})
+    // Songs outside the page (trackAudio) are bound to a video and resume through it.
+    for (const m of back) if (m.tagName !== 'VIDEO' && m.isConnected && m.paused) void m.play().catch(() => {})
+  }
+}
+export const _mediaHeld = () => holds > 0

@@ -29,15 +29,35 @@ async function open({ width = 390, height = 844, url = '/app/discover', event = 
   const seen = { patches: [], uploads: [], upserts: [], deletes: [], removed: [], google: [], discover: [] }
   await ctx.addInitScript(s => { try { sessionStorage.setItem('vybe:splash:v1', '1'); sessionStorage.setItem('vybe:discover-fresh', '1'); localStorage.setItem('sb-mock-auth-token', s) } catch {} }, JSON.stringify(session))
   await ctx.route('https://maps.googleapis.com/**', route => { seen.google.push(route.request().url()); return route.abort() })
+  // New pictures go straight to R2 and videos to Cloudflare Stream (since migrations 51 and 52).
+  await ctx.route(/^https:\/\/(r2|upload)\.mock\.test\//, route => {
+    const r = route.request(), ch = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
+    if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: ch })
+    seen.uploads.push(new URL(r.url()).pathname)
+    return route.fulfill({ status: 200, headers: ch, body: '' })
+  })
   await ctx.route('https://mock.supabase.test/**', route => {
     const r = route.request(), u = new URL(r.url()), h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-expose-headers': 'content-range', 'access-control-allow-methods': '*' }
     if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h })
     const json = (b, status = 200) => route.fulfill({ status, headers: h, contentType: 'application/json', body: JSON.stringify(b) })
     const obj = (r.headers().accept ?? '').includes('vnd.pgrst.object')
     if (u.pathname === '/functions/v1/maps') return json(maps)
+    if (u.pathname === '/functions/v1/media-url') {
+      const b = JSON.parse(r.postData() ?? '{}')
+      if (b.action === 'upload-url') { const path = `${ME}/r2-${crypto.randomUUID()}.png`; return json({ url: `https://r2.mock.test/vybe/media/${path}`, path, headers: { 'content-type': b.type } }) }
+      if (b.action === 'confirm') return json({ path: b.path })
+      if (b.action === 'sign') return json({ urls: Object.fromEntries((b.paths ?? []).map(p => [p, `https://mock.supabase.test/storage/v1/object/sign/media/${p}?token=t`])), expires: {}, processing: [], missing: [] })
+      return json({})
+    }
+    if (u.pathname === '/functions/v1/stream-video') {
+      const b = JSON.parse(r.postData() ?? '{}')
+      if (b.action === 'upload-url') return json({ uploadURL: 'https://upload.mock.test/direct', path: `${ME}/stream-0123456789abcdef0123456789abcdef` })
+      return json({ ok: true })
+    }
     if (u.pathname.startsWith('/storage/v1/object/sign')) return json({ signedURL: `/object/sign/media/${u.pathname.split('/').pop()}?token=t` })
     if (u.pathname.startsWith('/storage/v1/object/') && r.method() === 'POST') { seen.uploads.push(u.pathname); return json({ Key: 'ok' }) }
     if (u.pathname.startsWith('/storage/v1/object/') && r.method() === 'DELETE') { seen.removed.push(r.postData()); return json([]) }
+    if (u.pathname.startsWith('/functions/v1/brand-media/')) return route.fulfill({ status: 200, headers: { ...h, 'content-type': 'image/png' }, body: PNG })
     if (u.pathname.startsWith('/storage/v1/')) return route.fulfill({ status: 200, headers: { ...h, 'content-type': 'image/png' }, body: PNG })
     if (u.pathname.startsWith('/rest/v1/rpc/')) {
       const rpc = u.pathname.replace('/rest/v1/rpc/', '')
@@ -89,13 +109,13 @@ check('editors get one "Event look" sheet for the cover photo and the background
 await shot(t.page, 'event-look-sheet')
 const [chooser] = await Promise.all([t.page.waitForEvent('filechooser'), t.page.getByRole('button', { name: 'Upload photo' }).click()])
 await chooser.setFiles({ name: 'cover.png', mimeType: 'image/png', buffer: PNG }); await t.page.waitForTimeout(900)
-check('uploading a cover stores it in the member’s own folder, then saves it on the event', t.seen.uploads.some(p => p.startsWith(`/storage/v1/object/media/${ME}/`)) && t.seen.patches.some(p => typeof p.cover_path === 'string' && p.cover_path.startsWith(`${ME}/`)), JSON.stringify([t.seen.uploads, t.seen.patches]))
+check('uploading a cover stores it in the member’s own folder, then saves it on the event', t.seen.uploads.some(p => p.startsWith(`/vybe/media/${ME}/r2-`)) && t.seen.patches.some(p => typeof p.cover_path === 'string' && p.cover_path.startsWith(`${ME}/`)), JSON.stringify([t.seen.uploads, t.seen.patches]))
 const [vchooser] = await Promise.all([t.page.waitForEvent('filechooser'), t.page.getByRole('button', { name: 'Upload video' }).click()])
 await vchooser.setFiles({ name: 'loop.txt', mimeType: 'text/plain', buffer: Buffer.from('x') }); await t.page.waitForTimeout(300)
 check('a non-video file for the background is refused with a plain message', await t.page.getByText('Choose a video (MP4, WebM or MOV).').isVisible() && !t.seen.patches.some(p => 'hero_video_path' in p))
 const [v2] = await Promise.all([t.page.waitForEvent('filechooser'), t.page.getByRole('button', { name: 'Upload video' }).click()])
 await v2.setFiles({ name: 'loop.mp4', mimeType: 'video/mp4', buffer: Buffer.from('fake mp4 bytes') }); await t.page.waitForTimeout(900)
-check('a background video is uploaded and saved as hero_video_path', t.seen.patches.some(p => typeof p.hero_video_path === 'string' && p.hero_video_path.endsWith('.mp4')))
+check('a background video is uploaded (to Stream) and saved as hero_video_path', t.seen.uploads.includes('/direct') && t.seen.patches.some(p => typeof p.hero_video_path === 'string' && p.hero_video_path.startsWith(`${ME}/stream-`)), JSON.stringify(t.seen.patches))
 check('no page errors on the event page', t.errs.length === 0, t.errs.join(' | '))
 await t.ctx.close()
 
@@ -123,7 +143,7 @@ await t.page.locator('.crail-view').hover(); await t.page.waitForTimeout(200)
 const h0 = await tx(); await t.page.waitForTimeout(900)
 check('hovering (or touching) the rail stops the motion so it can be used', Math.abs((await tx()) - h0) <= 1)
 check('the looping copy of the tiles is hidden from screen readers and the keyboard', await t.page.locator('.crail-item[aria-hidden="true"][tabindex="-1"]').count() === await t.page.getByRole('navigation', { name: 'Explore categories' }).getByRole('link').count())
-check('an admin-chosen cover is used for its tile (public brand file)', await t.page.locator('.crail-tile.has-art').first().evaluate(el => getComputedStyle(el).backgroundImage.includes('/storage/v1/object/public/brand/discover/')))
+check('an admin-chosen cover is used for its tile (public brand file)', await t.page.locator('.crail-tile.has-art').first().evaluate(el => getComputedStyle(el).backgroundImage.includes('/functions/v1/brand-media/discover/')))
 const labels = await t.page.locator('.crail-item:not([aria-hidden]) .crail-label').evaluateAll(els => els.map(el => {
   const lh = parseFloat(getComputedStyle(el).lineHeight), lines = Math.round(el.getBoundingClientRect().height / lh)
   const range = document.createRange(); range.selectNodeContents(el)

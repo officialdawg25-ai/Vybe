@@ -1,3 +1,4 @@
+import { noteMedia, uploadReason, type HealthEvent } from './mediaHealth'
 import { supabase, supabaseKey, supabaseUrl } from './supabase'
 
 /**
@@ -17,7 +18,7 @@ const MAX_ATTEMPTS = 6
 
 export interface Reply { status: number; header: (name: string) => string | null; text: string }
 export interface Req {
-  method: 'POST' | 'PATCH' | 'HEAD' | 'DELETE'; url: string; headers: Record<string, string>; body?: Blob
+  method: 'POST' | 'PUT' | 'PATCH' | 'HEAD' | 'DELETE'; url: string; headers: Record<string, string>; body?: Blob
   onProgress?: (sent: number) => void; signal?: AbortSignal
 }
 /** XMLHttpRequest, because fetch still cannot report upload progress in most browsers. */
@@ -201,4 +202,13 @@ export async function queued<T>(job: () => Promise<T>, first = false): Promise<T
   if (running >= LIMIT()) await new Promise<void>(r => (first ? waiting.unshift(r) : waiting.push(r)))
   running++
   try { return await job() } finally { running--; waiting.shift()?.() }
+}
+
+/** Counts an upload's outcome for media health (lib/mediaHealth); a cancelled upload is not counted. */
+export function tracked<T>(event: HealthEvent, job: Promise<T>): Promise<T> {
+  return job.then(v => { noteMedia(event, true); return v }, (e: unknown) => {
+    const kind = (e as UploadError | undefined)?.kind
+    if (kind !== 'cancelled') noteMedia(event, false, uploadReason(kind))
+    throw e
+  })
 }

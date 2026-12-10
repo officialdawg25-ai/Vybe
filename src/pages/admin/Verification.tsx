@@ -4,6 +4,7 @@ import { useAsync } from '../../lib/hooks'
 import { money } from '../../lib/tickets'
 import { timeAgo } from '../../lib/format'
 import { ErrorState, Field, Spinner, errMsg } from '../../ui'
+import { FeatureSwitches, VerificationQueue } from '../../components/admin/VerificationQueue'
 
 interface PlanRow { id: string; label: string; days: number; price_cents: number; active: boolean; sort: number }
 interface OrderRow { id: string; plan_id: string; total_cents: number; provider: string; status: string; created_at: string; profiles: { username: string } | null }
@@ -45,6 +46,8 @@ export default function AdminVerification() {
   if (plans.error) return <ErrorState message={plans.error} onRetry={plans.reload} />
   return (
     <div className="stack">
+      <VerificationQueue />
+      <FeatureSwitches />
       <div className="notice"><b>VYBE Verified</b> is a paid, time-limited badge: it confirms a subscription, not identity. Prices below start as placeholders; set the real ones. Check VAT and consumer-law wording with your accountant before launch.</div>
       <section className="card"><h2 className="t-section">Plans</h2>
         <div className="list">{(plans.data ?? []).map(p => (

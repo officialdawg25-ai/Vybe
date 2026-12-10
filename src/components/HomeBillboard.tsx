@@ -1,3 +1,4 @@
+import { useArtwork } from '../lib/imgCache'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, Flame, Pause, Play, Volume2, VolumeX } from 'lucide-react'
@@ -6,7 +7,7 @@ import { money } from '../lib/tickets'
 import { playSound } from '../lib/sounds'
 import { HOUSE, promoUrl, safeLink, slideLabel, track, useBillboard, useBillboardSound, useInView, useReducedMotion, type BillboardItem, type Placement, type PromoSlide, type TrendingEvent } from '../lib/promos'
 import type { Place } from '../lib/location'
-import { useSigned } from '../ui'
+import { supabase } from '../lib/supabase'
 
 /**
  * The Home billboard: the screen between the header and the composer. Trending plans near you, interleaved with slides
@@ -108,7 +109,7 @@ function Billboard({ place, placement, label }: { place: Place; placement: Place
 }
 
 function TrendingSlide({ e, city }: { e: TrendingEvent; city: string }) {
-  const cover = useSigned(e.cover_path)
+  const { url: cover } = useArtwork(e.cover_path)
   const where = [e.venue, e.city].filter(Boolean).join(', ')
   return (
     <Link to={`/app/plans/${e.id}`} className="bb-slide bb-trend" style={cover ? { backgroundImage: `url(${cover})` } : undefined}>
@@ -127,21 +128,63 @@ function TrendingSlide({ e, city }: { e: TrendingEvent; city: string }) {
   )
 }
 
+/**
+ * A slide's picture or video. Never a dark box: a video is muted through the element itself and started explicitly (so
+ * autoplay rules in browsers and the app's WebView are met). If the video fails it falls back to its poster, and a
+ * picture that fails is hidden, leaving the slide's gradient and copy. Failures are reported once to the console.
+ */
+function BillboardMedia({ src, type, poster, pos, audible }: { src: string; type: PromoSlide['media_type']; poster?: string; pos: string; audible: boolean }) {
+  const [failed, setFailed] = useState(false)
+  const [stillFailed, setStillFailed] = useState(false)
+  const v = useRef<HTMLVideoElement>(null)
+  useEffect(() => {
+    const el = v.current; if (!el) return
+    el.muted = !audible
+    void el.play().catch(() => { if (!el.muted) { el.muted = true; void el.play().catch(() => {}) } })
+  }, [audible, src])
+  const fail = () => { if (!failed) { console.warn('billboard media unavailable', src.split('?')[0]); setFailed(true) } }
+  if (type === 'video' && !failed) return <video ref={v} className="bb-media" src={src} poster={poster} autoPlay loop muted playsInline preload="auto" style={{ objectPosition: pos }} onError={fail} />
+  const still = type === 'video' ? poster : src
+  if (!still || stillFailed) return null
+  return <img className="bb-media" src={still} alt="" style={{ objectPosition: pos }} decoding="async" onError={() => { if (type !== 'video') fail(); setStillFailed(true) }} />
+}
+
+/** A slide that points at a plan or an opportunity shows its real state: a cancelled, past or closed target never keeps
+ *  saying "Get tickets" or "Apply". Read under the viewer's own RLS; anything it cannot read keeps the slide's label. */
+function useLiveState(href: string | null): string | null {
+  const [state, setState] = useState<string | null>(null)
+  useEffect(() => {
+    setState(null)
+    const plan = href?.match(/^\/app\/plans\/([0-9a-f-]{36})/i)?.[1], opp = href?.match(/^\/app\/discover\/opportunities\/([0-9a-f-]{36})/i)?.[1]
+    let live = true
+    if (plan) void supabase.from('events').select('status, starts_at, ends_at').eq('id', plan).maybeSingle().then(({ data }) => {
+      if (!live || !data) return
+      const end = new Date(data.ends_at ?? data.starts_at).getTime()
+      setState(data.status === 'cancelled' ? 'Cancelled' : end < Date.now() ? 'This plan has ended' : null)
+    })
+    else if (opp) void supabase.from('opportunities').select('status').eq('id', opp).maybeSingle().then(({ data }) => {
+      if (live && data && data.status !== 'open') setState('No longer taking applications')
+    })
+    return () => { live = false }
+  }, [href])
+  return state
+}
+
 export function SponsoredSlide({ s, audible }: { s: PromoSlide; audible: boolean }) {
   const link = safeLink(s.cta_url)
+  const liveState = useLiveState(link && !link.external ? link.href : null)
   const src = s.media_path ? promoUrl(s.media_path) : null
   const poster = s.poster_path ? promoUrl(s.poster_path) : undefined
   const pos = `${s.focal_x}% ${s.focal_y}%`
   const body = (
     <>
-      {src && s.media_type === 'image' && <img className="bb-media" src={src} alt="" style={{ objectPosition: pos }} decoding="async" />}
-      {src && s.media_type === 'video' && <video className="bb-media" src={src} poster={poster} autoPlay loop muted={!audible} playsInline preload="metadata" style={{ objectPosition: pos }} />}
+      {src && <BillboardMedia src={src} type={s.media_type} poster={poster} pos={pos} audible={audible} />}
       <span className="bb-shade" aria-hidden />
       <div className="bb-copy">
         <span className={`bb-eyebrow${s.kind === 'house' || s.kind === 'announcement' ? ' bb-house' : ' bb-ad'}`}>{slideLabel(s)}</span>
         <h2 className="bb-title clamp-2">{s.title}</h2>
         {s.subtitle && <p className="bb-sub clamp-2">{s.subtitle}</p>}
-        <span className="bb-row"><span className="bb-cta">{s.cta_label}</span></span>
+        <span className="bb-row">{liveState ? <span className="bb-cta bb-cta-off">{liveState}</span> : <span className="bb-cta">{s.cta_label}</span>}</span>
       </div>
     </>
   )

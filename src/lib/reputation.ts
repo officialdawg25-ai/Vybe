@@ -1,5 +1,6 @@
 import { supabase } from './supabase'
 import { isMissingSchema } from './tickets'
+import { PUBLIC_ORIGIN } from './native'
 
 /**
  * VYBE Tickets, migration 29: event reviews and complaints, promoter links, payout holds, material changes, exports,
@@ -31,7 +32,7 @@ export function rememberReferral(eventId: string, code: string | null) {
 export function referralFor(eventId: string): string | null {
   try { const c = sessionStorage.getItem(REF_KEY(eventId)); return isReferralCode(c) ? c : null } catch { return null }
 }
-export const promoterUrl = (eventId: string, code: string, origin = window.location.origin) => `${origin}/app/plans/${eventId}?ref=${code}`
+export const promoterUrl = (eventId: string, code: string, origin = PUBLIC_ORIGIN) => `${origin}/app/plans/${eventId}?ref=${code}`
 
 /* ---------------------------------------------------------------- reviews */
 export interface Review { id: string; event_id: string; author: string; rating: number; body: string; verified_attendee: boolean; status: 'published' | 'hidden'; moderation_note: string; organiser_response: string; responded_at: string | null; created_at: string; profiles: { username: string; display_name: string } | null }

@@ -1,14 +1,17 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { primeStream } from '../lib/stream'
 import type { Post } from '../lib/types'
 import { PAGE, cursorOf } from '../lib/posts'
 import { primeSignedUrls } from '../lib/media'
-import { markFirstPost } from '../lib/metrics'
+import { markFirstPost, record } from '../lib/metrics'
 import { supabase } from '../lib/supabase'
-import { appendPage, olderThanPage, pagePaths, prefetchMargin, readFeed, reconcile, withConfirmed, writeFeed } from '../lib/feedCache'
+import { appendPage, olderThanPage, pagePaths, prefetchMargin, videoPaths, readFeed, reconcile, withConfirmed, writeFeed } from '../lib/feedCache'
 import { PostCard } from './PostCard'
 import { useAds, type AdItem } from './useAds'
 import { adSlot } from '../lib/sponsor'
 import { Empty, ErrorState, Spinner, errMsg } from '../ui'
+import { usePullToRefresh } from '../lib/pullRefresh'
+import { useOnline } from '../lib/offlineMode'
 
 /** Of these post ids, the ones the viewer may still see (RLS decides). Null when the check itself failed. */
 async function stillVisible(ids: string[]): Promise<Set<string> | null> {
@@ -28,10 +31,11 @@ async function stillVisible(ids: string[]): Promise<Set<string> | null> {
  * With a `cacheKey`, coming back to the feed shows the last snapshot (and scroll position) immediately and refreshes from the
  * server in the background; the server's answer replaces the snapshot, keeping older posts only if they are still visible.
  * The next page is fetched before you reach the end (less eagerly on data saver). `refreshOn` names a window event that
- * re-checks the server (e.g. tapping the VYBE logo while already on Home). `prepend` is a post the server just confirmed.
+ * re-checks the server (e.g. tapping the VYBE logo while already on Home); so do pulling down at the top of a cached feed
+ * and returning to the app after five minutes or more (lib/pullRefresh). `prepend` is a post the server just confirmed.
  * `after(i)` renders something (a suggestion rail) after the i-th post.
  */
-export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, ads }: {
+export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, ads, hidden }: {
   load: (cursor?: string) => Promise<Post[]>
   deps: unknown[]
   prepend?: Post | null
@@ -41,7 +45,11 @@ export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, a
   after?: (index: number) => ReactNode
   /** Show this member's boosted posts (clearly labelled "Sponsored") at fixed slots between posts. */
   ads?: 'home' | 'discover'
+  /** Posts the reader hid, said they're not interested in, or whose author they muted (lib/feedPrefs): kept out of view. */
+  hidden?: (p: Post) => boolean
 }) {
+  // Hidden or muted from a post's menu during this visit: gone straight away (the server keeps it for next time).
+  const [gone, setGone] = useState<{ ids: Set<string>; authors: Set<string> }>({ ids: new Set(), authors: new Set() })
   const snap = readFeed(cacheKey)
   const [posts, setPosts] = useState<Post[]>(() => withConfirmed(snap?.posts ?? [], prepend))
   const [loading, setLoading] = useState(!snap)
@@ -66,10 +74,13 @@ export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, a
     if (had.length) setRefreshing(true); else setLoading(true)
     setError('')
     ;(async () => {
+      const t0 = performance.now()
       const fresh = await load()
+      record('feed_first_page_ms', performance.now() - t0)          // field timing (migration 97)
       // One batched signing call for the page's pictures, started now but not waited for: the posts (text, names,
       // layout) render straight away and each picture picks up its signed address as soon as the batch answers.
       void primeSignedUrls(pagePaths(fresh))
+      primeStream(videoPaths(fresh))
       const recheck = olderThanPage(fresh, had, PAGE)
       const visible = recheck.length ? await stillVisible(recheck) : new Set<string>()
       if (id !== gen.current) return
@@ -84,6 +95,10 @@ export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, a
   useEffect(() => { if (prepend) setPosts(p => withConfirmed(p, prepend)) }, [prepend])
   useEffect(() => { if (posts.length) markFirstPost() }, [posts.length])
 
+  // Pull down at the top (touch), or come back after a while in the background: re-check without blanking the feed.
+  const { pull, armed } = usePullToRefresh(first, Boolean(cacheKey))
+  const online = useOnline()
+
   // Re-check the server on request (logo tap on Home), without blanking the feed.
   useEffect(() => {
     if (!refreshOn) return
@@ -94,12 +109,15 @@ export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, a
 
   const next = useCallback(async () => {
     const { posts: cur, done: finished } = latest.current
-    if (more || finished || !cur.length) return
+    if (more || finished || !cur.length || navigator.onLine === false) return
     const id = gen.current
     setMore(true)
     try {
+      const t0 = performance.now()
       const p = await load(cursorOf(cur[cur.length - 1]))
+      record('feed_next_page_ms', performance.now() - t0)
       void primeSignedUrls(pagePaths(p))
+      primeStream(videoPaths(p))
       if (id !== gen.current) return
       setPosts(c => appendPage(c, p))
       setDone(p.length < PAGE)
@@ -115,21 +133,31 @@ export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, a
     return () => io.disconnect()
   }, [next, done, loading, posts.length])
 
+  // Keep the snapshot current while the feed is open (not only when leaving it), so an app that is closed or killed still
+  // opens with these posts (Home is also kept on the device for offline use, lib/feedCache).
+  useEffect(() => {
+    if (!cacheKey || !posts.length) return
+    const k = window.setTimeout(() => writeFeed(cacheKey, { posts, done, scrollY: window.scrollY }), 1000)
+    return () => window.clearTimeout(k)
+  }, [cacheKey, posts, done])
   // Remember the feed and where the reader was, and put them back on return.
   useEffect(() => () => writeFeed(cacheKey, { ...latest.current, scrollY: window.scrollY }), [cacheKey])
   useLayoutEffect(() => { if (snap?.scrollY) window.scrollTo(0, snap.scrollY) }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading) return <Spinner />
-  if (error && !posts.length) return <ErrorState message={error} onRetry={first} />
+  if (error && !posts.length) return <ErrorState message={online ? error : 'You’re offline, and nothing from this feed is saved on this device yet. It loads when you’re back online.'} onRetry={first} />
   if (!posts.length) return <Empty title={empty.title} action={empty.action}>{empty.text}</Empty>
   return (
     <div aria-busy={refreshing || undefined}>
+      {pull > 0 && !refreshing && <div className="feed-pull" style={{ height: pull }} aria-hidden><span className={armed ? 'armed' : ''}>{armed ? 'Release to refresh' : 'Pull to refresh'}</span></div>}
       {refreshing && <div className="feed-refresh" role="status">Checking for new posts…</div>}
       {posts.map((p, i) => (
         <Fragment key={p.id}>
-          <PostCard post={p}
+          {!(hidden?.(p) || gone.ids.has(p.id) || gone.authors.has(p.author)) && <PostCard post={p}
             onChange={n => setPosts(cur => cur.map(x => (x.id === n.id ? n : x)))}
-            onDeleted={id => setPosts(cur => cur.filter(x => x.id !== id))} />
+            onDeleted={id => setPosts(cur => cur.filter(x => x.id !== id))}
+            onHidden={() => setGone(g => ({ ...g, ids: new Set(g.ids).add(p.id) }))}
+            onMuted={a => setGone(g => ({ ...g, authors: new Set(g.authors).add(a) }))} />}
           {after?.(i)}
           {(() => {
             const k = adSlot(i)
@@ -142,8 +170,10 @@ export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, a
           })()}
         </Fragment>
       ))}
-      {error && <p className="error" role="alert">{error} <button className="linklike" onClick={() => { setError(''); if (failed.current === 'next') void next(); else first() }}>Try again</button></p>}
-      {!done && <div ref={sentinel} style={{ textAlign: 'center', padding: 16 }}><button className="btn" onClick={() => void next()} disabled={more}>{more ? 'Loading…' : 'Load more'}</button></div>}
+      {error && online && <p className="error" role="alert">{error} <button className="linklike" onClick={() => { setError(''); if (failed.current === 'next') void next(); else first() }}>Try again</button></p>}
+      {!done && online && <div ref={sentinel} style={{ textAlign: 'center', padding: 16 }}><button className="btn" onClick={() => void next()} disabled={more}>{more ? 'Loading…' : 'Load more'}</button></div>}
     </div>
   )
 }
+
+/** Videos on a page of posts (asked about together: which have an adaptive Stream copy). */

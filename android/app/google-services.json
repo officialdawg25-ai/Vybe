@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "622112700865",
+    "project_id": "vybe-2be39",
+    "storage_bucket": "vybe-2be39.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:622112700865:android:7ce3d2c9f8b8e058b31740",
+        "android_client_info": {
+          "package_name": "com.vybe.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAOJUgk4zdhoaLmO8hl0cVNIbg-gFptj3o"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

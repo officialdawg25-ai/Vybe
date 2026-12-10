@@ -16,10 +16,11 @@ export async function handleLiveToken(req: Request, deps: Deps): Promise<Respons
 
   const gate = await asUser(deps, me.token).rpc('live_token_gate', { sid: stream_id, want_publish: Boolean(publish) })
   if (!gate.ok) return json({ error: await dbError(gate, 'This stream is not available.') }, gate.status === 401 ? 401 : 403)
-  const g = (await gate.json()) as { room: string; role: 'host' | 'guest' | 'viewer'; name: string; title: string; status: string }
+  const g = (await gate.json()) as { room: string; role: 'host' | 'guest' | 'viewer'; name: string; title: string; status: string; limit?: number | null }
 
   if (g.role === 'host') {   // the room is created up front with a ceiling on viewers and an auto-close when empty
-    const max = Number(deps.env.LIVE_MAX_VIEWERS ?? 2000)
+    // A Space room is capped by the Space's participant limit (migration 65); everything else by LIVE_MAX_VIEWERS.
+    const max = Math.min(Number(deps.env.LIVE_MAX_VIEWERS ?? 2000), g.limit && g.limit > 0 ? g.limit - 1 : Infinity)
     await roomService(deps, 'CreateRoom', { name: g.room, empty_timeout: 300, max_participants: max + 1 }, g.room).catch(() => null)
   }
   const token = await signToken({
@@ -31,19 +32,26 @@ export async function handleLiveToken(req: Request, deps: Deps): Promise<Respons
   return json({ token, url: deps.env.LIVEKIT_URL, room: g.room, role: g.role, name: g.name, title: g.title })
 }
 
-/** One-to-one call: both people publish and subscribe; the database decides who may join and while the call can still be joined. */
+/**
+ * Calls: everyone in the call publishes and subscribes (camera, microphone and screen share); the database decides who may
+ * join and while the call can still be joined. One-to-one rooms hold 2; group rooms hold what the call allows (migration 95).
+ */
 async function callToken(deps: Deps, me: { id: string; token: string }, callId: string): Promise<Response> {
   if (!/^[0-9a-f-]{36}$/i.test(callId)) return json({ error: 'Missing call.' }, 400)
   const gate = await asUser(deps, me.token).rpc('call_token_gate', { p_call: callId })
   if (!gate.ok) return json({ error: await dbError(gate, 'This call is not available.') }, gate.status === 401 ? 401 : 403)
-  const g = (await gate.json()) as { room: string; kind: 'audio' | 'video'; name: string; role: 'caller' | 'callee' }
-  if (g.role === 'caller') await roomService(deps, 'CreateRoom', { name: g.room, empty_timeout: 60, max_participants: 2 }, g.room).catch(() => null)
+  const g = (await gate.json()) as { room: string; kind: 'audio' | 'video'; name: string; role: 'caller' | 'callee' | 'member'; is_group?: boolean; max_participants?: number }
+  if (g.is_group) {
+    // Whoever joins first creates the room; CreateRoom on an existing room is a no-op that returns it.
+    const cap = Math.min(16, Math.max(2, Math.floor(Number(g.max_participants) || 8)))
+    await roomService(deps, 'CreateRoom', { name: g.room, empty_timeout: 120, max_participants: cap }, g.room).catch(() => null)
+  } else if (g.role === 'caller') await roomService(deps, 'CreateRoom', { name: g.room, empty_timeout: 60, max_participants: 2 }, g.room).catch(() => null)
   const token = await signToken({
     apiKey: deps.env.LIVEKIT_API_KEY!, secret: deps.env.LIVEKIT_API_SECRET!, identity: me.id, name: g.name, ttlSec: 4 * 3600, now: deps.now?.(),
     metadata: JSON.stringify({ role: g.role }),
     video: { room: g.room, roomJoin: true, canSubscribe: true, canPublish: true, canPublishData: true },
   })
-  return json({ token, url: deps.env.LIVEKIT_URL, room: g.room, kind: g.kind, name: g.name })
+  return json({ token, url: deps.env.LIVEKIT_URL, room: g.room, kind: g.kind, name: g.name, is_group: Boolean(g.is_group) })
 }
 
 /**
@@ -75,7 +83,12 @@ export async function handleLiveControl(req: Request, deps: Deps): Promise<Respo
 
   if (action === 'end') {
     const r = await user.rpc('end_my_stream', { sid: stream_id })
-    if (!r.ok) return json({ error: await dbError(r, 'Could not end the stream.') }, 400)
+    if (!r.ok) {
+      // Ending is idempotent: a stream that is already over (LiveKit closed the room, or an earlier tap got through) is a
+      // success, and the room is still closed so nobody is left in it. Anything else is a real failure.
+      const st = ((await (await user.rest(`/rest/v1/live_streams?id=eq.${stream_id}&host=eq.${me.id}&select=status`)).json().catch(() => [])) as { status: string }[])[0]?.status
+      if (st !== 'ended' && st !== 'cancelled') return json({ error: await dbError(r, 'Could not end the stream.') }, 400)
+    }
     await roomService(deps, 'DeleteRoom', { room }, room).catch(() => null)
     return json({ ok: true })
   }
@@ -101,11 +114,15 @@ export async function handleLiveWebhook(req: Request, deps: Deps): Promise<Respo
   if (need(deps.env, 'LIVEKIT_API_KEY', 'LIVEKIT_API_SECRET').length) return text('not configured', 503)
   const body = await req.text()
   if (!(await verifyWebhook(req.headers.get('authorization'), body, deps.env.LIVEKIT_API_KEY!, deps.env.LIVEKIT_API_SECRET!, deps.now?.()))) return text('bad signature', 401)
-  const ev = JSON.parse(body) as { event?: string; room?: { name?: string; numParticipants?: number; num_participants?: number } }
+  const ev = JSON.parse(body) as { event?: string; room?: { name?: string; numParticipants?: number; num_participants?: number }; participant?: { identity?: string } }
   const room = ev.room?.name
   if (!room || !ev.event) return text('ignored')
   const svc = service(deps)
   if (ev.event === 'room_started' || ev.event === 'room_finished') await svc.rpc('live_apply_event', { p_room: room, p_event: ev.event })
+  // An empty group-call room closed: the call is over for everyone still listed in it (migration 95; no-op for other rooms).
+  if (ev.event === 'room_finished' && room.startsWith('call-')) await svc.rpc('call_room_finished', { p_room: room })
+  // The host's own camera or microphone reached the room: proof a (paid) stage actually happened (migration 50).
+  if (ev.event === 'track_published' && ev.participant?.identity) await svc.rpc('live_host_published', { p_room: room, p_identity: ev.participant.identity })
   if (ev.event === 'participant_joined' || ev.event === 'participant_left') {
     const n = ev.room?.numParticipants ?? ev.room?.num_participants
     if (typeof n === 'number') await svc.rpc('live_apply_event', { p_room: room, p_event: 'viewers', p_viewers: Math.max(0, n - 1) })   // minus the host

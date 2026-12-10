@@ -3,15 +3,17 @@ import { Link } from 'react-router-dom'
 import { ArrowLeft, KeyRound, Lock, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { useAuth } from '../../auth/AuthProvider'
 import { useAsync } from '../../lib/hooks'
-import { MIN_PASSPHRASE, cancelRecovery, changePassphrase, disableEscrow, enableEscrow, escrowAvailable, newRecoveryKeyFor, refreshChatKeys, securityInfo, useChatKeys } from '../../lib/chatKeys'
+import { MIN_PASSPHRASE, cancelRecovery, changePassphrase, deviceHoldsKey, disableEscrow, enableEscrow, escrowAvailable, newRecoveryKeyFor, refreshChatKeys, securityInfo, useChatKeys } from '../../lib/chatKeys'
 import { ChatKeySheet, RecoveryKeyScreen } from '../../components/ChatKeySheet'
 import { Empty, ErrorState, Field, Sheet, Spinner, errMsg, toast } from '../../ui'
 import { timeAgo } from '../../lib/format'
+import PasswordInput from '../../components/PasswordInput'
 
 const EVENT_TEXT: Record<string, string> = {
   create: 'Secure chat was turned on', rotate: 'Your chat keys were replaced (start over)', recovery_key: 'A new recovery key was issued', passphrase: 'Your chat passphrase was changed',
   escrow_on: 'VYBE-assisted recovery was turned on', escrow_off: 'VYBE-assisted recovery was turned off', recovery_requested: 'A recovery was requested',
   recovery_cancelled: 'A recovery was cancelled', recovery_completed: 'A recovery was completed', recovery_failed: 'A wrong password was entered during recovery',
+  device_link_requested: 'A new device asked to open your secure chats', device_linked: 'A new device was allowed', device_link_denied: 'A new device was refused',
 }
 
 type Dialog = null | 'recovery' | 'passphrase' | 'escrow-on' | 'reset'
@@ -25,6 +27,7 @@ export default function ChatSecurity() {
   useEffect(() => { document.title = 'Chat security · VYBE' }, [])
   const info = useAsync(() => (uid ? securityInfo(uid) : Promise.resolve(null)), [uid, keys.state, keys.version])
   const vybe = useAsync(() => escrowAvailable(), [])
+  const holds = useAsync(() => (uid ? deviceHoldsKey(uid) : Promise.resolve(false)), [uid, keys.state, keys.version])
   const waiting = info.data?.request?.status === 'waiting' ? info.data.request : null
   const reload = () => { info.reload(); refreshChatKeys() }
 
@@ -45,9 +48,11 @@ export default function ChatSecurity() {
         {keys.state === 'loading' ? <Spinner /> : keys.state === 'unsupported' ? (
           <p className="t-support">Secure chat is not available in this browser or on this server yet.</p>
         ) : keys.state === 'ready' ? (
-          <p className="t-support">On. Your one-to-one and group chats are end-to-end encrypted on this device. VYBE cannot read them.</p>
+          <p className="t-support">On. Your one-to-one and group chats are encrypted on your devices automatically, so VYBE’s servers keep only locked messages. This encryption hasn’t been independently audited yet. When you sign in on a new phone or browser, you approve it from here or from any device you already use.</p>
+        ) : keys.state === 'setup' ? (
+          <p className="t-support">Setting up secure chat on this device…</p>
         ) : (
-          <><p className="t-support">{keys.state === 'restore' ? 'Secure chat is set up on your account but locked on this device.' : 'Secure chat is not turned on yet.'}</p><button className="btn primary" onClick={() => setDlg('reset')}><Lock size={16} aria-hidden /> {keys.state === 'restore' ? 'Unlock' : 'Turn on'}</button></>
+          <><p className="t-support">Secure chat is on for your account but locked on this device. Open a chat to ask your other device, or unlock with your passphrase or recovery key.</p><button className="btn primary" onClick={() => setDlg('reset')}><Lock size={16} aria-hidden /> Unlock with passphrase</button></>
         )}
       </section>
 
@@ -55,10 +60,18 @@ export default function ChatSecurity() {
         <>
           <section className="card" aria-labelledby="cs-rec">
             <h2 id="cs-rec" className="t-section"><KeyRound size={18} aria-hidden /> Recovery key &amp; passphrase</h2>
-            <p className="t-support" style={{ margin: '6px 0 12px' }}>{info.data?.hasRecoveryKey ? 'You have a recovery key on file.' : 'No recovery key yet.'} Either one unlocks your chats on a new device. VYBE can never show them to you again.</p>
+            {info.data && !info.data.hasPassphrase ? (
+              <p className="t-support" style={{ margin: '6px 0 12px' }}>Optional. Your key lives on your devices, like WhatsApp. If you could lose all of them at once, add a backup passphrase: it unlocks your chats on a new device without your old one. VYBE can never see it.</p>
+            ) : (
+              <p className="t-support" style={{ margin: '6px 0 12px' }}>{info.data?.hasRecoveryKey ? 'You have a recovery key on file.' : 'No recovery key yet.'} Either one unlocks your chats on a new device. VYBE can never show them to you again.</p>
+            )}
             <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
-              <button className="btn" onClick={() => setDlg('recovery')}>Get a new recovery key</button>
-              <button className="btn" onClick={() => setDlg('passphrase')}>Change passphrase</button>
+              {info.data && !info.data.hasPassphrase
+                ? <button className="btn primary" disabled={!holds.data} onClick={() => setDlg('passphrase')}>Set a backup passphrase</button>
+                : <>
+                  <button className="btn" onClick={() => setDlg('recovery')}>Get a new recovery key</button>
+                  <button className="btn" onClick={() => setDlg('passphrase')}>Change passphrase</button>
+                </>}
             </div>
           </section>
 
@@ -69,7 +82,7 @@ export default function ChatSecurity() {
                 <p className="t-support" style={{ margin: '6px 0 12px' }}>
                   {info.data?.escrow
                     ? 'On. If you lose your passphrase and recovery key, VYBE can release your chat key after a waiting period (72 hours by default) and your account password. We alert all your devices and you can cancel any time.'
-                    : 'Off. Chats stay strictly end-to-end encrypted: nobody, including VYBE, can recover your key.'}
+                    : 'Off. Nobody, including VYBE, can recover your key for you.'}
                 </p>
                 <p className="e2-warn" style={{ marginBottom: 12 }}><ShieldAlert size={18} aria-hidden /> Turning this on gives VYBE’s systems a sealed copy of your chat key. Anyone who broke into both our database and our server secrets could open it, so your chats would no longer be end-to-end encrypted in the strictest sense. Leave it off if you prefer maximum privacy.</p>
                 {info.data?.escrow
@@ -100,16 +113,17 @@ export default function ChatSecurity() {
       )}
 
       {dlg === 'reset' && <ChatKeySheet keys={{ ...keys, state: keys.state === 'ready' ? 'setup' : keys.state }} onClose={() => { setDlg(null); reload() }} />}
-      {(dlg === 'recovery' || dlg === 'passphrase' || dlg === 'escrow-on') && uid && <PassphraseDialog kind={dlg} uid={uid} onClose={() => { setDlg(null); reload() }} onShow={setShown} />}
+      {(dlg === 'recovery' || dlg === 'passphrase' || dlg === 'escrow-on') && uid && <PassphraseDialog kind={dlg} uid={uid} noCurrent={Boolean(holds.data)} fresh={info.data ? !info.data.hasPassphrase : false} onClose={() => { setDlg(null); reload() }} onShow={setShown} />}
       {shown && <Sheet title="Save your recovery key" onClose={() => {}}><RecoveryKeyScreen recoveryKey={shown} onDone={() => { setShown(null); reload() }} /></Sheet>}
     </div>
   )
 }
 
-function PassphraseDialog({ kind, uid, onClose, onShow }: { kind: 'recovery' | 'passphrase' | 'escrow-on'; uid: string; onClose: () => void; onShow: (k: string) => void }) {
+/** `noCurrent`: this device holds the key itself, so the current passphrase is not needed. `fresh`: setting the first one. */
+function PassphraseDialog({ kind, uid, noCurrent, fresh, onClose, onShow }: { kind: 'recovery' | 'passphrase' | 'escrow-on'; uid: string; noCurrent: boolean; fresh: boolean; onClose: () => void; onShow: (k: string) => void }) {
   const [pass, setPass] = useState(''), [next, setNext] = useState(''), [again, setAgain] = useState(''), [ok, setOk] = useState(false)
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false)
-  const title = kind === 'recovery' ? 'Get a new recovery key' : kind === 'passphrase' ? 'Change your passphrase' : 'Turn on VYBE-assisted recovery'
+  const title = kind === 'recovery' ? 'Get a new recovery key' : kind === 'passphrase' ? (fresh ? 'Set a backup passphrase' : 'Change your passphrase') : 'Turn on VYBE-assisted recovery'
   const submit = async () => {
     setErr(''); setBusy(true)
     try {
@@ -124,15 +138,15 @@ function PassphraseDialog({ kind, uid, onClose, onShow }: { kind: 'recovery' | '
   return (
     <Sheet title={title} onClose={onClose}>
       <form className="stack" style={{ gap: 12 }} onSubmit={e => { e.preventDefault(); void submit() }}>
-        <p className="t-support">Confirm with your current chat passphrase.{kind === 'passphrase' && ' You will also get a new recovery key; the old one stops working.'}{kind === 'recovery' && ' The old recovery key stops working.'}</p>
-        <Field id="cs-pass" label="Current chat passphrase"><input id="cs-pass" className="input" type="password" autoComplete="current-password" autoFocus value={pass} onChange={e => setPass(e.target.value)} /></Field>
+        <p className="t-support">{noCurrent ? 'This device already holds your chat key, so no old passphrase is needed.' : 'Confirm with your current chat passphrase.'}{kind === 'passphrase' && ` You will also get a recovery key${fresh ? '' : '; the old one stops working'}.`}{kind === 'recovery' && ' The old recovery key stops working.'}</p>
+        {!noCurrent && <Field id="cs-pass" label="Current chat passphrase"><PasswordInput id="cs-pass" className="input" autoComplete="current-password" autoFocus value={pass} onChange={e => setPass(e.target.value)} /></Field>}
         {kind === 'passphrase' && <>
-          <Field id="cs-new" label="New passphrase" hint={`At least ${MIN_PASSPHRASE} characters.`}><input id="cs-new" className="input" type="password" autoComplete="new-password" value={next} onChange={e => setNext(e.target.value)} /></Field>
-          <Field id="cs-again" label="Type it again"><input id="cs-again" className="input" type="password" autoComplete="new-password" value={again} onChange={e => setAgain(e.target.value)} /></Field>
+          <Field id="cs-new" label="New passphrase" hint={`At least ${MIN_PASSPHRASE} characters.`}><PasswordInput id="cs-new" className="input" autoComplete="new-password" value={next} onChange={e => setNext(e.target.value)} /></Field>
+          <Field id="cs-again" label="Type it again"><PasswordInput id="cs-again" className="input" autoComplete="new-password" value={again} onChange={e => setAgain(e.target.value)} /></Field>
         </>}
         {kind === 'escrow-on' && <label className="row" style={{ gap: 10, alignItems: 'flex-start' }}><input type="checkbox" checked={ok} onChange={e => setOk(e.target.checked)} style={{ marginTop: 4 }} /> <span>I understand VYBE will hold a sealed copy of my chat key and that this is not strict end-to-end encryption.</span></label>}
         {err && <p className="error" role="alert">{err}</p>}
-        <div className="row" style={{ gap: 8 }}><button className="btn primary grow" type="submit" disabled={busy || !pass}>{busy ? 'Working…' : 'Continue'}</button><button className="btn ghost" type="button" onClick={onClose}>Cancel</button></div>
+        <div className="row" style={{ gap: 8 }}><button className="btn primary grow" type="submit" disabled={busy || (!noCurrent && !pass)}>{busy ? 'Working…' : 'Continue'}</button><button className="btn ghost" type="button" onClick={onClose}>Cancel</button></div>
       </form>
     </Sheet>
   )

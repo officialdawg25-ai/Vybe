@@ -21,7 +21,7 @@ async function open({ width, hero, rpcStatus = 200, media = 'ok', url = '/signin
     const r = route.request(), u = new URL(r.url()), h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }
     if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h })
     if (u.pathname === '/rest/v1/rpc/get_auth_hero') return route.fulfill({ status: rpcStatus, headers: h, contentType: 'application/json', body: rpcStatus === 200 ? JSON.stringify(hero ?? null) : '{"message":"boom"}' })
-    if (u.pathname.startsWith('/storage/v1/object/public/brand/')) {
+    if (/^\/(storage\/v1\/object\/public\/brand|functions\/v1\/brand-media)\//.test(u.pathname)) {
       if (media === 'broken') return route.fulfill({ status: 404, headers: h, body: 'nope' })
       if (u.pathname.endsWith('.mp4')) return // never answered: simulates a very slow video download
       return route.fulfill({ status: 200, headers: h, contentType: 'image/jpeg', body: JPG })

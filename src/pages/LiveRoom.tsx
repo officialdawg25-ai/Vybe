@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import type { Room as LkRoom, RemoteParticipant, LocalVideoTrack, RemoteVideoTrack, Participant, Track } from 'livekit-client'
 import { supabase } from '../lib/supabase'
+import { experienceForStream } from '../lib/recaps'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync } from '../lib/hooks'
 import { MAX_CHAT, MAX_POLL_OPT, MAX_POLL_Q, REACTIONS, encodeMsg, getLiveToken, liveControl, parseMsg, tallyVotes, type LiveMsg, type Reaction } from '../lib/streaming'
@@ -17,6 +18,7 @@ import { useChromeless } from '../lib/chrome'
 import { getDataMode, readConditions } from '../lib/dataMode'
 import { record } from '../lib/metrics'
 import { PROFILES, captureSize, chooseProfile, readLiveStats, sizeLabel, type LivePref, type LiveStats, type ProfileId } from '../lib/liveQuality'
+import { PUBLIC_ORIGIN } from '../lib/native'
 
 const PREF_KEY = 'vybe:live-quality'
 const readPref = (): LivePref => { try { const v = localStorage.getItem(PREF_KEY) as LivePref | null; return v && (v === 'auto' || v in PROFILES) ? v : 'auto' } catch { return 'auto' } }
@@ -24,7 +26,7 @@ type Net = 'excellent' | 'good' | 'poor' | 'lost' | 'unknown'
 const MAX_GUESTS = 3
 const TOPIC = 'vybe-live'
 
-interface Row { id: string; host: string; title: string; status: string; access: string; event_id: string | null; started_at: string | null; profiles: { username: string; display_name: string; avatar_path?: string | null } }
+export interface LiveRow { id: string; host: string; title: string; status: string; access: string; event_id: string | null; started_at: string | null; profiles: { username: string; display_name: string; avatar_path?: string | null } }
 interface Chat { id: number; from: string; name: string; text: string }
 interface TileInfo { id: string; name: string; local: boolean; isHost: boolean; video: Track | null; micOn: boolean }
 interface Poll { id: string; q: string; o: string[]; c: number[]; open: boolean }
@@ -38,7 +40,7 @@ export default function LiveRoom({ host }: { host?: boolean }) {
     let r = await supabase.from('live_streams').select('id,host,title,status,access,event_id,started_at,profiles:host(username,display_name,avatar_path)').eq('id', id!).maybeSingle()
     if (r.error) r = await supabase.from('live_streams').select('id,host,title,status,access,event_id,profiles:host(username,display_name,avatar_path)').eq('id', id!).maybeSingle()
     if (r.error) throw r.error
-    return r.data ? ({ started_at: null, ...(r.data as object) } as unknown as Row) : null
+    return r.data ? ({ started_at: null, ...(r.data as object) } as unknown as LiveRow) : null
   }, [id])
   useEffect(() => { document.title = `${stream.data?.title ?? 'Live'} · VYBE` }, [stream.data])
 
@@ -47,8 +49,24 @@ export default function LiveRoom({ host }: { host?: boolean }) {
   const s = stream.data
   if (!s) return <Empty title="Stream not found" action={<Link className="btn" to="/app/live">Back to Live</Link>}>It may have ended, or you may not have access.</Empty>
   if (host && s.host !== uid) { nav(`/app/live/${s.id}`, { replace: true }); return null }
-  if (s.status === 'ended' || s.status === 'cancelled') return <Empty title={s.status === 'ended' ? 'This stream has ended' : 'This stream was cancelled'} action={<Link className="btn" to="/app/live">Back to Live</Link>} />
+  if (s.status === 'cancelled') return <Empty title="This stream was cancelled" action={<Link className="btn" to="/app/live">Back to Live</Link>} />
+  if (s.status === 'ended') return <EndedStream id={s.id} isHost={s.host === uid} />
   return <LiveStage s={s} host={Boolean(host)} />
+}
+
+/** After a stream: its recap, if there is one you can see; the host can start one (Recaps, migration 60). */
+function EndedStream({ id, isHost }: { id: string; isHost: boolean }) {
+  const recap = useAsync(() => experienceForStream(id).catch(() => null), [id])
+  const back = <Link className="btn" to="/app/live">Back to Live</Link>
+  if (recap.loading) return <Spinner />
+  const x = recap.data
+  if (x) return <Empty title="This stream has ended" action={<div className="row" style={{ gap: 8, justifyContent: 'center' }}>
+    <Link className="btn primary" to={`/app/recaps/${x.short_code}`}>{x.my_status === 'active' ? 'Open the recap' : 'See the recap'}</Link>{back}</div>}>
+    {x.my_status === 'active' ? 'Add your clips and photos to its recap.' : 'There is a recap of it. If you watched, you can join and add your clips.'}</Empty>
+  if (isHost) return <Empty title="Your stream has ended" action={<div className="row" style={{ gap: 8, justifyContent: 'center' }}>
+    <Link className="btn primary" to={`/app/recaps?new=1&stream=${id}`}>Make a recap</Link>{back}</div>}>
+    Start a recap and the people who watched can add their own clips and photos. Nothing from the stream itself was recorded.</Empty>
+  return <Empty title="This stream has ended" action={back} />
 }
 
 const pollId = () => Math.random().toString(36).slice(2, 10)
@@ -60,7 +78,7 @@ const fmtClock = (ms: number) => { const t = Math.max(0, Math.floor(ms / 1000)),
  * Text comments only (no voice or video notes on a live), emoji reactions, the host's pinned comment, live polls, and a clean
  * view that hides everything but the video (tap the video; double-tap sends a heart).
  */
-function LiveStage({ s, host }: { s: Row; host: boolean }) {
+export function LiveStage({ s, host, onClose }: { s: LiveRow; host: boolean; onClose?: () => void }) {
   const { uid } = useAuth()
   useChromeless()
   const nav = useNavigate()
@@ -70,7 +88,7 @@ function LiveStage({ s, host }: { s: Row; host: boolean }) {
   const n = useRef(0)
   const t0 = useRef(0)
   const lastTap = useRef(0)
-  const [phase, setPhase] = useState<'idle' | 'connecting' | 'live' | 'reconnecting' | 'error'>(host ? 'idle' : 'connecting')
+  const [phase, setPhase] = useState<'idle' | 'connecting' | 'live' | 'reconnecting' | 'error' | 'ended'>(host ? 'idle' : 'connecting')
   const [err, setErr] = useState<{ message: string; needsTicket?: boolean } | null>(null)
   const [tiles, setTiles] = useState<TileInfo[]>([])
   const [names, setNames] = useState<Map<string, string>>(new Map())       // identity -> display name, from LiveKit
@@ -78,6 +96,7 @@ function LiveStage({ s, host }: { s: Row; host: boolean }) {
   const [chat, setChat] = useState<Chat[]>([])
   const [text, setText] = useState('')
   const [mic, setMic] = useState(true)
+  const [ending, setEnding] = useState(false)
   const [cam, setCam] = useState(true)
   const [facing, setFacing] = useState<'user' | 'environment'>('user')
   const [floaters, setFloaters] = useState<{ k: number; e: string }[]>([])
@@ -194,7 +213,12 @@ function LiveStage({ s, host }: { s: Row; host: boolean }) {
       r.on(E.Reconnected, () => setPhase('live'))
       r.on(E.ConnectionQualityChanged, (q, p) => { if (p.identity === r.localParticipant.identity) setNet(q as Net) })
       r.on(E.AudioPlaybackStatusChanged, () => setNeedsTap(!r.canPlaybackAudio))
-      r.on(E.Disconnected, () => { if (room.current === r) { setPhase('idle'); setStage('off') } })
+      r.on(E.Disconnected, (reason?: number) => {
+        if (room.current !== r) return
+        setStage('off')
+        // The host ended it (the room was closed for everyone): say so, never offer a reconnect that cannot work.
+        setPhase(!host && reason === lk.DisconnectReason.ROOM_DELETED ? 'ended' : 'idle')
+      })
       // The host put me on stage (or took me off): the server changed my permissions; start or stop my camera and microphone.
       r.on(E.ParticipantPermissionsChanged, (_prev, p) => {
         if (host || (p && p.identity !== r.localParticipant.identity)) return
@@ -233,7 +257,7 @@ function LiveStage({ s, host }: { s: Row; host: boolean }) {
       setPhase('live')
     } catch (e) {
       const message = errMsg(e)
-      setErr({ message, needsTicket: /ticket/i.test(message) }); setPhase('error')
+      setErr({ message, needsTicket: /ticket|pass/i.test(message) }); setPhase('error')
     }
   }, [s.id, s.host, host, pref, facing, refresh, enableMedia, send])
 
@@ -270,14 +294,25 @@ function LiveStage({ s, host }: { s: Row; host: boolean }) {
     try { await (pub?.track as unknown as { restartTrack: (o: { facingMode: string }) => Promise<void> } | undefined)?.restartTrack({ facingMode: next }); setFacing(next) } catch { toast('Could not switch the camera.') }
   }
   const shareLive = async () => {
-    const url = `${window.location.origin}/app/live/${s.id}`
+    const url = `${PUBLIC_ORIGIN}/app/live/${s.id}`
     try { if (navigator.share) await navigator.share({ title: s.title, url }); else { await navigator.clipboard.writeText(url); toast('Link copied') } } catch { /* dismissed */ }
   }
   const toggleMic = async () => { await room.current?.localParticipant.setMicrophoneEnabled(!mic); setMic(m => !m) }
   const toggleCam = async () => { await room.current?.localParticipant.setCameraEnabled(!cam); setCam(c => !c) }
   const end = async () => {
     if (!confirm('End this stream for everyone?')) return
-    try { await liveControl(s.id, 'end'); await room.current?.disconnect(); nav('/app/live', { replace: true }); toast('Stream ended') } catch (e) { toast(errMsg(e)) }
+    setEnding(true)
+    try {
+      await liveControl(s.id, 'end')
+      await room.current?.disconnect().catch(() => {}); nav('/app/live', { replace: true }); toast('Stream ended')
+    } catch (e) {
+      // Never trap the host: if the server could not confirm, offer to leave anyway (LiveKit closes the empty room and its
+      // webhook marks the stream ended), or stay and try again.
+      setEnding(false)
+      if (confirm(`${errMsg(e)}\n\nLeave the stream anyway? It closes for viewers once the room is empty.`)) {
+        await room.current?.disconnect().catch(() => {}); nav('/app/live', { replace: true })
+      }
+    }
   }
   const remove = async (c: Chat) => {
     if (!host || c.from === uid || !confirm(`Remove ${c.name} from this stream?`)) return
@@ -313,7 +348,7 @@ function LiveStage({ s, host }: { s: Row; host: boolean }) {
 
   const who = s.profiles.display_name || s.profiles.username
   const isLive = phase === 'live' && (host || hostOnline)
-  const status = phase === 'live' ? (host ? 'LIVE' : hostOnline ? 'LIVE' : 'Waiting for the host') : phase === 'reconnecting' ? 'Reconnecting…' : phase === 'connecting' ? 'Connecting…' : phase === 'error' ? 'Unavailable' : 'Offline'
+  const status = phase === 'live' ? (host ? 'LIVE' : hostOnline ? 'LIVE' : 'Waiting for the host') : phase === 'reconnecting' ? 'Reconnecting…' : phase === 'connecting' ? 'Connecting…' : phase === 'error' ? 'Unavailable' : phase === 'ended' ? 'Ended' : 'Offline'
   const elapsed = s.started_at ? fmtClock(now - Date.parse(s.started_at)) : null
   const layout = `n${Math.min(4, Math.max(1, tiles.length))}`
   const totalVotes = poll ? poll.c.reduce((a, b) => a + b, 0) : 0
@@ -334,7 +369,7 @@ function LiveStage({ s, host }: { s: Row; host: boolean }) {
         </div>
         <span className={`lv-pill${isLive ? ' on' : ''}`} role="status">{isLive ? <><i aria-hidden /> LIVE{elapsed ? ` ${elapsed}` : ''}</> : status}</span>
         <span className="lv-viewers" aria-label={`${viewers} watching`}><Users size={14} aria-hidden /> {viewers}</span>
-        <button className="lv-close" aria-label={host ? 'Leave this screen' : 'Close'} onClick={() => nav(host ? '/app/live' : '/app')}><X size={22} /></button>
+        <button className="lv-close" aria-label={host ? 'Leave this screen' : 'Close'} onClick={() => (onClose ? onClose() : nav(host ? '/app/live' : '/app'))}><X size={22} /></button>
       </header>
       {phase === 'live' && (net === 'poor' || net === 'lost') && <p className="lv-weak" role="status">Weak connection{publishing ? ' · lowering quality' : ''}</p>}
       {clean && <button className="lv-unclean" onClick={() => setClean(false)} aria-label="Show controls"><Eye size={18} /></button>}
@@ -364,10 +399,11 @@ function LiveStage({ s, host }: { s: Row; host: boolean }) {
           <p className="lv-fine">Full HD needs a camera and a connection that can keep up. VYBE lowers the quality by itself on a weak connection; Quality shows what is actually being sent.</p>
           <button className="btn primary lg" onClick={() => void connect()}>Go live</button></div>}
         {needsTap && phase === 'live' && <button className="btn lv-sound" onClick={() => void room.current?.startAudio().then(() => setNeedsTap(false))}><Volume2 size={18} aria-hidden /> Tap for sound</button>}
+        {phase === 'ended' && <div className="lv-msg" role="status"><p>The host ended this stream.</p><Link className="btn" to="/app/live">Back to Live</Link></div>}
         {phase === 'idle' && !host && <div className="lv-msg"><p>You’re disconnected.</p><button className="btn" onClick={() => void connect()}>Reconnect</button></div>}
         {phase === 'error' && err && (
           <div className="lv-msg" role="alert"><p>{err.message}</p>
-            {err.needsTicket && s.event_id ? <Link className="btn primary" to={`/app/plans/${s.event_id}`}>Get tickets</Link> : <button className="btn" onClick={() => void connect()}>Try again</button>}</div>
+            {err.needsTicket && s.access === 'paid' ? <Link className="btn primary" to={`/app/stage/${s.id}`}>Get a pass</Link> : err.needsTicket && s.event_id ? <Link className="btn primary" to={`/app/plans/${s.event_id}`}>Get tickets</Link> : <button className="btn" onClick={() => void connect()}>Try again</button>}</div>
         )}
       </div>
 
@@ -410,7 +446,7 @@ function LiveStage({ s, host }: { s: Row; host: boolean }) {
             <button className={`lv-btn${mic ? '' : ' off'}`} onClick={toggleMic} aria-pressed={!mic} aria-label={mic ? 'Mute microphone' : 'Unmute microphone'}>{mic ? <Mic size={20} /> : <MicOff size={20} />}</button>
             <button className={`lv-btn${cam ? '' : ' off'}`} onClick={toggleCam} aria-pressed={!cam} aria-label={cam ? 'Turn camera off' : 'Turn camera on'}>{cam ? <Video size={20} /> : <VideoOff size={20} />}</button>
             <button className="lv-btn" onClick={() => void flip()} aria-label="Switch camera"><SwitchCamera size={20} /></button>
-            {host && <button className="lv-btn end" onClick={end} aria-label="End stream">End</button>}
+            {host && <button className="lv-btn end" onClick={end} disabled={ending} aria-busy={ending} aria-label="End stream">{ending ? 'Ending…' : 'End'}</button>}
           </>}
         </div>
       </section>

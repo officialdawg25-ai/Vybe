@@ -6,6 +6,8 @@ import { rememberSlot } from '../lib/slot'
 import { publishProfile } from '../lib/liveProfiles'
 import { learnAvatar, resetIdentity } from '../lib/identity'
 import { clearFeeds } from '../lib/feedCache'
+import { isOffline } from '../lib/offlineMode'
+import { prefetchLegalPending } from '../lib/legal'
 import type { Profile } from '../lib/types'
 import { Spinner } from '../ui'
 
@@ -18,6 +20,17 @@ interface Ctx {
 }
 const AuthCtx = createContext<Ctx>({ session: null, uid: null, profile: null, loading: true, refreshProfile: async () => {} })
 export const useAuth = () => useContext(AuthCtx)
+
+/**
+ * "This account has finished onboarding on this device" (only that bit, nothing from the profile). It lets the app open on what
+ * the device already has while the profile is asked for, instead of holding every screen on a spinner for that round trip:
+ * the only decision the guard takes from the profile is the onboarding redirect, and onboarding is never undone. Removed on
+ * sign-out. Without it (first sign-in on this device, or a member still onboarding) the app waits for the profile as before.
+ */
+const READY_KEY = (uid: string) => `vybe:onboarded:${uid}`
+const knownReady = (uid: string) => { try { return localStorage.getItem(READY_KEY(uid)) === '1' } catch { return false } }
+const clearReadyHints = () => { try { for (const k of Object.keys(localStorage)) if (k.startsWith('vybe:onboarded:')) localStorage.removeItem(k) } catch { /* private mode */ } }
+const markReady = (uid: string, on: boolean) => { try { if (on) localStorage.setItem(READY_KEY(uid), '1'); else localStorage.removeItem(READY_KEY(uid)) } catch { /* private mode */ } }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
@@ -42,6 +55,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (data) {
       publishProfile(data as Profile)                                           // name and photo shown on your posts/comments
       learnAvatar(uid, (data as Profile).avatar_path ?? null)                   // the server's answer is current: every avatar follows it
+      markReady(uid, Boolean((data as Profile).onboarded_at))
     }
     setProfile(data as Profile | null)
   }
@@ -53,12 +67,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Opening straight onto Home: fetch Home's code and the first page of posts alongside the profile check below,
       // rather than one after the other (the feed used to wait for the profile, then for Home's code).
       const path = window.location.pathname
+      // The default consent check (ConsentGate around every app screen) goes out now, in parallel with the profile.
+      if (data.session && /^\/app(\/|$)/.test(path)) prefetchLegalPending(data.session.user.id)
       if (data.session && /^\/app\/?$/.test(path)) {
         const uid = data.session.user.id
         void import('../pages/Home').catch(() => {})
         void import('../lib/posts').then(m => m.prefetchFirstPage(uid)).catch(() => {})
       } else if (data.session && /^\/app\/discover\/?$/.test(path)) void import('../pages/Discover').catch(() => {})
       else if (data.session && /^\/app\/reels\/?$/.test(path)) void import('../pages/Reels').catch(() => {})
+      // Offline: open on what this device already has; the profile loads in the background (its requests would only retry).
+      if (data.session && (isOffline() || knownReady(data.session.user.id))) { setLoading(false); void load(data.session.user.id); return }
       await load(data.session?.user.id)
       setLoading(false)
     })
@@ -72,7 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (s) rememberSlot()
       // Defer: calling supabase inside this callback can deadlock the auth lock.
       setTimeout(() => load(s?.user.id), 0)
-      if (event === 'SIGNED_OUT') { setProfile(null); resetIdentity(); clearFeeds() }
+      if (event === 'SIGNED_OUT') { setProfile(null); resetIdentity(); clearFeeds(); clearReadyHints() }
     })
     return () => { sub.subscription.unsubscribe(); document.removeEventListener('visibilitychange', resync); window.removeEventListener('focus', resync) }
   }, [])

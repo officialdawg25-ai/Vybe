@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
+import { discardUploads } from '../../lib/media'
 import { Link, useNavigate } from 'react-router-dom'
-import { Archive, ArrowLeft, BadgeCheck, ChevronRight, Eye, FileText, Images, Lock, Megaphone, Settings2, Share2, Sparkles, Tag, UserPlus, type LucideIcon } from 'lucide-react'
+import { Archive, ArrowLeft, BadgeCheck, ChevronRight, Eye, FileText, Globe2, Images, Lock, ShieldCheck, Megaphone, Settings2, Share2, Sparkles, Tag, UserPlus, type LucideIcon } from 'lucide-react'
 import { useAuth } from '../../auth/AuthProvider'
 import { supabase } from '../../lib/supabase'
 import { MEMORY_BG, authorMemories, type Memory } from '../../lib/social'
@@ -10,6 +11,7 @@ import { Avatar, Empty, ErrorState, Spinner, errMsg, toast, useSigned } from '..
 import { sharePost } from '../../lib/posts'
 import { isVerified } from '../../lib/social'
 import { isMissingSchema } from '../../lib/tickets'
+import { PUBLIC_ORIGIN } from '../../lib/native'
 
 const Back = ({ title, to = '/app/profile/settings' }: { title: string; to?: string }) => (
   <header className="row" style={{ alignItems: 'center', marginBottom: 12 }}><Link className="icon-btn" to={to} aria-label="Back"><ArrowLeft size={22} /></Link><h1 className="t-title">{title}</h1></header>
@@ -37,10 +39,12 @@ export default function ProfileSettings() {
     { to: '/app/media', icon: Images, label: 'Media library', hint: 'Your photos and videos, and their upload checks' },
     { to: '/app/profile/settings/tags', icon: Tag, label: 'Review tags', hint: 'Posts you’re tagged in' },
     { to: '/app/profile/settings/privacy', icon: Lock, label: 'Privacy Center', hint: 'Messages, followers, blocked accounts' },
+    { to: '/app/profile/settings/world', icon: Globe2, label: 'Your world', hint: 'Who sees your interests, experiences and credentials' },
+    { to: '/app/profile/settings/trust', icon: ShieldCheck, label: 'Verification and sharing', hint: 'Get a role or organisation checked; share it with whom you choose' },
     { to: '/app/boost', icon: Megaphone, label: 'Ads & boosts', hint: 'Boost a post and see how it performs' },
     { to: '/app/profile/settings/verified', icon: BadgeCheck, label: 'VYBE Verified', hint: isVerified(profile) ? 'Your badge is active' : 'Get the blue tick' },
   ]
-  const share = async () => { const url = `${window.location.origin}/app/u/${profile.username}`; if (navigator.share) { try { await navigator.share({ url, title: profile.display_name || profile.username }) } catch { /* dismissed */ } } else { await navigator.clipboard.writeText(url); toast('Profile link copied') } }
+  const share = async () => { const url = `${PUBLIC_ORIGIN}/app/u/${profile.username}`; if (navigator.share) { try { await navigator.share({ url, title: profile.display_name || profile.username }) } catch { /* dismissed */ } } else { await navigator.clipboard.writeText(url); toast('Profile link copied') } }
   return (
     <>
       <Back title="Profile settings" to={`/app/u/${profile.username}`} />
@@ -49,7 +53,7 @@ export default function ProfileSettings() {
         <li><button className="ps-row" onClick={share}><Share2 size={24} aria-hidden /><span className="grow"><b>Share profile</b><span className="t-meta" style={{ display: 'block' }}>Copy or send your profile link</span></span></button></li>
         <li><Link to="/app/settings" className="ps-row"><Settings2 size={24} aria-hidden /><span className="grow"><b>Account settings</b><span className="t-meta" style={{ display: 'block' }}>Notifications, theme, sound, data export</span></span><ChevronRight size={20} aria-hidden /></Link></li>
       </ul>
-      <p className="t-meta" style={{ marginTop: 16 }}>Your profile link: <b>{window.location.origin}/app/u/{profile.username}</b></p>
+      <p className="t-meta" style={{ marginTop: 16 }}>Your profile link: <b>{PUBLIC_ORIGIN}/app/u/{profile.username}</b></p>
     </>
   )
 }
@@ -103,7 +107,7 @@ export function ArchivePage({ onlyHighlights = false }: { onlyHighlights?: boole
     if (!confirm('Delete this memory permanently?')) return
     const { error } = await supabase.from('memories').delete().eq('id', m.id)
     if (error) return toast(errMsg(error))
-    if (m.media_path) await supabase.storage.from('media').remove([m.media_path]); list.reload()
+    if (m.media_path) discardUploads('media', [m.media_path]); list.reload()
   }
   const live = (m: Memory) => new Date(m.expires_at).getTime() > Date.now()
   return (
@@ -164,7 +168,7 @@ export function ManagePosts() {
     const { error } = await supabase.from('posts').delete().eq('id', p.id)
     if (error) return toast(errMsg(error))
     const paths = [...new Set([p.media_path, ...media.flatMap(x => [x.path, x.poster_path, x.display_path])].filter((x): x is string => Boolean(x)))]
-    if (paths.length) await supabase.storage.from('media').remove(paths)
+    if (paths.length) discardUploads('media', paths)
     list.reload()
   }
   return (
@@ -225,7 +229,7 @@ export function PrivacyCenter() {
         <li><Link to="/app/profile/settings/view-as" className="ps-row"><Eye size={24} aria-hidden /><span className="grow"><b>View as</b><span className="t-meta" style={{ display: 'block' }}>Check what others can see</span></span><ChevronRight size={20} aria-hidden /></Link></li>
         <li><Link to="/app/profile/settings/tags" className="ps-row"><Tag size={24} aria-hidden /><span className="grow"><b>Review tags</b></span><ChevronRight size={20} aria-hidden /></Link></li>
         <li><Link to="/app/settings" className="ps-row"><Lock size={24} aria-hidden /><span className="grow"><b>Blocked accounts and data</b><span className="t-meta" style={{ display: 'block' }}>Manage blocks, export or delete your data</span></span><ChevronRight size={20} aria-hidden /></Link></li>
-        <li><Link to="/privacy" className="ps-row"><FileText size={24} aria-hidden /><span className="grow"><b>Privacy &amp; safety policy</b></span><ChevronRight size={20} aria-hidden /></Link></li>
+        <li><Link to="/legal" className="ps-row"><FileText size={24} aria-hidden /><span className="grow"><b>Terms and policies</b><span className="t-meta" style={{ display: 'block' }}>Terms of Service, Privacy Policy, music terms and more</span></span><ChevronRight size={20} aria-hidden /></Link></li>
       </ul>
     </>
   )

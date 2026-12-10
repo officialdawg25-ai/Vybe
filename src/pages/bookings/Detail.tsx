@@ -19,7 +19,7 @@ export default function BookingDetail() {
   const nav = useNavigate()
   const q = useAsync(async () => {
     await rpc('refresh_booking', { p_booking: id }).catch(() => null)         // apply any deadline that has passed before showing anything
-    const { data: b, error } = await supabase.from('bookings').select('*').eq('id', id!).maybeSingle()
+    const { data: b, error } = await supabase.from('artist_bookings').select('*').eq('id', id!).maybeSingle()
     if (error) throw error
     if (!b) return null
     const [t, s, a, e, p] = await Promise.all([
@@ -51,7 +51,7 @@ export default function BookingDetail() {
   return (
     <>
       <header className="row" style={{ alignItems: 'center', marginBottom: 8 }}>
-        <button className="icon-btn" aria-label="Back" onClick={() => nav('/app/bookings')}><ArrowLeft size={22} /></button>
+        <button className="icon-btn" aria-label="Back" onClick={() => nav('/app/artist-bookings')}><ArrowLeft size={22} /></button>
         <h1 className="t-title grow clamp-2">{b.title}</h1>
       </header>
       <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 4 }}><StatusChip status={b.status} /><span className="t-meta">{when(b.starts_at)}{b.venue ? ` · ${b.venue}` : ''}</span></div>

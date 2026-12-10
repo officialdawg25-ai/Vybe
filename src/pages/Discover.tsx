@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { ui } from '../lib/engagement'
 import { Collapse } from '../components/Collapse'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { Flame, LocateFixed, Radio, Search, Ticket } from 'lucide-react'
+import { joinCommunity } from '../lib/communities'
 import { useAuth } from '../auth/AuthProvider'
 import { FriendButton } from '../components/FriendButton'
 import { CategoryRail, type Tile } from '../components/discover/CategoryRail'
@@ -19,8 +21,14 @@ import { isMissingSchema } from '../lib/tickets'
 import { prefetchBillboard } from '../lib/promos'
 import { useAsync, useSubmit } from '../lib/hooks'
 import { supabase } from '../lib/supabase'
+import { discoverMatches } from '../lib/intelligence'
 import { Avatar, Empty, ErrorState, Spinner, errMsg, toast, useSigned } from '../ui'
 import { OrgRail, OrgTile } from '../components/discover/OrgRail'
+import { OpportunityRail, RecapRail } from '../components/discover/DiscoverRails'
+import { DiscussionRail } from '../components/discover/Discussions'
+import { eventRails, whyText, RAIL_LABEL, type RailKind, type Why } from '../lib/eventRanking'
+import { rec, useExposures } from '../lib/exposures'
+import { fewLeft, recConfig, rerank } from '../lib/recs'
 import type { Community, PublicProfile } from '../lib/types'
 
 export { rangeBounds }
@@ -119,30 +127,57 @@ export function NeedPlace({ onPick, onNearMe, locating }: { onPick: () => void; 
 }
 
 /* ------------------------------------------------------------------ Trending */
-interface Trend { id: string; title: string; starts_at: string; timezone: string; city: string | null; venue: string | null; cover_path: string | null; going: number; price_from_cents: number | null; trending: boolean }
+interface Trend { id: string; title: string; starts_at: string; timezone: string; city: string | null; venue: string | null; cover_path: string | null; going: number; price_from_cents: number | null; trending: boolean; why?: Why[] }
 
-/** Ranked by the documented server score (recent ticket sales and new "going", plus total going and starting soon). The list is
- *  padded with the soonest plans when little is happening; only the ones with real recent activity carry the Trending label. */
+/** One explainable ranking (migration 74): counts of real people (established accounts, the host's own team left out),
+ *  split into Trending, Popular, Picking up and Friends going. "All" is the ranked list padded with the soonest plans;
+ *  only events with real activity this week carry the Trending label, and every card says why it is there. */
+const TREND_TABS: RailKind[] = ['trending', 'momentum', 'friends', 'popular']
 function TrendingView({ scope }: { scope: Scope }) {
+  const [tab, setTab] = useState<RailKind | 'all'>('all')
   const list = useAsync(async () => {
-    const { data, error } = await supabase.rpc('trending_events', { p_lat: scope.lat ?? null, p_lng: scope.lng ?? null, p_radius_km: scope.radiusKm ?? 100, p_limit: 20 })
+    const place = scope.lat != null && scope.lng != null ? { lat: scope.lat, lng: scope.lng } : null
+    const [{ data, error }, rails, cfg] = await Promise.all([
+      supabase.rpc('trending_events', { p_lat: scope.lat ?? null, p_lng: scope.lng ?? null, p_radius_km: scope.radiusKm ?? 100, p_limit: 20 }),
+      eventRails(place, scope.radiusKm ?? 100, 20).catch(() => null),
+      recConfig(),
+    ])
     if (error) { if (isMissingSchema(error)) return null; throw error }
-    return (Array.isArray(data) ? data : []) as Trend[]
+    let all = (Array.isArray(data) ? data : []) as Trend[]
+    // Personalisation off (Settings): no friends' or follows' weight. "All" is then the same counts for everyone nearby:
+    // trending, picking up and popular, in that order.
+    if (!cfg.personal_discover && rails) {
+      const seenIds = new Set<string>()
+      all = [...rails.trending, ...rails.momentum, ...rails.popular].filter(e => !seenIds.has(e.id) && seenIds.add(e.id)).map(e => ({ ...e, trending: e.hot, why: e.why.filter(w => w.code !== 'friends_going' && w.code !== 'follows_host') }))
+    }
+    const few = await fewLeft(all.map(t => t.id)).catch(() => new Set<string>())
+    return { all, rails, cfg, few }
   }, [JSON.stringify(scope)])
+  const cfg = list.data?.cfg
+  const seen = useExposures<HTMLOListElement>('discover', `trend_${tab}`, [...(cfg?.rerank ? ['reranked'] : []), ...(cfg && !cfg.personal_discover ? ['not_personalised'] : [])])
   if (list.loading && !list.data) return <Spinner />
   if (list.error) return <ErrorState message={list.error} onRetry={list.reload} />
   if (list.data === null) return <p className="notice" role="status">Trending needs the latest database update.</p>
-  if (!list.data.length) return <Empty title={scope.lat != null ? `Nothing coming up near ${scope.label}` : 'Nothing coming up yet'} action={<Link className="btn primary" to="/app/plans?new=1">Host something</Link>}>Try All locations or a wider radius.</Empty>
-  const hot = list.data.filter(t => t.trending).length
+  const { all, rails, few } = list.data!
+  if (!all.length) return <Empty title={scope.lat != null ? `Nothing coming up near ${scope.label}` : 'Nothing coming up yet'} action={<Link className="btn primary" to="/app/plans?new=1">Host something</Link>}>Try All locations or a wider radius.</Empty>
+  const tabs = TREND_TABS.filter(k => (rails?.[k].length ?? 0) > 0 && (k !== 'friends' || cfg?.personal_discover !== false))
+  const listed: Trend[] = tab === 'all' || !rails ? all : rails[tab].map(e => ({ ...e, trending: e.hot }))
+  // The shared re-rank (staff first): plans this person keeps seeing without opening move to the end.
+  const shown = cfg?.rerank ? rerank(listed, { key: t => `event:${t.id}` }, new Set(cfg.fatigue)) : listed
+  const hot = all.filter(t => t.trending).length
   return (
     <>
-      <p className="d-note">{hot ? `${hot} ${hot === 1 ? 'plan is' : 'plans are'} picking up: ranked by tickets sold and people saying they’re going in the last 7 days.` : 'Nothing is picking up this week yet, so these are the soonest plans.'}</p>
-      <ol className="poster-grid" style={{ listStyle: 'none', padding: 0 }}>{list.data.map(t => <li key={t.id}><TrendPoster t={t} /></li>)}</ol>
+      {tabs.length > 0 && (
+        <div className="chips d-rail-chips" role="group" aria-label="Kind of trend">
+          {(['all', ...tabs] as (RailKind | 'all')[]).map(k => <button key={k} type="button" className="chip" aria-pressed={tab === k} onClick={() => { ui('trending', `tab_${k}`); setTab(k) }}>{k === 'all' ? 'All' : RAIL_LABEL[k]}</button>)}
+        </div>)}
+      <p className="d-note">{tab === 'friends' ? 'Plans your friends said they’re going to.' : tab === 'popular' ? 'The most people going and holding tickets.' : tab === 'momentum' ? 'More people joined this week than before.' : hot ? `${hot} ${hot === 1 ? 'plan is' : 'plans are'} picking up: counted from different people saying they’re going or buying tickets in the last 7 days.` : 'Nothing is picking up this week yet, so these are the soonest plans.'}</p>
+      <ol ref={seen} className="poster-grid" style={{ listStyle: 'none', padding: 0 }}>{shown.map((t, n) => <li key={t.id} {...rec('event', t.id, n, 'event_ranking', t.why?.map(w => w.code))}><TrendPoster t={t} few={few.has(t.id)} /></li>)}</ol>
     </>
   )
 }
 
-function TrendPoster({ t }: { t: Trend }) {
+function TrendPoster({ t, few }: { t: Trend; few?: boolean }) {
   const cover = useSigned(t.cover_path)
   const at = new Date(t.starts_at)
   return (
@@ -152,10 +187,11 @@ function TrendPoster({ t }: { t: Trend }) {
         <span className="poster-shade" aria-hidden />
         <span className="poster-date" aria-hidden><b>{new Intl.DateTimeFormat(undefined, { day: 'numeric', timeZone: t.timezone }).format(at)}</b><span>{new Intl.DateTimeFormat(undefined, { month: 'short', timeZone: t.timezone }).format(at)}</span></span>
         {t.trending && <span className="pill-live"><Flame size={12} aria-hidden /> Trending</span>}
+        {few && <span className="pill-few">Few tickets left</span>}
         <span className="poster-over">
           <span className="poster-title clamp-2">{t.title}</span>
           <span className="poster-line clamp-1">{[t.venue, t.city].filter(Boolean).join(', ') || 'Location to be announced'}</span>
-          {t.going > 0 && <span className="poster-foot"><b>{t.going} going</b></span>}
+          {(whyText(t.why?.[0]) || t.going > 0) && <span className="poster-foot"><b>{whyText(t.why?.[0]) ?? `${t.going} going`}</b></span>}
         </span>
       </div>
     </Link>
@@ -207,6 +243,18 @@ function Rail({ title, to, children }: { title: string; to?: () => void; childre
   )
 }
 
+/** Rows for the member's matches, in match order. Null when they have no embedding yet. */
+async function pickedFor<T extends { id: string }>(kind: 'profile' | 'community', table: string, cols: string): Promise<T[] | null> {
+  const m = await discoverMatches(kind, 12)
+  if (!m?.length) return null
+  let q = supabase.from(table).select(cols).in('id', m.map(x => x.id))
+  if (kind === 'community') q = q.eq('visibility', 'public')
+  const { data, error } = await q
+  if (error) return null
+  const rows = new Map(((data ?? []) as unknown as T[]).map(r => [r.id, r]))
+  return m.map(x => rows.get(x.id)).filter((r): r is T => !!r)
+}
+
 function ForYou({ scope, topic, placeName, setMode }: { scope: Scope; topic: string; placeName: string; setMode: (m: string) => void }) {
   const { uid, profile } = useAuth()
   const mine = profile?.interests ?? []
@@ -220,13 +268,19 @@ function ForYou({ scope, topic, placeName, setMode }: { scope: Scope; topic: str
     return { followed, friends, soon, live, orgs, upgraded: soon !== null }
   }, [key])
 
+  const matched = useRef({ communities: false, people: false })
   const circle = useAsync(async () => {
     const [rels, mem] = await Promise.all([loadRelations(uid!), supabase.from('community_members').select('community_id').eq('user_id', uid!)])
     if (mem.error) throw mem.error
     return { rels, joined: new Set((mem.data ?? []).map(r => r.community_id)) }
   }, [uid])
+  // "Picked for you" (VYBE Intelligence): matches from the member's own profile embedding, when one exists.
+  // Without one (or with a topic picked) the usual interest rules apply.
   const communities = useAsync(async () => {
     if (!circle.data) return [] as Community[]
+    const picked = topic ? null : await pickedFor<Community>('community', 'communities', '*')
+    if (picked?.length) { matched.current.communities = true; return picked.filter(c => !circle.data!.joined.has(c.id)).slice(0, 8) }
+    matched.current.communities = false
     let query = supabase.from('communities').select('*').eq('visibility', 'public').order('created_at', { ascending: false }).limit(40)
     if (topic) query = query.contains('topics', [topic])
     const { data, error } = await query
@@ -235,6 +289,9 @@ function ForYou({ scope, topic, placeName, setMode }: { scope: Scope; topic: str
   }, [uid, topic, circle.data])
   const people = useAsync(async () => {
     if (!circle.data) return [] as Person[]
+    const picked = topic ? null : await pickedFor<Person>('profile', 'profiles', 'id,username,display_name,avatar_path,interests,bio')
+    if (picked?.length) { matched.current.people = true; return picked.filter(p => !circle.data!.rels.has(p.id)).slice(0, 8) }
+    matched.current.people = false
     let query = supabase.from('profiles').select('id,username,display_name,avatar_path,interests,bio').neq('id', uid!).limit(60)
     if (topic) query = query.contains('interests', [topic]); else if (mine.length) query = query.overlaps('interests', mine)
     const { data, error } = await query
@@ -274,15 +331,19 @@ function ForYou({ scope, topic, placeName, setMode }: { scope: Scope; topic: str
       <OrgRail title="Artists" kinds={ARTISTS} seeAll={() => setMode('artists')} />
       <OrgRail title="Venues" kinds={VENUES} seeAll={() => setMode('artists')} />
       <OrgRail title="Organisers" kinds={ORGANISERS} seeAll={() => setMode('artists')} />
+      {/* People first (who), then what you can do with them (opportunities), then proof of real experiences (recaps). */}
+      <OpportunityRail />
+      <DiscussionRail />
+      <RecapRail />
       {(communities.data?.length ?? 0) > 0 && (
         <section aria-labelledby="d-comms" className="d-sec">
-          <div className="row between"><h2 id="d-comms" className="t-section">Communities to join</h2><button className="linklike t-meta" onClick={() => setMode('communities')}>See all</button></div>
+          <div className="row between"><h2 id="d-comms" className="t-section">{matched.current.communities ? 'Communities picked for you' : 'Communities to join'}</h2><button className="linklike t-meta" onClick={() => setMode('communities')}>See all</button></div>
           <ul className="hscroll org-rail">{communities.data!.map(c => <li key={c.id}><CommunityCard c={c} mine={topic ? [topic] : mine} onJoined={circle.reload} /></li>)}</ul>
         </section>
       )}
       {(people.data?.length ?? 0) > 0 && (
         <section aria-labelledby="d-people" className="d-sec">
-          <div className="row between"><h2 id="d-people" className="t-section">{mine.length ? 'People who share your interests' : 'People to meet'}</h2><Link to="/app/people" className="t-meta">See all</Link></div>
+          <div className="row between"><h2 id="d-people" className="t-section">{matched.current.people ? 'People picked for you' : mine.length ? 'People who share your interests' : 'People to meet'}</h2><Link to="/app/people" className="t-meta">See all</Link></div>
           <ul className="hscroll people" aria-label="Suggested people">
             {people.data!.map(p => (
               <li key={p.id} className="person">
@@ -333,9 +394,9 @@ function CommunityCard({ c, mine, onJoined, joined: already }: { c: Community; m
   const [busy, submit] = useSubmit()
   const [joined, setJoined] = useState(false)
   const join = () => submit(async () => {
-    const { error } = await supabase.from('community_members').insert({ community_id: c.id, user_id: uid })
-    if (error && error.code !== '23505') return toast(errMsg(error))
-    setJoined(true); toast(`Joined ${c.name}`); onJoined()
+    let s: 'active' | 'pending'
+    try { s = await joinCommunity(c.id, uid!) } catch (e) { return toast(errMsg(e)) }
+    setJoined(true); toast(s === 'pending' ? `Asked to join ${c.name}` : `Joined ${c.name}`); onJoined()
   })
   const shared = sharedInterests(mine, c.topics)
   const cover = useSigned(c.cover_path)
@@ -356,3 +417,8 @@ function CommunityCard({ c, mine, onJoined, joined: already }: { c: Community; m
     </article>
   )
 }
+
+/**
+ * Opportunities live inside Discover (not in the main navigation): a band with the newest open ones and the way in.
+ * The entry stays even if the list can't load, so the hub is always reachable.
+ */

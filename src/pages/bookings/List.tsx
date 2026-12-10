@@ -15,7 +15,7 @@ export default function Bookings() {
   const [params] = useSearchParams()
   const [tab, setTab] = useState<'mine' | 'received'>('mine')
   const q = useAsync(async () => {
-    const { data, error } = await supabase.from('bookings').select('*').order('starts_at', { ascending: false }).limit(100)
+    const { data, error } = await supabase.from('artist_bookings').select('*').order('starts_at', { ascending: false }).limit(100)
     if (error) { if (isMissingSchema(error)) return { rows: [] as Booking[], names: { orgs: {}, people: {} } as Names }; throw error }
     const rows = (data ?? []) as Booking[]
     return { rows, names: await namesFor(rows) }
@@ -25,7 +25,7 @@ export default function Bookings() {
   const orderId = params.get('order')
   const order = useAsync(async () => {
     if (!orderId) return null
-    const { data } = await supabase.from('booking_orders').select('id,status,booking_id,total_cents').eq('id', orderId).maybeSingle()
+    const { data } = await supabase.from('artist_booking_orders').select('id,status,booking_id,total_cents').eq('id', orderId).maybeSingle()
     return data as { id: string; status: string; booking_id: string; total_cents: number } | null
   }, [orderId])
   useEffect(() => {          // PayFast confirms in the background; look again for a minute
@@ -40,7 +40,7 @@ export default function Bookings() {
   const label = (b: Booking) => tab === 'mine' ? q.data?.names.orgs[b.artist_org]?.name ?? 'Artist' : q.data?.names.people[b.client]?.display_name || q.data?.names.people[b.client]?.username || 'Client'
 
   const Item = (b: Booking) => (
-    <Link key={b.id} to={`/app/bookings/${b.id}`} className="item link bk-item">
+    <Link key={b.id} to={`/app/artist-bookings/${b.id}`} className="item link bk-item">
       <div className="row between" style={{ gap: 8, alignItems: 'flex-start' }}><span className="t-name clamp-1">{b.title}</span><StatusChip status={b.status} /></div>
       <div className="t-meta">{label(b)} · {when(b.starts_at)}</div>
       <div className="t-meta">{money(b.fee_cents)}{b.held_cents > 0 ? ` · ${money(b.held_cents + b.held_fee_cents)} held by VYBE` : ''}</div>
@@ -52,9 +52,9 @@ export default function Bookings() {
       <p className="t-meta" style={{ marginBottom: 12 }}>Protected bookings: signed terms, payment held by VYBE, and a record of the day.</p>
       {orderId && order.data && (
         <p className={`notice ${order.data.status === 'paid' ? 'ok' : order.data.status === 'pending' ? '' : 'err'}`} role="status" style={{ marginBottom: 12 }}>
-          {order.data.status === 'paid' ? <>Your payment of {money(order.data.total_cents)} is confirmed. <Link to={`/app/bookings/${order.data.booking_id}`} style={{ textDecoration: 'underline' }}>Open the booking</Link></>
-            : order.data.status === 'pending' ? <>Waiting for PayFast to confirm your payment. This usually takes a few seconds. <Link to={`/app/bookings/${order.data.booking_id}`} style={{ textDecoration: 'underline' }}>Open the booking</Link></>
-            : <>That payment was not completed ({order.data.status}). You have not been charged for it. <Link to={`/app/bookings/${order.data.booking_id}`} style={{ textDecoration: 'underline' }}>Try again</Link></>}
+          {order.data.status === 'paid' ? <>Your payment of {money(order.data.total_cents)} is confirmed. <Link to={`/app/artist-bookings/${order.data.booking_id}`} style={{ textDecoration: 'underline' }}>Open the booking</Link></>
+            : order.data.status === 'pending' ? <>Waiting for PayFast to confirm your payment. This usually takes a few seconds. <Link to={`/app/artist-bookings/${order.data.booking_id}`} style={{ textDecoration: 'underline' }}>Open the booking</Link></>
+            : <>That payment was not completed ({order.data.status}). You have not been charged for it. <Link to={`/app/artist-bookings/${order.data.booking_id}`} style={{ textDecoration: 'underline' }}>Try again</Link></>}
         </p>)}
       <Tabs value={tab} onChange={setTab} items={[{ id: 'mine', label: `I booked${mine.length ? ` (${mine.length})` : ''}` }, { id: 'received', label: `Booking me${received.length ? ` (${received.length})` : ''}` }]} />
       {q.loading ? <Spinner /> : q.error ? <ErrorState message={q.error} onRetry={q.reload} /> : !shown.length

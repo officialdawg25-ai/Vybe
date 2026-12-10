@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { EventRecapLink } from '../components/EventRecap'
 import { ArrowLeft, Bookmark, BookmarkCheck, CalendarPlus, ExternalLink, Globe, ImagePlus, MapPin, Share2, Ticket, UsersRound } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
@@ -12,6 +13,8 @@ import { HostCard } from '../components/plans/HostCard'
 import { RsvpPanel } from '../components/plans/RsvpPanel'
 import { ComplaintsSection, ReviewsSection } from '../components/tickets/EventFeedback'
 import { OrganiserTools } from '../components/tickets/OrganiserTools'
+import { DoorSetupPanel } from '../components/tickets/DoorSetup'
+import { TicketConflicts } from '../components/tickets/TicketConflicts'
 import { rememberReferral } from '../lib/reputation'
 import { RefundQueue } from '../components/RefundQueue'
 import { processApprovedForEvent } from '../lib/finance'
@@ -24,6 +27,9 @@ import { dayOfWeek, downloadIcs, eventSocial, fullDate, setSaved, startTime, use
 import { formatPrice } from '../lib/format'
 import { playSound } from '../lib/sounds'
 import type { EventRow, PublicProfile } from '../lib/types'
+import { PUBLIC_ORIGIN } from '../lib/native'
+import { PlanPulse } from '../components/PlanPulse'
+import { kindLabel } from '../lib/plans'
 
 type Status = 'going' | 'maybe' | 'declined'
 type Vis = 'public' | 'friends' | 'private'
@@ -106,7 +112,7 @@ export default function PlanDetail() {
   const attending = canManage || mineStatus === 'going'
   const dirs = format !== 'online' ? directionsUrl(e, 'google') : null
   const past = new Date(e.ends_at ?? e.starts_at).getTime() < Date.now()
-  const eyebrow = cancelled ? 'CANCELLED' : `${past ? 'Past' : 'Upcoming'} ${(categoryLabel ?? 'plan').toLowerCase()}`.toUpperCase()
+  const eyebrow = cancelled ? 'CANCELLED' : `${past ? 'Past' : 'Upcoming'} ${(categoryLabel ?? 'plan').toLowerCase()}${e.plan_kind && e.plan_kind !== 'experience' ? ` · ${kindLabel(e.plan_kind)}` : ''}`.toUpperCase()
   const where = [e.venue, e.city].filter(Boolean).join(' · ') || (format === 'online' ? 'Online' : e.location || '')
 
   const rsvp = (status: Status) => submit(async () => {
@@ -145,7 +151,7 @@ export default function PlanDetail() {
     if (error) toast(errMsg(error)); else ev.reload()
   }
   const share = async () => {
-    const url = `${window.location.origin}/app/plans/${e.id}`
+    const url = `${PUBLIC_ORIGIN}/app/plans/${e.id}`
     if (navigator.share) { try { await navigator.share({ url, title: e.title }) } catch { /* dismissed */ } } else { await navigator.clipboard.writeText(url); toast('Link copied') }
   }
   const del = async () => { if (confirm('Delete this plan permanently?')) { const { error } = await supabase.from('events').delete().eq('id', e.id); if (error) toast(errMsg(error)); else nav('/app/plans', { replace: true }) } }
@@ -215,12 +221,16 @@ export default function PlanDetail() {
         org={org.data} orgFollowing={Boolean(orgFollow.data)} onOrgFollow={() => orgFollow.reload()} />
 
       {e.description && <p style={{ whiteSpace: 'pre-wrap', marginBottom: 16 }}>{e.description}</p>}
+      {!isDraft && <PlanPulse eventId={e.id} reloadKey={mineStatus} />}
       <WhereCard e={e} />
       <LineupSection eventId={e.id} manage={canManage} />
       <LiveCard eventId={e.id} />
       {e.material_change_at && e.material_change_note && !cancelled && <p className="notice" role="status" style={{ marginBottom: 12 }}><b>Changed {new Date(e.material_change_at).toLocaleDateString()}:</b> {e.material_change_note} If you bought before this, you can get your money back from My tickets.</p>}
+      {e.status === 'postponed' && <p className="notice" role="status" style={{ marginBottom: 12 }}><b>Postponed.</b> The organiser will set a new date; tickets stay valid for it and holders are told when it is set.</p>}
+      {!cancelled && !isDraft && <TicketConflicts eventId={e.id} />}
       <div id="tickets-anchor">{!cancelled && !isDraft && <TicketsSection e={e} manage={canManage} />}</div>
       {canManage && !cancelled && !isDraft && <SalesReviewPanel eventId={e.id} />}
+      {canManage && !cancelled && !isDraft && <DoorSetupPanel eventId={e.id} />}
       {canManage && !cancelled && !isDraft && <OrganiserTools eventId={e.id} title={e.title} />}
       {!isDraft && <ReviewsSection eventId={e.id} manage={canManage} />}
       {!isDraft && <ComplaintsSection eventId={e.id} manage={canManage} holder={!canManage && Boolean(holder.data)} />}
@@ -234,6 +244,7 @@ export default function PlanDetail() {
       <div className="row" style={{ flexWrap: 'wrap', marginBottom: 24 }}>
         <button className="btn sm" onClick={share}><Share2 size={16} aria-hidden /> Share link</button>
         <ShareToFeed e={e} />
+        {!isDraft && <EventRecapLink eventId={e.id} canManage={canManage} />}
         {isHost && !cancelled && <><button className="btn sm" onClick={() => setInviting(true)}>Invite friends</button><button className="btn sm" onClick={() => setEditing(true)}>Edit</button><button className="btn sm danger" onClick={cancelPlan}>Cancel plan</button></>}
         {isHost && <button className="btn ghost sm danger" onClick={del}>Delete</button>}
         {!isHost && <button className="btn ghost sm" onClick={() => setReporting(true)}>Report</button>}

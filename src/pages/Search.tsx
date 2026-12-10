@@ -7,8 +7,13 @@ import { PostCard } from '../components/PostCard'
 import { Avatar, Empty, ErrorState, Spinner, Tabs } from '../ui'
 import { formatEventTime } from '../lib/format'
 import type { Community, EventRow, Post, PublicProfile } from '../lib/types'
+import { hitTarget, searchAll, type SearchHit } from '../lib/network'
+import { ui } from '../lib/engagement'
+import { LookingFor } from '../components/LookingFor'
 
-type Tab = 'people' | 'posts' | 'plans' | 'communities'
+const KIND_LABEL: Record<SearchHit['kind'], string> = { person: 'Person', plan: 'Plan', community: 'Community', opportunity: 'Opportunity', service: 'Service' }
+
+type Tab = 'all' | 'people' | 'posts' | 'plans' | 'communities'
 const RECENT = 'vybe.recent-searches'
 const recent = (): string[] => { try { return JSON.parse(localStorage.getItem(RECENT) ?? '[]') } catch { return [] } }
 const remember = (q: string) => { try { localStorage.setItem(RECENT, JSON.stringify([q, ...recent().filter(x => x !== q)].slice(0, 6))) } catch { /* storage unavailable */ } }
@@ -19,7 +24,8 @@ export default function Search() {
   const { uid } = useAuth()
   const [params, setParams] = useSearchParams()
   const q = clean(params.get('q') ?? '')
-  const [tab, setTab] = useState<Tab>('people')
+  const [tab, setTab] = useState<Tab>('all')
+  const [allMissing, setAllMissing] = useState(false)
   const [input, setInput] = useState(q)
   useEffect(() => { document.title = 'Search · VYBE' }, [])
   useEffect(() => setInput(q), [q])
@@ -27,12 +33,17 @@ export default function Search() {
   const res = useAsync(async () => {
     if (q.length < 2) return null
     // All queries run under RLS: private posts, invite-only plans and blocked users never appear.
+    if (tab === 'all') {
+      const hits = await searchAll(q, 40)
+      if (hits === null) { setAllMissing(true); setTab('people'); return null }
+      return hits
+    }
     if (tab === 'people') {
       const { data, error } = await supabase.from('profiles').select('id,username,display_name,avatar_path,bio').or(`username.ilike.${q}%,display_name.ilike.%${q}%`).limit(25)
       if (error) throw error; return data as (PublicProfile & { bio: string })[]
     }
     if (tab === 'posts') {
-      const { data, error } = await supabase.from('posts').select('*, profiles:author(id,username,display_name,avatar_path), reactions(count), comments(count), mine_reaction:reactions(user_id), mine_save:saves(user_id)').ilike('body', `%${q}%`).eq('mine_reaction.user_id', uid!).order('created_at', { ascending: false }).limit(20)
+      const { data, error } = await supabase.from('posts').select('*, profiles:author(id,username,display_name,avatar_path), reactions(count), comments!comments_post_id_fkey(count), mine_reaction:reactions(user_id), mine_save:saves(user_id)').ilike('body', `%${q}%`).eq('mine_reaction.user_id', uid!).order('created_at', { ascending: false }).limit(20)
       if (error) throw error; return data as unknown as Post[]
     }
     if (tab === 'plans') {
@@ -50,17 +61,25 @@ export default function Search() {
     <>
       <h1 className="sr-only">Search</h1>
       <form role="search" aria-label="Search results" onSubmit={submit} className="row" style={{ marginBottom: 12 }}>
-        <input className="input" type="search" aria-label="Search VYBE" placeholder="Search people, posts, plans, communities" value={input} onChange={e => setInput(e.target.value)} autoFocus />
-        <button className="btn primary">Search</button>
+        <input className="input" type="search" aria-label="Search VYBE" placeholder="Search people, plans, services, opportunities" value={input} onChange={e => setInput(e.target.value)} autoFocus />
+        <button className="btn primary" style={{ flexShrink: 0 }}>Search</button>
       </form>
-      <Tabs value={tab} onChange={setTab} items={[{ id: 'people', label: 'People' }, { id: 'posts', label: 'Posts' }, { id: 'plans', label: 'Plans' }, { id: 'communities', label: 'Communities' }]} />
+      <Tabs value={tab} onChange={setTab} items={[...(allMissing ? [] : [{ id: 'all' as Tab, label: 'All' }]), { id: 'people', label: 'People' }, { id: 'posts', label: 'Posts' }, { id: 'plans', label: 'Plans' }, { id: 'communities', label: 'Communities' }]} />
+      {tab === 'all' && !allMissing && <LookingFor q={q} />}
       {q.length < 2 ? (
         <div>
           <p className="t-meta">{recent().length ? 'Recent searches' : 'Type at least 2 characters to search.'}</p>
           <div className="chips" style={{ marginTop: 8 }}>{recent().map(r => <button key={r} className="chip" onClick={() => setParams({ q: r })}>{r}</button>)}</div>
         </div>
       ) : res.loading ? <Spinner /> : res.error ? <ErrorState message={res.error} onRetry={res.reload} /> : !rows?.length ? (
-        <Empty title={`No ${tab} found for “${q}”`}>Check the spelling or try a broader term.</Empty>
+        <Empty title={tab === 'all' ? `Nothing found for “${q}”` : `No ${tab} found for “${q}”`}>Check the spelling or try a broader term.</Empty>
+      ) : tab === 'all' ? (
+        <ul className="list srch-all" aria-label="Results">{(rows as SearchHit[]).map(h => { const t = hitTarget(h); return (
+          <li key={`${h.kind}-${h.id}`} className="item row srch-hit">
+            {h.kind === 'person' || h.kind === 'service' ? <Avatar path={h.image_path} name={h.kind === 'person' ? h.title : (h.subtitle ?? h.title)} /> : <span className={`srch-kind k-${h.kind}`} aria-hidden>{KIND_LABEL[h.kind].charAt(0)}</span>}
+            <div className="grow"><div className="t-meta">{KIND_LABEL[h.kind]}</div><div className="t-name clamp-1">{h.title}</div>{h.subtitle && <div className="t-meta clamp-1">{h.subtitle}</div>}</div>
+            <Link to={t.to} className={`btn${h.action === 'open' ? '' : ' primary'} srch-act`} onClick={() => ui('search', `act_${h.kind}`)}>{t.label}</Link>
+          </li>) })}</ul>
       ) : tab === 'people' ? (
         <div className="list">{rows.map((p: PublicProfile & { bio: string }) => (
           <Link key={p.id} to={`/app/u/${p.username}`} className="item row link"><Avatar path={p.avatar_path} name={p.display_name || p.username} />

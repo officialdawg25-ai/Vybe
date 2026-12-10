@@ -1,173 +1,188 @@
-// Protected Booking screens (request, list, detail, payment hand-off, dispute, Resolution Centre, admin) with a MOCKED backend + axe.
-// Build with VITE_SUPABASE_URL=https://mock.supabase.test VITE_SUPABASE_ANON_KEY=x, serve on BASE_URL (default http://localhost:4174).
+// Event admission (migration 43): the door screen (gate session, ADMIT / DENY / HOLD, fail-closed offline), the organiser's
+// "Entry, gates & seating" panel, and the ticket facts in My tickets. MOCKED backend: the decisions themselves are tested
+// against a real database in tests/db/rls.test.ts and scripts/tickets-concurrency.sh.
+// Build with VITE_SUPABASE_URL=https://mock.supabase.test, serve on BASE_URL (default http://localhost:4174). SHOTS=<dir> saves screenshots.
 import { chromium } from 'playwright'
 import { readFileSync } from 'node:fs'
 const axe = readFileSync(new URL('../node_modules/axe-core/axe.min.js', import.meta.url), 'utf8')
 
-const BASE = process.env.BASE_URL ?? 'http://localhost:4174'
-const ME = 'aaaaaaaa-0000-4000-8000-000000000001', OTHER = 'bbbbbbbb-0000-4000-8000-000000000002'
-const now = new Date().toISOString()
+const BASE = process.env.BASE_URL ?? 'http://localhost:4174', SHOTS = process.env.SHOTS
+const ME = 'aaaaaaaa-0000-4000-8000-000000000001', EV = 'cccccccc-0000-4000-8000-000000000001', GA = 'eeeeeeee-0000-4000-8000-000000000001', VV = 'eeeeeeee-0000-4000-8000-000000000002'
+const TK = '99999999-0000-4000-8000-000000000001', TT = 'dddddddd-0000-4000-8000-000000000001'
+const now = new Date().toISOString(), later = new Date(Date.now() + 3600_000).toISOString()
 const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url')
 const token = `${b64({ alg: 'none' })}.${b64({ sub: ME, aud: 'authenticated', exp: Math.floor(Date.now() / 1000) + 3600 })}.sig`
 const session = { access_token: token, refresh_token: 'r', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: ME, aud: 'authenticated', email: 'alice@example.com', app_metadata: {}, user_metadata: {} } }
 const me = { id: ME, username: 'alice', display_name: 'Alice', bio: '', avatar_path: null, cover_path: null, interests: [], onboarded_at: now, verified_until: null, show_followers: 'public', follow_policy: 'everyone', dm_policy: 'everyone' }
-const other = { id: OTHER, username: 'bob', display_name: 'Bob', avatar_path: null, verified_until: null }
-
-const ORG = 'dddddddd-0000-4000-8000-0000000000d1', BK = 'bbbbbbbb-1111-4000-8000-000000000001', DSP = 'dddddddd-2222-4000-8000-000000000002'
-const day = n => new Date(Date.now() + n * 864e5).toISOString()
-const org = { id: ORG, name: 'DJ Nova', slug: 'dj-nova', kind: 'artist', description: 'House and amapiano', avatar_path: null, verified_at: now }
-const fee = 1500000
-const booking = (status, extra = {}) => ({ id: BK, artist_org: ORG, client: ME, title: 'Wedding reception set', venue: 'The Barn', starts_at: day(30), ends_at: new Date(Date.now() + 30 * 864e5 + 3 * 36e5).toISOString(), fee_cents: fee, buyer_fee_bps: 1000, deposit_bps: 3333,
-  cancellation_policy: 'moderate', balance_due_at: day(23), status, version: 1, held_cents: 0, held_fee_cents: 0, refund_due_cents: 0, refunded_at: null, refund_ref: null, release_eligible_at: null, confirmed_at: null, created_at: now, updated_at: now, ...extra })
-const sha = 'a'.repeat(64)
-const terms = [{ booking_id: BK, version: 1, proposed_by: ME, body: 'VYBE PROTECTED BOOKING TERMS\nArtist: DJ Nova\nFee: R15 000,00\nCancellation: moderate', sha256: sha, created_at: now }]
-const sigs = [{ booking_id: BK, version: 1, role: 'client', signer: ME, terms_sha256: sha, signed_at: now }, { booking_id: BK, version: 1, role: 'artist', signer: OTHER, terms_sha256: sha, signed_at: now }]
-const allocs = [{ id: 'al1', booking_id: BK, kind: 'deposit', amount_cents: 499950, fee_cents: 49995, total_cents: 549945, due_at: day(2), status: 'pending', secured_at: null }, { id: 'al2', booking_id: BK, kind: 'balance', amount_cents: 1000050, fee_cents: 100005, total_cents: 1100055, due_at: day(23), status: 'pending', secured_at: null }]
-const events = [{ id: 1, kind: 'requested', detail: {}, created_at: now }, { id: 2, kind: 'accepted', detail: {}, created_at: now }]
-const eligibility = { decision: 'eligible', cta: 'book', reasons: [], checks: {}, min_fee_cents: 100000, lead_time_days: 7, services: ['DJ set', 'Live band'], deposit_bps: 3333, cancellation_policy: 'moderate', buyer_fee_bps: 1000 }
-const dispute = (status, extra = {}) => ({ id: DSP, booking_id: BK, raised_by: ME, kind: 'non_delivery_claim', reason: 'The artist left after twenty minutes', status, response_due_at: day(1), evidence_due_at: day(2), opened_at: now, ruled_at: null, appeal_until: null, appeal_count: 0, assigned_to: null, ruling: null, executed_at: null, ...extra })
-const queueRow = (status, extra = {}) => ({ id: DSP, booking_id: BK, kind: 'non_delivery_claim', status, opened_at: now, response_due_at: day(1), appeal_until: null, appeal_count: 0, assigned_to: ME, title: 'Wedding reception set', fee_cents: fee, held_cents: fee, high_value: false, conflict: false, needs_second: false, reviewed_by_me: false, ...extra })
+const event = { id: EV, host: ME, title: 'UJ Student Concert', description: 'Live on campus.', cover_path: null, starts_at: later, ends_at: null, timezone: 'Africa/Johannesburg', location: 'Main Hall', visibility: 'public', capacity: 500, community_id: null, price_cents: null, currency: null, ticket_url: null, status: 'active', format: 'in_person', organization_id: null, city: 'Johannesburg', venue: 'Main Hall', sales_review: 'approved', sales_review_note: '', doors_open_at: null, entry_closes_at: null, profiles: { id: ME, username: 'alice', display_name: 'Alice', avatar_path: null } }
+const ticketResp = (decision, extra = {}) => ({ decision, admit: decision === 'ACCEPTED', message: decision, event: 'UJ Student Concert', gate: 'Gate A', ...extra })
+const tk = { id: TK, ref: 'VT-7KQM-2XPA', type: 'VIP', tier: 'vip', zones: ['VIP Deck'], seat: 'Section A · Row B · Seat 014', entry_policy: 'single', entries: 1 }
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
 let failures = 0
 const check = (name, ok, extra = '') => { if (!ok) failures++; console.log(`${ok ? '✓' : '✗'} ${name}${extra ? ' — ' + extra : ''}`) }
+const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true }) }
 
-const mk = async ({ status = 'accepted', disp = null, held = 0, staff = false } = {}) => {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } })
+async function open(url, w = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  const seen = { rpc: [] }
   await ctx.addInitScript(s => { try { sessionStorage.setItem('vybe:splash:v1', '1'); localStorage.setItem('sb-mock-auth-token', s) } catch {} }, JSON.stringify(session))
-  const calls = []
-  const b = booking(status, held ? { held_cents: 1000050 + 499950, held_fee_cents: 150000 } : {})
-  await ctx.route('https://mock.payfast.test/**', route => { calls.push({ fn: 'payfast-post', body: route.request().postData() }); return route.fulfill({ status: 200, contentType: 'text/html', body: '<p>PayFast</p>' }) })
   await ctx.route('https://mock.supabase.test/**', route => {
     const r = route.request(), u = new URL(r.url()), h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'access-control-expose-headers': 'content-range' }
     if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h })
-    const json = (x, st = 200) => route.fulfill({ status: st, headers: h, contentType: 'application/json', body: JSON.stringify(x) })
-    const obj = (r.headers().accept ?? '').includes('vnd.pgrst.object'), p = u.pathname
-    let body = null; try { body = JSON.parse(r.postData() ?? 'null') } catch {}
-    const rows = x => json(obj ? (x[0] ?? null) : x)
-    if (p.startsWith('/rest/v1/rpc/')) calls.push({ fn: p.split('/').pop(), body })
-    if (p.startsWith('/functions/v1/pay-start')) { calls.push({ fn: 'pay-start', body }); return json({ action: 'https://mock.payfast.test/eng/process', method: 'POST', fields: { merchant_id: '1', amount: '5499.45', m_payment_id: 'o1' } }) }
-    if (p === '/rest/v1/rpc/my_profile') return json(me)
-    if (p === '/rest/v1/rpc/is_staff' || p === '/rest/v1/rpc/is_admin') return json(staff)
-    if (p === '/rest/v1/rpc/booking_status') return json(eligibility)
-    if (p === '/rest/v1/rpc/booking_party') return json('client')
-    if (p === '/rest/v1/rpc/refresh_booking') return json(status)
-    if (p === '/rest/v1/rpc/create_booking') return json(BK)
-    if (p === '/rest/v1/rpc/create_booking_order') return json({ id: 'o1', status: 'pending', total_cents: 549945, expires_at: day(1) })
-    if (p === '/rest/v1/rpc/delivery_assessment') return json({ agreed_minutes: 180, recorded_minutes: 20, client_observed_minutes: 22, checked_in: true, gaps: ['recorded_duration_shorter_than_agreed'], artist_declaration: 'delivered', client_declaration: 'not_delivered', witness_declarations: [], evidence_items: 1, evidence_files: 1, status: 'conflict' })
-    if (p === '/rest/v1/rpc/dispute_queue') return json([queueRow(disp?.status ?? 'in_review')])
-    if (p === '/rest/v1/rpc/dispute_case') return json({ booking: { id: BK, title: 'Wedding reception set', venue: 'The Barn', starts_at: b.starts_at, ends_at: b.ends_at, fee_cents: fee, held_cents: fee, held_fee_cents: 150000, status: 'disputed', policy: 'moderate', artist: 'DJ Nova', client: 'Alice' }, terms: { version: 1, body: terms[0].body, sha256: sha }, signatures: [{ role: 'client', signed_at: now }], events: [{ kind: 'requested', at: now }], frozen: {} })
-    if (p === '/rest/v1/rpc/propose_ruling') return json({})
-    if (p === '/rest/v1/rpc/admin_booking_config') return json({ enabled: false, buyer_fee_bps: 1000, release_hold_hours: 24, high_value_cents: 5000000, appeal_hours: 72 })
-    if (p.startsWith('/rest/v1/rpc/')) return json(null)
-    if (p === '/rest/v1/bookings') return rows([b])
-    if (p === '/rest/v1/booking_terms') return rows(terms)
-    if (p === '/rest/v1/booking_signatures') return rows(sigs)
-    if (p === '/rest/v1/booking_payment_allocations') return rows(status === 'accepted' ? allocs : allocs.map(a => ({ ...a, status: 'secured' })))
-    if (p === '/rest/v1/booking_audit_events') return rows(events)
-    if (p === '/rest/v1/booking_orders') return rows([{ id: 'o1', status: 'pending', booking_id: BK, total_cents: 549945 }])
-    if (p === '/rest/v1/booking_disputes') return rows(disp ? [disp] : [])
-    if (p === '/rest/v1/dispute_statements') return rows(disp ? [{ id: 1, dispute_id: DSP, party: 'client', body: 'He left after 20 minutes', created_at: now }, { id: 2, dispute_id: DSP, party: 'artist', body: 'I played the full agreed set', created_at: now }] : [])
-    if (p === '/rest/v1/dispute_reviews') return rows(disp?.status === 'ruled' ? [{ id: 1, dispute_id: DSP, stage: 'first', outcome: 'split', artist_cents: 750000, refund_cents: 750000, fee_refund_cents: 75000, reasoning: 'The record shows a shorter set than agreed, so the fee is shared.', created_at: now }] : [])
-    if (p === '/rest/v1/booking_checkins') return rows([{ confirmed_at: now, method: 'qr' }])
-    if (p === '/rest/v1/booking_milestones') return rows([])
-    if (p === '/rest/v1/booking_witnesses') return rows([])
-    if (p === '/rest/v1/booking_evidence') return rows([])
-    if (p === '/rest/v1/organizations') return rows([org])
-    if (p === '/rest/v1/profiles') return rows([me])
-    if (p === '/rest/v1/identity_claims') return rows([])
+    const json = (b, status = 200) => route.fulfill({ status, headers: h, contentType: 'application/json', body: JSON.stringify(b) })
+    const obj = (r.headers().accept ?? '').includes('vnd.pgrst.object')
+    const body = () => { try { return JSON.parse(r.postData() ?? 'null') } catch { return null } }
+    const p = u.pathname
+    if (p.startsWith('/rest/v1/rpc/')) {
+      const fn = p.slice('/rest/v1/rpc/'.length), a = body(); seen.rpc.push({ fn, args: a })
+      if (fn === 'my_profile') return json(me)
+      if (fn === 'is_admin' || fn === 'is_staff') return json(false)
+      if (fn === 'can_manage_event' || fn === 'can_scan_event') return json(true)
+      if (fn === 'door_role') return json([{ role: w.role ?? 'supervisor', gate: null }])
+      if (fn === 'start_scan_session') return json({ id: 'ssssssss-0000-4000-8000-000000000001', role: w.role ?? 'supervisor', server_time: now, event: { id: EV, title: 'UJ Student Concert', starts_at: later, timezone: 'Africa/Johannesburg', venue: 'Main Hall', status: 'active' }, gate: a.p_gate ? { id: a.p_gate, name: a.p_gate === GA ? 'Gate A' : 'VVIP Entrance' } : null, session: null })
+      if (fn === 'admission_scan') {
+        const c = a.p_credential
+        if (c === 'DOWN') return route.abort('internetdisconnected')
+        if (c === 'GOOD') return json(ticketResp('ACCEPTED', { ticket: tk, holder: 'Thandi' }))
+        if (c === 'WRONG') return json(ticketResp('WRONG_EVENT', { valid_for: 'TUT Campus Festival', scanned_at: 'UJ Student Concert' }))
+        if (c === 'USED') return json(ticketResp('ALREADY_USED', { used_at: now, used_gate: 'Gate A', ticket: tk }))
+        if (c === 'GATE') return json(ticketResp('WRONG_GATE_OR_ZONE', { ticket: { ...tk, type: 'General', zones: [], seat: 'General Admission — No reserved seat' } }))
+        if (c === 'HOLD') return json(ticketResp('MANUAL_REVIEW', { reason: 'reserved seat not assigned', ticket: { ...tk, seat: 'Reserved seat not assigned yet' } }))
+        return json(ticketResp('INVALID'))
+      }
+      if (fn === 'admission_override') return json(ticketResp('ACCEPTED', { override: true, ticket: tk }))
+      if (fn === 'end_scan_session') return json(null)
+      if (fn === 'admission_dashboard') return json({ capacity: 500, issued: 312, admitted: 120, inside_now: 118, unseated: 1, by_decision: { ACCEPTED: 120, ALREADY_USED: 4, WRONG_EVENT: 2 }, by_gate: [{ gate: 'Gate A', admitted: 100, denied: 5 }, { gate: 'VVIP Entrance', admitted: 20, denied: 1 }], by_type: [], active_scanners: [{ id: 's1', scanner: 'Bob', gate: 'Gate A', device: 'Android · Chrome', last_seen_at: now }], repeat_denials: [] })
+      if (fn === 'my_ticket_details') return json({ ref: 'VT-7KQM-2XPA', status: 'valid', event_status: 'active', entries: 0, entry_policy: 'single', max_entries: null, seat: 'Section A · Row B · Seat 014', zones: ['VIP Deck'], gates: ['Gate A'], sessions: [], entry_opens_at: now, entry_closes_at: later, timezone: 'Africa/Johannesburg' })
+      if (fn === 'my_ticket_qr') return json({ tokens: [{ w: Math.floor(Date.now() / 30000), token: `VYBE3:${TK}:0:${Math.floor(Date.now() / 30000)}:0123456789abcdef0123` }], step_seconds: 30, static_ok: true, server_epoch: Math.floor(Date.now() / 1000) })
+      if (fn === 'my_ticket_conflicts') return json(w.conflicts ?? [])
+      if (fn === 'event_fee_terms') return json(null)
+      return json(null)
+    }
+    if (p === '/rest/v1/events') return json(obj ? event : [event])
+    if (p === '/rest/v1/event_gates') return json([{ id: GA, name: 'Gate A', status: 'open', admits_unzoned: true }, { id: VV, name: 'VVIP Entrance', status: 'open', admits_unzoned: false }])
+    if (p === '/rest/v1/event_zones') return json([{ id: 'z1', name: 'VIP Deck', kind: 'vip', capacity: null }])
+    if (p === '/rest/v1/gate_zones') return json([{ gate_id: VV, zone_id: 'z1' }])
+    if (p === '/rest/v1/ticket_types') return json([{ id: TT, event_id: EV, name: 'VIP', entry_policy: 'single', max_entries: null, seating: 'reserved', entry_opens_at: null, entry_closes_at: null, sort: 0, price_cents: 0, quantity_total: 50, status: 'active' }])
+    if (p === '/rest/v1/event_staff') return json([{ user_id: 'x', role: 'scanner', gate_id: GA, expires_at: null, profiles: { username: 'doorbob', display_name: 'Bob' } }])
+    if (p === '/rest/v1/tickets') return json([{ id: TK, status: 'valid', transfers: 0, event_id: EV, events: { id: EV, title: 'UJ Student Concert', starts_at: later, timezone: 'Africa/Johannesburg', venue: 'Main Hall', city: 'Johannesburg' }, ticket_types: { name: 'VIP', tier: 'vip', perks: [] } }])
+    if (p === '/rest/v1/profiles') return json(obj ? me : [me])
     return json(obj ? null : [])
   })
-  const page = await ctx.newPage(); const errors = []; page.on('pageerror', e => errors.push(String(e)))
-  return { ctx, page, calls, errors }
+  const page = await ctx.newPage(); const errors = []
+  page.on('pageerror', e => errors.push(String(e)))
+  await page.goto(BASE + url)
+  return { ctx, page, seen, errors }
 }
-const axeRun = async (page, name) => {
-  await page.addScriptTag({ content: axe }); const r = await page.evaluate(async () => await window.axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa'] }))
-  check(`${name}: no accessibility violations`, r.violations.length === 0, r.violations.map(v => `${v.id} ${v.nodes.map(n => n.target.join(' ')).slice(0, 2)}`).join('; '))
-}
-const text = async page => (await page.locator('main, #root').first().innerText()).replace(/\s+/g, ' ')
+const type = async (page, code) => { await page.fill('#ds-code', code); await page.getByRole('button', { name: 'Check', exact: true }).click(); await page.waitForTimeout(250) }
+const resultText = page => page.locator('.door-result').innerText()
 
-// 1. the request form
+// 1. The door: pick a gate, scan, read the answer.
 {
-  const { ctx, page, calls, errors } = await mk()
-  await page.goto(BASE + '/app/book/dj-nova'); await page.waitForSelector('#bk-title')
-  await page.fill('#bk-title', 'Wedding reception set'); await page.fill('#bk-venue', 'The Barn')
-  const start = new Date(Date.now() + 30 * 864e5); start.setMinutes(start.getMinutes() - start.getTimezoneOffset())
-  await page.fill('#bk-start', start.toISOString().slice(0, 16)); await page.fill('#bk-fee', '15000')
-  await page.waitForTimeout(200)
-  const t = await text(page)
-  check('request: the 10 % booking fee and the total are shown before sending', /10 %/.test(t) && /16\s?500,00/.test(t) && /1[\s ]?500,00/.test(t), t.slice(0, 200))
-  check('request: deposit and balance totals add up (R5 499,45 + R11 000,55)', /5\s?499,45/.test(t) && /11\s?000,55/.test(t))
-  check('request: wording says the payment is held by VYBE and never claims escrow', /Payment held by VYBE/.test(t) && !/escrow/i.test(t.replace(/not a bank escrow account/i, '')))
-  await axeRun(page, 'request')
-  await page.getByRole('button', { name: 'Send booking request' }).click(); await page.waitForURL(/\/app\/bookings\//)
-  const c = calls.find(x => x.fn === 'create_booking')
-  check('request: sends the exact terms to the server in cents', c && c.body.p_fee_cents === 1500000 && c.body.p_org === ORG && c.body.p_title === 'Wedding reception set', JSON.stringify(c?.body))
-  check('request: no page errors', errors.length === 0, errors.join(' | ')); await ctx.close()
+  const t = await open(`/app/scan/${EV}`)
+  await t.page.waitForSelector('#door-gate', { timeout: 10000 })
+  check('the scanner asks for the gate before it starts', await t.page.getByRole('button', { name: /Start scanner session/ }).isDisabled())
+  await t.page.selectOption('#door-gate', GA)
+  await t.page.getByRole('button', { name: /Start scanner session/ }).click()
+  await t.page.waitForSelector('.door-ctx')
+  const ctxText = await t.page.locator('.door-ctx').innerText()
+  check('the active event, venue and gate are shown at all times', /UJ Student Concert/.test(ctxText) && /Main Hall/.test(ctxText) && /Gate A/.test(ctxText), ctxText.replace(/\n/g, ' | '))
+  check('start_scan_session was called with the chosen gate and this device', t.seen.rpc.some(x => x.fn === 'start_scan_session' && x.args.p_gate === GA && x.args.p_device.includes('·')))
+
+  await type(t.page, 'GOOD')
+  let txt = await resultText(t.page)
+  check('ACCEPTED shows ADMIT, "Let them in", the category, zone and full seat', /ADMIT/.test(txt) && /Let them in/.test(txt) && /VIP · VIP Deck/.test(txt) && /Section A · Row B · Seat 014/.test(txt), txt.replace(/\n/g, ' | '))
+  check('…with a tone class and an icon, not colour alone', await t.page.locator('.door-result.tone-admit svg').count() === 1)
+  await shot(t.page, 'door-admit')
+  const a = await t.page.evaluate(async src => { eval(src); const r = await axe.run('.door', { runOnly: ['wcag2a', 'wcag2aa'] }); return r.violations.map(v => `${v.id}:${v.nodes.map(n => n.target.join(' ') + ' ' + (n.any[0]?.message ?? '')).join(' / ')}`) }, axe)
+  check('door screen: no WCAG A/AA violations', a.length === 0, a.join(', '))
+
+  await type(t.page, 'WRONG')
+  txt = await resultText(t.page)
+  check('WRONG EVENT names both events and says do not admit', /WRONG EVENT/.test(txt) && /valid for TUT Campus Festival, not UJ Student Concert/.test(txt) && /Do not admit/.test(txt) && !/Let them in/.test(txt))
+  await type(t.page, 'USED')
+  check('ALREADY USED shows the first gate', /ALREADY USED/.test(await resultText(t.page)) && /at Gate A/.test(await resultText(t.page)))
+  await type(t.page, 'GATE')
+  check('WRONG GATE says where to send them and shows "General Admission — No reserved seat"', /WRONG GATE/.test(await resultText(t.page)) && /General Admission — No reserved seat/.test(await resultText(t.page)))
+
+  await type(t.page, 'HOLD')
+  txt = await resultText(t.page)
+  check('MANUAL REVIEW holds (not admitted) and offers the supervisor action', /HOLD — SUPERVISOR/.test(txt) && /Do not admit yet/.test(txt) && await t.page.getByRole('button', { name: /Admit after checking/ }).count() === 1)
+  t.page.once('dialog', d => d.accept('Checked student card and seat plan'))
+  await t.page.getByRole('button', { name: /Admit after checking/ }).click(); await t.page.waitForTimeout(300)
+  check('the override sends the reason and shows that it was a supervisor override', t.seen.rpc.some(x => x.fn === 'admission_override' && x.args.p_reason === 'Checked student card and seat plan') && /supervisor override/.test(await resultText(t.page)))
+
+  // Offline: the request never reaches the server → NOT VERIFIED, retried with the same request id, never ADMIT.
+  await t.page.fill('#ds-code', 'DOWN'); await t.page.getByRole('button', { name: 'Check', exact: true }).click()
+  await t.page.waitForSelector('.door-result.tone-deny', { timeout: 8000 }); await t.page.waitForTimeout(2500)
+  txt = await resultText(t.page)
+  const downs = t.seen.rpc.filter(x => x.fn === 'admission_scan' && x.args.p_credential === 'DOWN')
+  check('no connection → SYSTEM UNAVAILABLE — DO NOT ADMIT (never ADMIT)', /SYSTEM UNAVAILABLE — DO NOT ADMIT/.test(txt) && !/Let them in/.test(txt), txt.replace(/\n/g, ' | '))
+  check('…retried with one and the same request id (no double counting)', downs.length >= 2 && new Set(downs.map(x => x.args.p_request)).size === 1, `${downs.length} tries`)
+  check('…and the screen says the phone is offline', /OFFLINE/i.test(await t.page.locator('.door-net').innerText()))
+  await shot(t.page, 'door-offline')
+  check('session history lists the scans', await t.page.locator('.door .list .scan').count() >= 6)
+  check('no horizontal scroll at phone width', await t.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  check('no page errors', t.errors.length === 0, t.errors.join(' | '))
+  await t.ctx.close()
 }
-// 2. the booking, deposit due: next step, terms, fingerprint, pay -> PayFast hand-off
+
+// 2. A plain scanner (not a supervisor): no reference lookups, no override button.
 {
-  const { ctx, page, calls, errors } = await mk({ status: 'accepted' })
-  await page.goto(BASE + `/app/bookings/${BK}`); await page.waitForSelector('.bk-next')
-  const t = await text(page)
-  check('detail: the next step says pay the deposit', /Pay the deposit by/.test(t))
-  check('detail: the signed terms, both signatures and the fingerprint are visible', /VYBE PROTECTED BOOKING TERMS/.test(t) && /aaaaaaaaaaaaaaaa/.test(t) && (t.match(/Signed by/g) ?? []).length === 2)
-  check('detail: money is explained: R5 499,45 deposit due, "Payment held by VYBE", the cancellation terms', /5\s?499,45/.test(t) && /Payment held by VYBE/.test(t) && /Moderate/.test(t))
-  await axeRun(page, 'detail (deposit due)')
-  await page.getByRole('button', { name: /Pay .* with PayFast/ }).first().click(); await page.waitForTimeout(1200)
-  const o = calls.find(x => x.fn === 'create_booking_order'), ps = calls.find(x => x.fn === 'pay-start'), pf = calls.find(x => x.fn === 'payfast-post')
-  check('detail: creates the order for the deposit with an idempotency key, then asks the server for the PayFast form', o && o.body.p_kind === 'deposit' && /^co-/.test(o.body.p_idem) && ps?.body?.order_id === 'o1')
-  check('detail: hands the browser to PayFast with the fields the server returned', pf && /merchant_id=1/.test(pf.body) && /m_payment_id=o1/.test(pf.body), pf?.body)
-  check('detail: no page errors', errors.length === 0, errors.join(' | ')); await ctx.close()
+  const t = await open(`/app/scan/${EV}`, { role: 'scanner' })
+  await t.page.waitForSelector('#door-gate'); await t.page.selectOption('#door-gate', GA)
+  await t.page.getByRole('button', { name: /Start scanner session/ }).click(); await t.page.waitForSelector('.door-ctx')
+  check('scanners are told it is a code field (no reference lookup)', (await t.page.locator('label[for="ds-code"]').innerText()).trim() === 'Ticket code')
+  await type(t.page, 'HOLD')
+  check('a scanner sees HOLD without an override button', await t.page.getByRole('button', { name: /Admit after checking/ }).count() === 0)
+  await t.ctx.close()
 }
-// 3. a dispute with statements, ruling and the appeal window
+
+// 3. Organiser: live numbers and the setup panel.
 {
-  const { ctx, page, calls, errors } = await mk({ status: 'disputed', held: true, disp: dispute('ruled', { ruled_at: now, appeal_until: day(2) }) })
-  await page.goto(BASE + `/app/bookings/${BK}`); await page.waitForSelector('.bk-statements')
-  const t = await text(page)
-  check('dispute: both statements, the reviewer’s reasoning and the amounts are shown', /He left after 20 minutes/.test(t) && /I played the full agreed set/.test(t) && /fee is shared/.test(t) && /7\s?500,00/.test(t))
-  check('dispute: the appeal window and the one-appeal rule are explained', /One appeal is allowed/.test(t) && /final/.test(t))
-  await axeRun(page, 'dispute')
-  await page.fill('#dp-a', 'The check-in shows I arrived on time and played the whole set'); await page.getByRole('button', { name: 'Appeal this ruling' }).click(); await page.waitForTimeout(400)
-  check('dispute: appeal sends the reason to the server', calls.some(x => x.fn === 'appeal_dispute' && x.body.p_dispute === DSP && x.body.p_reason.length > 20))
-  check('dispute: no page errors', errors.length === 0, errors.join(' | ')); await ctx.close()
+  const t = await open(`/app/plans/${EV}`)
+  await t.page.waitForSelector('.door-setup', { timeout: 10000 })
+  const live = await t.page.locator('.ds-live').innerText()
+  check('live numbers from records: admitted, issued, inside / capacity', /120\s*admitted/.test(live) && /312\s*tickets issued/.test(live) && /118\s*inside now \/ 500/.test(live), live.replace(/\n/g, ' | '))
+  check('unseated reserved tickets are flagged', /1 reserved-seat ticket has no seat yet/.test(live))
+  check('active scanner sessions can be stopped', await t.page.locator('.ds-live').getByRole('button', { name: 'Stop' }).count() === 1)
+  await t.page.getByRole('button', { name: /Set up entry rules/ }).click()
+  await t.page.waitForSelector('.ds-body')
+  const body = await t.page.locator('.ds-body').innerText()
+  check('setup shows entry times, zones, gates, ticket rules, seats and the door team', ['Entry times', 'Zones', 'Gates', 'What each ticket admits to', 'Seats', 'Door team'].every(s => body.includes(s)))
+  check('a reserved-seat type with no seat plan is called out', /reserved seats but there is no seat plan/.test(body))
+  check('the VVIP entrance shows General admission unticked', !(await t.page.locator('.ds-gate').nth(1).locator('input[type=checkbox]').first().isChecked()))
+  await shot(t.page, 'organiser-door-setup')
+  const a = await t.page.evaluate(async src => { eval(src); const r = await axe.run('.door-setup', { runOnly: ['wcag2a', 'wcag2aa'] }); return r.violations.map(v => `${v.id}:${v.nodes.length}`) }, axe)
+  check('organiser panel: no WCAG A/AA violations', a.length === 0, a.join(', '))
+  check('no horizontal scroll at phone width', await t.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  check('no page errors', t.errors.length === 0, t.errors.join(' | '))
+  await t.ctx.close()
 }
-// 4. the Resolution Centre for a reviewer
+
+// 4. The wallet: what the ticket grants, from the server.
 {
-  const { ctx, page, calls, errors } = await mk({ status: 'disputed', held: true, disp: dispute('in_review', { assigned_to: ME }), staff: true })
-  await page.goto(BASE + '/admin/resolution'); await page.waitForSelector('.bk-item-btn')
-  await page.locator('.bk-item-btn').first().click(); await page.waitForSelector('#rl-a')
-  await page.getByRole('button', { name: 'Split 50 / 50' }).click()
-  check('resolution: the 50/50 preset divides exactly what is held', await page.inputValue('#rl-a') === '5000.00' || await page.inputValue('#rl-a') === '7500.00', `${await page.inputValue('#rl-a')} / ${await page.inputValue('#rl-r')}`)
-  const submit = page.getByRole('button', { name: 'Submit ruling' })
-  check('resolution: the ruling cannot be submitted without reasoning', await submit.isDisabled())
-  await page.fill('#rl-w', 'The record shows a much shorter set than agreed and no arrival check-in, so the fee is shared.')
-  check('resolution: it can be submitted once the amounts add up and reasoning is given', await submit.isEnabled())
-  await axeRun(page, 'resolution')
-  await submit.click(); await page.waitForTimeout(400)
-  const c = calls.find(x => x.fn === 'propose_ruling')
-  check('resolution: sends cents that add up to what is held', c && c.body.p_artist_cents + c.body.p_refund_cents === 1500000 && c.body.p_dispute === DSP, JSON.stringify(c?.body))
-  check('resolution: no page errors', errors.length === 0, errors.join(' | ')); await ctx.close()
+  const t = await open('/app/tickets')
+  await t.page.waitForSelector('.pass-facts', { timeout: 10000 })
+  const f = await t.page.locator('.pass-facts').innerText()
+  check('ticket shows its reference, full seat, access zone and entrance', /VT-7KQM-2XPA/.test(f) && /Section A · Row B · Seat 014/.test(f) && /VIP Deck/.test(f) && /Gate A/.test(f), f.replace(/\n/g, ' | '))
+  await t.page.getByRole('button', { name: /Show entry QR/ }).click(); await t.page.waitForTimeout(500)
+  check('the QR is drawn from the versioned token', await t.page.locator('.pass-qr-frame svg, .pass-qr-frame canvas, .pass-qr-frame img').count() >= 1)
+  check('holders can get a new QR (old copies stop working)', await t.page.getByRole('button', { name: /Get a new QR/ }).count() === 1)
+  await shot(t.page, 'wallet')
+  check('no page errors', t.errors.length === 0, t.errors.join(' | '))
+  await t.ctx.close()
 }
-// 5. the admin settings: the master switch carries its warning
+
+// 5. Scheduling help on an event page.
 {
-  const { ctx, page, errors } = await mk({ staff: true })
-  await page.goto(BASE + '/admin/bookings'); await page.getByRole('tab', { name: 'Settings' }).click(); await page.waitForSelector('#bc-fee')
-  const t = await text(page)
-  check('settings: the switch is off and the legal warning is shown', /Keep this switch OFF/.test(t) && !(await page.getByRole('checkbox').first().isChecked()))
-  await axeRun(page, 'admin settings')
-  check('settings: no page errors', errors.length === 0, errors.join(' | ')); await ctx.close()
+  const t = await open(`/app/plans/${EV}`, { conflicts: [{ id: 'cccccccc-0000-4000-8000-000000000002', title: 'TUT Campus Festival', starts_at: later }] })
+  await t.page.waitForSelector('.door-setup', { timeout: 10000 })
+  check('overlapping tickets are mentioned as help, and both stay valid', /another ticketed event at the same time: TUT Campus Festival\. Both tickets stay valid\./.test(await t.page.locator('body').innerText()))
+  await t.ctx.close()
 }
-// 6. the list
-{
-  const { ctx, page, errors } = await mk({ status: 'fully_secured', held: true })
-  await page.goto(BASE + '/app/bookings?order=o1'); await page.waitForSelector('.bk-item')
-  const t = await text(page)
-  check('list: shows the booking, its status, and the money held by VYBE', /Wedding reception set/.test(t) && /Fully paid/.test(t) && /held by VYBE/.test(t))
-  check('list: the PayFast return banner appears', /Waiting for PayFast|payment/.test(t))
-  await axeRun(page, 'list')
-  check('list: no page errors', errors.length === 0, errors.join(' | ')); await ctx.close()
-}
+
 await browser.close()
-if (failures) { console.log(`${failures} check(s) failed`); process.exit(1) }
-console.log('All protected booking checks passed')
+console.log(failures ? `\n${failures} check(s) failed` : '\nAll checks passed')
+process.exit(failures ? 1 : 0)

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { CommentAudience } from './Comments'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Bookmark, CalendarDays, ExternalLink, Megaphone, Globe, Heart, MapPin, MessageCircle, MoreHorizontal, Music2, Send, Users, UsersRound } from 'lucide-react'
+import { Bookmark, CalendarDays, ExternalLink, GitBranch, Heart, ListOrdered, Megaphone, Globe, HelpCircle, ThumbsUp, MapPin, MessageCircle, MoreHorizontal, Music2, Send, Users, UsersRound } from 'lucide-react'
 import type { Post } from '../lib/types'
 import { isMissingSchema } from '../lib/tickets'
 import { supabase } from '../lib/supabase'
@@ -15,11 +16,17 @@ import { PostMedia } from './PostMedia'
 import { Marquee } from './Marquee'
 import { SPONSORED_LABEL, hideAd, trackAd, whyAd, type AdInfo, type Why } from '../lib/sponsor'
 import { ReportSheet } from './Report'
+import { hidePost, mutePerson, notInterested } from '../lib/feedPrefs'
+import { learn, onScreen, ui, view } from '../lib/engagement'
+import { ModStateNote } from './ModStateNote'
 import { VerifiedBadge } from './VerifiedBadge'
 import { useLiveProfiles } from '../lib/liveProfiles'
 import { setFeedClock, useFeedSong } from '../lib/feedSound'
 import { brandUrl } from '../lib/social'
-import { signedUrl } from '../lib/media'
+import { signedUrl, discardUploads } from '../lib/media'
+import { loadExtras, postWhy, reactionOf, setExtras, useExtras, whyText, type ReactionKind, type WhyReason } from '../lib/postExtras'
+import { reactionContext } from '../lib/reactionContext'
+import { ActionLinks, CollabInvite, CollabSheet, FriendsLine, GoalBar, IdeasBox, PollBox, PostLinks, ReactionSheet, ReactionSummary, StoryRow } from './PostExtras'
 
 const VIS = {
   public: { icon: Globe, label: 'Public' },
@@ -37,17 +44,27 @@ const dayLabel = (iso: string) => {
  * always keeps its room: it shortens with "…" only when it truly does not fit, and nothing is drawn over it.
  * A post's song plays by itself while the post is on screen, once the feed's sound is on (lib/feedSound).
  */
-export function PostCard({ post, onChange, onDeleted, ad, onHidden }: { post: Post; onChange: (p: Post) => void; onDeleted: (id: string) => void; ad?: AdInfo; onHidden?: () => void }) {
+export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: { post: Post; onChange: (p: Post) => void; onDeleted: (id: string) => void; ad?: AdInfo; onHidden?: () => void; onMuted?: (author: string) => void }) {
   const { uid } = useAuth()
   const live = useLiveProfiles()
   const author = live(post.profiles)
   const following = useFollowing(uid)
   const [menu, setMenu] = useState(false)
   const [report, setReport] = useState(false)
+  // Hide / Not interested / Mute (lib/feedPrefs): saved on the server first, then the post leaves the feed.
+  const feedAct = async (save: () => Promise<void>, done: string, after: () => void) => {
+    setMenu(false)
+    try { await save(); toast(done); after() } catch (e) { toast(errMsg(e)) }
+  }
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(post.body)
   const [more, setMore] = useState(false)
   const [why, setWhy] = useState<Why | null | 'loading'>(null)
+  const [whyPost, setWhyPost] = useState<WhyReason[] | 'loading' | 'error' | null>(null)
+  const [picker, setPicker] = useState(false)
+  const [collabOpen, setCollabOpen] = useState(false)
+  // Polls, ripples, updates, time capsule and the Reaction Spectrum (migration 78), loaded for all cards on screen at once.
+  const x = useExtras(post.id)
   // The song, from the moment its author chose (update 32; older posts start at the beginning).
   const songSrc = post.music_track_id && post.track?.preview_path ? post.track.preview_path : null
   const song = useMemo(() => (songSrc || post.music_path
@@ -55,6 +72,18 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden }: { post: Po
         title: post.music_title, artist: post.music_artist, artwork: post.track?.artwork_path ? brandUrl(post.track.artwork_path) : null }
     : null), [songSrc, post.music_path, post.music_start_ms, post.music_title, post.music_artist, post.track?.artwork_path])
   const sound = useFeedSong(post.id, song)
+  // A view (migration 75): most of the post on screen for at least a second. Measured on this device only; one number per
+  // post per visit goes to the server, which counts a person once a day and never the author.
+  useEffect(() => {
+    const node = sound.ref.current
+    if (!node || ad || post.author === uid || typeof IntersectionObserver !== 'function') return
+    let since = 0, total = 0
+    const stop = () => { if (since) { total += performance.now() - since; since = 0 } }
+    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting && e.intersectionRatio >= 0.6) since ||= performance.now(); else stop() }, { threshold: [0, 0.6] })
+    io.observe(node)
+    const off = onScreen(() => view(post.id, total + (since ? performance.now() - since : 0)))
+    return () => { off(); io.disconnect(); stop(); view(post.id, total) }
+  }, [post.id, post.author, uid, ad]) // eslint-disable-line react-hooks/exhaustive-deps
   const navigate = useNavigate()
   // An impression counts only once at least half of a sponsored post has been on screen for a full second (the database also
   // caps it at three a day per member).
@@ -70,8 +99,10 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden }: { post: Po
     return () => { window.clearTimeout(t); io.disconnect() }
   }, [ad?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const onClock = useCallback((v: HTMLVideoElement | null) => setFeedClock(post.id, v), [post.id])
-  // A video opens full screen in Reels at the moment it had reached; Back returns here.
-  const openVideo = useCallback((_: number, t: number) => navigate(`/app/reels?start=${post.id}${t > 0.5 ? `&t=${t.toFixed(1)}` : ''}`), [navigate, post.id])
+  // A reel opens in Reels at the moment it had reached (only reels follow it there). A post's own videos open in place in the
+  // post-video viewer (PostMedia, no onOpenVideo), so the feed never leaves for the Reels experience. Back returns here.
+  const isReel = Boolean((post as { is_reel?: boolean }).is_reel)
+  const openReel = useCallback((_: number, t: number) => navigate(`/app/reels?start=${post.id}${t > 0.5 ? `&t=${t.toFixed(1)}` : ''}`), [navigate, post.id])
   const liked = post.mine_reaction.length > 0
   const saved = post.mine_save.length > 0
   const mine = post.author === uid
@@ -91,18 +122,44 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden }: { post: Po
   // Optimistic toggles with rollback on failure.
   const setLike = async (want: boolean) => {
     if (want === liked) return
+    if (want && post.author !== uid) learn('creator', post.author, 1)          // a like teaches the feed (migration 75)
     const prev = post
     playSound(want ? 'like' : 'unlike')
     onChange({ ...post, mine_reaction: want ? [{ user_id: uid! }] : [], reactions: [{ count: Math.max(0, likes + (want ? 1 : -1)) }] })
     const { error } = want ? await supabase.from('reactions').insert({ post_id: post.id, user_id: uid }) : await supabase.from('reactions').delete().eq('post_id', post.id).eq('user_id', uid!)
-    if (error && error.code !== '23505') { onChange(prev); toast(errMsg(error)) }
+    if (error && error.code !== '23505') { onChange(prev); toast(errMsg(error)) } else loadExtras(post.id, true)
   }
+  /** Pick a reaction from the spectrum (or take yours back): still one reaction per person, counted on the heart. */
+  const [picked, setPicked] = useState<ReactionKind | null>(null)
+  const setReaction = async (k: ReactionKind | null) => {
+    setPicker(false); setPicked(k)
+    if (!k) return setLike(false)
+    if (!liked) { if (post.author !== uid) learn('creator', post.author, 1); playSound('like'); onChange({ ...post, mine_reaction: [{ user_id: uid! }], reactions: [{ count: likes + 1 }] }) }
+    if (x) setExtras(post.id, { ...x, my_reaction: k })
+    const { error } = liked ? await supabase.from('reactions').update({ kind: k }).eq('post_id', post.id).eq('user_id', uid!)
+      : await supabase.from('reactions').insert({ post_id: post.id, user_id: uid, kind: k })
+    if (error) toast(isMissingSchema(error) || /reactions_kind_check/.test(error.message) ? 'This needs the latest VYBE update on the server.' : errMsg(error))
+    loadExtras(post.id, true)
+  }
+  const myReaction = liked ? reactionOf(picked ?? x?.my_reaction) : null
+  // The heart is always the first button: one tap likes. Holding opens the reactions that fit this post (what it is and what it says).
+  const rctx = useMemo(() => reactionContext({
+    body: post.body, media: gallery.map(g => g.type as 'image' | 'video'), song: Boolean(post.music_title || post.music_path), reel: isReel,
+    poll: Boolean(x?.poll), ideas: Boolean(x?.ideas), goal: Boolean(x?.goal), opportunity: Boolean(x?.opportunity), event: Boolean(post.event_id), challenge: Boolean(x?.challenge),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [post.body, post.music_title, post.music_path, post.event_id, isReel, gallery.length, x?.poll, x?.ideas, x?.goal, x?.opportunity, x?.challenge])
+  const lead = reactionOf(rctx.lead)!
+  const [strip, setStrip] = useState(false)
+  useEffect(() => { if (!strip) return; const t = window.setTimeout(() => setStrip(false), 5000); return () => window.clearTimeout(t) }, [strip])
+  const holdRef = useRef<{ t?: number; held?: boolean }>({})
+  const quickReact = () => { if (liked) void setReaction(null); else void setReaction('like') }
   /** The author's controls (update 39): optimistic, rolled back with the reason if the server refuses. */
-  const setControl = async (change: { comments_off?: boolean; hide_counts?: boolean }) => {
+  const setControl = async (change: { comments_off?: boolean; hide_counts?: boolean; allow_ripples?: boolean; comment_audience?: CommentAudience; discussion_discoverable?: boolean }) => {
     const prev = post
     onChange({ ...post, ...change })
     const { error } = await supabase.from('posts').update(change).eq('id', post.id).eq('author', uid!)
     if (error) { onChange(prev); toast(isMissingSchema(error) ? 'This needs the latest VYBE update on the server.' : errMsg(error)) }
+    return !error
   }
   const toggleSave = async () => {
     const prev = post
@@ -118,7 +175,7 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden }: { post: Po
     const { error } = await supabase.from('posts').delete().eq('id', post.id)
     if (error) return toast(errMsg(error))
     const paths = [...new Set([post.media_path, ...(post.post_media ?? []).flatMap(m => [m.path, m.poster_path, m.display_path])].filter((x): x is string => Boolean(x)))]
-    if (paths.length) await supabase.storage.from('media').remove(paths)
+    if (paths.length) discardUploads('media', paths)
     onDeleted(post.id)
   }
   const saveEdit = async () => {
@@ -148,21 +205,49 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden }: { post: Po
         </div>
         <button className="icon-btn igp-menu" aria-label="More options" aria-haspopup="dialog" onClick={() => setMenu(true)}><MoreHorizontal size={22} /></button>
       </header>
+      {mine && <ModStateNote state={post.moderation_state} />}
+      {x && <PostLinks x={x} />}
+      {x?.my_collab === 'invited' && <CollabInvite postId={post.id} />}
 
       {gallery.length > 0
-        ? <PostMedia items={gallery} liked={liked} onDoubleTap={() => setLike(true)} silent={Boolean(song)} onClock={song ? onClock : undefined} onOpenVideo={openVideo} />
-        : hasText && !editing && <div className="igp-text" onDoubleClick={() => setLike(true)}><p>{post.body}</p></div>}
+        ? <PostMedia items={gallery} liked={liked} onDoubleTap={() => { if (!liked) void setReaction('like') }} silent={Boolean(song)} onClock={song ? onClock : undefined} onOpenVideo={isReel ? openReel : undefined} />
+        : hasText && !editing && <div className="igp-text" onDoubleClick={() => { if (!liked) void setReaction('like') }}><p>{post.body}</p></div>}
+      {x?.poll && <PollBox postId={post.id} poll={x.poll} mine={mine} />}
+      {x?.ideas && <IdeasBox postId={post.id} x={x} uid={uid} mine={mine} />}
+      {x?.goal && <GoalBar goal={x.goal} />}
+      {x && !ad && <ActionLinks x={x} mine={mine} />}
 
       {ad && ad.goal !== 'engage' && <AdCta ad={ad} post={post} />}
 
       <div className="igp-actions">
-        <button className="igp-act" aria-pressed={liked} aria-label={liked ? 'Remove like' : 'Like'} onClick={() => setLike(!liked)}><Heart size={26} className={liked ? 'liked heart-pop' : ''} fill={liked ? 'currentColor' : 'none'} key={liked ? 'on' : 'off'} />{likes > 0 && !hideCounts && <span>{compactNumber(likes)}</span>}</button>
+        <span className="rctx">
+          <button className={`igp-act rctx-btn${liked ? ' on' : ''}`} aria-pressed={liked}
+            aria-label={liked ? `Your reaction: ${(myReaction ?? reactionOf('like')!)[2]}. Tap to remove, hold to change` : `Like. Hold for reactions that fit this post, like ${lead[2]}`}
+            onPointerDown={() => { holdRef.current.held = false; holdRef.current.t = window.setTimeout(() => { holdRef.current.held = true; setStrip(true) }, 420) }}
+            onPointerUp={() => window.clearTimeout(holdRef.current.t)} onPointerLeave={() => window.clearTimeout(holdRef.current.t)}
+            onContextMenu={e => { e.preventDefault(); setStrip(true) }}
+            onClick={() => { if (holdRef.current.held) { holdRef.current.held = false; return } quickReact() }}>
+            {!liked || !myReaction || myReaction[0] === 'like'
+              ? <Heart size={26} className={`rctx-heart${liked ? ' heart-pop' : ''}`} key={liked ? 'on' : 'off'} fill={liked ? 'currentColor' : 'none'} aria-hidden />
+              : <span className="rctx-emoji heart-pop" key={myReaction[0]} aria-hidden>{myReaction[1]}</span>}
+            {likes > 0 && !hideCounts && <span>{compactNumber(likes)}</span>}
+          </button>
+          {strip && (
+            <span className="rctx-strip" role="group" aria-label="Reactions for this post">
+              {rctx.offer.map(k => { const r = reactionOf(k)!; const on = myReaction?.[0] === k
+                return <button key={k} className={`rctx-pick${on ? ' on' : ''}`} aria-pressed={on} aria-label={r[2]} title={r[2]} onClick={() => { setStrip(false); void setReaction(on ? null : k) }}><span aria-hidden>{r[1]}</span></button> })}
+              <button className="rctx-pick more" aria-label="All reactions" onClick={() => { setStrip(false); setPicker(true) }}>···</button>
+            </span>
+          )}
+        </span>
         <Link className="igp-act" aria-label={commentsOff ? 'Comments are turned off' : hideCounts ? 'Comments' : `Comments, ${comments}`} to={`/app/posts/${post.id}`}><MessageCircle size={26} />{comments > 0 && !hideCounts && <span>{compactNumber(comments)}</span>}</Link>
         <button className="igp-act" aria-label="Share" onClick={share}><Send size={25} /></button>
         <span className="grow" />
         <button className="igp-act" aria-pressed={saved} aria-label={saved ? 'Unsave' : 'Save'} onClick={toggleSave}><Bookmark size={26} fill={saved ? 'currentColor' : 'none'} /></button>
       </div>
 
+      <ReactionSummary counts={x?.reactions} hidden={hideCounts} />
+      {x && !ad && <FriendsLine x={x} />}
       <div className="igp-body">
         {editing ? (
           <div className="stack" style={{ gap: 8 }}>
@@ -186,6 +271,7 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden }: { post: Po
             <span className="btn sm">View plan</span>
           </Link>
         )}
+        {x && !ad && <StoryRow postId={post.id} x={x} uid={uid} mine={mine} />}
         {commentsOff ? <p className="igp-all off">Comments are turned off</p>
           : comments > 0 && <Link to={`/app/posts/${post.id}`} className="igp-all">{hideCounts ? 'View comments' : `View ${comments === 1 ? '1 comment' : `all ${compactNumber(comments)} comments`}`}</Link>}
         <p className="igp-date"><Link to={`/app/posts/${post.id}`}>{dayLabel(post.created_at)}</Link>{post.edited_at ? ' · edited' : ''} · <span title={`Visible to: ${Vis.label}`}><Vis.icon size={11} aria-hidden style={{ verticalAlign: '-1px' }} /> {Vis.label}</span></p>
@@ -196,16 +282,40 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden }: { post: Po
           <div className="stack" style={{ gap: 8 }}>
             {ad && <button className="btn" onClick={async () => { setMenu(false); setWhy('loading'); setWhy(await whyAd(ad.id).catch(() => null)) }}><Megaphone size={18} aria-hidden /> Why am I seeing this ad?</button>}
             {ad && <button className="btn" onClick={async () => { setMenu(false); try { await hideAd(ad.id); toast('Ad hidden. You won’t see this one again.'); onHidden?.() } catch (e) { toast(errMsg(e)) } }}>Hide this ad</button>}
+            {x && uid && !ad && !isReel && !(post as { space_id?: string | null }).space_id && (mine ? (post.moderation_state ?? 'published') !== 'removed' : x.my_collab === 'accepted') && <button className="btn" onClick={() => { setMenu(false); setCollabOpen(true) }}><Users size={18} aria-hidden /> {mine ? 'Collaborators' : 'Collaboration'}</button>}
             {mine && post.visibility === 'public' && !post.community_id && <Link className="btn" to={`/app/boost/${post.id}`} onClick={() => setMenu(false)}><Megaphone size={18} aria-hidden /> Boost post</Link>}
             {mine && <button className="btn" onClick={() => { setMenu(false); setEditing(true) }}>Edit caption</button>}
+            {mine && x && !x.follow_up_of && post.moderation_state !== 'removed' && <Link className="btn" to={`/app/create?update=${post.id}`} onClick={() => setMenu(false)}><ListOrdered size={18} aria-hidden /> Post an update to this</Link>}
+            {mine && x && !x.follow_up_of && <button className="btn" onClick={() => { setMenu(false); void setControl({ allow_ripples: !x.allow_ripples }).then(() => loadExtras(post.id, true)) }}>{x.allow_ripples ? 'Turn off ripples' : 'Allow ripples'}</button>}
+            {!mine && !ad && x?.allow_ripples && !x.release_at && (post.moderation_state ?? 'published') === 'published' && <Link className="btn" to={`/app/create?ripple=${post.id}`} onClick={() => setMenu(false)}><GitBranch size={18} aria-hidden /> Ripple: post something inspired by this</Link>}
             {mine && <button className="btn" onClick={() => { setMenu(false); void setControl({ comments_off: !commentsOff }) }}>{commentsOff ? 'Turn on commenting' : 'Turn off commenting'}</button>}
+            {mine && !commentsOff && <div className="who-cmt" role="group" aria-label="Who can comment"><span>Who can comment</span>{(['everyone', 'followers', 'friends'] as const).map(a => <button key={a} className={`chip${(post.comment_audience ?? 'everyone') === a ? ' on' : ''}`} aria-pressed={(post.comment_audience ?? 'everyone') === a} onClick={() => void setControl({ comment_audience: a })}>{a === 'everyone' ? 'Everyone' : a === 'followers' ? 'Followers' : 'Friends'}</button>)}</div>}
+            {mine && post.visibility === 'public' && !commentsOff && <button className="btn" onClick={() => { setMenu(false); void setControl({ discussion_discoverable: post.discussion_discoverable === false }).then(ok => ok && toast(post.discussion_discoverable === false ? 'Its conversation can appear on Discover when people are talking' : 'This conversation won’t be listed on Discover')) }}>{post.discussion_discoverable === false ? 'Let the conversation appear on Discover' : 'Keep the conversation off Discover'}</button>}
             {mine && <button className="btn" onClick={() => { setMenu(false); void setControl({ hide_counts: !post.hide_counts }) }}>{post.hide_counts ? 'Show like and comment counts' : 'Hide like and comment counts'}</button>}
             {mine && <button className="btn danger" onClick={remove}>Delete post</button>}
             {post.music_url && <a className="btn" href={post.music_url} target="_blank" rel="noopener noreferrer nofollow ugc" onClick={() => setMenu(false)}><ExternalLink size={18} aria-hidden /> Listen to {post.music_title ?? 'the song'}</a>}
             {!mine && !post.org && <button className="btn" onClick={() => { setMenu(false); void follow() }} disabled={!canFollow}>{following.has(post.author) ? 'Following' : 'Follow'}</button>}
+            {!mine && !ad && uid && <button className="btn" onClick={async () => { setMenu(false); setWhyPost('loading'); try { setWhyPost(await postWhy(post.id)) } catch { setWhyPost('error') } }}><HelpCircle size={18} aria-hidden /> Why am I seeing this?</button>}
+            {!mine && !ad && uid && <button className="btn" onClick={() => { setMenu(false); learn('creator', post.author, 2); ui('home', 'more_like_this'); toast('Got it. You’ll see more like this.') }}><ThumbsUp size={18} aria-hidden /> More like this</button>}
+            {!mine && !ad && onHidden && <>
+              <button className="btn" onClick={() => void feedAct(async () => { await notInterested(uid!, post.id); learn('creator', post.author, -2); ui('home', 'not_interested') }, 'Got it. You’ll see fewer posts like this.', onHidden)}>Not interested</button>
+              <button className="btn" onClick={() => void feedAct(async () => { await hidePost(uid!, post.id); ui('home', 'hide_post') }, 'Post hidden. You won’t see it again.', onHidden)}>Hide post</button>
+              {onMuted && !post.org && <button className="btn" onClick={() => void feedAct(async () => { await mutePerson(uid!, post.author); ui('home', 'mute') }, `Muted @${author.username}. They aren’t told.`, () => onMuted(post.author))}>Mute @{author.username}</button>}
+            </>}
             {!mine && <button className="btn" onClick={() => { setMenu(false); setReport(true) }}>{ad ? 'Report ad' : 'Report post'}</button>}
             <button className="btn ghost" onClick={() => setMenu(false)}>Close</button>
           </div>
+        </Sheet>
+      )}
+      {whyPost && (
+        <Sheet title="Why you’re seeing this" onClose={() => setWhyPost(null)}>
+          {whyPost === 'loading' ? <p className="t-support">Checking…</p> : whyPost === 'error' ? <p className="t-support">We couldn’t check right now. Try again in a moment.</p> : (
+            <div className="stack" style={{ gap: 12 }}>
+              <ul className="why-list">{whyPost.map((r, i) => <li key={i}>{whyText(r)}</li>)}</ul>
+              <p className="t-meta">This is worked out from your own connections and activity. Use More like this, Not interested or Mute in the post menu to change what you see.</p>
+              <button className="btn" onClick={() => setWhyPost(null)}>Close</button>
+            </div>
+          )}
         </Sheet>
       )}
       {why && (
@@ -221,6 +331,8 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden }: { post: Po
             </div>)}
         </Sheet>
       )}
+      {collabOpen && x && uid && <CollabSheet postId={post.id} uid={uid} mine={mine} x={x} onClose={() => setCollabOpen(false)} />}
+      {picker && <ReactionSheet first={rctx.offer} current={myReaction ? myReaction[0] : null} onPick={k => void setReaction(k)} onClose={() => setPicker(false)} />}
       {report && <ReportSheet target={{ type: 'post', id: post.id }} onClose={() => setReport(false)} />}
     </article>
   )

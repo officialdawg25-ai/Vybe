@@ -1,4 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
+import { myAffinity, setLearning } from '../lib/engagement'
+import { forgetOne, recConfig, resetRecommendations, setPersonal } from '../lib/recs'
+import { ACTION_LABEL, appeal, mySafety, reasonLabel, type MyItem } from '../lib/safety'
+import { timeAgo } from '../lib/format'
 import { Collapse } from '../components/Collapse'
 import { Link, useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
@@ -11,6 +15,7 @@ import { nameHint, nameLockedUntil } from '../lib/profile'
 import { ImageCropper } from '../components/ImageCropper'
 import { setSoundsEnabled, soundsEnabled, playSound } from '../lib/sounds'
 import { setShowActive, showActive } from '../lib/presence'
+import { disablePush, enablePush, pushState, type PushState } from '../lib/push'
 import { Avatar, Field, Spinner, ThemeChoice, errMsg, toast } from '../ui'
 import type { PublicProfile } from '../lib/types'
 import { setDataMode, useDataMode, usePolicy, type DataMode } from '../lib/dataMode'
@@ -90,10 +95,14 @@ export default function Settings() {
       <nav aria-label="More" className="chips">
         <Link className="chip" to="/app/profile/edit">Edit profile</Link>
         <Link className="chip" to="/app/profile/settings">Profile settings</Link>
+        <Link className="chip" to="/app/hq">Creator HQ</Link>
+        <Link className="chip" to="/app/industry">Industry</Link>
         <Link className="chip" to="/app/live">Live</Link>
         <Link className="chip" to="/org">Organization portal</Link>
         <Link className="chip" to="/app/settings/chat-security">Chat security</Link>
-        <Link className="chip" to="/privacy">Privacy &amp; safety</Link>
+        <Link className="chip" to="/terms">Terms of Service</Link>
+        <Link className="chip" to="/privacy">Privacy Policy</Link>
+        <Link className="chip" to="/legal">All policies</Link>
         {staff && <Link className="chip" to="/admin">Admin portal</Link>}
       </nav>
       <section aria-labelledby="s-profile">
@@ -115,8 +124,10 @@ export default function Settings() {
         <Field id="st-dm" label="Who can message you" hint="Blocked people can never message you, whatever this is set to.">
           <select id="st-dm" className="select" value={dm} onChange={e => setDm(e.target.value as 'friends' | 'everyone')}><option value="friends">Friends only</option><option value="everyone">Anyone on VYBE</option></select>
         </Field>
+        {profile && 'share_activity' in profile && <ShareActivity uid={uid!} initial={(profile as { share_activity?: boolean }).share_activity !== false} />}
         <fieldset style={{ border: 0, padding: 0, margin: '0 0 16px' }}>
           <legend className="t-section" style={{ margin: '24px 0 8px' }}>Notifications</legend>
+          <PushSwitch />
           {NOTIF_TYPES.map(([key, label]) => (
             <label key={key} className="row" style={{ minHeight: 44 }}>
               <input type="checkbox" checked={prefs[key] !== false} onChange={e => setPrefs(p => ({ ...p, [key]: e.target.checked }))} /> <span>{label}</span>
@@ -136,6 +147,8 @@ export default function Settings() {
         </label>
       </section>
       <DataChoice />
+      <FeedLearning />
+      <AccountStatus />
       <section aria-labelledby="s-blocked">
         <h2 id="s-blocked" className="t-section">Blocked accounts</h2>
         {blocked.loading ? <Spinner /> : !blocked.data?.length ? <p className="t-support" style={{ marginTop: 8 }}>You haven't blocked anyone.</p> : (
@@ -180,5 +193,163 @@ function DataChoice() {
       </div>
       {mode === 'auto' && (p.saver || p.lowEnd) && <p className="t-meta" style={{ marginTop: 8 }}>Right now this works as {p.saver ? 'Data saver (your browser asked to save data or the connection is slow)' : 'Device saver (this device has little memory)'}.</p>}
     </section>
+  )
+}
+
+const RAIL_NAME: Record<string, string> = { people: 'People to follow', reels: 'Reels', memories: 'Memories', plans: 'Plans near you', artists: 'Artists', communities: 'Communities',
+  live: 'Upcoming lives', trending: 'Trending events', recaps: 'Recaps', opportunities: 'Opportunities' }
+/** What VYBE learned from your taps (migration 75): only you can see it; switching it off also forgets it. */
+// Trust & Safety (migration 76): what VYBE decided about your posts or account, and appeals.
+function AccountStatus() {
+  const a = useAsync(mySafety, [])
+  const ref = useRef<HTMLElement>(null)
+  useEffect(() => { if (location.hash === '#account-status' && a.data) ref.current?.scrollIntoView({ block: 'start' }) }, [a.data])
+  const d = a.data
+  const active = d?.restrictions.filter(r => !r.lifted && r.kind !== 'warning' && (!r.ends_at || Date.parse(r.ends_at) > Date.now())) ?? []
+  return (
+    <section aria-labelledby="s-status" id="account-status" ref={ref}>
+      <h2 id="s-status" className="t-section" style={{ marginBottom: 4 }}>Account status</h2>
+      <p className="t-meta" style={{ marginBottom: 10 }}>Decisions about your posts, comments or account, and your appeals. Read the <Link to="/guidelines">Community Guidelines</Link>.</p>
+      {a.loading ? <Spinner /> : !d ? <p className="t-meta">Not available yet.</p> : <>
+        {active.length > 0 ? active.map(r => (
+          <p key={r.id} className="notice t-danger">{r.kind === 'suspend' ? 'Your account is suspended' : 'Posting is paused on your account'}{r.ends_at ? ` until ${new Date(r.ends_at).toLocaleDateString()}` : ''} — {reasonLabel(r.reason)}.{r.note ? ` ${r.note}` : ''}</p>
+        )) : <p className="t-meta">Your account is in good standing.</p>}
+        {d.pending > 0 && <p className="t-meta">{d.pending} of your posts {d.pending === 1 ? 'is' : 'are'} being checked. Only you can see {d.pending === 1 ? 'it' : 'them'} until then.</p>}
+        {d.items.length > 0 && <ul className="mod-items">{d.items.map(it => <MyDecision key={it.decision} it={it} done={a.reload} />)}</ul>}
+      </>}
+    </section>
+  )
+}
+
+function MyDecision({ it, done }: { it: MyItem; done: () => void }) {
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const send = async () => {
+    setBusy(true)
+    try { await appeal(it.decision, text); toast('Appeal sent. A different person will review it.'); setOpen(false); done() } catch (e) { toast(errMsg(e)) } finally { setBusy(false) }
+  }
+  const what = it.entity_type === 'profile' ? 'Your account' : it.entity_type === 'comment' ? 'Your comment' : 'Your post'
+  return (
+    <li className="mod-item">
+      <p><b>{ACTION_LABEL[it.action] ?? it.action}</b> · {what} · {timeAgo(it.at)}{it.auto ? ' · automatic' : ''}</p>
+      <p className="t-meta">{reasonLabel(it.reason)}{it.note ? ` — ${it.note}` : ''}</p>
+      {it.excerpt && <p className="t-meta clamp-2">“{it.excerpt}”</p>}
+      {it.entity_type === 'post' && <Link className="t-meta" to={`/app/posts/${it.entity_id}`}>Open the post</Link>}
+      {it.appeal ? <p className="t-meta">Appeal: {it.appeal.status === 'open' ? 'waiting for review' : it.appeal.status === 'overturned' ? 'accepted' : 'decision kept'}{it.appeal.response ? ` — ${it.appeal.response}` : ''}</p>
+        : it.can_appeal && (open ? (
+          <div className="stack" style={{ gap: 6 }}>
+            <label className="field"><span>Why should we look again?</span><textarea rows={3} maxLength={1000} value={text} onChange={e => setText(e.target.value)} /></label>
+            <div className="row"><button className="btn sm" onClick={() => setOpen(false)}>Cancel</button><button className="btn sm primary" disabled={busy || text.trim().length < 10} onClick={send}>Send appeal</button></div>
+          </div>) : <button className="btn sm" onClick={() => setOpen(true)}>Appeal</button>)}
+    </li>
+  )
+}
+
+function FeedLearning() {
+  const a = useAsync(() => myAffinity(true), [])
+  const [busy, setBusy] = useState(false)
+  const flip = async (on: boolean) => { setBusy(true); try { await setLearning(on); await a.reload() } catch (e) { toast(errMsg(e)) } finally { setBusy(false) } }
+  const d = a.data
+  const rails = d ? Object.entries(d.rails).filter(([, v]) => Math.abs(v) >= 0.25).sort((x, y) => y[1] - x[1]) : []
+  const more = d?.creators.filter(c => c.score > 0).slice(0, 5) ?? [], less = d?.creators.filter(c => c.score < 0).slice(0, 5) ?? []
+  return (
+    <section aria-labelledby="s-learn">
+      <h2 id="s-learn" className="t-section" style={{ marginBottom: 4 }}>Your feed</h2>
+      <p className="t-meta" style={{ marginBottom: 10 }}>VYBE learns from what you open, hide, like and watch to the end, so Home and Reels show more of what you enjoy. Only you can see this. It fades over a few weeks.</p>
+      {a.loading ? <Spinner /> : !d ? <p className="t-meta">Not available yet.</p> : <>
+        <label className="row" style={{ minHeight: 44 }}>
+          <input type="checkbox" checked={!d.off} disabled={busy} onChange={e => void flip(e.target.checked)} /> <span>Learn from what I tap and watch</span>
+        </label>
+        {d.off ? <p className="t-meta">Off. Nothing is learned, and what was learned before has been forgotten.</p>
+          : !rails.length && !more.length && !less.length ? <p className="t-meta">Nothing learned yet.</p>
+          : <dl className="learn-list">
+              {rails.length > 0 && <div><dt>On Home</dt><dd>{rails.map(([k, v]) => `${RAIL_NAME[k] ?? k} ${v > 0 ? 'more' : 'less'}`).join(' · ')}</dd></div>}
+              {more.length > 0 && <div><dt>More from</dt><dd className="learn-chips">{more.map(c => <Forget key={c.id} label={`@${c.username ?? '…'}`} onForget={() => forget(c.id)} />)}</dd></div>}
+              {less.length > 0 && <div><dt>Less from</dt><dd className="learn-chips">{less.map(c => <Forget key={c.id} label={`@${c.username ?? '…'}`} onForget={() => forget(c.id)} />)}</dd></div>}
+            </dl>}
+        {!d.off && (rails.length > 0 || more.length > 0 || less.length > 0) && <button className="btn sm" disabled={busy} onClick={async () => { await flip(false); await flip(true); toast('Forgotten. VYBE starts learning again from now.') }}>Forget what VYBE learned</button>}
+      </>}
+      <Personalisation />
+    </section>
+  )
+  async function forget(id: string) {
+    setBusy(true)
+    try { await forgetOne('creator', id); await a.reload(); toast('Forgotten') } catch (e) { toast(errMsg(e)) } finally { setBusy(false) }
+  }
+}
+
+function Forget({ label, onForget }: { label: string; onForget: () => void }) {
+  return <span className="learn-chip">{label}<button type="button" className="linklike" aria-label={`Forget ${label}`} onClick={onForget}>Forget</button></span>
+}
+
+/** Personalisation per surface, and resetting everything recommendations know (migration 98). */
+function Personalisation() {
+  const c = useAsync(() => recConfig(true), [])
+  const [busy, setBusy] = useState(false)
+  const flip = async (surface: 'home' | 'discover', on: boolean) => {
+    setBusy(true)
+    try { await setPersonal(surface, on); await c.reload(); toast(on ? 'Personalised again' : 'Not personalised') } catch (e) { toast(errMsg(e)) } finally { setBusy(false) }
+  }
+  const reset = async () => {
+    if (!window.confirm('Reset your recommendations? VYBE forgets what it learned, the suggestions you hid and what you were shown. Posts you hid or people you muted or blocked stay that way.')) return
+    setBusy(true)
+    try { await resetRecommendations(); await c.reload(); toast('Reset. Recommendations start fresh from now.') } catch (e) { toast(errMsg(e)) } finally { setBusy(false) }
+  }
+  const d = c.data
+  return (
+    <div className="stack" style={{ gap: 4, marginTop: 14 }}>
+      <h3 className="t-name">Recommendations</h3>
+      <p className="t-meta">Turn personalisation off to see what everyone nearby sees: no ranking by your interests, friends or what VYBE learned.</p>
+      {!d ? <Spinner /> : <>
+        <label className="row" style={{ minHeight: 44 }}>
+          <input type="checkbox" checked={d.personal_home} disabled={busy} onChange={e => void flip('home', e.target.checked)} /> <span>Personalise suggestions on Home</span>
+        </label>
+        <label className="row" style={{ minHeight: 44 }}>
+          <input type="checkbox" checked={d.personal_discover} disabled={busy} onChange={e => void flip('discover', e.target.checked)} /> <span>Personalise Trending in Discover</span>
+        </label>
+        <button className="btn sm" style={{ justifySelf: 'start' }} disabled={busy} onClick={() => void reset()}>Reset all recommendations</button>
+      </>}
+    </div>
+  )
+}
+
+/** Phone notifications for this phone (Android app only). The choices below still decide which kinds you get. */
+function PushSwitch() {
+  const [state, setState] = useState<PushState | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { void pushState().then(setState) }, [])
+  if (!state || state === 'unsupported') return null
+  if (state === 'update') return <p className="t-meta" style={{ margin: '0 0 8px' }}>Push notifications need the latest VYBE app for Android. <Link to="/download">Download the update</Link>, install it over this one (you stay signed in), then turn them on here.</p>
+  const change = async (on: boolean) => {
+    setBusy(true)
+    try { if (on) { await enablePush(); toast('Push notifications are on for this phone.') } else await disablePush() }
+    catch (e) { toast((e as Error).message) }
+    finally { setState(await pushState()); setBusy(false) }
+  }
+  return (
+    <>
+      <label className="row" style={{ minHeight: 44 }}>
+        <input type="checkbox" checked={state === 'on'} disabled={busy || state === 'blocked'} onChange={e => void change(e.target.checked)} />
+        <span>Push notifications on this phone</span>
+      </label>
+      {state === 'blocked' && <p className="t-meta" style={{ margin: '0 0 8px' }}>Notifications are blocked for VYBE. Allow them in your phone settings (Apps → VYBE → Notifications), then come back here.</p>}
+    </>
+  )
+}
+
+/** Whether friends see "Thandi reacted" on posts they can already see (migration 80). Saved at once; never shown for members under 18. */
+function ShareActivity({ uid, initial }: { uid: string; initial: boolean }) {
+  const [on, setOn] = useState(initial)
+  const change = async (v: boolean) => {
+    setOn(v)
+    const { error } = await supabase.from('profiles').update({ share_activity: v }).eq('id', uid)
+    if (error) { setOn(!v); toast(errMsg(error)) } else toast(v ? 'Friends can see what you react to.' : 'Your activity is hidden from friends’ feeds.')
+  }
+  return (
+    <label className="row" style={{ minHeight: 44, marginBottom: 12 }}>
+      <input type="checkbox" checked={on} onChange={e => void change(e.target.checked)} />
+      <span>Show friends when I react to, ripple or add an idea to a post they can see<span className="t-meta" style={{ display: 'block' }}>Only friends, only posts they can already see. Members under 18 are never shown.</span></span>
+    </label>
   )
 }

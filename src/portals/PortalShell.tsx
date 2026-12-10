@@ -6,11 +6,12 @@ import { Lockup } from '../brand/Logo'
 import { ThemeButton } from '../ui'
 import { configured, configProblem } from '../lib/supabase'
 import { signOutThisTab } from '../lib/session'
+import { GroupNav, type NavGroup } from '../components/GroupNav'
 
 export interface PortalNav { to: string; label: string; end?: boolean }
 
 /** Shared chrome for the Admin and Organization portals: visually distinct from the user portal, same brand. */
-export function PortalShell({ kind, label, nav, extra }: { kind: 'admin' | 'org'; label: string; nav: PortalNav[]; extra?: React.ReactNode }) {
+export function PortalShell({ kind, label, nav, groups, extra }: { kind: 'admin' | 'org'; label: string; nav: PortalNav[]; groups?: NavGroup[]; extra?: React.ReactNode }) {
   const go = useNavigate()
   const loc = useLocation()
   const signOut = async () => { if (await signOutThisTab()) go('/', { replace: true }) }
@@ -22,9 +23,11 @@ export function PortalShell({ kind, label, nav, extra }: { kind: 'admin' | 'org'
           <Link to={kind === 'admin' ? '/admin' : '/org'} className="portal-brand" aria-label={`VYBE ${label}`}>
             <Lockup height={14} tone="light" /><span className="portal-tag">{label}</span>
           </Link>
-          <nav className="portal-nav" aria-label={`${label} sections`}>
-            {nav.map(n => <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => `portal-link${isActive ? ' active' : ''}`}>{n.label}</NavLink>)}
-          </nav>
+          {groups
+            ? <div className="portal-nav"><GroupNav groups={groups} label={`${label} sections`} tone="dark" /></div>
+            : <nav className="portal-nav" aria-label={`${label} sections`}>
+                {nav.map(n => <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => `portal-link${isActive ? ' active' : ''}`}>{n.label}</NavLink>)}
+              </nav>}
           <div className="portal-right">
             {extra}
             <ThemeButton className="portal-link" />

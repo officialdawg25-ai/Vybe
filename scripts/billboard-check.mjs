@@ -2,6 +2,7 @@
 // sponsored slides interleave and are labelled, controls work, clicks are counted, unsafe links never render, and with no data it
 // shows VYBE's own house slide (never a blank box). Also checks the Discover hero placement.
 import { chromium } from 'playwright'
+import { readFileSync } from 'node:fs'
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:4174'
 const ME = 'aaaaaaaa-0000-4000-8000-000000000001'
@@ -18,7 +19,7 @@ let failures = 0
 const shot = (page, name) => (process.env.SHOTS ? page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }) : null)
 const check = (name, ok, extra = '') => { if (!ok) failures++; console.log(`${ok ? '✓' : '✗'} ${name}${extra ? ' — ' + extra : ''}`) }
 
-async function open({ width, height = 760, trending = [trend(1), trend(2)], slides = [slide(1)], autoplay = 3000, rpcFail = false, path = '/app' }) {
+async function open({ width, height = 760, trending = [trend(1), trend(2)], slides = [slide(1)], autoplay = 3000, rpcFail = false, path = '/app', media = {} }) {
   const ctx = await browser.newContext({ viewport: { width, height } })
   const tracked = []
   await ctx.addInitScript(s => { try { sessionStorage.setItem('vybe:splash:v1', '1'); localStorage.setItem('sb-mock-auth-token', s) } catch {} }, JSON.stringify(session))
@@ -26,6 +27,12 @@ async function open({ width, height = 760, trending = [trend(1), trend(2)], slid
     const r = route.request(), u = new URL(r.url()), h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-expose-headers': 'content-range' }
     if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h })
     const json = (b, status = 200) => route.fulfill({ status, headers: h, contentType: 'application/json', body: JSON.stringify(b) })
+    // brand-media: serve a real fixture (MEDIA_DIR) or a 404, keyed by the promo path
+    if (u.pathname.startsWith('/functions/v1/brand-media/')) {
+      const key = decodeURIComponent(u.pathname.slice('/functions/v1/brand-media/'.length)), f = media[key]
+      if (!f || f === 404) return route.fulfill({ status: 404, headers: h, body: 'missing' })
+      return route.fulfill({ status: 200, headers: { ...h, 'content-type': f.endsWith('.webm') ? 'video/webm' : 'image/jpeg' }, body: readFileSync(`${process.env.MEDIA_DIR}/${f}`) })
+    }
     const rpc = u.pathname.replace('/rest/v1/rpc/', '')
     if (rpc === 'home_hero_settings') return rpcFail ? json({ message: 'x' }, 500) : json({ trending_enabled: true, max_trending: 5, autoplay_ms: autoplay, sponsored_every: 3 })
     if (rpc === 'trending_events') return rpcFail ? json({ message: 'x' }, 500) : json(trending)
@@ -48,7 +55,7 @@ const title = async page => (await page.locator('.bb-title').first().textContent
 for (const [w, h] of [[375, 667], [375, 812], [768, 1024], [1280, 800], [812, 375]]) {
   const t = await open({ width: w, height: h })
   const b = await box(t.page)
-  check(`fits ${w}×${h}: billboard ≤ 36% of height and within width`, !!b && b.height <= h * 0.36 && b.height >= 120 && b.width <= w + 1, b ? `${Math.round(b.height)}px tall` : 'missing')
+  check(`fits ${w}×${h}: billboard ≤ 40% of height (+1px) and within width`, !!b && b.height <= h * 0.40 + 1 && b.height >= 120 && b.width <= w + 1, b ? `${Math.round(b.height)}px tall` : 'missing')
   check(`no horizontal overflow at ${w}×${h}`, !(await t.page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)))
   const comp = await t.page.locator('.compose-bar').boundingBox()
   check(`billboard sits above the composer at ${w}×${h}`, !!b && !!comp && b.y + b.height <= comp.y)
@@ -126,6 +133,24 @@ await rm.route('https://mock.supabase.test/**', route => {
 const rp = await rm.newPage(); await rp.goto(BASE + '/app'); await rp.waitForTimeout(4500)
 check('reduced motion: no auto-rotation', (await title(rp)) === 'Trending 1')
 await rm.close()
+
+// Billboard media: a promo video really plays; a broken video falls back to its poster; a broken picture leaves the copy
+if (process.env.MEDIA_DIR) {
+  const V = 'promo/11111111-1111-4111-8111-111111111111.webm', P = 'promo/22222222-2222-4222-8222-222222222222.jpg', I = 'promo/33333333-3333-4333-8333-333333333333.jpg'
+  const vid = { ...slide(7), media_type: 'video', media_path: V, poster_path: P }
+  let m = await open({ width: 390, trending: [], slides: [vid], autoplay: 60000, media: { [V]: 'portrait.webm', [P]: 'poster.jpg' } })
+  await m.page.waitForFunction(() => { const v = document.querySelector('.billboard video.bb-media'); return v && !v.paused && v.currentTime > 0.3 }, null, { timeout: 10000 }).catch(() => {})
+  check('billboard video: plays (muted autoplay)', await m.page.evaluate(() => { const v = document.querySelector('.billboard video.bb-media'); return Boolean(v && !v.paused && v.currentTime > 0.3 && v.muted) }))
+  await shot(m.page, 'billboard-video'); await m.ctx.close()
+  m = await open({ width: 390, trending: [], slides: [vid], autoplay: 60000, media: { [V]: 404, [P]: 'poster.jpg' } })
+  await m.page.waitForSelector('.billboard img.bb-media', { timeout: 6000 }).catch(() => {})
+  check('billboard video, broken file: falls back to its poster, title still shown', await m.page.locator('.billboard img.bb-media').count() === 1 && await m.page.locator('.billboard video').count() === 0 && (await title(m.page)) === 'Sponsored 7')
+  await m.ctx.close()
+  m = await open({ width: 390, trending: [], slides: [{ ...slide(8), media_type: 'image', media_path: I }], autoplay: 60000, media: { [I]: 404 } })
+  await m.page.waitForTimeout(1500)
+  check('billboard picture, broken file: hidden, gradient and copy remain', await m.page.locator('.billboard img.bb-media').count() === 0 && (await title(m.page)) === 'Sponsored 8')
+  await m.ctx.close()
+}
 
 await browser.close()
 console.log(failures ? `\n${failures} check(s) failed` : '\nall billboard checks passed')

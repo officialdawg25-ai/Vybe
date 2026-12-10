@@ -132,7 +132,7 @@ export default function BoostPost() {
         </ul>
         <label className="row" style={{ alignItems: 'flex-start', gap: 10, margin: '12px 0' }}>
           <input type="checkbox" checked={agree} onChange={e => setAgree(e.target.checked)} style={{ accentColor: 'var(--brand)', width: 20, height: 20, marginTop: 2 }} />
-          <span>I confirm this post follows the <Link to="/privacy#ads" style={{ textDecoration: 'underline' }}>VYBE ad rules <ExternalLink size={12} aria-hidden /></Link>: it’s honest, I have the right to use everything in it, and it doesn’t promote anything illegal or harmful.</span>
+          <span>I confirm this post follows the <Link to="/legal/terms#ad-rules-sponsored-posts" style={{ textDecoration: 'underline' }}>VYBE ad rules <ExternalLink size={12} aria-hidden /></Link>: it’s honest, I have the right to use everything in it, and it doesn’t promote anything illegal or harmful.</span>
         </label>
         {err && <p className="error" role="alert">{err}</p>}
         <button className="btn primary" style={{ width: '100%' }} disabled={busy || !ready} onClick={pay}><Megaphone size={18} aria-hidden /> {busy ? 'Opening payment…' : `Pay ${chosen ? money(chosen.price_cents) : ''}`}</button>

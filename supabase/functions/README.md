@@ -16,6 +16,8 @@ TypeScript, unit-tested in Node); each `*/index.ts` is a three-line Deno entry p
 | `maps` | signed-in members | yes | Google Places search, route estimates and static map previews; rate-limited per member in Postgres (`maps_gate`) |
 | `chat-recovery` | signed-in member | yes | opt-in VYBE-assisted recovery of a chat key: enable/disable, request (password + waiting period), complete |
 | `payout-account` | org owner/admin, admin | yes | stores bank details AES-256-GCM-encrypted; admin-only audited reveal |
+| `r2-media` | signed-in member | yes | VYBE MUSIC audio in Cloudflare R2: signed upload URL (owner of a draft), server check + record, signed play URL (whoever may see the release) |
+| `push-send` | pg_cron (push worker key) | **no** (worker key) | Android push for new notifications through Firebase Cloud Messaging HTTP v1 (migration 63); switches off tokens FCM reports as gone |
 
 ## Secrets
 
@@ -31,7 +33,24 @@ LIVE_MAX_VIEWERS=2000 (optional)
 CHAT_ESCROW_SECRET=<32+ random characters>   # seals members' opt-in recovery copies; losing it makes them unrecoverable, leaking it (with the DB) exposes them
 RECOVERY_DELAY_HOURS=72 (optional)
 GOOGLE_MAPS_SERVER_KEY=...    # server-only; see "Google Maps" below
+CLOUDFLARE_ACCOUNT_ID=...  R2_ACCESS_KEY_ID=...  R2_SECRET_ACCESS_KEY=...  R2_BUCKET=...   # see "Cloudflare R2" below
+FCM_SERVICE_ACCOUNT_JSON=<the whole service-account key file>   # Android push; see docs/fcm-audit.md §4. Never commit or paste it anywhere else
+FCM_PROJECT_ID=vybe-2be39 (optional; read from the key)
 ```
+
+## Cloudflare R2 (VYBE MUSIC audio)
+
+1. Cloudflare dashboard → **R2** → create a bucket (e.g. `vybe-media`). Keep it **private** (no public access, no r2.dev URL): every read is a 1-hour signed URL.
+2. R2 → **Manage R2 API Tokens** → create a token with **Object Read & Write**, limited to that bucket. Cloudflare shows an **Access Key ID** and a **Secret Access Key** once: those two values are what VYBE needs (not the token value itself). Your **Account ID** is on the R2 overview page.
+3. The bucket → Settings → **CORS policy**, so the app can upload and play directly:
+   ```json
+   [{ "AllowedOrigins": ["https://vybe.officialdawg25.workers.dev", "https://localhost", "capacitor://localhost"],
+      "AllowedMethods": ["GET", "PUT", "HEAD"], "AllowedHeaders": ["content-type", "range"], "ExposeHeaders": ["content-length", "content-range"], "MaxAgeSeconds": 3600 }]
+   ```
+4. Supabase → Edge Functions → Secrets → add `CLOUDFLARE_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`. Never put them in GitHub or the app.
+5. Deploy functions (Actions → "Deploy Edge Functions"). Until the four secrets exist, uploading says "Music file storage is not set up yet." and nothing else breaks.
+
+Cloudflare Stream (video) is not wired yet; it will use its own `CLOUDFLARE_STREAM_API_TOKEN` (Stream: Edit) secret in the same place.
 
 ## VYBE Verified payments
 

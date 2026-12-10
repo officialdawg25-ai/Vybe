@@ -3,7 +3,10 @@ import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync, useSubmit } from '../lib/hooks'
-import { Empty, ErrorState, Field, Spinner, Tabs, errMsg, toast } from '../ui'
+import { OrgCredits } from '../components/OrgCredits'
+import { OrgOpportunities } from '../components/OrgOpportunities'
+import { Empty, ErrorState, Field, Spinner, errMsg, toast } from '../ui'
+import { GroupNav, type NavGroup } from '../components/GroupNav'
 import { PlanForm } from '../components/PlanForm'
 import { formatEventTime } from '../lib/format'
 import { Composer } from '../components/Composer'
@@ -36,12 +39,27 @@ export function OrgPortal() {
 export { OrgList }
 
 /** /org/:slug — dashboard for one organization. Access is by active membership (RLS decides what is returned). */
+type OrgTab = 'overview' | 'events' | 'posts' | 'communities' | 'media' | 'checkin' | 'campaigns' | 'finance' | 'bookings' | 'opportunities' | 'credits' | 'members' | 'settings'
+
+/** The dashboard's sections by category, instead of twelve tabs in a row. */
+function orgGroups(tab: OrgTab, manage: boolean, go: (t: OrgTab) => void, artist = false): NavGroup[] {
+  const it = (id: OrgTab, label: string) => ({ key: id, label, active: tab === id, onSelect: () => go(id) })
+  return [
+    { label: 'Overview', items: [it('overview', 'Overview')] },
+    { label: 'Publish', items: [it('events', 'Events'), it('posts', 'Page posts'), it('communities', 'Communities'), it('media', 'Media')] },
+    { label: 'Run events', items: [it('checkin', 'Check-in'), ...(manage ? [it('campaigns', 'Campaigns'), it('opportunities', 'Opportunities')] : [])] },
+    ...(manage ? [{ label: 'Money', items: [it('finance', 'Finance & refunds'), ...(artist ? [it('bookings', 'Artist bookings')] : [])] }] : []),
+    { label: 'People', items: [it('members', 'Members'), ...(manage ? [it('credits', 'Credits')] : [])] },
+    ...(manage ? [{ label: 'Settings', items: [it('settings', 'Settings')] }] : []),
+  ]
+}
+
 export function OrgDashboard() {
   const { slug } = useParams()
   const { uid } = useAuth()
   const [params, setParams] = useSearchParams()
-  type Tab = 'overview' | 'events' | 'posts' | 'communities' | 'media' | 'checkin' | 'campaigns' | 'finance' | 'bookings' | 'members' | 'settings'
-  const tab = (['overview', 'events', 'posts', 'communities', 'media', 'checkin', 'campaigns', 'finance', 'bookings', 'members', 'settings'].includes(params.get('tab') ?? '') ? params.get('tab') : 'overview') as Tab
+  type Tab = OrgTab
+  const tab = (['overview', 'events', 'posts', 'communities', 'media', 'checkin', 'campaigns', 'finance', 'bookings', 'opportunities', 'credits', 'members', 'settings'].includes(params.get('tab') ?? '') ? params.get('tab') : 'overview') as Tab
   const org = useAsync(async () => {
     // Cover, website, links and location arrive with migration 19; until then the portal works with the original columns.
     let identity = true
@@ -68,8 +86,7 @@ export function OrgDashboard() {
         <span className="t-meta">@{o.slug} · {o.kind} · you are {role}{o.verified_at ? ' · Verified' : ''}</span>
       </div>
       {o.description && <p className="t-support" style={{ marginBottom: 12 }}>{o.description}</p>}
-      <Tabs value={tab} onChange={t => setParams({ tab: t }, { replace: true })}
-        items={[{ id: 'overview', label: 'Overview' }, { id: 'events', label: 'Events' }, { id: 'posts', label: 'Page posts' }, { id: 'communities', label: 'Communities' }, { id: 'media', label: 'Media' }, { id: 'checkin', label: 'Check-in' }, ...(manage ? [{ id: 'campaigns' as const, label: 'Campaigns' }, { id: 'finance' as const, label: 'Finance' }, ...(o.kind === 'artist' ? [{ id: 'bookings' as const, label: 'Bookings' }] : [])] : []), { id: 'members', label: 'Members' }, ...(manage ? [{ id: 'settings' as const, label: 'Settings' }] : [])]} />
+      <GroupNav label="Organization sections" groups={orgGroups(tab, manage, t => setParams({ tab: t }, { replace: true }), o.kind === 'artist')} />
       {tab === 'overview' && <OrgOverview orgId={o.id} slug={o.slug} />}
       {tab === 'events' && <OrgEvents org={o} />}
       {tab === 'posts' && <OrgPosts org={o} />}
@@ -77,8 +94,11 @@ export function OrgDashboard() {
       {tab === 'media' && <MediaLibrary orgId={o.id} canManage={manage} />}
       {tab === 'checkin' && <OrgCheckIn org={o} />}
       {tab === 'bookings' && manage && <ArtistSetup orgId={o.id} orgName={o.name} />}
+      {tab === 'bookings' && manage && <ArtistSetup orgId={o.id} orgName={o.name} />}
       {tab === 'campaigns' && manage && <OrgCampaigns orgId={o.id} orgName={o.name} />}
       {tab === 'finance' && manage && <><FinancePanel orgId={o.id} /><h2 className="t-section" style={{ margin: '24px 0 8px' }}>Refund requests</h2><RefundQueue orgId={o.id} /></>}
+      {tab === 'opportunities' && manage && <OrgOpportunities orgId={o.id} />}
+      {tab === 'credits' && manage && <OrgCredits orgId={o.id} />}
       {tab === 'members' && <>
         <OrgMembers org={o} manage={manage} owner={role === 'owner'} />
         <div style={{ marginTop: 24 }}><OrgNotifPrefs orgId={o.id} role={role} /></div>

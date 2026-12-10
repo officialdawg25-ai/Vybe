@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
+import ConsentGate from './components/ConsentGate'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Bell, ChevronDown, ChevronUp, Clapperboard, UserPlus, Wallet, Ticket, CalendarDays, Compass, Home, LogOut, MessageCircle, Radio, Search, Settings, Shield, Building2, Users, UsersRound } from 'lucide-react'
+import { Bell, Download, ChevronDown, ChevronUp, Clapperboard, SquarePlay, Wallet, Sparkles, Briefcase, Ticket, CalendarDays, CalendarCheck, Compass, Home, LogOut, MessageCircle, Radio, Search, Settings, Shield, Building2, Users, UsersRound } from 'lucide-react'
 import { useAuth } from './auth/AuthProvider'
+import { usePush } from './lib/push'
+import { PushPrompt } from './components/PushPrompt'
 import { configProblem, configured, supabase } from './lib/supabase'
 import { signOutThisTab } from './lib/session'
 import { t } from './lib/i18n'
@@ -9,15 +12,21 @@ import { Lockup } from './brand/Logo'
 import { playSound } from './lib/sounds'
 import { Avatar, Popover, ThemeButton } from './ui'
 import { CallProvider } from './components/CallProvider'
+import { DeviceLinkApprover } from './components/DeviceLink'
+import { NativeUpdateBanner } from './components/NativeUpdateBanner'
 import { PortalBoundary } from './components/PortalBoundary'
 import { PublishBar } from './components/PublishBar'
 import { useAnnouncePresence } from './lib/presence'
+import { isNative } from './lib/native'
+import { noteVisit, prefetchScreens } from './lib/velocity/prefetch'
 
-/** Primary destinations: the same set in the header (desktop), sidebar and bottom bar (mobile). */
+/** Primary destinations: the same set in the header (desktop), sidebar and bottom bar (mobile). The header and bottom bar show
+ * icons only (each still has its name for screen readers and as a tooltip); the desktop sidebar keeps the words. */
 const NAV = [
   { to: '/app', end: true, icon: Home, label: t('nav.home') },
   { to: '/app/discover', icon: Compass, label: t('nav.discover') },
-  { to: '/app/reels', icon: Clapperboard, label: t('nav.reels') },
+  { to: '/app/reels', icon: SquarePlay, label: t('nav.reels') },
+  { to: '/app/recaps', icon: Clapperboard, label: t('nav.recaps') },
   { to: '/app/friends', icon: Users, label: t('nav.friends') },
   { to: '/app/plans', icon: CalendarDays, label: t('nav.plans') },
   { to: '/app/communities', icon: UsersRound, label: t('nav.communities') },
@@ -33,7 +42,7 @@ function useUnread(uid: string | null) {
   useEffect(() => {
     if (!uid) return
     const count = async () => {
-      const { count } = await supabase.from('notifications').select('id', { count: 'exact', head: true }).is('read_at', null)
+      const { count } = await supabase.from('notifications').select('id', { count: 'exact', head: true }).is('read_at', null).neq('type', 'message')
       const next = count ?? 0
       // Chime only when something new arrives after the first load.
       if (last.current !== null && next > last.current) playSound('notify')
@@ -42,7 +51,11 @@ function useUnread(uid: string | null) {
     }
     count()
     const ch = supabase.channel(`notif:${uid}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${uid}` }, count)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${uid}` }, () => {
+        count()
+        // The open Notifications screen refreshes its list from this same channel (no second connection, no polling).
+        window.dispatchEvent(new Event('vybe:notifications-live'))
+      })
       .subscribe()
     const onFocus = () => count()
     window.addEventListener('vybe:notifications', onFocus)
@@ -105,14 +118,17 @@ function AccountMenu({ mine }: { mine: string }) {
       </Link>
       <div className="pop-sep" role="separator" />
       <Link to="/app/tickets" role="menuitem" className="pop-item"><Ticket size={20} aria-hidden /> My tickets</Link>
+      <Link to="/app/hq" role="menuitem" className="pop-item"><Sparkles size={20} aria-hidden /> Creator HQ</Link>
+      <Link to="/app/industry" role="menuitem" className="pop-item"><Briefcase size={20} aria-hidden /> Industry</Link>
+      <Link to="/app/bookings" role="menuitem" className="pop-item"><CalendarCheck size={20} aria-hidden /> Bookings</Link>
       <Link to="/app/earnings" role="menuitem" className="pop-item"><Wallet size={20} aria-hidden /> Earnings</Link>
       <Link to="/app/live" role="menuitem" className="pop-item"><Radio size={20} aria-hidden /> Live</Link>
       <Link to="/org" role="menuitem" className="pop-item"><Building2 size={20} aria-hidden /> Organization portal</Link>
       <Link to="/app/settings" role="menuitem" className="pop-item"><Settings size={20} aria-hidden /> {t('nav.settings')}</Link>
+      <Link to="/download" role="menuitem" className="pop-item"><Download size={20} aria-hidden /> {isNative ? 'About the app' : 'Get the app'}</Link>
       {staff && <Link to="/admin" role="menuitem" className="pop-item"><Shield size={20} aria-hidden /> Admin portal</Link>}
       <ThemeButton menu />
       <div className="pop-sep" role="separator" />
-      <a role="menuitem" className="pop-item" href="/signin?account=new" target="_blank" rel="noopener"><UserPlus size={20} aria-hidden /> Use another account in a new tab</a>
       <button role="menuitem" className="pop-item" onClick={signOut}><LogOut size={20} aria-hidden /> Sign out</button>
     </Popover>
   )
@@ -168,15 +184,33 @@ function useNavCollapse(pathname: string) {
   return { collapsed, toggle, reveal }
 }
 
+/** The screens whose code may be fetched ahead of time (velocity/prefetch). Same modules as the routes, so the same files. */
+const SCREENS: Record<string, () => Promise<unknown>> = {
+  reels: () => import('./pages/Reels'),
+  messages: () => import('./pages/Messages'),
+  notifications: () => import('./pages/Notifications'),
+  profile: () => import('./pages/ProfilePage'),
+  discover: () => import('./pages/Discover'),
+  friends: () => import('./pages/Friends'),
+  plans: () => import('./pages/Plans'),
+  communities: () => import('./pages/Communities'),
+  search: () => import('./pages/Search'),
+  settings: () => import('./pages/Settings'),
+}
+
 export function Shell() {
   const { uid, profile } = useAuth()
   const unread = useUnread(uid)
   const unreadChats = useUnreadMessages(uid)
   useAnnouncePresence(uid)
+  usePush(uid)
   const { pathname } = useLocation()
   const mine = profile ? `/app/u/${profile.username}` : '/app/settings'
   const wide = isWideRoute(pathname)
   const nav = useNavCollapse(pathname)
+  // Phase 2: remember which screens this member opens (on the device only) and, once idle, load their code ahead of time.
+  useEffect(() => { noteVisit(pathname) }, [pathname])
+  useEffect(() => { if (uid) prefetchScreens(SCREENS, pathname) }, [uid]) // eslint-disable-line react-hooks/exhaustive-deps
   // Tapping the logo or Home while already on Home is a same-page link: re-check the feed and go back to the top instead.
   const homeTap = (e: MouseEvent) => {
     if (pathname !== '/app') return
@@ -221,6 +255,8 @@ export function Shell() {
           {NAV.map(n => <NavLink key={n.to} to={n.to} end={'end' in n} className={cls} onClick={n.to === '/app' ? homeTap : undefined}><n.icon size={22} aria-hidden /> {n.label}</NavLink>)}
           <div className="side-sep" role="separator" />
           <NavLink to="/app/tickets" className={cls}><Ticket size={22} aria-hidden /> My tickets</NavLink>
+          <NavLink to="/app/hq" className={cls}><Sparkles size={22} aria-hidden /> Creator HQ</NavLink>
+          <NavLink to="/app/bookings" className={cls}><CalendarCheck size={22} aria-hidden /> Bookings</NavLink>
           <NavLink to="/app/messages" className={cls}><MessageCircle size={22} aria-hidden /> {t('nav.messages')}{unreadChats > 0 && <span className="badge">{unreadChats > 99 ? '99+' : unreadChats}</span>}</NavLink>
           <NavLink to="/app/notifications" className={cls}><Bell size={22} aria-hidden /> {t('nav.notifications')}{unread > 0 && <span className="badge">{unread > 99 ? '99+' : unread}</span>}</NavLink>
           <NavLink to="/app/live" className={cls}><Radio size={22} aria-hidden /> Live</NavLink>
@@ -230,7 +266,8 @@ export function Shell() {
         <main id="main" className={`main${wide ? ' wide' : ''}`} tabIndex={-1}>
           {!configured && <div className="notice err" role="alert">{configProblem()}</div>}
           <PublishBar />
-          <PortalBoundary key={pathname} area="This page" compact><Outlet /></PortalBoundary>
+          <PushPrompt />
+          <ConsentGate source="app" title="Our terms" intro="VYBE has terms of service and a privacy policy. Please read and agree to them to keep using VYBE."><PortalBoundary key={pathname} area="This page" compact><Outlet /></PortalBoundary></ConsentGate>
         </main>
       </div>
 
@@ -240,9 +277,11 @@ export function Shell() {
       </button>
       <nav id="bottomnav" className="bottomnav" aria-label="Primary" onFocus={nav.reveal}>
         {NAV.map(n => (
-          <NavLink key={n.to} to={n.to} end={'end' in n} className={cls} onClick={n.to === '/app' ? homeTap : undefined}><n.icon size={22} aria-hidden /> <span>{n.label}</span></NavLink>
+          <NavLink key={n.to} to={n.to} end={'end' in n} className={cls} aria-label={n.label} title={n.label} onClick={n.to === '/app' ? homeTap : undefined}><n.icon size={24} aria-hidden /></NavLink>
         ))}
       </nav>
+      <DeviceLinkApprover />
+      <NativeUpdateBanner />
     </div>
     </CallProvider>
   )

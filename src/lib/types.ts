@@ -60,7 +60,13 @@ export interface Post {
   reel_edit?: unknown
   /** Author's post controls (update 39): no new comments / likes and comment counts hidden from others. */
   comments_off?: boolean
+  /** Update 95: who may comment. */
+  comment_audience?: 'everyone' | 'followers' | 'friends'
   hide_counts?: boolean
+  /** Migration 89: the author lets an active conversation on this public post be listed on Discover (on by default). */
+  discussion_discoverable?: boolean
+  /** Trust & Safety (migration 76). Only the author ever receives a post that isn't published or limited. */
+  moderation_state?: 'pending' | 'published' | 'limited' | 'removed'
 }
 
 export interface EventRow {
@@ -80,8 +86,9 @@ export interface EventRow {
   price_cents: number | null
   currency: string | null
   ticket_url: string | null
-  status: 'draft' | 'active' | 'cancelled' | 'completed'
+  status: 'draft' | 'active' | 'postponed' | 'cancelled' | 'completed'
   category?: string | null
+  plan_kind?: 'spontaneous' | 'experience' | 'open_invite' | 'mission' | 'gathering'
   format?: 'in_person' | 'online' | 'hybrid'
   online_url?: string | null
   source?: 'vybe' | 'external'

@@ -1,14 +1,12 @@
 import { Link } from 'react-router-dom'
-import { artStyle, useReadyImage } from '../lib/imgCache'
+import { artStyle, useArtwork } from '../lib/imgCache'
 import { formatPrice } from '../lib/format'
 import { shortDate } from '../lib/discover'
-import { useSigned } from '../ui'
 import type { EventRow } from '../lib/types'
 
 /** A plan as a poster: the artwork stands alone with its date; the words (state, title, @host, place, price) are underneath. */
 export function PlanCard({ e, rsvp }: { e: EventRow & { profiles?: { username: string } | null }; rsvp?: string }) {
-  const signed = useSigned(e.cover_path)
-  const ok = useReadyImage(signed)
+  const { url: signed, ok } = useArtwork(e.cover_path)
   const at = new Date(e.starts_at)
   const day = new Intl.DateTimeFormat(undefined, { day: 'numeric', timeZone: e.timezone }).format(at)
   const mon = new Intl.DateTimeFormat(undefined, { month: 'short', timeZone: e.timezone }).format(at)

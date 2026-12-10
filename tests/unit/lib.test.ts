@@ -45,6 +45,7 @@ describe('validateMedia', () => {
     expect(validateMedia({ type: 'application/pdf', size: 10 }).ok).toBe(false)
     expect(validateMedia({ type: 'image/svg+xml', size: 10 }).ok).toBe(false)
     expect(validateMedia({ type: 'image/png', size: 26 * 1024 * 1024 }).ok).toBe(false)
-    expect(validateMedia({ type: 'video/mp4', size: 51 * 1024 * 1024 }).ok).toBe(false)
+    expect(validateMedia({ type: 'video/mp4', size: 201 * 1024 * 1024 }).ok).toBe(false)
+    expect(validateMedia({ type: 'video/mp4', size: 120 * 1024 * 1024 }).ok).toBe(true)
   })
 })

@@ -23,7 +23,7 @@ interface World {
   order?: Record<string, unknown>; refund?: Record<string, unknown> | null; claim?: Record<string, unknown> | null; stream?: Record<string, unknown>[]
   users?: Record<string, { id: string; email: string }>; gate?: { ok: boolean; body: unknown; status?: number }; isAdmin?: boolean; canFinance?: boolean; orgRole?: string | null
   payfastValidate?: string; payfastRefund?: { status: number; body: unknown }; ozowApi?: { status: number; body: unknown } | null; ipCount?: number; account?: Record<string, unknown> | null
-  event?: Record<string, unknown>; noteId?: number | null
+  event?: Record<string, unknown>; noteId?: number | null; rpcFail?: string[]
 }
 /** A tiny fake of Supabase (Auth + PostgREST + RPC) and of the gateways, recording every call. */
 function fake(w: World = {}) {
@@ -36,6 +36,7 @@ function fake(w: World = {}) {
     if (url.endsWith('/auth/v1/user')) { const t = (headers.authorization ?? '').replace('Bearer ', ''); const u = w.users?.[t]; return u ? ok({ ...u, user_metadata: { username: 'alice' } }) : ok({ msg: 'bad jwt' }, 401) }
     if (url.includes('/rest/v1/rpc/')) {
       const fn = url.split('/rpc/')[1]
+      if (w.rpcFail?.includes(fn)) return ok({ message: 'Nothing to end' }, 400)
       if (fn === 'call_token_gate') return w.gate?.ok ? ok(w.gate.body) : ok(w.gate?.body ?? { message: 'This call has ended' }, w.gate?.status ?? 400)
       if (fn === 'live_token_gate') return w.gate?.ok ? ok(w.gate.body) : ok(w.gate?.body ?? { message: 'This stream is not available' }, w.gate?.status ?? 400)
       if (fn === 'refund_claim') return ok(w.claim ?? null)
@@ -282,6 +283,11 @@ describe('livekit', () => {
     expect(create.url.startsWith('https://demo.livekit.cloud')).toBe(true)
     expect((await verifyJwt(create.headers.authorization.replace('Bearer ', ''), ENV.LIVEKIT_API_SECRET!) as { video: { roomAdmin: boolean } }).video.roomAdmin).toBe(true)
   })
+  it('a Space room is capped at the Space participant limit (host included)', async () => {
+    const f = fake({ users: user, gate: { ok: true, body: { ...gate('host').body, limit: 25 } } })
+    await handleLiveToken(authed('tok', { stream_id: SID, publish: true }), f.deps)
+    expect(JSON.parse(f.calls.find(c => c.url.endsWith('/CreateRoom'))!.body)).toMatchObject({ max_participants: 25 })
+  })
   it('asks the database (as the user) and passes its refusal back without minting anything', async () => {
     const f = fake({ users: user, gate: { ok: false, status: 400, body: { message: 'You need a ticket for this event to watch' } } })
     const r = await handleLiveToken(authed('tok', { stream_id: SID }), f.deps)
@@ -302,6 +308,18 @@ describe('livekit', () => {
     expect((await handleLiveToken(authed('tok', { call_id: CID }), refused.deps)).status).toBe(403)
     expect((await handleLiveToken(authed('tok', { call_id: 'nope' }), fake({ users: user }).deps)).status).toBe(400)
   })
+  it('group call tokens (migration 95): every member who joined publishes, and the room holds what the call allows', async () => {
+    const CID = '7c7c7c7c-0000-4000-8000-000000000095'
+    const f = fake({ users: user, gate: { ok: true, body: { room: 'call-grp', kind: 'video', name: 'Carol', role: 'member', is_group: true, max_participants: 8 } } })
+    const out = await (await handleLiveToken(authed('tok', { call_id: CID }), f.deps)).json() as { token: string; is_group: boolean }
+    expect(out.is_group).toBe(true)
+    const v = (await verifyJwt(out.token, ENV.LIVEKIT_API_SECRET!) as { video: Record<string, unknown> }).video
+    expect(v).toMatchObject({ room: 'call-grp', canPublish: true, canSubscribe: true }); expect(v.canPublishSources).toBeUndefined()   // screen share allowed
+    expect(JSON.parse(f.calls.find(c => c.url.endsWith('/CreateRoom'))!.body)).toMatchObject({ name: 'call-grp', max_participants: 8 })
+    const silly = fake({ users: user, gate: { ok: true, body: { room: 'call-grp', kind: 'audio', name: 'C', role: 'member', is_group: true, max_participants: 999 } } })
+    await handleLiveToken(authed('tok', { call_id: CID }), silly.deps)
+    expect(JSON.parse(silly.calls.find(c => c.url.endsWith('/CreateRoom'))!.body).max_participants).toBe(16)                         // never more than 16
+  })
   it('requires sign-in, a stream id and configuration', async () => {
     expect((await handleLiveToken(post({ stream_id: SID }), fake({ users: user }).deps)).status).toBe(401)
     expect((await handleLiveToken(authed('tok', {}), fake({ users: user }).deps)).status).toBe(400)
@@ -315,6 +333,14 @@ describe('livekit', () => {
     expect((await handleLiveControl(authed('tok', { stream_id: SID, action: 'ban', user_id: user.other.id }), b.deps)).status).toBe(200)
     expect(JSON.parse(b.calls.find(c => c.url.endsWith('/RemoveParticipant'))!.body)).toEqual({ room: 'room-abc', identity: user.other.id })
     const n = fake({ users: user, stream: [] }); expect((await handleLiveControl(authed('tok', { stream_id: SID, action: 'end' }), n.deps)).status).toBe(403); expect(n.rpcs('end_my_stream')).toHaveLength(0)
+  })
+  it('ending is idempotent: a stream that is already over still closes the room; a live one that fails reports it', async () => {
+    const done = fake({ users: user, stream: [{ room: 'room-abc', status: 'ended' }], rpcFail: ['end_my_stream'] })
+    expect((await handleLiveControl(authed('tok', { stream_id: SID, action: 'end' }), done.deps)).status).toBe(200)
+    expect(done.calls.some(c => c.url.endsWith('/DeleteRoom'))).toBe(true)
+    const stuck = fake({ users: user, stream: [{ room: 'room-abc', status: 'live' }], rpcFail: ['end_my_stream'] })
+    const r = await handleLiveControl(authed('tok', { stream_id: SID, action: 'end' }), stuck.deps)
+    expect(r.status).toBe(400); expect(stuck.calls.some(c => c.url.endsWith('/DeleteRoom'))).toBe(false)
   })
   it('a guest on stage may publish camera and microphone only, and the room is not created by them', async () => {
     const f = fake({ users: user, gate: gate('guest') })
@@ -363,6 +389,18 @@ describe('livekit', () => {
     const viewers = JSON.stringify({ event: 'participant_joined', room: { name: 'room-abc', numParticipants: 43 } })
     const sha2 = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(viewers)))))
     const v = await send(await tokenFor({ sha256: sha2 }), viewers); expect(v.f.rpcs('live_apply_event')).toEqual([{ p_room: 'room-abc', p_event: 'viewers', p_viewers: 42 }])
+    // VYBE STAGE (migration 50): a published track records who published it; the database keeps only the host's.
+    const pub = JSON.stringify({ event: 'track_published', room: { name: 'room-abc' }, participant: { identity: UID } })
+    const sha3 = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pub)))))
+    const p = await send(await tokenFor({ sha256: sha3 }), pub); expect(p.f.rpcs('live_host_published')).toEqual([{ p_room: 'room-abc', p_identity: UID }])
+    expect(p.f.rpcs('live_apply_event')).toHaveLength(0)
+    // Group calls (migration 95): a finished call room closes the call; stream rooms never reach call_room_finished.
+    const fin = JSON.stringify({ event: 'room_finished', room: { name: 'call-grp' } })
+    const sha4 = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(fin)))))
+    expect((await send(await tokenFor({ sha256: sha4 }), fin)).f.rpcs('call_room_finished')).toEqual([{ p_room: 'call-grp' }])
+    const sfin = JSON.stringify({ event: 'room_finished', room: { name: 'room-abc' } })
+    const sha5 = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sfin)))))
+    expect((await send(await tokenFor({ sha256: sha5 }), sfin)).f.rpcs('call_room_finished')).toHaveLength(0)
   })
   it('token helpers: expired and wrongly signed tokens fail verification', async () => {
     const t = await signToken({ apiKey: 'k', secret: 'sss', video: {}, ttlSec: 10, now: 1_000_000 })

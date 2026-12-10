@@ -15,7 +15,10 @@ const session = { access_token: token, refresh_token: 'r', token_type: 'bearer',
 const me = { id: ME, username: 'alice', display_name: 'Alice', bio: 'Hi there', avatar_path: null, cover_path: null, location: 'Cape Town', interests: ['Music'], dm_policy: 'friends', follow_policy: 'everyone', show_followers: 'public', notif_prefs: {}, onboarded_at: now, verified_until: null }
 const other = { id: OTHER, username: 'bob', display_name: 'Bob', avatar_path: null }
 const post = { id: 'p1', author: OTHER, body: 'Sunset run at the beach', media_path: null, media_type: null, visibility: 'public', community_id: null, event_id: null, created_at: now, edited_at: null, profiles: other, reactions: [{ count: 2 }], comments: [{ count: 1 }], mine_reaction: [], mine_save: [], feeling: 'happy', place_name: 'Clifton Beach', post_media: [], tags: [{ profiles: { id: ME, username: 'alice', display_name: 'Alice' } }], music_title: 'Zange', music_artist: 'Bongeziwe', music_track_id: null, music_url: 'https://example.com/zange' }
-const comments = [{ id: 'c1', post_id: 'p1', author: OTHER, parent_id: null, body: 'Looks amazing, wish I was there with you all', audio_path: null, audio_ms: null, created_at: now, edited_at: null, profiles: other }, { id: 'c2', post_id: 'p1', author: ME, parent_id: 'c1', body: 'Come next time!', audio_path: null, audio_ms: null, created_at: now, edited_at: null, profiles: { id: ME, username: 'alice', display_name: 'Alice', avatar_path: null } }]
+const comments = [{ id: 'c1', post_id: 'p1', author: OTHER, parent_id: null, body: 'Looks amazing, wish I was there with you all', audio_path: null, audio_ms: null, created_at: now, edited_at: null, profiles: other }, { id: 'c2', post_id: 'p1', author: ME, parent_id: 'c1', body: 'Come next time!', audio_path: null, audio_ms: null, created_at: now, edited_at: null, profiles: { id: ME, username: 'alice', display_name: 'Alice', avatar_path: null } },
+  { id: 'c3', post_id: 'p1', author: OTHER, parent_id: 'c2', body: 'Deal, Saturday then', audio_path: null, audio_ms: null, created_at: now, edited_at: null, profiles: other },
+  { id: 'c4', post_id: 'p1', author: OTHER, parent_id: 'c3', body: 'Bring the speaker', audio_path: null, audio_ms: null, created_at: now, edited_at: null, profiles: other },
+  { id: 'c5', post_id: 'p1', author: OTHER, parent_id: null, body: 'Best run of the year', audio_path: null, audio_ms: null, created_at: now, edited_at: null, highlighted_at: now, profiles: other }]
 const post2 = { ...post, id: 'p2', body: 'Golden hour at Clifton, no filter at all', feeling: null, place_name: null, music_title: null, music_artist: null, music_url: null, tags: [], media_path: `${OTHER}/a.png`, media_type: 'image', post_media: [{ path: `${OTHER}/a.png`, type: 'image', sort: 0 }, { path: `${OTHER}/b.png`, type: 'image', sort: 1 }, { path: `${OTHER}/c.png`, type: 'image', sort: 2 }], reactions: [{ count: 77800 }], comments: [{ count: 188 }] }
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64')
 
@@ -26,8 +29,24 @@ const check = (name, ok, extra = '') => { if (!ok) failures++; console.log(`${ok
 async function open({ width = 375, height = 780, url = '/app', rail = true, verifiedMe = false, details = null, avatar = false, mineLive = false, incoming = false, e2ee = false, meOver = {}, manyPosts = false, srv = { keys: {}, backups: {}, messages: [], blobs: {} } }) {
   Object.assign(srv, { recovery: srv.recovery ?? {}, escrow: srv.escrow ?? {}, requests: srv.requests ?? [], events: srv.events ?? [], groups: srv.groups ?? [], convKeys: srv.convKeys ?? [], escrowAvailable: srv.escrowAvailable ?? false, pkcs8: srv.pkcs8 ?? null })
   const ctx = await browser.newContext({ viewport: { width, height }, permissions: ['camera', 'microphone'] })
-  const seen = { stills: [], assets: [], tusCalls: [], deletes: [], postGets: [], backupUpdates: [], fnCalls: [], convKeyRows: [], chatKeys: [], uploadBodies: [], uploadSizes: [], uploadTypes: [], follows: [], messages: [], posts: [], post_media: [], post_tags: [], uploads: [], memories: [], reactions: [], replies: [], rpc: [], events: [], communities: [], fn: [], upserts: [], profilePatch: [], pays: [] }
+  const seen = { linkAnswers: [], stills: [], assets: [], tusCalls: [], deletes: [], postGets: [], backupUpdates: [], fnCalls: [], convKeyRows: [], chatKeys: [], uploadBodies: [], uploadSizes: [], uploadTypes: [], follows: [], messages: [], posts: [], post_media: [], post_tags: [], uploads: [], memories: [], reactions: [], replies: [], rpc: [], events: [], communities: [], fn: [], upserts: [], profilePatch: [], pays: [] }
   await ctx.addInitScript(s => { try { sessionStorage.setItem('vybe:splash:v1', '1'); localStorage.setItem('sb-mock-auth-token', s) } catch {} }, JSON.stringify(session))
+  await ctx.route('https://upload.mock.test/**', route => {
+    const ch = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: ch })
+    if (srv.streamDrops > 0) { srv.streamDrops--; seen.streamDropped = (seen.streamDropped ?? 0) + 1; return route.abort('connectionreset') }
+    seen.uploads.push('/stream/direct'); seen.uploadSizes.push(route.request().postDataBuffer()?.length ?? 0)
+    return route.fulfill({ status: 200, headers: ch, body: '' })
+  })
+  await ctx.route('https://r2.mock.test/**', async route => {
+    const r = route.request(), ch = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
+    if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: ch })
+    const path = new URL(r.url()).pathname.slice('/vybe/'.length)
+    if (srv.failUploads > 0) { srv.failUploads--; seen.failedUploads = (seen.failedUploads ?? 0) + 1; return route.fulfill({ status: 403, headers: ch, body: 'AccessDenied' }) }
+    seen.uploads.push(`/r2/${path}`); seen.uploadBodies.push(r.postDataBuffer()); seen.uploadSizes.push(r.postDataBuffer()?.length ?? 0); seen.uploadTypes.push(r.headers()['content-type'])
+    if (path.startsWith('attachments/')) srv.blobs[path.slice('attachments/'.length)] = r.postDataBuffer()
+    return route.fulfill({ status: 200, headers: ch, body: '' })
+  })
   await ctx.route('https://pay.example/**', r => r.fulfill({ status: 200, contentType: 'text/html', body: 'ok' }))
   await ctx.route('https://sandbox.payfast.co.za/**', r => { seen.pays.push(r.request().postData() ?? ''); return r.fulfill({ status: 200, contentType: 'text/html', body: 'ok' }) })
   await ctx.route('https://mock.supabase.test/**', route => {
@@ -68,6 +87,27 @@ async function open({ width = 375, height = 780, url = '/app', rail = true, veri
     if (u.pathname.startsWith('/functions/v1/')) {
       const name = u.pathname.split('/').pop(); seen.fn.push({ name, body: body() })
       if (name === 'pay-start') return json({ action: 'https://sandbox.payfast.co.za/eng/process', method: 'POST', fields: { merchant_id: '1', m_payment_id: 'bo1', amount: '49.00' } })
+      // Chat files go straight to R2 and open through media-url (since migration 53).
+      if (name === 'media-url') {
+        const b = body() ?? {}
+        if (b.action === 'upload-url') {
+          const ext = b.kind === 'file' ? (String(b.name ?? '').split('.').pop() || 'bin') : ({ 'image/jpeg': 'jpg', 'audio/mpeg': 'mp3', 'audio/webm': 'weba', 'audio/mp4': 'm4a', 'audio/ogg': 'ogg' })[b.type] ?? 'webp'
+          const path = `${ME}/r2-${crypto.randomUUID()}.${ext}`
+          return json({ url: `https://r2.mock.test/vybe/${b.kind === 'file' ? 'attachments' : 'media'}/${path}?X-Amz-Signature=x`, path, headers: { 'content-type': b.type || 'application/octet-stream' } })
+        }
+        if (b.action === 'confirm') return json({ path: b.path })
+        if (b.action === 'sign') return json({ urls: Object.fromEntries((b.paths ?? []).map(x => [x, `https://mock.supabase.test/storage/v1/object/sign/media/${x}?token=t`])) })
+        if (b.action === 'discard') { seen.deletes.push(b.paths ?? []); return json({ ok: true }) }
+        if (b.action === 'file') return json({ url: `https://mock.supabase.test/storage/v1/object/sign/attachments/${b.path}?token=t` })
+        return json({ error: 'unknown function' }, 404)
+      }
+      // Videos go straight to Cloudflare Stream (migration 51).
+      if (name === 'stream-video') {
+        const b = body() ?? {}
+        if (b.action === 'upload-url') { const path = `${ME}/stream-${crypto.randomUUID().replace(/-/g, '')}`; (seen.streamPaths ??= []).push(path); return json({ uploadURL: 'https://upload.mock.test/direct', path }) }
+        if (b.action === 'play') return json({ videos: {} })
+        return json({ ok: true })
+      }
       if (name === 'chat-recovery') {
         const b = body() ?? {}; seen.fnCalls.push(b)
         if (b.action === 'available') return json({ available: srv.escrowAvailable })
@@ -82,6 +122,8 @@ async function open({ width = 375, height = 780, url = '/app', rail = true, veri
     }
     if (u.pathname.startsWith('/rest/v1/rpc/')) {
       const name = u.pathname.replace('/rest/v1/rpc/', ''); seen.rpc.push({ name, body: body() })
+      if (name === 'friends_list') return json([{ ...other, close: false, since: now, sort_name: 'bob' }])
+      if (name === 'discussion_invite') return json(1)
       const R = {
         memory_rail: rail ? [{ author: { ...other, verified_until: new Date(Date.now() + 864e5 * 30).toISOString() }, count: 2, unseen: 1, latest_at: now, friend: true, cover: { kind: 'text', media_path: null, text_body: 'Golden hour', bg: 'rose' } }] : [],
         author_memories: [{ id: 'm1', kind: 'text', media_path: null, text_body: 'Golden hour', bg: 'rose', created_at: now, expires_at: later, visibility: 'friends', highlight: false, highlight_title: null, mine_reaction: null, seen: false, views: 3, reactions: 1, replies: 1 }, { id: 'm2', kind: 'text', media_path: null, text_body: 'Second one', bg: 'teal', created_at: now, expires_at: later, visibility: 'friends', highlight: false, highlight_title: null, mine_reaction: null, seen: false, views: 0, reactions: 0, replies: 0 }],
@@ -94,6 +136,9 @@ async function open({ width = 375, height = 780, url = '/app', rail = true, veri
       if (name === 'unread_messages') return json(3)
       if (name === 'publish_chat_key') { const b = body(); srv.keys[ME] = b.p_public; srv.backups[ME] = b.p_backup; srv.recovery[ME] = b.p_recovery; srv.escrow[ME] = false; seen.chatKeys.push(b); return json(null) }
       if (name === 'update_chat_backups') { const b = body(); if (b.p_backup) srv.backups[ME] = b.p_backup; if (b.p_recovery) srv.recovery[ME] = b.p_recovery; seen.backupUpdates.push(b); return json(null) }
+      if (name === 'chat_link_request') { srv.links ??= []; const b = body(); const id = `link${srv.links.length + 1}`; srv.links.push({ id, user_id: ME, device_key: b.p_device_key, label: b.p_label, status: 'pending', payload: null, created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 9e5).toISOString() }); return json(id) }
+      if (name === 'chat_link_answer') { const b = body(); const l = (srv.links ?? []).find(x => x.id === b.p_id && x.status === 'pending'); if (!l) return json({ message: 'This request has expired or was already answered' }, 400); l.status = b.p_payload ? 'approved' : 'denied'; l.payload = b.p_payload; seen.linkAnswers.push(b); return json(null) }
+      if (name === 'chat_link_take') { const l = (srv.links ?? []).find(x => x.id === body().p_id); if (!l) return json([{ status: 'expired', payload: null }]); if (l.status === 'pending') return json([{ status: 'pending', payload: null }]); srv.links = srv.links.filter(x => x !== l); return json([{ status: l.status, payload: l.payload }]) }
       if (name === 'cancel_recovery_request') { for (const r of srv.requests) r.status = 'cancelled'; return json(null) }
       if (name === 'start_group_encryption') { const g = srv.groups.find(x => x.id === body().p_conversation); const made = g.key_epoch === 0; if (made) g.key_epoch = 1; return json({ epoch: g.key_epoch, created: made }) }
       if (name === 'group_key_status') { const have = srv.convKeys.filter(k => k.epoch === body().p_epoch).map(k => k.user_id); return json([ME, OTHER].filter(m => srv.keys[m] && !have.includes(m)).map(m => ({ user_id: m, public_key: srv.keys[m] }))) }
@@ -108,6 +153,7 @@ async function open({ width = 375, height = 780, url = '/app', rail = true, veri
       const out = ids.filter(i => (t === 'chat_keys' ? srv.keys : srv.backups)[i]).map(i => (t === 'chat_keys' ? { user_id: i, public_key: srv.keys[i] } : { user_id: i, backup: srv.backups[i], recovery: srv.recovery[i] ?? null, escrow: Boolean(srv.escrow[i]) }))
       return json(obj ? (out[0] ?? null) : out)
     }
+    if (t === 'chat_device_links') return json((srv.links ?? []).filter(l => l.status === 'pending').map(({ payload, ...l }) => l))
     if (t === 'conversation_keys' && r.method() === 'POST') { for (const k of body()) { seen.convKeyRows.push(k); if (!srv.convKeys.some(x => x.user_id === k.user_id && x.epoch === k.epoch && x.conversation_id === k.conversation_id)) srv.convKeys.push(k) } return route.fulfill({ status: 201, headers: h, body: '' }) }
     if (r.method() === 'POST') {
       const b = body()
@@ -125,7 +171,7 @@ async function open({ width = 375, height = 780, url = '/app', rail = true, veri
       if (t === 'profile_details') { seen.upserts.push(b); return route.fulfill({ status: 201, headers: h, body: '' }) }
       return route.fulfill({ status: 201, headers: h, body: '' })
     }
-    if (r.method() === 'PATCH') { if (t === 'profiles') seen.profilePatch.push(body()); return route.fulfill({ status: 204, headers: h, body: '' }) }
+    if (r.method() === 'PATCH') { if (t === 'profiles') seen.profilePatch.push(body()); if (t === 'posts') (seen.postPatch ??= []).push(body()); return route.fulfill({ status: 204, headers: h, body: '' }) }
     if (t === 'posts' && r.method() === 'GET') seen.postGets.push(u.search)
     const rows = {
       chat_recovery_requests: srv.requests.map(r => ({ user_id: ME, ...r })), chat_key_events: srv.events.map(e => ({ user_id: ME, ...e })), conversation_keys: srv.convKeys,
@@ -248,8 +294,11 @@ await t.page.getByLabel('Search for a place').fill('Cape')
 await t.page.getByRole('button', { name: /Cape Town/ }).first().click()
 check('picking a place shows it on the post', await t.page.getByText(/at Cape Town/).isVisible())
 await t.page.getByRole('button', { name: /Music/ }).first().click()
-check('music screen has For you, Trending and Saved plus a manual option', await t.page.getByRole('tab', { name: 'For you' }).isVisible() && await t.page.getByRole('tab', { name: 'Trending' }).isVisible() && await t.page.getByRole('tab', { name: 'Saved' }).isVisible())
-await t.page.getByLabel('Song title').fill('Zange'); await t.page.getByLabel('Artist', { exact: true }).fill('Bongeziwe'); await t.page.getByRole('button', { name: 'Use this song' }).click()
+check('music screen has For you, Trending and Saved plus songs from the device', await t.page.getByRole('tab', { name: 'For you' }).isVisible() && await t.page.getByRole('tab', { name: 'Trending' }).isVisible() && await t.page.getByRole('tab', { name: 'Saved' }).isVisible() && await t.page.getByRole('tab', { name: 'From device' }).isVisible())
+// WhatsApp-style picker (round 3): a song from the device, then the trim screen's Done.
+await t.page.getByRole('tab', { name: 'From device' }).click()
+await t.page.locator('.ms input[type=file]').setInputFiles({ name: 'Zange.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from([0x49, 0x44, 0x33, 3, 0, 0, 0, 0, 0, 0, ...new Array(2000).fill(0)]) })
+await t.page.getByRole('button', { name: 'Done' }).click()
 check('a song can be attached', await t.page.getByText('Zange').first().isVisible())
 await t.page.getByRole('button', { name: /People/ }).click()
 await t.page.getByRole('checkbox', { name: /Tag Bob/ }).check()
@@ -266,12 +315,17 @@ await shot(t.page, 'create-post')
 check('no horizontal overflow in the composer', !(await overflow(t.page)))
 await t.page.getByRole('button', { name: 'Post', exact: true }).click(); await t.page.waitForTimeout(1200)
 const p0 = t.seen.posts[0] ?? {}
-check('the post stores text, feeling, place (with coordinates) and the song in dedicated columns', p0.body === 'Night out with friends' && p0.feeling === 'happy' && /Cape Town/.test(p0.place_name ?? '') && typeof p0.place_lat === 'number' && p0.music_title === 'Zange' && p0.music_artist === 'Bongeziwe' && p0.author === ME && p0.visibility === 'public', JSON.stringify(p0))
-check('photos and videos upload as soon as they are picked; the removed one is deleted from storage; the post links the rest in order', t.seen.uploads.length === 3 && t.seen.deletes.flat().filter(p => !p.endsWith('.webp')).length === 1 && t.seen.post_media[0]?.length === 2 && t.seen.post_media[0][0].sort === 0 && t.seen.post_media[0].map(m => m.path).every(p => t.seen.uploads.some(u => u.endsWith(p))) && !t.seen.post_media[0].some(m => t.seen.deletes.flat().includes(m.path)) && p0.media_path === t.seen.post_media[0][0].path, JSON.stringify({ up: t.seen.uploads, del: t.seen.deletes, pm: t.seen.post_media }))
+check('the post stores text, feeling, place (with coordinates) and the song in dedicated columns', p0.body === 'Night out with friends' && p0.feeling === 'happy' && /Cape Town/.test(p0.place_name ?? '') && typeof p0.place_lat === 'number' && p0.music_title === 'Zange' && p0.music_artist === 'From my device' && /\/r2-[0-9a-f-]+\.mp3$/.test(p0.music_path ?? '') && t.seen.uploads.some(u => u.endsWith(p0.music_path)) && p0.author === ME && p0.visibility === 'public', JSON.stringify(p0))
+// Since migration 52/51: photos (and their thumbnails) go straight to R2, videos to Stream; the removed photo and its
+// thumbnail are discarded together through media-url.
+{
+  const pm = t.seen.post_media[0] ?? [], gone = t.seen.deletes.flat(), keptThumbs = t.seen.assets.map(a => a.thumb_path).filter(Boolean)
+  check('photos and videos upload as soon as they are picked; the removed one is deleted; the post links the rest in order', pm.length === 2 && pm[0].sort === 0 && pm[0].type === 'image' && pm[1].type === 'video' && /\/stream-[0-9a-f]{32}$/.test(pm[1].path) && t.seen.uploads.includes('/stream/direct') && t.seen.uploads.some(u => u.endsWith(pm[0].path)) && !pm.some(m => gone.includes(m.path)) && p0.media_path === pm[0].path && gone.length >= 1, JSON.stringify({ up: t.seen.uploads, del: t.seen.deletes, pm }))
+  check('the removed photo\'s thumbnail is deleted with it; the others\' thumbnails stay', gone.length === 2 && gone.every(x => /\/r2-[0-9a-f-]+\.webp$/.test(x)) && !keptThumbs.some(x => gone.includes(x)), JSON.stringify({ del: t.seen.deletes, keptThumbs }))
+}
 check('published photos go into the member\'s library with their thumbnails, and each is sent for the server check', t.seen.assets.length === 2 && t.seen.assets.every(a => t.seen.post_media[0].some(m => m.path === a.path) && a.bytes > 0) && /\.webp$/.test(t.seen.assets.find(a => a.kind === 'image')?.thumb_path ?? '') && t.seen.fn.filter(f => f.name === 'media-process').length === 2 && t.seen.fn.filter(f => f.name === 'media-process').every(f => /^asset-/.test(f.body?.asset_id)), JSON.stringify({ assets: t.seen.assets, fn: t.seen.fn.filter(f => f.name === 'media-process') }))
-check('the removed photo\'s thumbnail is deleted with it; the others\' thumbnails stay', t.seen.stills.length === 2 && t.seen.deletes.flat().filter(p => p.endsWith('.webp')).length === 1, JSON.stringify({ stills: t.seen.stills, del: t.seen.deletes }))
 check('the tagged friend is saved separately', t.seen.post_tags[0]?.[0]?.user_id === OTHER)
-check('after posting you are back on Home with a “Post shared” confirmation', new URL(t.page.url()).pathname === '/app' && await t.page.getByText('Post shared').first().isVisible())
+check('after posting you are back on Home with a “Post shared” confirmation', new URL(t.page.url()).pathname === '/app' && await t.page.getByText(/Your post is shared|Post shared/).first().isVisible())
 await t.ctx.close()
 
 t = await open({ url: '/app/create' })
@@ -286,29 +340,38 @@ await t.page.getByRole('checkbox', { name: /Tag Bob/ }).check()
 await t.page.getByRole('button', { name: /Done/ }).click()
 check('tagged people alone are not a post', await t.page.getByRole('button', { name: 'Post', exact: true }).isDisabled())
 await t.page.getByRole('button', { name: /Music/ }).first().click()
-await t.page.getByLabel('Song title').fill('Only a song'); await t.page.getByLabel('Artist', { exact: true }).fill('Someone'); await t.page.getByRole('button', { name: 'Use this song' }).click()
-check('a song on its own is enough to post', await t.page.getByRole('button', { name: 'Post', exact: true }).isEnabled())
+await t.page.getByRole('tab', { name: 'From device' }).click()
+await t.page.locator('.ms input[type=file]').setInputFiles({ name: 'Only a song.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from([0x49, 0x44, 0x33, 3, 0, 0, 0, 0, 0, 0, ...new Array(2000).fill(0)]) })
+await t.page.getByRole('button', { name: 'Done' }).click()
+// Migration 34 (lib/postRules, enforced by the database): a song alone is not a post; words or a photo/video are needed.
+check('a song on its own is not a post (Post stays disabled)', await t.page.getByRole('button', { name: 'Post', exact: true }).isDisabled())
+await t.page.getByLabel("What's on your mind?").fill('Listening to this tonight')
+check('adding words makes it a post', await t.page.getByRole('button', { name: 'Post', exact: true }).isEnabled())
 await t.page.getByRole('button', { name: 'Post', exact: true }).click(); await t.page.waitForTimeout(1000)
-check('a song-only post is saved with an empty caption', t.seen.posts[0]?.body === '' && t.seen.posts[0]?.music_title === 'Only a song' && new URL(t.page.url()).pathname === '/app', JSON.stringify(t.seen.posts[0]))
+check('the post is saved with the song', t.seen.posts[0]?.body === 'Listening to this tonight' && t.seen.posts[0]?.music_title === 'Only a song' && new URL(t.page.url()).pathname === '/app', JSON.stringify(t.seen.posts[0]))
 await t.ctx.close()
 
-/* ------------------------------------------------------------------------------------------ Background, resumable uploads */
+/* ------------------------------------------------------------------------------------------ Background uploads (R2 / Stream) */
 {
-  const srvU = { keys: {}, backups: {}, messages: [], blobs: {}, tusDrops: 1 }
+  // Videos go from the phone straight to Cloudflare Stream through a one-time upload URL (migration 51). A one-time URL
+  // cannot be resumed, so a dropped connection starts again with a fresh URL; the post links only the upload that finished.
+  const srvU = { keys: {}, backups: {}, messages: [], blobs: {}, streamDrops: 1 }
   t = await open({ url: '/app/create', srv: srvU })
-  const big = Buffer.alloc(14 * 1024 * 1024, 7)
-  await t.page.locator('input[type=file][multiple]').setInputFiles({ name: 'clip.mp4', mimeType: 'video/mp4', buffer: big })
-  await t.page.waitForTimeout(150)
-  check('a picked video shows at once and starts uploading in the background, with a progress bar', await t.page.locator('.cp-media video').count() === 1 && (await t.page.locator('.cp-prog').count() === 1 || t.seen.tusCalls.length > 0))
+  // A real, decodable clip: picking a video opens the video editor first, and Done returns to the composer.
+  let big = null
+  try { const d = mkdtempSync(join(tmpdir(), 'vybe-up-')); execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=640x480:rate=24', '-t', '3', '-c:v', 'libvpx', '-b:v', '2M', join(d, 'u.webm')]); big = readFileSync(join(d, 'u.webm')) } catch { big = readFileSync(join(process.env.MEDIA_DIR ?? '', 'portrait.webm')) }
+  await t.page.locator('input[type=file][multiple]').setInputFiles({ name: 'clip.webm', mimeType: 'video/webm', buffer: big })
+  await t.page.getByRole('button', { name: 'Done', exact: true }).click({ timeout: 15000 })
+  await t.page.waitForTimeout(300)
+  check('a picked video shows at once and starts uploading in the background', await t.page.locator('.cp-media video').count() === 1 && (t.seen.streamPaths ?? []).length >= 1, JSON.stringify({ sp: t.seen.streamPaths ?? [] }))
   await t.page.getByLabel("What's on your mind?").fill('Clip from tonight')
   check('writing is never blocked while it uploads', (await t.page.getByLabel("What's on your mind?").inputValue()) === 'Clip from tonight')
   await t.page.getByRole('button', { name: /^(Post|\d+%)$/ }).click()
   await t.page.waitForURL(/\/app$/, { timeout: 30000 }).catch(() => {})
-  await t.page.waitForTimeout(500)
-  const sessions = t.seen.tusCalls.filter(c => c === 'POST').length
-  check('a file over 6 MB goes up in resumable 6 MB chunks', t.seen.tusCalls.filter(c => c.startsWith('PATCH')).length >= 3, t.seen.tusCalls.join(' | '))
-  check('when the connection drops mid-file it asks where it got to and resumes, without starting again', sessions === 1 && t.seen.tusCalls.includes('HEAD') && t.seen.uploadSizes[0] === big.length && t.seen.uploadBodies[0]?.equals(big), t.seen.tusCalls.join(' | '))
-  check('the post waits for the upload, then links exactly that file', t.seen.posts[0]?.media_type === 'video' && t.seen.uploads[0]?.endsWith(t.seen.posts[0]?.media_path) && new URL(t.page.url()).pathname === '/app', JSON.stringify(t.seen.posts[0] ?? null))
+  await t.page.waitForTimeout(800)
+  const sp = t.seen.streamPaths ?? []
+  check('when the connection drops mid-video it starts again with a fresh upload URL', t.seen.streamDropped === 1 && sp.length === 2 && t.seen.uploads.filter(u => u === '/stream/direct').length === 1 && t.seen.uploadSizes.some(n => n >= big.length), JSON.stringify({ sp, dropped: t.seen.streamDropped, up: t.seen.uploads }))
+  check('the post waits for the upload, then links exactly the video that finished', t.seen.posts[0]?.media_type === 'video' && t.seen.posts[0]?.media_path === sp[1] && new URL(t.page.url()).pathname === '/app', JSON.stringify(t.seen.posts[0] ?? null))
   await t.ctx.close()
 
   const srvF = { keys: {}, backups: {}, messages: [], blobs: {}, failUploads: 1 }
@@ -316,35 +379,55 @@ await t.ctx.close()
   await t.page.locator('input[type=file][multiple]').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: PNG })
   await t.page.waitForTimeout(800)
   check('a refused upload says so on the photo and offers Retry (it is not retried blindly)', await t.page.getByRole('button', { name: 'Retry attachment 1' }).isVisible() && t.seen.failedUploads === 1)
-  await t.page.getByRole('button', { name: 'Post', exact: true }).click(); await t.page.waitForTimeout(400)
-  check('posting with a failed upload is stopped with a clear message, nothing is saved', await t.page.getByText(/did not upload. Tap Retry/).isVisible() && t.seen.posts.length === 0)
-  await t.page.getByRole('button', { name: 'Retry attachment 1' }).click(); await t.page.waitForTimeout(700)
-  await t.page.getByRole('button', { name: 'Post', exact: true }).click(); await t.page.waitForTimeout(1000)
-  check('after Retry succeeds the post goes through with that photo', t.seen.uploads.length === 1 && t.seen.posts[0]?.media_type === 'image')
+  // Background publishing (update 32): Post never waits on a stuck upload. The post goes to the background, a failed
+  // upload gets one fresh attempt, and only then is the post saved, with that photo.
+  await t.page.getByLabel("What's on your mind?").fill('Photo from tonight')
+  await t.page.getByRole('button', { name: 'Post', exact: true }).click()
+  await t.page.waitForURL(/\/app$/, { timeout: 10000 }).catch(() => {}); await t.page.waitForTimeout(1500)
+  check('posting with a failed upload tries it once more in the background, then saves the post with that photo', t.seen.failedUploads === 1 && t.seen.posts[0]?.media_type === 'image' && t.seen.uploads.some(u => u.endsWith(t.seen.posts[0].media_path)) && await t.page.getByText(/Your post is shared/).first().isVisible(), JSON.stringify({ up: t.seen.uploads, post: t.seen.posts[0] ?? null }))
+  await t.ctx.close()
+
+  // Still refused on the second attempt: nothing is saved, and the bar offers Retry and Discard.
+  const srvF2 = { keys: {}, backups: {}, messages: [], blobs: {}, failUploads: 99 }   // the photo and its thumbnail are both refused
+  t = await open({ url: '/app/create', srv: srvF2 })
+  await t.page.locator('input[type=file][multiple]').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: PNG })
+  await t.page.waitForTimeout(800)
+  await t.page.getByLabel("What's on your mind?").fill('Photo from tonight')
+  await t.page.getByRole('button', { name: 'Post', exact: true }).click()
+  await t.page.waitForURL(/\/app$/, { timeout: 10000 }).catch(() => {}); await t.page.waitForTimeout(2500)
+  check('if the upload is refused again, nothing is saved and the bar offers Retry and Discard', (await t.page.locator('.pub').innerText().catch(() => '')).length > 0 && t.seen.posts.length === 0 && await t.page.getByText(/Couldn.t share your post/).isVisible() && await t.page.locator('.pub').getByRole('button', { name: /Retry/ }).isVisible() && await t.page.locator('.pub').getByRole('button', { name: 'Discard' }).isVisible())
+  srvF2.failUploads = 0    // the connection or storage recovers
+  await t.page.locator('.pub').getByRole('button', { name: /Retry/ }).click(); await t.page.waitForTimeout(2000)
+  check('Retry from the bar shares it once the upload goes through', t.seen.posts[0]?.media_type === 'image' && t.seen.uploads.some(u => u.endsWith(t.seen.posts[0].media_path)), JSON.stringify({ post: t.seen.posts[0] ?? null, failed: t.seen.failedUploads }))
   await t.ctx.close()
 
   t = await open({ url: '/app/create' })
   await t.page.locator('input[type=file][multiple]').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: PNG })
-  await t.page.waitForTimeout(600)
+  await t.page.waitForTimeout(900)
   await t.page.getByRole('button', { name: 'Close' }).click()
   await t.page.getByRole('button', { name: 'Discard' }).click(); await t.page.waitForTimeout(600)
-  check('discarding a post deletes the photos it had already uploaded (no orphans left in storage)', t.seen.uploads.length === 1 && t.seen.deletes.flat().some(p => t.seen.uploads[0].endsWith(p)) && t.seen.stills.every(st => t.seen.deletes.flat().some(p => st.endsWith(p))), JSON.stringify({ del: t.seen.deletes, stills: t.seen.stills }))
+  const r2 = t.seen.uploads.filter(u => u.startsWith('/r2/media/')).map(u => u.slice('/r2/media/'.length))
+  check('discarding a post deletes the photo and thumbnail it had already uploaded (no orphans left)', r2.length >= 1 && r2.every(p => t.seen.deletes.flat().includes(p)), JSON.stringify({ del: t.seen.deletes, r2 }))
   await t.ctx.close()
 }
 
 /* ----------------------------------------------------------------------------------------------------------- Create memory */
+// The Memory studio (#23): choose a source, edit, then share to your memory (friends by default) or change who sees it.
 t = await open({ url: '/app/memories/new' })
-await t.page.getByRole('tab', { name: 'Text' }).click()
-await t.page.getByLabel('Your memory').fill('Golden hour at the beach')
+await t.page.locator('.mst-source', { hasText: 'Text' }).click()
+await t.page.getByLabel('Your memory', { exact: true }).fill('Golden hour at the beach')
 await t.page.getByRole('button', { name: 'Background ocean' }).click()
-await t.page.getByRole('button', { name: 'Share', exact: true }).click(); await t.page.waitForTimeout(700)
+await t.page.locator('.mst-dest', { hasText: 'Your memory' }).click(); await t.page.waitForTimeout(900)
 check('a text memory is saved for friends by default with the chosen background', t.seen.memories[0]?.kind === 'text' && t.seen.memories[0]?.bg === 'ocean' && t.seen.memories[0]?.visibility === 'friends' && t.seen.memories[0]?.author === ME, JSON.stringify(t.seen.memories))
 await t.ctx.close()
 t = await open({ url: '/app/memories/new' })
 await t.page.locator('input[type=file]').first().setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: PNG })
-await t.page.getByRole('button', { name: /Public/ }).click()
-await t.page.getByRole('button', { name: 'Share', exact: true }).click(); await t.page.waitForTimeout(900)
-check('a photo memory uploads the file and can be public', t.seen.uploads.length === 1 && t.seen.memories[0]?.kind === 'photo' && t.seen.memories[0]?.visibility === 'public' && /^aaaaaaaa/.test(t.seen.memories[0]?.media_path ?? ''))
+await t.page.getByRole('button', { name: 'Sharing options' }).click()
+await t.page.locator('.shs-sub').first().click()
+await t.page.getByRole('button', { name: /Everyone on VYBE/ }).click()
+await t.page.locator('.shs-go').click(); await t.page.waitForTimeout(1200)
+const mem = t.seen.memories[0] ?? {}
+check('a photo memory uploads the file and can be public', mem.kind === 'photo' && mem.visibility === 'public' && /^aaaaaaaa/.test(mem.media_path ?? '') && t.seen.uploads.some(u => u.endsWith(mem.media_path)), JSON.stringify({ mem, up: t.seen.uploads }))
 await t.ctx.close()
 
 /* ----------------------------------------------------------------------------------------------------------- Profile */
@@ -352,11 +435,13 @@ t = await open({ url: '/app/u/alice', verifiedMe: true })
 await shot(t.page, 'profile')
 check('profile: the app header is replaced by the profile’s own top bar with the @handle (phones)', await t.page.locator('.hdr').isHidden() && (await t.page.locator('.pf-pill').textContent()) === '@alice')
 check('profile: name with verified tick beside a ringless avatar when there are no memories', (await t.page.locator('.pf-name').textContent())?.includes('Alice') && await t.page.locator('.pf-name .vbadge').count() === 1)
-check('profile: posts / followers / following in the Instagram row', (await t.page.locator('.pf-stats').innerText()).replace(/\s+/g, ' ').includes('12 Posts') && (await t.page.locator('.pf-stats').innerText()).includes('1.2K') && (await t.page.locator('.pf-stats').innerText()).includes('15'))
+check('profile: posts / followers / following, kept quiet below the actions', (await t.page.locator('.pf-stats').innerText()).replace(/\s+/g, ' ').includes('12 Posts') && (await t.page.locator('.pf-stats').innerText()).includes('1.2K') && (await t.page.locator('.pf-stats').innerText()).includes('15'))
 check('profile: bio and link', await t.page.getByText('Hi there').isVisible() && await t.page.getByRole('link', { name: /example\.com|Site/ }).isVisible())
 check('profile: owner buttons are Edit profile and Share profile side by side, + and menu in the top bar', await t.page.getByRole('link', { name: 'Edit profile' }).isVisible() && await t.page.getByRole('button', { name: 'Share profile' }).isVisible() && await t.page.getByRole('link', { name: 'Create a post' }).first().isVisible() && await t.page.getByRole('link', { name: 'Profile settings' }).isVisible())
+check('profile: opens on World, not on counts and a post grid', await t.page.getByRole('tab', { name: 'World', selected: true }).count() === 1)
 check('profile: icon tabs Posts / Shots / Tagged / About', await t.page.getByRole('tab', { name: 'Posts' }).isVisible() && await t.page.getByRole('tab', { name: 'Shots' }).isVisible() && await t.page.getByRole('tab', { name: 'Tagged' }).isVisible() && await t.page.getByRole('tab', { name: 'About' }).isVisible())
 check('profile: cover button appears on your own profile', await t.page.getByRole('button', { name: 'Add a cover photo' }).isVisible())
+await t.page.getByRole('tab', { name: 'Posts' }).click(); await t.page.waitForTimeout(300)
 check('profile: empty state invites the first post', await t.page.getByText('Create your first post').waitFor({ timeout: 3000 }).then(() => true, () => false), JSON.stringify((await t.page.locator('main').innerText()).slice(-250)))
 await t.page.getByRole('tab', { name: 'About' }).click(); await t.page.waitForTimeout(300)
 check('profile: About tab holds the dedicated details and interests sections', await t.page.getByRole('heading', { name: 'Details' }).isVisible() && await t.page.getByText('Cape Town').first().isVisible() && await t.page.getByRole('heading', { name: 'Interests' }).isVisible() && await t.page.getByRole('heading', { name: /Hobbies/ }).isVisible())
@@ -395,6 +480,7 @@ await shot(t.page, 'profile-other')
 check('other profile: back, @handle and a menu in the top bar', await t.page.getByRole('button', { name: 'Back', exact: true }).isVisible() && await t.page.locator('.pf-name').textContent().then(x => x?.includes('Bob')) && await t.page.getByRole('button', { name: 'More options' }).isVisible())
 check('other profile: wide Follow back and Message buttons (they follow you)', await t.page.getByRole('button', { name: /Follow back/ }).isVisible() && await t.page.getByRole('button', { name: /^Message/ }).isVisible() && await t.page.getByText(/Follows you/).first().isVisible())
 check('other profile: Followed by mutual people', await t.page.getByText(/Followed by Bob and 1 other/).isVisible())
+await t.page.getByRole('tab', { name: 'Posts' }).click(); await t.page.waitForTimeout(400)
 check('other profile: posts grid with a multi-photo marker, a like count and a text tile', await t.page.locator('.shots .shot').count() === 2 && await t.page.locator('.shot-multi').count() === 1 && (await t.page.locator('.shot-likes').first().textContent())?.includes('2') && await t.page.locator('.shot-text').count() === 1)
 await t.page.getByRole('button', { name: /Follow back/ }).click(); await t.page.waitForTimeout(300)
 check('following saves a profile follow for the signed-in member', t.seen.follows.length === 1 && t.seen.follows[0].follower === ME && t.seen.follows[0].target_type === 'profile' && t.seen.follows[0].target_id === OTHER, JSON.stringify(t.seen.follows))
@@ -415,7 +501,7 @@ const song = t.page.locator('.igp').filter({ hasText: 'Sunset run at the beach' 
 check('post card: the song shows under the name like Instagram, place and feeling below the caption area', (await song.locator('.igp-sub').textContent())?.includes('Bongeziwe · Zange') && await song.getByText(/feeling happy/).isVisible() && await song.getByText('Clifton Beach').isVisible())
 check('text-only posts render as a text card (no empty media box)', await song.locator('.igp-text').count() === 1 && await song.locator('.igp-media').count() === 0)
 await card.locator('.igp-media').dblclick(); await t.page.waitForTimeout(400)
-check('double-tapping the media likes the post and shows the heart', await card.locator('.igp-burst').count() === 1 && await card.getByRole('button', { name: 'Remove like' }).count() === 1)
+check('double-tapping the media likes the post and shows the heart', await card.locator('.igp-burst').count() === 1 && await card.getByRole('button', { name: /^Your reaction/ }).count() === 1)
 await card.getByRole('button', { name: /^Follow Bob/ }).click(); await t.page.waitForTimeout(300)
 check('tapping Follow on a post follows the author and hides the button', t.seen.follows.length === 1 && await card.getByRole('button', { name: /^Follow Bob/ }).count() === 0)
 check('feed: no horizontal overflow', !(await overflow(t.page)))
@@ -424,7 +510,8 @@ await t.ctx.close()
 /* ----------------------------------------------------------------------------------------------------------- People */
 t = await open({ url: '/app/people' })
 await shot(t.page, 'people')
-check('discover people: full screen with title, one Follow back button per row, ⋮ and Done', await t.page.getByRole('heading', { name: 'Discover people' }).isVisible() && await t.page.getByRole('button', { name: /Follow back/ }).count() === 1 && await t.page.getByRole('button', { name: /More about Bob/ }).isVisible() && await t.page.getByRole('button', { name: 'Done' }).isVisible() && await t.page.locator('.hdr').isHidden())
+check('discover people is laid out like Discover: titled rails of cards, not one long list', await t.page.locator('.ppl-body .d-sec .hscroll .ppl-tile').count() >= 1 && await t.page.getByRole('heading', { name: 'Follow back' }).isVisible() && await t.page.locator('.ppl-list').count() === 0)
+check('discover people: full screen with title, one Follow back button per card, ⋮ and Done', await t.page.getByRole('heading', { name: 'Discover people' }).isVisible() && await t.page.getByRole('button', { name: /Follow back/ }).count() === 1 && await t.page.getByRole('button', { name: /More about Bob/ }).isVisible() && await t.page.getByRole('button', { name: 'Done' }).isVisible() && await t.page.locator('.hdr').isHidden())
 await t.page.getByRole('button', { name: /Follow back/ }).click(); await t.page.waitForTimeout(300)
 check('following from the list saves the follow', t.seen.follows[0]?.target_id === OTHER)
 await t.page.getByRole('button', { name: /More about Bob/ }).click()
@@ -445,8 +532,10 @@ await t.ctx.close()
 /* ----------------------------------------------------------------------------------------------------------- Step-by-step creation */
 t = await open({ url: '/app/plans?new=1' })
 const cont = () => t.page.getByRole('button', { name: 'Continue' }).click()
-check('plan: starts as a single question, with phase progress, not a long form', await t.page.getByRole('heading', { name: 'What are you planning?' }).isVisible() && await t.page.getByRole('progressbar').count() === 1 && await t.page.locator('input:visible, textarea:visible, select:visible').count() <= 2)
+check('plan: starts as a single question (what kind of plan), with phase progress, not a long form', await t.page.getByRole('heading', { name: 'What kind of plan is it?' }).isVisible() && await t.page.getByRole('progressbar').count() === 1 && await t.page.locator('input:visible, textarea:visible, select:visible').count() <= 2)
 await shot(t.page, 'wiz-plan-1')
+await cont()
+check('plan: the title comes next', await t.page.getByRole('heading', { name: 'What are you planning?' }).isVisible())
 await cont()
 check('plan: cannot continue without a title', await t.page.getByText('Give your plan a title.').isVisible())
 await t.page.getByLabel('Title').fill('Sunset beach braai'); await cont()
@@ -501,7 +590,7 @@ check('inbox: search, conversation with preview, and Accounts to follow with Fol
 await t.ctx.close()
 t = await open({ url: '/app/messages/cv1' })
 await shot(t.page, 'chat')
-check('chat: own header with avatar, name and @handle (no app header on phones)', await t.page.locator('.hdr').isHidden() && await t.page.locator('.dm-who-t b').textContent() === 'Bob' && (await t.page.locator('.dm-who-t span').textContent()) === '@bob')
+check('chat: own header with avatar, name and @handle (no app header on phones)', await t.page.locator('.hdr').isHidden() && (await t.page.locator('.dm-who-t > b').innerText()).trim() === 'Bob' && (await t.page.locator('.dm-who-t > span').textContent()) === '@bob')
 check('chat: intro with avatar, name, handle, counts and “Follows you”', await t.page.locator('.dm-intro-name').isVisible() && (await t.page.locator('.dm-intro').innerText()).includes('1.2K followers') && (await t.page.locator('.dm-intro').innerText()).includes('Follows you'))
 check('chat: composer has camera, message box, mic, gallery and a + for files', await t.page.getByRole('button', { name: 'Open the camera' }).isVisible() && await t.page.getByLabel('Message', { exact: true }).isVisible() && await t.page.getByRole('button', { name: /Record a voice note/ }).isVisible() && await t.page.getByRole('button', { name: /gallery/ }).isVisible() && await t.page.getByRole('button', { name: 'Attach a file' }).isVisible())
 check('chat: voice and video call buttons in the header', await t.page.getByRole('button', { name: /Voice call/ }).isVisible() && await t.page.getByRole('button', { name: /Video call/ }).isVisible())
@@ -529,7 +618,7 @@ check('chat: recording shows a running clock and can pause, with no 1:00 cap', a
 await t.page.getByRole('button', { name: 'Resume recording' }).click(); await t.page.waitForTimeout(700)
 await t.page.getByRole('button', { name: 'Done' }).click(); await t.page.waitForTimeout(600)
 await t.page.getByRole('button', { name: /^Send$|Sending/ }).click(); await t.page.waitForTimeout(1200)
-check('chat: the voice note is uploaded and sent with its real length', t.seen.messages.some(m => m.audio_ms >= 1500 && /^aaaaaaaa.*\.webm$/.test(m.audio_path ?? '')))
+check('chat: the voice note is uploaded and sent with its real length', t.seen.messages.some(m => m.audio_ms >= 1500 && /^aaaaaaaa[^/]*\/r2-[0-9a-f-]+\.(weba|m4a|ogg)$/.test(m.audio_path ?? '')), JSON.stringify(t.seen.messages.map(m => ({ a: m.audio_path, ms: m.audio_ms }))))
 await shot(t.page, 'chat-after')
 await t.page.getByRole('button', { name: /Video call/ }).click(); await t.page.waitForTimeout(1200)
 check('chat: starting a video call asks the database and opens the call screen', t.seen.rpc.some(r => r.name === 'start_call' && r.body?.p_kind === 'video') && await t.page.getByRole('dialog', { name: /Call with Bob/ }).isVisible())
@@ -540,41 +629,23 @@ check('chat: ending the call tells the database', t.seen.rpc.some(r => r.name ==
 check('chat: no horizontal overflow', !(await overflow(t.page)))
 await t.ctx.close()
 
-/* ----------------------------------------------------------------------------------------------------------- End-to-end encrypted chat */
+/* ----------------------------------------------------------------------------------------------------------- Secure chat (encryption) chat */
 const E = await import('../src/lib/e2ee.ts')
 const bob = await E.generateIdentity()
-const srv = { keys: { [OTHER]: bob.publicKey }, backups: {}, messages: [], blobs: {} }
-const PASS = 'violet harbour 42 lantern'
+const srv = { keys: { [OTHER]: bob.publicKey }, backups: {}, recovery: {}, escrow: {}, links: [], messages: [], blobs: {} }
 t = await open({ url: '/app/messages/cv1', e2ee: true, srv })
-await t.page.waitForTimeout(500)
-check('secure chat: before setup, the composer is replaced by a “Turn on secure chat” prompt (no plain sending)', await t.page.getByRole('region', { name: 'Secure chat' }).isVisible() && !(await t.page.getByLabel('Message', { exact: true }).isVisible()))
-await shot(t.page, 'secure-setup-banner')
-await t.page.getByRole('button', { name: 'Turn on' }).click()
-await t.page.getByLabel('Choose a chat passphrase').fill('short'); await t.page.getByLabel('Type it again').fill('short')
-await t.page.getByRole('button', { name: 'Turn on secure chat' }).click()
-check('secure chat: a weak passphrase is refused', await t.page.getByText(/at least 10 characters/).isVisible())
-await t.page.getByLabel('Choose a chat passphrase').fill(PASS); await t.page.getByLabel('Type it again').fill(PASS + 'x')
-await t.page.getByRole('button', { name: 'Turn on secure chat' }).click()
-check('secure chat: mismatching passphrases are refused', await t.page.getByText(/do not match/).isVisible())
-await shot(t.page, 'secure-setup')
-await t.page.getByLabel('Type it again').fill(PASS)
-await t.page.getByRole('button', { name: 'Turn on secure chat' }).click(); await t.page.waitForTimeout(2500)
+await t.page.waitForTimeout(2500)
 const alicePub = srv.keys[ME]
-const recDlg = t.page.getByRole('dialog', { name: 'Save your recovery key' })
-const rk = (await t.page.locator('.e2-code').textContent()) ?? ''
-check('recovery: after setup a one-time recovery key is shown (8 groups of 4) before anything else', await recDlg.isVisible() && /^([0-9A-HJKMNP-TV-Z]{4}-){7}[0-9A-HJKMNP-TV-Z]{4}$/.test(rk))
-await shot(t.page, 'recovery-key')
-check('recovery: Done stays disabled until the key is confirmed as saved, and Escape cannot dismiss it', await recDlg.getByRole('button', { name: 'Done' }).isDisabled() && (await t.page.keyboard.press('Escape'), await t.page.waitForTimeout(200), await recDlg.isVisible()))
-check('recovery: the stored recovery backup really restores the same identity, and does not contain the key itself', !JSON.stringify(srv.recovery[ME]).includes(rk.replace(/-/g, '')) && await E.publicFromPkcs8((await E.restoreWithRecoveryKey(srv.recovery[ME], rk)).pkcs8) === alicePub)
-await t.page.getByLabel(/I have saved my recovery key/).check(); await recDlg.getByRole('button', { name: 'Done' }).click(); await t.page.waitForTimeout(400)
-check('secure chat: the PUBLIC key is published and the private key is stored only as a passphrase-encrypted backup', typeof alicePub === 'string' && alicePub.length === 88 && srv.backups[ME]?.iter === 600000 && !JSON.stringify(srv.backups[ME]).includes(alicePub) && Object.keys(srv.backups[ME]).sort().join() === 'ct,iter,iv,salt,v')
-check('secure chat: the thread is now marked end-to-end encrypted and the composer is back', await t.page.getByRole('button', { name: /End-to-end encrypted/ }).isVisible() && await t.page.getByLabel('Message', { exact: true }).isVisible())
+check('secure chat: keys are created automatically the first time (nothing to type, no prompt)', typeof alicePub === 'string' && alicePub.length === 88 && await t.page.getByRole('dialog').count() === 0 && t.seen.chatKeys.length === 1)
+check('secure chat: only the PUBLIC key is published; the backup is sealed with a thrown-away secret and marked automatic, with no recovery key', srv.backups[ME]?.auto === true && srv.recovery[ME] == null && !JSON.stringify(srv.backups[ME]).includes(alicePub))
+await shot(t.page, 'secure-auto')
+check('secure chat: the thread is now marked as secure chat (no unaudited end-to-end claim) and the composer is back', await t.page.getByRole('button', { name: /Secure chat · encrypted on your devices/ }).isVisible() && await t.page.getByLabel('Message', { exact: true }).isVisible())
 await t.page.getByLabel('Message', { exact: true }).fill('Top secret plan'); await t.page.getByRole('button', { name: 'Send message' }).click(); await t.page.waitForTimeout(800)
 const sent = t.seen.messages.at(-1) ?? {}
 check('secure chat: a sent message is stored as ciphertext only (flagged e2ee), never as plain text', sent.e2ee === true && sent.body?.startsWith('e2ee1.') && !sent.body.includes('secret') && sent.sender === ME)
 check('secure chat: the sender still reads their own message', await t.page.getByText('Top secret plan').isVisible())
 const code = await E.securityCode(alicePub, bob.publicKey)
-await t.page.getByRole('button', { name: /End-to-end encrypted/ }).click()
+await t.page.getByRole('button', { name: /Secure chat · encrypted on your devices/ }).click()
 check('secure chat: the security code on screen matches what Bob’s phone computes', (await t.page.locator('.e2-code').textContent()) === code)
 await shot(t.page, 'secure-code')
 await t.page.getByRole('button', { name: 'Close', exact: true }).click()
@@ -603,17 +674,23 @@ await t.page.getByRole('button', { name: 'Done' }).click(); await t.page.waitFor
 await t.page.getByRole('button', { name: /^Send$|Sending/ }).click(); await t.page.waitForTimeout(1500)
 const vn = t.seen.messages.at(-1) ?? {}
 check('secure chat: a voice note is encrypted too (no audio_path, no readable length, ciphertext upload)', vn.e2ee === true && vn.audio_path == null && vn.audio_ms == null && /\.enc$/.test(vn.file_path ?? ''))
-await t.ctx.close()
+const deviceA = t
 
-// A new phone: no local key, but the server holds the encrypted backup → ask for the passphrase.
+// A new phone: no key on this device, but the account has one → it asks the member's other device (no passphrase).
 t = await open({ url: '/app/messages/cv1', e2ee: true, srv })
-await t.page.waitForTimeout(600)
-check('secure chat: on a new device the prompt asks to unlock instead, and old messages show as locked', await t.page.getByRole('button', { name: 'Unlock' }).first().isVisible() && await t.page.getByText(/can’t be opened on this device/).first().isVisible())
-await t.page.getByRole('button', { name: 'Unlock' }).first().click()
-await t.page.getByLabel('Chat passphrase').fill('definitely not it'); await t.page.getByRole('dialog', { name: /Unlock/ }).getByRole('button', { name: 'Unlock', exact: true }).click(); await t.page.waitForTimeout(1500)
-check('secure chat: a wrong passphrase does not unlock', await t.page.getByText(/passphrase is not right/).isVisible())
-await t.page.getByLabel('Chat passphrase').fill(PASS); await t.page.getByRole('dialog', { name: /Unlock/ }).getByRole('button', { name: 'Unlock', exact: true }).click(); await t.page.waitForTimeout(2500)
-check('secure chat: the right passphrase restores the same key and the history opens', await t.page.getByText('Hello from Bob 🔐').isVisible() && srv.keys[ME] === alicePub)
+await t.page.waitForTimeout(2500)
+const newCode = ((await t.page.locator('.dlk-code').textContent()) ?? '').trim()
+check('new device: instead of a passphrase it asks your other device, showing a six-digit code; old messages show as locked', /^\d{3} \d{3}$/.test(newCode) && srv.links.length === 1 && /on /.test(srv.links[0].label) && await t.page.getByText(/can’t be opened on this device/).first().isVisible() && !(await t.page.getByLabel('Message', { exact: true }).isVisible()))
+await shot(t.page, 'new-device-waiting')
+await deviceA.page.reload(); await deviceA.page.waitForTimeout(2000)
+const ask = deviceA.page.getByRole('dialog', { name: 'Allow your new device?' })
+check('existing device: it asks “Allow your new device?” with the same code', await ask.isVisible() && ((await ask.locator('.dlk-code').textContent()) ?? '').trim() === newCode)
+await shot(deviceA.page, 'device-approve')
+await ask.getByRole('button', { name: 'Allow' }).click(); await deviceA.page.waitForTimeout(1200)
+check('existing device: the key is sent sealed (never in the clear)', t.seen.linkAnswers.length === 0 && deviceA.seen.linkAnswers.length === 1 && deviceA.seen.linkAnswers[0].p_payload.split('.').length === 3)
+await deviceA.ctx.close()
+await t.page.waitForTimeout(4500)
+check('new device: once allowed it opens the history by itself with the same key', await t.page.getByText('Hello from Bob 🔐').isVisible() && srv.keys[ME] === alicePub && await t.page.getByLabel('Message', { exact: true }).isVisible())
 // Bob gets a new key (new phone): sending pauses until Alice reviews the change.
 srv.keys[OTHER] = (await E.generateIdentity()).publicKey
 await t.page.reload(); await t.page.waitForTimeout(1500)
@@ -623,7 +700,7 @@ check('secure chat: after acknowledging, chatting resumes', await t.page.getByLa
 // Someone who has not turned on secure chat: messages go the ordinary way, with an honest notice.
 delete srv.keys[OTHER]
 await t.page.reload(); await t.page.waitForTimeout(1500)
-check('secure chat: if the other person has no keys yet, the thread says it is not end-to-end encrypted and still works', await t.page.getByRole('button', { name: /Not end-to-end encrypted yet/ }).isVisible() && await t.page.getByLabel('Message', { exact: true }).isVisible())
+check('secure chat: if the other person has no keys yet, the thread says secure chat is off and still works', await t.page.getByRole('button', { name: /Secure chat is off/ }).isVisible() && await t.page.getByLabel('Message', { exact: true }).isVisible())
 await t.page.getByLabel('Message', { exact: true }).fill('plain hi'); await t.page.getByRole('button', { name: 'Send message' }).click(); await t.page.waitForTimeout(600)
 check('secure chat: such a message is plain and not flagged e2ee', t.seen.messages.at(-1)?.body === 'plain hi' && !t.seen.messages.at(-1)?.e2ee)
 await t.ctx.close()
@@ -646,7 +723,7 @@ const unlockSheet = t => t.page.getByRole('dialog', { name: /Unlock/ })
 let srv2 = await mkSrv()
 t = await open({ url: '/app/messages/cv1', e2ee: true, srv: srv2 })
 await t.page.waitForTimeout(500)
-await t.page.getByRole('button', { name: 'Unlock' }).first().click(); await t.page.waitForTimeout(900)
+await t.page.getByRole('button', { name: 'Use passphrase or recovery key' }).first().click(); await t.page.waitForTimeout(900)
 check('recovery: the unlock sheet offers passphrase, recovery key and (because it is on) Ask VYBE', await t.page.getByRole('tab', { name: 'Passphrase' }).isVisible() && await t.page.getByRole('tab', { name: 'Recovery key' }).isVisible() && await t.page.getByRole('tab', { name: 'Ask VYBE' }).isVisible())
 await shot(t.page, 'unlock-sheet')
 await t.page.getByRole('tab', { name: 'Recovery key' }).click()
@@ -666,14 +743,13 @@ check('security page: shows secure chat is on with recovery key, passphrase and 
 check('security page: VYBE-assisted recovery is explained honestly as not strict end-to-end encryption', await t.page.getByText(/no longer be end-to-end encrypted in the strictest sense/).isVisible())
 await shot(t.page, 'chat-security')
 await t.page.getByRole('button', { name: 'Get a new recovery key' }).click()
-await t.page.getByLabel('Current chat passphrase').fill('wrong passphrase!!'); await t.page.getByRole('button', { name: 'Continue' }).click(); await t.page.waitForTimeout(1500)
-check('security page: changing anything needs the current passphrase', await t.page.getByText(/passphrase is not right/).isVisible())
-await t.page.getByLabel('Current chat passphrase').fill(NEWPASS); await t.page.getByRole('button', { name: 'Continue' }).click(); await t.page.waitForTimeout(3000)
+check('security page: a device that already holds the key does not ask for the old passphrase', await t.page.getByText(/already holds your chat key/).isVisible() && await t.page.getByLabel('Current chat passphrase').count() === 0)
+await t.page.getByRole('button', { name: 'Continue' }).click(); await t.page.waitForTimeout(3000)
 const rk3 = (await t.page.locator('.e2-code').textContent()) ?? ''
 check('security page: a new recovery key replaces the old one', rk3 !== newRk && t.seen.backupUpdates.length === 2 && await E.restoreWithRecoveryKey(srv2.recovery[ME], newRk).then(() => false, () => true))
 await t.page.getByLabel(/I have saved my recovery key/).check(); await t.page.getByRole('button', { name: 'Done' }).click(); await t.page.waitForTimeout(500)
 await t.page.getByRole('button', { name: 'Change passphrase' }).click()
-await t.page.getByLabel('Current chat passphrase').fill(NEWPASS); await t.page.getByLabel('New passphrase').fill('another long passphrase 3'); await t.page.getByLabel('Type it again').fill('another long passphrase 3')
+await t.page.getByLabel('New passphrase').fill('another long passphrase 3'); await t.page.getByLabel('Type it again').fill('another long passphrase 3')
 await t.page.getByRole('button', { name: 'Continue' }).click(); await t.page.waitForTimeout(3500)
 check('security page: changing the passphrase re-wraps the backup and issues a fresh recovery key', t.seen.backupUpdates.length === 3 && await E.restoreIdentity(srv2.backups[ME], 'another long passphrase 3').then(() => true, () => false) && await t.page.getByRole('dialog', { name: 'Save your recovery key' }).isVisible())
 await t.page.getByLabel(/I have saved my recovery key/).check(); await t.page.getByRole('button', { name: 'Done' }).click(); await t.page.waitForTimeout(400)
@@ -683,23 +759,23 @@ await t.ctx.close()
 // --- opt-in VYBE-assisted recovery: enabling needs the passphrase and an explicit acknowledgement
 srv2 = await mkSrv({ escrow: {}, events: [{ id: 'e1', action: 'create', created_at: new Date().toISOString(), detail: {} }, { id: 'e2', action: 'recovery_failed', created_at: new Date().toISOString(), detail: {} }] })
 t = await open({ url: '/app/messages/cv1', e2ee: true, srv: srv2 })
-await t.page.getByRole('button', { name: 'Unlock' }).first().click()
+await t.page.getByRole('button', { name: 'Use passphrase or recovery key' }).first().click()
 check('recovery: "Ask VYBE" is hidden when the member never turned it on', await t.page.getByRole('tab', { name: 'Ask VYBE' }).count() === 0)
 await t.page.getByLabel('Chat passphrase').fill(PASS2); await unlockSheet(t).getByRole('button', { name: 'Unlock', exact: true }).click(); await t.page.waitForTimeout(2500)
 await t.page.goto(BASE + '/app/settings/chat-security'); await t.page.waitForTimeout(1200)
 check('security page: activity log lists key and recovery events in plain words', await t.page.getByText('Secure chat was turned on').isVisible() && await t.page.getByText(/wrong password was entered during recovery/).isVisible())
 await t.page.getByRole('button', { name: /Turn on…/ }).click()
-await t.page.getByLabel('Current chat passphrase').fill(PASS2); await t.page.getByRole('button', { name: 'Continue' }).click(); await t.page.waitForTimeout(800)
+await t.page.getByRole('button', { name: 'Continue' }).click(); await t.page.waitForTimeout(800)
 check('security page: VYBE-assisted recovery cannot be enabled without ticking the acknowledgement', await t.page.getByText(/Tick the box/).isVisible() && !t.seen.fnCalls.some(c => c.action === 'enable'))
 await t.page.getByLabel(/I understand VYBE will hold a sealed copy/).check(); await t.page.getByRole('button', { name: 'Continue' }).click(); await t.page.waitForTimeout(3000)
 const en = t.seen.fnCalls.find(c => c.action === 'enable')
-check('security page: enabling sends the key to the recovery service only after unlocking it with the passphrase (and it is the member’s real key)', Boolean(en) && await E.publicFromPkcs8(Buffer.from(en.pkcs8, 'base64')) === aliceId.publicKey)
+check('security page: enabling sends the member’s real key to the recovery service only after the explicit acknowledgement', Boolean(en) && await E.publicFromPkcs8(Buffer.from(en.pkcs8, 'base64')) === aliceId.publicKey)
 await t.ctx.close()
 
 // --- Ask VYBE: request (password + waiting period) and cancel
 srv2 = await mkSrv()
 t = await open({ url: '/app/messages/cv1', e2ee: true, srv: srv2 })
-await t.page.getByRole('button', { name: 'Unlock' }).first().click(); await t.page.getByRole('tab', { name: 'Ask VYBE' }).click()
+await t.page.getByRole('button', { name: 'Use passphrase or recovery key' }).first().click(); await t.page.getByRole('tab', { name: 'Ask VYBE' }).click()
 await t.page.getByLabel('Your VYBE account password').fill('nope'); await unlockSheet(t).getByRole('button', { name: 'Request recovery' }).click(); await t.page.waitForTimeout(800)
 check('recovery: a wrong account password is refused by the service', await t.page.getByText(/password is not right/).isVisible() && srv2.requests.length === 0)
 await t.page.getByLabel('Your VYBE account password').fill('account-pass'); await unlockSheet(t).getByRole('button', { name: 'Request recovery' }).click(); await t.page.waitForTimeout(1200)
@@ -712,7 +788,7 @@ await t.ctx.close()
 // --- after the waiting period: password + new passphrase finish the recovery
 srv2 = await mkSrv({ requests: [{ id: 'rq0', status: 'waiting', created_at: new Date(Date.now() - 80 * 3600e3).toISOString(), ready_at: new Date(Date.now() - 3600e3).toISOString(), expires_at: new Date(Date.now() + 5 * 864e5).toISOString() }] })
 t = await open({ url: '/app/messages/cv1', e2ee: true, srv: srv2 })
-await t.page.getByRole('button', { name: 'Unlock' }).first().click(); await t.page.getByRole('tab', { name: 'Ask VYBE' }).click(); await t.page.waitForTimeout(500)
+await t.page.getByRole('button', { name: 'Use passphrase or recovery key' }).first().click(); await t.page.getByRole('tab', { name: 'Ask VYBE' }).click(); await t.page.waitForTimeout(500)
 check('recovery: once the waiting period is over the sheet asks for the password and a new passphrase', await t.page.getByText(/waiting period is over/).isVisible() && await unlockSheet(t).getByRole('button', { name: 'Finish recovery' }).isVisible())
 await t.page.getByLabel('Your VYBE account password').fill('account-pass'); await t.page.getByLabel('Choose a new chat passphrase').fill(NEWPASS); await t.page.getByLabel('Type it again').fill(NEWPASS)
 await unlockSheet(t).getByRole('button', { name: 'Finish recovery' }).click(); await t.page.waitForTimeout(3500)
@@ -734,14 +810,14 @@ t = await open({ url: '/app/messages/cg1', e2ee: true, srv: srv2 })
 await t.page.waitForTimeout(500)
 check('group: a plain group on a locked device offers to unlock secure chat in order to encrypt it', await t.page.getByRole('button', { name: /secure chat to encrypt this group/ }).isVisible())
 await t.page.getByRole('button', { name: /secure chat to encrypt this group/ }).click(); await t.page.getByLabel('Chat passphrase').fill(PASS2); await unlockSheet(t).getByRole('button', { name: 'Unlock', exact: true }).click(); await t.page.waitForTimeout(2500)
-check('group: a plain group offers to turn on end-to-end encryption', await t.page.getByRole('button', { name: /Turn on encryption for this group/ }).isVisible() && await t.page.getByLabel('Message', { exact: true }).isVisible())
+check('group: a plain group offers to turn on secure chat', await t.page.getByRole('button', { name: /Turn it on for this group/ }).isVisible() && await t.page.getByLabel('Message', { exact: true }).isVisible())
 await shot(t.page, 'group-plain')
-await t.page.getByRole('button', { name: /Turn on encryption for this group/ }).click(); await t.page.getByRole('dialog', { name: 'Security code' }).getByRole('button', { name: 'Turn on encryption' }).click(); await t.page.waitForTimeout(2500)
+await t.page.getByRole('button', { name: /Turn it on for this group/ }).click(); await t.page.getByRole('dialog', { name: 'Security code' }).getByRole('button', { name: 'Turn on encryption' }).click(); await t.page.waitForTimeout(2500)
 const rowFor = id => t.seen.convKeyRows.find(r => r.user_id === id)
 check('group: encryption starts at epoch 1 and the key is delivered sealed to each member who has secure chat on (not to members without keys)', t.seen.rpc.some(r => r.name === 'start_group_encryption') && Boolean(rowFor(ME)) && Boolean(rowFor(OTHER)) && t.seen.convKeyRows.length === 2 && t.seen.convKeyRows.every(r => r.epoch === 1 && r.wrapped_by === ME))
 const bobGroup = await E.unwrapGroupKey(bob.privateKey, aliceId.publicKey, rowFor(OTHER).wrapped, 'cg1', 1, OTHER)
 check('group: Bob can open his copy with his own private key (the server cannot)', bobGroup.raw.length === 32)
-check('group: the thread now says it is an end-to-end encrypted group', await t.page.getByRole('button', { name: /End-to-end encrypted group/ }).isVisible())
+check('group: the thread now says it uses secure chat', await t.page.getByRole('button', { name: /Secure chat · encrypted on your devices/ }).isVisible())
 await t.page.getByLabel('Message', { exact: true }).fill('Group secret'); await t.page.getByRole('button', { name: 'Send message' }).click(); await t.page.waitForTimeout(1000)
 const gm = t.seen.messages.at(-1) ?? {}
 check('group: a group message is stored as ciphertext with its key epoch, and every member with the key can read it', gm.e2ee === true && gm.key_epoch === 1 && gm.body?.startsWith('e2ee1.') && !gm.body.includes('secret') && (await E.decryptEnvelope(bobGroup.key, gm.body, 'cg1', ME, 1)).m === 'Group secret')
@@ -755,7 +831,7 @@ srv2 = await mkSrv({ groups: [{ id: 'cg1', key_epoch: 1 }] })
 const gkey = E.newGroupKey(), gk = await E.groupMessageKey(gkey)
 srv2.messages.push({ id: 'g1', conversation_id: 'cg1', sender: OTHER, body: await E.encryptEnvelope(gk, { t: 'text', m: 'Welcome to the crew' }, 'cg1', OTHER, 1), created_at: new Date(Date.now() - 4000).toISOString(), deleted_at: null, client_id: null, e2ee: true, key_epoch: 1 })
 t = await open({ url: '/app/messages/cg1', e2ee: true, srv: srv2 })
-await t.page.getByRole('button', { name: 'Unlock' }).first().click(); await t.page.getByLabel('Chat passphrase').fill(PASS2); await unlockSheet(t).getByRole('button', { name: 'Unlock', exact: true }).click(); await t.page.waitForTimeout(2500)
+await t.page.getByRole('button', { name: 'Use passphrase or recovery key' }).first().click(); await t.page.getByLabel('Chat passphrase').fill(PASS2); await unlockSheet(t).getByRole('button', { name: 'Unlock', exact: true }).click(); await t.page.waitForTimeout(2500)
 check('group: an encrypted group whose key has not reached this member yet says so, hides the composer and shows messages as locked', await t.page.getByRole('region', { name: 'Waiting for the group key' }).isVisible() && !(await t.page.getByLabel('Message', { exact: true }).isVisible()) && await t.page.getByText(/can’t be opened on this device/).isVisible())
 await shot(t.page, 'group-waiting')
 srv2.convKeys.push({ conversation_id: 'cg1', user_id: ME, epoch: 1, wrapped: await E.wrapGroupKey(bob.privateKey, aliceId.publicKey, gkey, 'cg1', 1, ME), wrapped_by: OTHER })
@@ -766,12 +842,17 @@ await t.ctx.close()
 
 /* ----------------------------------------------------------------------------------------------------------- Original quality */
 t = await open({ url: '/app/create' })
-const fs = await import('node:fs')
-const original = fs.readFileSync('/tmp/claude-0/original.jpg')
+// A large real photo (noise does not compress): generated here, or the shared fixture when ffmpeg is missing.
+let original
+try { const d = mkdtempSync(join(tmpdir(), 'vybe-orig-')); execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'nullsrc=s=3000x2400,geq=random(1)*255:128:128', '-frames:v', '1', '-q:v', '2', join(d, 'o.jpg')]); original = readFileSync(join(d, 'o.jpg')) } catch { original = readFileSync(join(process.env.MEDIA_DIR ?? '', 'landscape.jpg')) }
 await t.page.locator('input[type=file][multiple]').setInputFiles({ name: 'original.jpg', mimeType: 'image/jpeg', buffer: original })
 await t.page.getByLabel("What's on your mind?").fill('Full quality')
-await t.page.getByRole('button', { name: 'Post', exact: true }).click(); await t.page.waitForTimeout(1500)
-check('uploads keep the original file: same type and exactly the original bytes, no re-compression (sent resumably because it is over 6 MB)', t.seen.uploads.length === 1 && t.seen.uploadBodies[0]?.equals(original) && /jpg$/.test(t.seen.uploads[0]) && t.seen.uploadTypes[0] === 'image/jpeg' && t.seen.tusCalls[0] === 'POST', `${original.length} → ${t.seen.uploadSizes[0]} ${t.seen.uploads[0]} ${t.seen.uploadTypes[0]}`)
+await t.page.getByRole('button', { name: 'Post', exact: true }).click(); await t.page.waitForTimeout(2500)
+{
+  // Since migration 52 the photo goes to R2 in one signed PUT (plus its small display copy); the original is untouched.
+  const k = t.seen.uploads.findIndex(u => u.endsWith(t.seen.posts[0]?.media_path ?? '\u0000'))
+  check('uploads keep the original file: same type and exactly the original bytes, no re-compression', k >= 0 && t.seen.uploadBodies[k]?.equals(original) && /\.jpg$/.test(t.seen.uploads[k]) && t.seen.uploadTypes[k] === 'image/jpeg', JSON.stringify({ size: original.length, up: t.seen.uploads, sizes: t.seen.uploadSizes, types: t.seen.uploadTypes, post: t.seen.posts[0]?.media_path }))
+}
 await t.ctx.close()
 
 /* ----------------------------------------------------------------------------------------------------------- VYBE Verified */
@@ -797,12 +878,48 @@ check('post shows feeling, place, tag and song under the author', await t.page.g
 const box = async sel => t.page.locator(sel).first().boundingBox()
 const bub = await box('.cmt-bubble'), act = await box('.cmt-actions'), comp = await box('.cmt-composer'), area = await box('.cmt-box')
 check('comments: actions sit directly under the bubble, left-aligned with it', Boolean(bub && act) && act.y >= bub.y + bub.height - 1 && act.y - (bub.y + bub.height) < 24 && Math.abs(act.x - bub.x) < 20, JSON.stringify({ bub, act }))
-check('comments: Reply and Report are on one line with no overlap', await t.page.evaluate(() => { const b = [...document.querySelectorAll('.cmt-actions')[0].querySelectorAll('button')].map(x => x.getBoundingClientRect()); return b.length >= 2 && b.every((r, i) => i === 0 || (r.left >= b[i - 1].right - 1 && Math.abs(r.top - b[0].top) < 6)) }))
+check('comments: Reply and Report are on one line with no overlap', await t.page.evaluate(() => { const b = [...document.querySelectorAll('.cmt-actions')[0].querySelectorAll('button')].map(x => x.getBoundingClientRect()); return b.length >= 2 && b.every((r, i) => i === 0 || (r.left >= b[i - 1].right - 1 && Math.abs(r.top - b[0].top) < 6)) }), await t.page.evaluate(() => JSON.stringify([...document.querySelectorAll('.cmt-actions')[0].querySelectorAll('button')].map(x => [x.textContent, Math.round(x.getBoundingClientRect().left), Math.round(x.getBoundingClientRect().right), Math.round(x.getBoundingClientRect().top)]))))
 check('comments: composer is inside the viewport and does not cover the tab bar', Boolean(comp) && comp.x >= 0 && comp.x + comp.width <= 376 && comp.y + comp.height <= 780 - 60)
 check('comments: the input pill, mic and send controls share one rounded box', Boolean(area) && await t.page.getByRole('button', { name: /Record a voice note/ }).count() === 1 && await t.page.getByRole('button', { name: 'Post comment' }).isVisible())
 check('comments: nested replies are indented under their parent', await t.page.evaluate(() => { const n = document.querySelector('.cmt-list.nested .cmt'); const p = document.querySelector('.cmt'); return Boolean(n && p && n.getBoundingClientRect().left > p.getBoundingClientRect().left + 20) }))
 check('comments: no horizontal overflow', !(await overflow(t.page)))
 await t.ctx.close()
+
+/* --------------------------------------------------------------------------- Conversations (update 95) */
+t = await open({ url: '/app/posts/p1' })
+await t.page.waitForTimeout(400)
+check('conversations: a highlighted comment is shown first, with its badge', await t.page.evaluate(() => document.querySelector('.cmts > .cmt-list > .cmt')?.textContent?.includes('Best run of the year')) && await t.page.getByText('Highlighted by the author').isVisible())
+check('conversations: replies to replies stay in the thread (three levels)', await t.page.evaluate(() => { const c3 = [...document.querySelectorAll('.cmt')].find(e => e.querySelector('.cmt-text')?.textContent === 'Deal, Saturday then'); const c2 = [...document.querySelectorAll('.cmt')].find(e => e.querySelector('.cmt-text')?.textContent === 'Come next time!'); return Boolean(c3 && c2 && c3.getBoundingClientRect().left > c2.getBoundingClientRect().left + 20) }))
+check('conversations: deeper replies line up instead of drifting off a phone screen', await t.page.evaluate(() => { const f = t => [...document.querySelectorAll('.cmt')].find(e => e.querySelector('.cmt-text')?.textContent === t); const a = f('Deal, Saturday then'), b = f('Bring the speaker'); return Boolean(a && b && Math.abs(a.getBoundingClientRect().left - b.getBoundingClientRect().left) < 4) }))
+check('conversations: every comment can be replied to', await t.page.getByRole('button', { name: 'Reply', exact: true }).count() === 5)
+check('conversations: someone else’s post shows no highlight or hide controls', await t.page.getByRole('button', { name: /^(Highlight|Hide)$/ }).count() === 0)
+check('conversations: reply starters fit the post (a beach sunset)', await t.page.getByRole('group', { name: 'Ways to start a reply' }).getByRole('button', { name: 'Where is this?' }).isVisible())
+await t.page.getByRole('button', { name: 'Where is this?' }).click()
+check('conversations: a starter fills the box and sends nothing by itself', await t.page.getByLabel('Write a comment').inputValue() === 'Where is this?' && !t.seen.rpc.some(r => r.name === 'comments'))
+await t.page.getByRole('button', { name: 'Invite friends' }).click()
+await t.page.getByRole('checkbox').first().check()
+await t.page.getByRole('button', { name: /^Invite 1/ }).click()
+await t.page.waitForTimeout(300)
+const inv = t.seen.rpc.find(r => r.name === 'discussion_invite')
+check('conversations: inviting friends asks the server, with the post and chosen friends only', inv?.body?.p_post === 'p1' && JSON.stringify(inv.body.p_users) === JSON.stringify([OTHER]), JSON.stringify(inv?.body))
+check('conversations: no horizontal overflow', !(await overflow(t.page)))
+await shot(t.page, 'conversations')
+await t.ctx.close()
+post.author = ME; post.profiles = me
+t = await open({ url: '/app/posts/p1' })
+await t.page.waitForTimeout(400)
+check('conversations: on my post I can highlight and hide other people’s comments', await t.page.getByRole('button', { name: 'Hide', exact: true }).count() === 4 && await t.page.getByRole('button', { name: 'Unhighlight' }).count() === 1)
+await t.page.getByRole('button', { name: 'Highlight', exact: true }).first().click()
+await t.page.waitForTimeout(300)
+const fl = t.seen.rpc.find(r => r.name === 'comment_set_flag')
+check('conversations: highlighting asks the server (which checks I wrote the post)', fl?.body?.p_kind === 'highlight' && fl.body.p_on === true, JSON.stringify(fl?.body))
+await t.page.getByRole('button', { name: 'More options' }).first().click()
+check('conversations: post options say who can comment', await t.page.getByRole('group', { name: 'Who can comment' }).isVisible())
+await t.page.getByRole('button', { name: 'Keep the conversation off Discover' }).click()
+await t.page.waitForTimeout(300)
+check('conversations: the author can keep the conversation off Discover (update 97)', (t.seen.postPatch ?? []).some(b => b?.discussion_discoverable === false), JSON.stringify(t.seen.postPatch))
+await t.ctx.close()
+post.author = OTHER; post.profiles = other
 
 /* ------------------------------------------------------------------------------------------- Names stay in sync */
 t = await open({ url: '/app/posts/p1', meOver: { display_name: 'Chief DAWG' } })
@@ -848,10 +965,12 @@ try { const d = mkdtempSync(join(tmpdir(), 'vybe-clip-')); execFileSync('ffmpeg'
 if (clip) {
   const t = await open({ url: '/app/create' })
   await t.page.locator('input[type=file][multiple]').setInputFiles([{ name: 'clip.webm', mimeType: 'video/webm', buffer: clip }])
+  await t.page.getByRole('button', { name: 'Done', exact: true }).click({ timeout: 15000 })   // the video editor opens first
   await t.page.waitForTimeout(1500)
   await t.page.getByRole('button', { name: 'Post', exact: true }).click(); await t.page.waitForTimeout(1500)
   const pm = t.seen.post_media[0]?.[0]
-  check('a video gets a poster made on the device: uploaded to the member\'s folder and saved with the post', pm?.type === 'video' && /^aaaaaaaa-0000-4000-8000-000000000001\/.+\.webp$/.test(pm?.poster_path ?? '') && t.seen.stills.some(st => st.endsWith(pm.poster_path)), JSON.stringify({ pm, stills: t.seen.stills }))
+  // Since migration 51 a video's poster is Stream's own thumbnail of that video ('<path>.jpg'); nothing extra is uploaded.
+  check('a video gets its poster from Stream, saved with the post', pm?.type === 'video' && /^aaaaaaaa-0000-4000-8000-000000000001\/stream-[0-9a-f]{32}$/.test(pm?.path ?? '') && pm?.poster_path === `${pm.path}.jpg`, JSON.stringify({ pm, stills: t.seen.stills }))
   check('the library record carries the clip\'s real frame size and duration from the device', t.seen.assets[0]?.kind === 'video' && t.seen.assets[0]?.width === 320 && t.seen.assets[0]?.height === 240 && Math.abs((t.seen.assets[0]?.duration_ms ?? 0) - 2000) < 300, JSON.stringify(t.seen.assets[0]))
   await t.ctx.close()
 }

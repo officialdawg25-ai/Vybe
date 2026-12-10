@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { RAILS_PER_VISIT, pickRails, railSlot, shuffled } from '../../src/lib/feeds'
 
-const KINDS = ['people', 'reels', 'memories', 'plans', 'artists', 'communities', 'live']
+const KINDS = ['people', 'reels', 'memories', 'plans', 'artists', 'communities', 'live', 'trending', 'recaps', 'opportunities']
 
 describe('Home suggestion rails', () => {
   it('keeps rails well apart: after the 4th post, then every 8 posts', () => {
@@ -25,5 +25,16 @@ describe('Home suggestion rails', () => {
     expect([...out].sort()).toEqual([...KINDS].sort())
     expect(out).not.toEqual(KINDS)
     expect(kinds).toEqual(KINDS)
+  })
+  it('weights make a kind lead more often without ever shutting one out', () => {
+    let seed = 7
+    const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
+    const first: Record<string, number> = {}
+    for (let n = 0; n < 4000; n++) { const k = pickRails(KINDS, new Set(), rand, { reels: 3, trending: 3 })[0]; first[k] = (first[k] ?? 0) + 1 }
+    expect(first.reels).toBeGreaterThan(2 * first.artists)
+    expect(first.trending).toBeGreaterThan(2 * first.communities)
+    for (const k of KINDS) expect(first[k]).toBeGreaterThan(0)
+    const all = pickRails(KINDS, new Set(['live']), rand, { reels: 3 })
+    expect([...all].sort()).toEqual(KINDS.filter(k => k !== 'live').sort())
   })
 })

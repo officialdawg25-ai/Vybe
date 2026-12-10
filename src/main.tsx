@@ -5,10 +5,25 @@ import { AuthProvider } from './auth/AuthProvider'
 import { App } from './App'
 import { Toaster } from './ui'
 import { unlockAudioOnGesture } from './lib/sounds'
+import { initNative } from './lib/native'
+import { recoverFromStaleCode, startUpdateChecks } from './lib/appUpdate'
 import './lib/fieldMetrics'
+import './lib/engagement'
+import { startMediaHealth } from './lib/mediaHealth'
+import { startNetworkIntelligence } from './lib/velocity/network'
+import { ConnectionBanner, registerServiceWorker } from './lib/offlineMode'
 import './styles.css'
 
+// The prerendered landing markup (scripts/prerender-landing.mjs) is only for "/": Landing removes it there, other routes drop it now.
+if (location.pathname !== '/') document.getElementById('prerender')?.remove()
+
 unlockAudioOnGesture()
+void initNative()
+startUpdateChecks()
+recoverFromStaleCode()
+startNetworkIntelligence()
+startMediaHealth()
+registerServiceWorker()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -16,6 +31,7 @@ createRoot(document.getElementById('root')!).render(
       <AuthProvider>
         <App />
         <Toaster />
+        <ConnectionBanner />
       </AuthProvider>
     </BrowserRouter>
   </StrictMode>,

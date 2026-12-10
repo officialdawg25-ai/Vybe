@@ -26,3 +26,22 @@ verify_jwt = true
 verify_jwt = false
 [functions.email-send]
 verify_jwt = false
+[functions.push-send]
+# Called by pg_cron with the push worker key, which the function checks through the database.
+verify_jwt = false
+[functions.r2-media]
+verify_jwt = true
+[functions.stream-video]
+verify_jwt = true
+
+[functions.media-url]
+verify_jwt = true
+# Called by the database (pg_cron) with its own worker key, not a member's token; the function checks the key.
+[functions.media-move]
+verify_jwt = false
+# Called by the safety scanner (vybe-intelligence Worker) with the AI worker key; the database decides which paths it may read.
+[functions.media-scan]
+verify_jwt = false
+# Public brand files (hero, billboards, promos, tiles, music catalogue): shown before sign-in, so no member token.
+[functions.brand-media]
+verify_jwt = false

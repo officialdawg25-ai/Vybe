@@ -51,7 +51,7 @@ export default function OrgPage() {
           <h1 className="t-title">{o.name}{o.verified_at && <BadgeCheck size={20} aria-label="Verified by VYBE" style={{ marginLeft: 6, color: 'var(--brand)', verticalAlign: '-3px' }} />}</h1>
           <p className="t-meta">{ORG_KIND_LABEL[o.kind] ?? o.kind}{stats.data ? ` · ${stats.data.followers} ${stats.data.followers === 1 ? 'follower' : 'followers'}` : ''}</p>
         </div>
-        {booking.data?.cta === 'book' && <Link className="btn primary" to={`/app/book/${o.slug}`}>Book</Link>}
+        {booking.data?.cta === 'book' && <Link className="btn primary" to={`/app/book-artist/${o.slug}`}>Book</Link>}
         <FollowButton type="organization" id={o.id} following={Boolean(stats.data?.following)} onChange={() => stats.reload()} size="md" label={o.name} />
       </header>
       {o.description && <p style={{ whiteSpace: 'pre-wrap', marginBottom: 16 }}>{o.description}</p>}

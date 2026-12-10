@@ -140,7 +140,7 @@ export function BookingsAdmin() {
     return { rows, people: Object.fromEntries(((p.data ?? []) as { id: string; username: string }[]).map(x => [x.id, x.username])), orgs: Object.fromEntries(((o.data ?? []) as { id: string; name: string }[]).map(x => [x.id, x.name])) }
   }, [])
   const dues = useAsync(async () => {
-    const { data, error } = await supabase.from('bookings').select('id,title,refund_due_cents,status,updated_at').gt('refund_due_cents', 0).is('refunded_at', null).order('updated_at')
+    const { data, error } = await supabase.from('artist_bookings').select('id,title,refund_due_cents,status,updated_at').gt('refund_due_cents', 0).is('refunded_at', null).order('updated_at')
     if (error) throw error
     return (data ?? []) as Due[]
   }, [])
@@ -182,7 +182,7 @@ export function BookingsAdmin() {
               <p className="t-name">{d.title} · {money(Number(d.refund_due_cents))}</p><p className="t-meta">{d.status.replace(/_/g, ' ')} · updated {relative(d.updated_at)}</p>
               <div className="row" style={{ gap: 8, alignItems: 'flex-end' }}>
                 <div className="grow"><Field id={`rf-${d.id}`} label="PayFast refund reference"><input id={`rf-${d.id}`} className="input" maxLength={120} value={refs[d.id] ?? ''} onChange={x => setRefs(r => ({ ...r, [d.id]: x.target.value }))} /></Field></div>
-                <button className="btn primary" style={{ marginBottom: 16 }} disabled={busy || !(refs[d.id] ?? '').trim()} onClick={() => void run(() => rpc('admin_mark_booking_refunded', { p_booking: d.id, p_ref: refs[d.id] }), 'Recorded', dues.reload)}>Record refund paid</button>
+                <button className="btn primary" style={{ marginBottom: 16 }} disabled={busy || !(refs[d.id] ?? '').trim()} onClick={() => void run(() => rpc('admin_mark_artist_booking_refunded', { p_booking: d.id, p_ref: refs[d.id] }), 'Recorded', dues.reload)}>Record refund paid</button>
               </div>
             </div>))}</div>}
       </>}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { supabase, configured } from './supabase'
+import { brandFileUrl, supabase, configured } from './supabase'
 
 /** Authentication-hero configuration (stored in `site_settings`, key `auth_hero`). */
 export interface AuthHero {
@@ -47,7 +47,7 @@ export function normaliseHero(raw: unknown): AuthHero | null {
   }
 }
 
-export const publicBrandUrl = (path: string) => supabase.storage.from('brand').getPublicUrl(path).data.publicUrl
+export const publicBrandUrl = brandFileUrl
 
 const CACHE = 'vybe:auth-hero'
 const readCache = (): AuthHero | null => { try { return normaliseHero(JSON.parse(localStorage.getItem(CACHE) ?? 'null')) } catch { return null } }
