@@ -44,12 +44,16 @@ const BLOCKED_EXT = /^(exe|msi|bat|cmd|com|scr|pif|js|jse|vbs|vbe|wsf|ps1|apk|ja
 const MIME = /^[a-z]+\/[A-Za-z0-9.+-]{1,100}$/
 /** Copies bigger than this go to R2 in 16 MB parts, read from storage piece by piece (the function never holds it all). */
 const PART = 16 * 1024 * 1024
-type Kind = 'image' | 'audio' | 'file' | 'evidence'
+type Kind = 'image' | 'audio' | 'file' | 'evidence' | 'video'
+/** Videos stored in R2 (played as a plain MP4/WebM): used when Cloudflare Stream will not take an upload, so posting a video
+ *  never depends on Stream alone. Same 50 MB limit as the app's video limit. */
+export const VIDEO_TYPES: Record<string, string> = { 'video/mp4': 'mp4', 'video/x-m4v': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm' }
+export const MAX_VIDEO_BYTES = 50 * 1024 * 1024
 /** Verification evidence (migration 86): documents and pictures, private bucket only, under 'evidence/<path>'. */
 export const EVIDENCE_TYPES: Record<string, string> = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }
 export const MAX_EVIDENCE_BYTES = 10 * 1024 * 1024
 const isPdf = (b: Uint8Array) => b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46 && b[4] === 0x2d
-const kindOf = (k: unknown): Kind => (k === 'audio' || k === 'file' || k === 'evidence' ? k : 'image')
+const kindOf = (k: unknown): Kind => (k === 'audio' || k === 'file' || k === 'evidence' || k === 'video' ? k : 'image')
 const keyOf = (bucket: string, path: string) => `${bucket === 'attachments' ? 'attachments' : bucket === 'evidence' ? 'evidence' : bucket === 'brand' ? 'brand' : 'media'}/${path}`
 const bucketOf = (kind: Kind) => (kind === 'file' ? 'attachments' : kind === 'evidence' ? 'evidence' : 'media')
 /** Brand files (hero, billboard and promo creatives, Discover tile covers, admin music): public, under 'brand/<path>' in R2. */
@@ -359,6 +363,9 @@ export async function handleMediaUrl(req: Request, deps: Deps): Promise<Response
     if (kind === 'image') {
       ext = IMAGE[type]; max = MAX_IMAGE_BYTES
       if (!ext) return json({ error: 'Use a JPG, PNG, WebP or GIF picture.' }, 400)
+    } else if (kind === 'video') {
+      ext = VIDEO_TYPES[type]; max = MAX_VIDEO_BYTES
+      if (!ext) return json({ error: 'Use an MP4, MOV or WebM video.' }, 400)
     } else if (kind === 'audio') {
       ext = AUDIO_TYPES[type]; max = MAX_SOUND_BYTES
       if (!ext) return json({ error: 'Use an MP3, M4A, AAC, WAV, OGG, OPUS, FLAC or WebM sound.' }, 400)
@@ -371,7 +378,7 @@ export async function handleMediaUrl(req: Request, deps: Deps): Promise<Response
       if (!MIME.test(ctype)) ctype = 'application/octet-stream'
     }
     if (!Number.isFinite(bytes) || bytes <= 0) return json({ error: 'Choose a file first.' }, 400)
-    if (bytes > max) return json({ error: kind === 'image' ? 'Images must be 25 MB or smaller.' : kind === 'audio' ? 'Sounds must be 50 MB or smaller.' : kind === 'evidence' ? 'Evidence files must be 10 MB or smaller.' : 'Files must be 200 MB or smaller.' }, 413)
+    if (bytes > max) return json({ error: kind === 'image' ? 'Images must be 25 MB or smaller.' : kind === 'video' ? 'Videos must be 50 MB or smaller.' : kind === 'audio' ? 'Sounds must be 50 MB or smaller.' : kind === 'evidence' ? 'Evidence files must be 10 MB or smaller.' : 'Files must be 200 MB or smaller.' }, 413)
     await ensureCors()
     const path = `${me.id}/r2-${crypto.randomUUID()}.${ext}`
     return json({ url: await r2url('PUT', keyOf(bucketOf(kind), path), 900, { headers: { 'content-type': ctype } }), path, headers: { 'content-type': ctype } })
@@ -399,6 +406,13 @@ export async function handleMediaUrl(req: Request, deps: Deps): Promise<Response
       if (!found || found.kind !== 'image' || IMAGE[found.mime] !== ext) return reject('This file is not the picture type it claims to be.')
       if (!total || total > MAX_IMAGE_BYTES) return reject('Images must be 25 MB or smaller.')
       ctype = found.mime
+    } else if (kind === 'video') {
+      const found = sniff(first)
+      // MP4 and MOV share the ISO container (phones label them loosely); WebM must really be WebM.
+      const fits = found?.kind === 'video' && (ext === 'webm' ? found.mime === 'video/webm' : found.mime !== 'video/webm')
+      if (!fits || !Object.values(VIDEO_TYPES).includes(ext)) return reject('This file is not the video type it claims to be.')
+      if (!total || total > MAX_VIDEO_BYTES) return reject('Videos must be 50 MB or smaller.')
+      ctype = ext === 'webm' ? 'video/webm' : ext === 'mov' ? 'video/quicktime' : 'video/mp4'
     } else if (kind === 'evidence') {
       const pic = sniff(first)
       const okType = ext === 'pdf' ? isPdf(first) : Boolean(pic && pic.kind === 'image' && EVIDENCE_TYPES[pic.mime] === ext)

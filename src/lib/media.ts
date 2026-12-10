@@ -68,7 +68,7 @@ export async function uploadMedia(uid: string, file: File, t: Transfer = {}): Pr
 
 const R2_TRIES = 4
 /** What goes to R2: pictures and sounds (key 'media/…'), chat files (key 'attachments/…'). */
-export type R2Kind = 'image' | 'audio' | 'file' | 'evidence'
+export type R2Kind = 'image' | 'audio' | 'file' | 'evidence' | 'video'
 
 /**
  * Sends a file from this device straight to Cloudflare R2 (Supabase Storage is no longer used for new files): a 15-minute
@@ -77,9 +77,9 @@ export type R2Kind = 'image' | 'audio' | 'file' | 'evidence'
  */
 export async function uploadToR2(uid: string, file: Blob, t: Transfer = {}, kind: R2Kind = 'image', name?: string): Promise<string> {
   void uid
-  const type = file.type.split(';')[0] || (kind === 'image' ? 'image/webp' : kind === 'audio' ? 'audio/webm' : 'application/octet-stream')
-  const label = kind === 'image' ? 'picture' : kind === 'audio' ? 'recording' : kind === 'evidence' ? 'evidence file' : 'file'
-  return tracked(kind === 'image' ? 'upload_picture' : kind === 'audio' ? 'upload_sound' : 'upload_file', queued(async () => {
+  const type = file.type.split(';')[0] || (kind === 'image' ? 'image/webp' : kind === 'audio' ? 'audio/webm' : kind === 'video' ? 'video/mp4' : 'application/octet-stream')
+  const label = kind === 'image' ? 'picture' : kind === 'video' ? 'video' : kind === 'audio' ? 'recording' : kind === 'evidence' ? 'evidence file' : 'file'
+  return tracked(kind === 'image' ? 'upload_picture' : kind === 'video' ? 'upload_video' : kind === 'audio' ? 'upload_sound' : 'upload_file', queued(async () => {
     for (let attempt = 0; ; attempt++) {
       if (t.signal?.aborted) throw new UploadError('cancelled', 'Upload cancelled.')
       let u: { url: string; path: string; headers: Record<string, string> }
