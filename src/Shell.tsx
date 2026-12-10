@@ -18,6 +18,7 @@ import { PortalBoundary } from './components/PortalBoundary'
 import { PublishBar } from './components/PublishBar'
 import { useAnnouncePresence } from './lib/presence'
 import { isNative } from './lib/native'
+import { noteVisit, prefetchScreens } from './lib/velocity/prefetch'
 
 /** Primary destinations: the same set in the header (desktop), sidebar and bottom bar (mobile). The header and bottom bar show
  * icons only (each still has its name for screen readers and as a tooltip); the desktop sidebar keeps the words. */
@@ -183,6 +184,20 @@ function useNavCollapse(pathname: string) {
   return { collapsed, toggle, reveal }
 }
 
+/** The screens whose code may be fetched ahead of time (velocity/prefetch). Same modules as the routes, so the same files. */
+const SCREENS: Record<string, () => Promise<unknown>> = {
+  reels: () => import('./pages/Reels'),
+  messages: () => import('./pages/Messages'),
+  notifications: () => import('./pages/Notifications'),
+  profile: () => import('./pages/ProfilePage'),
+  discover: () => import('./pages/Discover'),
+  friends: () => import('./pages/Friends'),
+  plans: () => import('./pages/Plans'),
+  communities: () => import('./pages/Communities'),
+  search: () => import('./pages/Search'),
+  settings: () => import('./pages/Settings'),
+}
+
 export function Shell() {
   const { uid, profile } = useAuth()
   const unread = useUnread(uid)
@@ -193,6 +208,9 @@ export function Shell() {
   const mine = profile ? `/app/u/${profile.username}` : '/app/settings'
   const wide = isWideRoute(pathname)
   const nav = useNavCollapse(pathname)
+  // Phase 2: remember which screens this member opens (on the device only) and, once idle, load their code ahead of time.
+  useEffect(() => { noteVisit(pathname) }, [pathname])
+  useEffect(() => { if (uid) prefetchScreens(SCREENS, pathname) }, [uid]) // eslint-disable-line react-hooks/exhaustive-deps
   // Tapping the logo or Home while already on Home is a same-page link: re-check the feed and go back to the top instead.
   const homeTap = (e: MouseEvent) => {
     if (pathname !== '/app') return

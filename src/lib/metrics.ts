@@ -1,4 +1,5 @@
 import { getDataMode } from './dataMode'
+import { netTier } from './velocity/network'
 
 /**
  * Performance samples gathered on this device: reel start-up time and stalls, live time-to-first-frame, feed timings, and
@@ -19,6 +20,7 @@ const store = new Map<MetricName, number[]>()
 const FIELD: Partial<Record<MetricName, string>> = {
   lcp: 'lcp', fcp: 'fcp', cls: 'cls', inp: 'inp', ttfb: 'ttfb', first_post: 'first_post',
   reel_startup_ms: 'reel_start', reel_stall_ms: 'reel_stall_ms', live_first_frame_ms: 'live_first_frame', live_reconnect: 'live_reconnect',
+  feed_first_page_ms: 'feed_first_page', feed_next_page_ms: 'feed_next_page',      // migration 97; ignored by older servers
 }
 
 export function record(name: MetricName, value: number) {
@@ -60,11 +62,12 @@ function context() {
     c: ['4g', '3g', '2g', 'slow-2g'].includes(et) ? et : 'unknown',
     m: getDataMode(),
     d: w < 600 ? 'phone' : w < 1024 && matchMedia('(pointer: coarse)').matches ? 'tablet' : 'desktop',
+    t: netTier(),                                     // the measured network tier (migration 97)
   }
 }
 
 // ------------------------------------------------------------------ field sink
-type Sample = { n: string; v: number; r: string; c: string; m: string; d: string }
+type Sample = { n: string; v: number; r: string; c: string; m: string; d: string; t: string }
 const field: { on: boolean; queue: Sample[]; send: ((s: Sample[]) => void) | null; sent: number } = { on: false, queue: [], send: null, sent: 0 }
 const PER_PAGE = 60                                   // at most this many samples leave one page load
 
