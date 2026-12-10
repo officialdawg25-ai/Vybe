@@ -406,6 +406,55 @@ if (part === 'all' || part === 'engage') {
   await ad.ctx.close()
 }
 
+// Discovery Phase 1 (migration 96): what was actually seen is recorded; what is shown does not change.
+if (part === 'all' || part === 'exposures') {
+  const sent = t => t.seen.rpc.filter(r => r.fn === 'record_exposures').flatMap(r => r.args?.items ?? [])
+  const flush = page => page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+  const ev = (n, o = {}) => ({ id: `e7e7e7e${n}-0000-4000-8000-000000000000`, title: `Event ${n}`, starts_at: day(n + 1), timezone: 'UTC', city: 'Durban', venue: null, cover_path: null, going: 5, price_from_cents: null,
+    hot: true, popular: 1, trending: 2, momentum: 2, friends: 0, follows: false, recommended: 3, why: [{ code: 'trending', n: 5 }], ...o })
+  const feed = Array.from({ length: 8 }, (_, i) => post(`0000cc${String(i).padStart(2, '0')}-0000-4000-8000-000000000000`, { body: `Post ${i}` }))
+  const snoozed = JSON.stringify(Object.fromEntries(['people', 'reels', 'memories', 'plans', 'artists', 'communities', 'live', 'trending', 'opportunities'].map(k => [k, Date.now() + 864e5])))
+  const h = await open(b, '/app', { posts: feed, viewport: { width: 390, height: 844 }, storage: { 'vybe:home-sug-snooze': snoozed }, tables: { feed_prefs: [] },
+    rpc: { recaps_home: () => ({ mine: [], suggested: [], public: [recap(1), recap(2)] }), record_exposures: a => a.items.length, record_engagement: a => a.events.length, my_feed_affinity: () => ({ off: false, rails: {}, creators: [] }) } })
+  await h.page.waitForSelector('article', { timeout: 10000 })
+  await h.page.waitForTimeout(1200)
+  await flush(h.page); await h.page.waitForTimeout(300)
+  check('nothing is recorded for a rail that is not on screen yet', sent(h).length === 0, JSON.stringify(sent(h)))
+  await h.page.waitForSelector('.fsug', { timeout: 6000 })
+  await h.page.locator('.fsug').first().scrollIntoViewIfNeeded()
+  await h.page.waitForTimeout(800)
+  await flush(h.page); await h.page.waitForTimeout(400)
+  const hs = sent(h)
+  const railRow = hs.find(e => e.k === 'rail')
+  check('the rail itself is recorded with its place on the page and the Home rules version', railRow && railRow.i === 'recaps' && railRow.rk === 'home_rails' && railRow.v === 1 && railRow.p === 0 && railRow.s === 'home', JSON.stringify(railRow))
+  const cards = hs.filter(e => e.k === 'recap')
+  check('each recap card on screen is recorded once, in order, from its source', cards.length >= 1 && cards.every(e => e.rk === 'recency' && e.sl === 'recaps') && cards[0].p === 0 && new Set(cards.map(e => e.i)).size === cards.length, JSON.stringify(cards))
+  check('one screen view shares one request id', new Set(hs.filter(e => e.sl === 'recaps').map(e => e.r)).size === 1)
+  await h.page.evaluate(() => scrollBy(0, 40)); await h.page.waitForTimeout(500); await flush(h.page); await h.page.waitForTimeout(300)
+  check('scrolling a little does not record the same cards again', sent(h).length === hs.length, `${sent(h).length} vs ${hs.length}`)
+  check('no page errors (home exposures)', h.errors.length === 0, h.errors.join(' | '))
+  await h.ctx.close()
+
+  const rails = { friends: [ev(1, { friends: 2, why: [{ code: 'friends_going', n: 2 }] })], trending: [ev(1), ev(2)], momentum: [ev(3)], popular: [], recommended: [] }
+  const d = await open(b, '/app/discover?f=trending', { viewport: { width: 390, height: 844 },
+    rpc: { event_rails: () => rails, trending_events: () => [ev(2), ev(1)].map(e => ({ ...e, trending: true })), record_exposures: a => a.items.length } })
+  await d.page.waitForSelector('.poster', { timeout: 8000 })
+  await d.page.waitForTimeout(700)
+  const order = await d.page.locator('.poster-title').allTextContents()
+  check('Trending shows the same order as before', order.join('|') === 'Event 2|Event 1', order.join('|'))
+  await d.page.getByRole('button', { name: 'Friends going' }).click()
+  await d.page.waitForTimeout(700)
+  await flush(d.page); await d.page.waitForTimeout(400)
+  const ds = sent(d)
+  check('Trending cards are recorded with the event ranking rules and their reasons', ds.filter(e => e.sl === 'trend_all').map(e => e.i).join(',') === [ev(2).id, ev(1).id].join(',') && ds.every(e => e.rk === 'event_ranking' && e.k === 'event' && e.s === 'discover' && !('v' in e)), JSON.stringify(ds))
+  const fr = ds.filter(e => e.sl === 'trend_friends')
+  check('switching tab starts a new view with its own reasons', fr.length === 1 && fr[0].why?.[0] === 'friends_going' && fr[0].r !== ds.find(e => e.sl === 'trend_all')?.r, JSON.stringify(fr))
+  check('no page errors (discover exposures)', d.errors.length === 0, d.errors.join(' | '))
+  await d.ctx.close()
+
+  // Signed out: nothing is sent
+}
+
 await b.close()
 console.log(failures ? `\n${failures} check(s) failed` : '\nAll evolution checks passed')
 process.exit(failures ? 1 : 0)

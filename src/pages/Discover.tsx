@@ -27,6 +27,7 @@ import { OrgRail, OrgTile } from '../components/discover/OrgRail'
 import { OpportunityRail, RecapRail } from '../components/discover/DiscoverRails'
 import { DiscussionRail } from '../components/discover/Discussions'
 import { eventRails, whyText, RAIL_LABEL, type RailKind, type Why } from '../lib/eventRanking'
+import { rec, useExposures } from '../lib/exposures'
 import type { Community, PublicProfile } from '../lib/types'
 
 export { rangeBounds }
@@ -133,6 +134,7 @@ interface Trend { id: string; title: string; starts_at: string; timezone: string
 const TREND_TABS: RailKind[] = ['trending', 'momentum', 'friends', 'popular']
 function TrendingView({ scope }: { scope: Scope }) {
   const [tab, setTab] = useState<RailKind | 'all'>('all')
+  const seen = useExposures<HTMLOListElement>('discover', `trend_${tab}`)
   const list = useAsync(async () => {
     const place = scope.lat != null && scope.lng != null ? { lat: scope.lat, lng: scope.lng } : null
     const [{ data, error }, rails] = await Promise.all([
@@ -157,7 +159,7 @@ function TrendingView({ scope }: { scope: Scope }) {
           {(['all', ...tabs] as (RailKind | 'all')[]).map(k => <button key={k} type="button" className="chip" aria-pressed={tab === k} onClick={() => { ui('trending', `tab_${k}`); setTab(k) }}>{k === 'all' ? 'All' : RAIL_LABEL[k]}</button>)}
         </div>)}
       <p className="d-note">{tab === 'friends' ? 'Plans your friends said they’re going to.' : tab === 'popular' ? 'The most people going and holding tickets.' : tab === 'momentum' ? 'More people joined this week than before.' : hot ? `${hot} ${hot === 1 ? 'plan is' : 'plans are'} picking up: counted from different people saying they’re going or buying tickets in the last 7 days.` : 'Nothing is picking up this week yet, so these are the soonest plans.'}</p>
-      <ol className="poster-grid" style={{ listStyle: 'none', padding: 0 }}>{shown.map(t => <li key={t.id}><TrendPoster t={t} /></li>)}</ol>
+      <ol ref={seen} className="poster-grid" style={{ listStyle: 'none', padding: 0 }}>{shown.map((t, n) => <li key={t.id} {...rec('event', t.id, n, 'event_ranking', t.why?.map(w => w.code))}><TrendPoster t={t} /></li>)}</ol>
     </>
   )
 }

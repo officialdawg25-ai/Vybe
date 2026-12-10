@@ -7550,7 +7550,7 @@ describe('migration 82: actionable posts, challenge entries in the feed, why am 
 })
 
 describe('updates 89-91: legal consent, home actions, reactions, packaged', () => {
-  for (const n of [89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103]) it(`supabase/manual/update-${n}/run-me.sql runs again cleanly and every check row is true`, async () => {
+  for (const n of [89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104]) it(`supabase/manual/update-${n}/run-me.sql runs again cleanly and every check row is true`, async () => {
     await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`)
     const results = await db.exec(readFileSync(new URL(`../../supabase/manual/update-${n}/run-me.sql`, import.meta.url), 'utf8'))
     const rows = results[results.length - 1].rows as { item: string; ok: boolean; detail?: string }[]
@@ -8288,5 +8288,87 @@ describe('migration 95: group calls in group chats (screen sharing needs no data
     await server(`update public.feature_switches set enabled = false where key = 'group_calls'`)
     await expect(as(c, `select public.start_group_call($1, 'video')`, [grp])).rejects.toThrow(/switched off/)
     await server(`update public.feature_switches set enabled = true where key = 'group_calls'`)
+  })
+})
+
+describe('migration 96: recording which recommendations were shown (nothing about ranking changes)', () => {
+  let a = '', b = '', adm = '', ev = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n, display_name: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const req = '6f1c2a5e-1d2b-4c3d-8e4f-0a1b2c3d4e5f'
+  const item = (o: Record<string, unknown> = {}) => ({ r: req, s: 'home', sl: 'people', p: 0, k: 'profile', i: b, rk: 'feed_suggestions', why: ['mutual_friends'], ...o })
+
+  it('setup: apply 96 (twice); every source starts at version 1', async () => {
+    await db.exec(migration('20270122000096_rec_exposures.sql'))
+    await db.exec(migration('20270122000096_rec_exposures.sql'))
+    a = await mk('rxalice'); b = await mk('rxbob'); adm = await mk('rxadmin')
+    await server(`insert into public.staff (user_id, role) values ($1, 'admin')`, [adm])
+    ev = (await server(`select gen_random_uuid() id`))[0].id
+    const v = await server(`select ranker from public.ranker_versions where version = 1 order by ranker`)
+    expect(v.map((r: any) => r.ranker)).toEqual(['discovery_surprise', 'event_ranking', 'feed_suggestions', 'home_rails', 'recency', 'schedule', 'shuffle'])
+  })
+  it('records what was seen, once per screen view, with the latest version stamped by the server', async () => {
+    const n = (await as(a, `select public.record_exposures($1::jsonb) n`, [JSON.stringify([
+      item(), item(),                                                             // the same card twice in one view counts once
+      item({ k: 'rail', i: 'people', sl: 'home_rails', rk: 'home_rails', v: 1, p: 2, why: [] }),
+      item({ s: 'discover', sl: 'trending', k: 'event', i: ev, rk: 'event_ranking', why: ['friends_going', 'Bad Code!', 'near'] }),
+    ])]))[0].n
+    expect(n).toBe(3)
+    const rows = await as(a, `select surface, slot, position, item_kind, ranker, ranker_version, reasons, learning from public.rec_exposures order by id`)
+    expect(rows).toEqual([
+      { surface: 'home', slot: 'people', position: 0, item_kind: 'profile', ranker: 'feed_suggestions', ranker_version: 1, reasons: ['mutual_friends'], learning: true },
+      { surface: 'home', slot: 'home_rails', position: 2, item_kind: 'rail', ranker: 'home_rails', ranker_version: 1, reasons: [], learning: true },
+      { surface: 'discover', slot: 'trending', position: 0, item_kind: 'event', ranker: 'event_ranking', ranker_version: 1, reasons: ['friends_going', 'near'], learning: true },
+    ])
+  })
+  it('skips anything malformed without losing the rest of the batch', async () => {
+    const n = (await as(a, `select public.record_exposures($1::jsonb) n`, [JSON.stringify([
+      item({ r: '0f1c2a5e-1d2b-4c3d-8e4f-0a1b2c3d4e5f', rk: 'made_up' }),          // unknown source
+      item({ r: '1f1c2a5e-1d2b-4c3d-8e4f-0a1b2c3d4e5f', rk: 'home_rails', v: 9 }), // unknown version
+      item({ r: '2f1c2a5e-1d2b-4c3d-8e4f-0a1b2c3d4e5f', i: 'not-a-uuid' }),
+      item({ r: '3f1c2a5e-1d2b-4c3d-8e4f-0a1b2c3d4e5f', s: 'settings' }),
+      item({ r: '4f1c2a5e-1d2b-4c3d-8e4f-0a1b2c3d4e5f', p: 500 }),
+      item({ r: 'nope' }),
+      item({ r: '5f1c2a5e-1d2b-4c3d-8e4f-0a1b2c3d4e5f' }),                          // the one good row
+    ])]))[0].n
+    expect(n).toBe(1)
+    expect((await as(a, `select public.record_exposures('{"not":"a list"}'::jsonb) n`))[0].n).toBe(0)
+  })
+  it('only signed-in people write, only through the function, and each person reads only their own rows', async () => {
+    await expect(as(null, `select public.record_exposures($1::jsonb)`, [JSON.stringify([item()])])).rejects.toThrow(/permission denied/)
+    await expect(as(a, `insert into public.rec_exposures (user_id, request_id, surface, slot, position, item_kind, item_id, ranker, ranker_version, learning)
+      values ($1, $2, 'home', 'people', 0, 'profile', $3, 'recency', 1, true)`, [a, req, b])).rejects.toThrow(/permission denied/)
+    await expect(as(a, `update public.rec_exposures set position = 9`)).rejects.toThrow(/permission denied/)
+    expect(await as(b, `select 1 from public.rec_exposures`)).toHaveLength(0)
+    expect(await as(a, `select 1 from public.ranker_versions`)).toHaveLength(0)                   // the rules themselves are for admins
+    expect((await as(adm, `select count(*)::int n from public.ranker_versions`))[0].n).toBeGreaterThanOrEqual(7)
+    await expect(as(a, `select public.rec_exposures_purge()`)).rejects.toThrow(/permission denied/)
+  })
+  it('switching learning off is recorded on each row; the daily limit holds', async () => {
+    await as(a, `select public.set_feed_learning(false)`)
+    await as(a, `select public.record_exposures($1::jsonb)`, [JSON.stringify([item({ r: '7f1c2a5e-1d2b-4c3d-8e4f-0a1b2c3d4e5f' })])])
+    expect((await as(a, `select learning from public.rec_exposures order by id desc limit 1`))[0].learning).toBe(false)
+    await as(a, `select public.set_feed_learning(true)`)
+    await server(`update public.rec_exposure_quota set n = 3000 where user_id = $1`, [a])
+    expect((await as(a, `select public.record_exposures($1::jsonb) n`, [JSON.stringify([item({ r: '8f1c2a5e-1d2b-4c3d-8e4f-0a1b2c3d4e5f' })])]))[0].n).toBe(0)
+    await server(`update public.rec_exposure_quota set day = current_date - 1 where user_id = $1`, [a])        // a new day starts fresh
+    expect((await as(a, `select public.record_exposures($1::jsonb) n`, [JSON.stringify([item({ r: '9f1c2a5e-1d2b-4c3d-8e4f-0a1b2c3d4e5f' })])]))[0].n).toBe(1)
+  })
+  it('saving event weights makes a new version (only when they change) and later rows carry it', async () => {
+    await as(adm, `select public.save_event_ranking_settings('{"friends": 6}'::jsonb)`)
+    await as(adm, `select public.save_event_ranking_settings('{"friends": 6}'::jsonb)`)               // same weights: no new version
+    const vs = await server(`select version, weights->>'friends' f from public.ranker_versions where ranker = 'event_ranking' order by version`)
+    expect(vs.map((v: any) => v.version)).toEqual([1, 2])
+    expect(vs[1].f).toBe('6')
+    await as(a, `select public.record_exposures($1::jsonb)`, [JSON.stringify([item({ r: 'af1c2a5e-1d2b-4c3d-8e4f-0a1b2c3d4e5f', k: 'event', i: ev, rk: 'event_ranking' })])])
+    expect((await as(a, `select ranker_version from public.rec_exposures order by id desc limit 1`))[0].ranker_version).toBe(2)
+  })
+  it('old rows go after 90 days; the admin summary counts without naming anyone', async () => {
+    await server(`update public.rec_exposures set created_at = now() - interval '91 days' where user_id = $1 and slot = 'home_rails'`, [a])
+    expect((await server(`select public.rec_exposures_purge() n`))[0].n).toBe(1)
+    await expect(as(a, `select public.rec_exposure_summary(7)`)).rejects.toThrow(/forbidden/)
+    const s = (await as(adm, `select public.rec_exposure_summary(7) s`))[0].s
+    expect(s.find((r: any) => r.ranker === 'feed_suggestions')).toMatchObject({ surface: 'home', people: 1 })
+    expect(JSON.stringify(s)).not.toContain(a)
   })
 })
