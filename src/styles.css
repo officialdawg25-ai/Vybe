@@ -3497,3 +3497,9 @@ ul.opp-rail > li { flex: none; display: flex; }
 .fsug-textcard { background: linear-gradient(160deg, #3b2a5c, #14101f); }
 .fsug-textcard .fsug-cap { top: 10px; bottom: auto; font-size: .85rem; }
 @media (prefers-reduced-motion: reduce) { .postx-goal-bar > span { transition: none; } }
+
+/* Password fields: eye button to show or hide what was typed */
+.pw-wrap { position: relative; display: block; width: 100%; }
+.pw-wrap > .input { width: 100%; padding-right: 46px; }
+.pw-eye { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 10px; background: transparent; color: var(--text-2); cursor: pointer; }
+.pw-eye:hover, .pw-eye:focus-visible { color: var(--text, #fff); background: rgba(127,127,127,.12); outline: none; }
