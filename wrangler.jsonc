@@ -1,13 +1,18 @@
 {
-  // Static SPA served by Workers Assets. Deploys to the existing "vybe" Worker
-  // (currently a placeholder) -> https://vybe.<account>.workers.dev
+  // The VYBE app (static SPA served by Workers Assets) plus the media edge: /m/* runs worker/index.ts first, which serves
+  // members' media from the private R2 bucket behind a signed, short-lived link (see that file). Everything else is the
+  // static app, as before. MEDIA_CDN_KEY is a Worker secret (set by the media-cdn-key workflow), never in this file.
   "name": "vybe",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-10-01",
   // Cloudflare's Build command field is empty, so wrangler builds the app itself before uploading ./dist.
   "build": { "command": "npm run build" },
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/m/*"]
   },
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "vybe-private-media" }],
   "observability": { "enabled": true }
 }

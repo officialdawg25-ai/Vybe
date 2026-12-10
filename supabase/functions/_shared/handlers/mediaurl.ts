@@ -72,6 +72,18 @@ const ebml = (b: Uint8Array) => b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf 
 const MAX_PATHS = 100
 const STORED_TTL = 3600
 
+/**
+ * Links through VYBE's media edge (worker/index.ts) instead of straight to R2, once MEDIA_CDN_KEY is installed (it is set
+ * in both places at once by the media-cdn-key workflow). Same access check, same lifetime; the edge checks the signature
+ * and keeps the file in Cloudflare's cache near the member. Must match worker/index.ts sign() (tested).
+ */
+export async function cdnSign(secret: string, key: string, e: number): Promise<string> {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  const b = new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(`${key}\n${e}`)))
+  return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+const CDN_BASE = (env: Record<string, string | undefined>) => (env.MEDIA_CDN_BASE && /^https:\/\/[a-z0-9.-]+$/.test(env.MEDIA_CDN_BASE) ? env.MEDIA_CDN_BASE : 'https://vybe.officialdawg25.workers.dev')
+
 const inList = (xs: string[]) => `in.(${xs.map(x => `"${x.replace(/"/g, '')}"`).join(',')})`
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('')
 const b64FromHex = (h: string) => btoa(String.fromCharCode(...(h.match(/../g) ?? []).map(x => parseInt(x, 16))))
@@ -280,7 +292,11 @@ export async function handleMediaUrl(req: Request, deps: Deps): Promise<Response
     if (rest.length && r2) {
       const m = await svc.rest(`/rest/v1/media_objects?select=path&bucket=eq.media&path=${encodeURIComponent(inList(rest))}`)
       const inR2 = m.ok ? ((await m.json()) as { path: string }[]).map(x => x.path) : []
-      for (const p of inR2) { urls[p] = await r2url('GET', `media/${p}`, 7200, { now: hour }); expires[p] = hour + 2 * 3_600_000; left.delete(p) }
+      const cdn = env.MEDIA_CDN_KEY, e = (hour + 2 * 3_600_000) / 1000
+      for (const p of inR2) {
+        urls[p] = cdn ? `${CDN_BASE(env)}/m/media/${p}?e=${e}&s=${await cdnSign(cdn, `media/${p}`, e)}` : await r2url('GET', `media/${p}`, 7200, { now: hour })
+        expires[p] = hour + 2 * 3_600_000; left.delete(p)
+      }
     }
     for (const p of left) if (R2_PATH.test(p)) left.delete(p)          // a direct upload not checked yet: nothing to serve
 
