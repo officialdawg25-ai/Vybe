@@ -1,4 +1,4 @@
--- Discovery-to-Action phases 2–6 (docs/discovery-to-action-phase0-audit.md). Additive only; nothing is deleted except
+-- Migration 98. Discovery-to-Action phases 2–6 (docs/discovery-to-action-phase0-audit.md). Additive only; nothing is deleted except
 -- rows a person asks to reset. No payment, booking or messaging behaviour changes.
 --
 --  Phase 2  outcomes: a card someone opened (opened_at), and what they really did within 7 days of seeing it (RSVP,

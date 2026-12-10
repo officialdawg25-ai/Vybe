@@ -57,7 +57,7 @@ export default function Home() {
   // This visit's order: weighted by kind, nudged by what this reader opened or hid before (migration 75), drawn once.
   const [roll] = useState(() => Math.random().toString())
   const learned = useAsync(() => myAffinity().catch(() => null), [uid])
-  // Who gets what (migration 97): personalisation off means base weights only and no People rail; the experiment group
+  // Who gets what (migration 98): personalisation off means base weights only and no People rail; the experiment group
   // (version 2) also weighs each rail kind by its real action rate across everyone. Each rail records its placement odds.
   const cfg = useAsync(() => (uid ? recConfig() : Promise.resolve(null)), [uid])
   const plan = useMemo(() => {

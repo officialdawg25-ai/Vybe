@@ -2,7 +2,7 @@ import { supabase } from './supabase'
 import { isMissingSchema } from './tickets'
 
 /**
- * Recommendation settings and the shared, explainable re-rank (migration 97). Nothing here calls an AI model.
+ * Recommendation settings and the shared, explainable re-rank (migration 98). Nothing here calls an AI model.
  *
  *  - recConfig(): one call for what this person gets: the re-rank (staff first, then everyone, set by admins), the Home
  *    rail experiment group, their personalisation switches, and cards they keep seeing without opening (fatigue).
@@ -106,7 +106,7 @@ export const setPersonal = (surface: 'home' | 'discover', on: boolean) => call('
 export const forgetOne = (kind: 'rail' | 'creator', key: string) => call('forget_affinity', { p_kind: kind, p_key: key })
 export const resetRecommendations = () => call('reset_my_recommendations') as Promise<{ learned: number; dismissed: number; next: number; seen: number }>
 
-/** Of these plans, the ones with only a few tickets left (real inventory, migration 97). Empty when unknown. */
+/** Of these plans, the ones with only a few tickets left (real inventory, migration 98). Empty when unknown. */
 export async function fewLeft(ids: string[]): Promise<Set<string>> {
   if (!ids.length) return new Set()
   const { data, error } = await supabase.rpc('events_few_left', { p_events: ids.slice(0, 40) })

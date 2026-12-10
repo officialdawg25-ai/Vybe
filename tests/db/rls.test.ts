@@ -7550,7 +7550,7 @@ describe('migration 82: actionable posts, challenge entries in the feed, why am 
 })
 
 describe('updates 89-91: legal consent, home actions, reactions, packaged', () => {
-  for (const n of [89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105]) it(`supabase/manual/update-${n}/run-me.sql runs again cleanly and every check row is true`, async () => {
+  for (const n of [89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106]) it(`supabase/manual/update-${n}/run-me.sql runs again cleanly and every check row is true`, async () => {
     await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`)
     const results = await db.exec(readFileSync(new URL(`../../supabase/manual/update-${n}/run-me.sql`, import.meta.url), 'utf8'))
     const rows = results[results.length - 1].rows as { item: string; ok: boolean; detail?: string }[]
@@ -8373,7 +8373,7 @@ describe('migration 96: recording which recommendations were shown (nothing abou
   })
 })
 
-describe('migration 97: what people did next, re-rank, personalisation, still thinking about it, rail experiment', () => {
+describe('migration 98: what people did next, re-rank, personalisation, still thinking about it, rail experiment', () => {
   let a = '', b = '', host = '', adm = '', ev = '', ev2 = '', post = ''
   const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n, display_name: n })])).rows[0].id
   const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
@@ -8383,8 +8383,8 @@ describe('migration 97: what people did next, re-rank, personalisation, still th
   const item = (o: Record<string, unknown>) => ({ r: req(), s: 'home', sl: 'plans', p: 0, k: 'event', rk: 'feed_suggestions', ...o })
 
   it('setup: apply 97 (twice)', async () => {
-    await db.exec(migration('20270123000097_discovery_phases.sql'))
-    await db.exec(migration('20270123000097_discovery_phases.sql'))
+    await db.exec(migration('20270124000098_discovery_phases.sql'))
+    await db.exec(migration('20270124000098_discovery_phases.sql'))
     a = await mk('dpalice'); b = await mk('dpbob'); host = await mk('dphost'); adm = await mk('dpadmin')
     await server(`insert into public.staff (user_id, role) values ($1, 'admin')`, [adm])
     ev = (await as(host, `insert into public.events (host, title, starts_at) values (auth.uid(), 'Rooftop set', now() + interval '3 days') returning id`))[0].id

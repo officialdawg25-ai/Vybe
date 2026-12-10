@@ -454,7 +454,7 @@ if (part === 'all' || part === 'exposures') {
 
 }
 
-// Discovery phases 2–6 (migration 97): opens, personalisation switches, the experiment group, the shared re-rank,
+// Discovery phases 2–6 (migration 98): opens, personalisation switches, the experiment group, the shared re-rank,
 // few tickets left from real stock, VYBE NEXT "still thinking about it?", the preference centre and the admin panel.
 if (part === 'all' || part === 'discovery') {
   const sent = t => t.seen.rpc.filter(r => r.fn === 'record_exposures').flatMap(r => r.args?.items ?? [])

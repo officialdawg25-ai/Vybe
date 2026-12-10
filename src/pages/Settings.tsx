@@ -283,7 +283,7 @@ function Forget({ label, onForget }: { label: string; onForget: () => void }) {
   return <span className="learn-chip">{label}<button type="button" className="linklike" aria-label={`Forget ${label}`} onClick={onForget}>Forget</button></span>
 }
 
-/** Personalisation per surface, and resetting everything recommendations know (migration 97). */
+/** Personalisation per surface, and resetting everything recommendations know (migration 98). */
 function Personalisation() {
   const c = useAsync(() => recConfig(true), [])
   const [busy, setBusy] = useState(false)

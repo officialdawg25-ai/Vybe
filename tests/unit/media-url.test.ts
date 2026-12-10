@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
-import { handleBrandMedia, handleMediaMove, handleMediaScan, handleMediaUrl } from '../../supabase/functions/_shared/handlers/mediaurl.ts'
+import { cdnSign, handleBrandMedia, handleMediaMove, handleMediaScan, handleMediaUrl } from '../../supabase/functions/_shared/handlers/mediaurl.ts'
+import { sign as edgeSign } from '../../worker/index.ts'
 import type { Deps } from '../../supabase/functions/_shared/http.ts'
 
 const ME = 'aaaaaaaa-0000-4000-8000-000000000001', OTHER = 'bbbbbbbb-0000-4000-8000-000000000002'
@@ -109,6 +110,16 @@ describe('media-url sign', () => {
     expect(w.calls.find(c => c.url.includes('media_visible_many'))!.auth).toBe('Bearer good')
     const signedStored = w.calls.find(c => c.url.endsWith('/storage/v1/object/sign/media'))!
     expect(signedStored.body.paths.sort()).toEqual([old, pic].sort())             // only what is still in storage
+  })
+
+  it('with the media edge key installed, R2 files are signed as edge links on the app\'s own address (same check, same lifetime)', async () => {
+    const copied = `${OTHER}/b.jpg`, hidden = `${OTHER}/secret.jpg`
+    const w = world({ visible: [copied], objects: [{ path: copied }], env: { ...ENV, MEDIA_CDN_KEY: 'k'.repeat(40) } })
+    const r = await w.call({ action: 'sign', paths: [copied, hidden] })
+    const e = Date.parse('2026-12-04T12:00:00Z') / 1000
+    expect(r.body.urls[copied]).toBe(`https://vybe.officialdawg25.workers.dev/m/media/${copied}?e=${e}&s=${await cdnSign('k'.repeat(40), `media/${copied}`, e)}`)
+    expect(r.body.urls[hidden]).toBeUndefined()
+    expect(await edgeSign('k'.repeat(40), `media/${copied}`, e)).toBe(await cdnSign('k'.repeat(40), `media/${copied}`, e))   // both sides agree
   })
 
   it('a Stream upload still processing is reported, not signed', async () => {

@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useRef } from 'react'
-import { noteThroughput } from './velocity/network'
+import { noteThroughput, snapshot } from './velocity/network'
+import { capIndex, hlsTuning } from './velocity/video'
 import { callFunction } from './functions'
 import { UploadError, backoff, queued, tracked, xhrRequest } from './upload'
 
@@ -125,12 +126,19 @@ export function useHlsAttach(video: HTMLVideoElement | null, hls: string | null,
     void import('hls.js').then(({ default: Hls }) => {
       if (!live) return
       if (!Hls.isSupported()) { fatal.current(); return }
-      const player = new Hls({ capLevelToPlayerSize: true, maxBufferLength: 20, backBufferLength: 10 })
+      // Where to start and how much to buffer follow the measured connection (velocity/video); data saver caps at 480p.
+      const tune = hlsTuning(snapshot(), small)
+      const player = new Hls(tune.config)
       h = player
       let netTries = 0, mediaTries = 0, parsed = false
       player.on(Hls.Events.MANIFEST_PARSED, (_e, d) => {
         parsed = true
-        if (small) { const ok = d.levels.map((l, i) => ({ i, h: l.height || 0 })).filter(l => l.h > 0 && l.h <= 480); if (ok.length) player.autoLevelCapping = ok[ok.length - 1].i }
+        const cap = capIndex(d.levels, tune.maxHeight)
+        if (cap >= 0) {
+          player.autoLevelCapping = cap
+          // On a weak link the cap lifts once hls.js has measured that the connection can carry more (saver keeps it).
+          if (!small) player.on(Hls.Events.FRAG_LOADED, () => { if (player.autoLevelCapping !== -1 && player.bandwidthEstimate > 2.5e6) player.autoLevelCapping = -1 })
+        }
       })
       // hls.js's own bandwidth estimate feeds the shared network measurement (no extra traffic).
       player.on(Hls.Events.FRAG_LOADED, () => { if (player.bandwidthEstimate > 0) noteThroughput(player.bandwidthEstimate) })

@@ -3,7 +3,7 @@ import { primeStream } from '../lib/stream'
 import type { Post } from '../lib/types'
 import { PAGE, cursorOf } from '../lib/posts'
 import { primeSignedUrls } from '../lib/media'
-import { markFirstPost } from '../lib/metrics'
+import { markFirstPost, record } from '../lib/metrics'
 import { supabase } from '../lib/supabase'
 import { appendPage, olderThanPage, pagePaths, prefetchMargin, videoPaths, readFeed, reconcile, withConfirmed, writeFeed } from '../lib/feedCache'
 import { PostCard } from './PostCard'
@@ -74,7 +74,9 @@ export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, a
     if (had.length) setRefreshing(true); else setLoading(true)
     setError('')
     ;(async () => {
+      const t0 = performance.now()
       const fresh = await load()
+      record('feed_first_page_ms', performance.now() - t0)          // field timing (migration 97)
       // One batched signing call for the page's pictures, started now but not waited for: the posts (text, names,
       // layout) render straight away and each picture picks up its signed address as soon as the batch answers.
       void primeSignedUrls(pagePaths(fresh))
@@ -111,7 +113,9 @@ export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, a
     const id = gen.current
     setMore(true)
     try {
+      const t0 = performance.now()
       const p = await load(cursorOf(cur[cur.length - 1]))
+      record('feed_next_page_ms', performance.now() - t0)
       void primeSignedUrls(pagePaths(p))
       primeStream(videoPaths(p))
       if (id !== gen.current) return

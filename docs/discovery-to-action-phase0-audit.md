@@ -179,7 +179,7 @@ Built in migration 96 / update 104:
 - On the client, `src/lib/exposures.ts` records a card once it is at least half on screen: Home rails (the rail and each card) and Discover → Trending (every tab).
 - Ranking and order are unchanged. Browser checks confirm Trending keeps the same order and that Home, Discover and social still pass.
 
-## Phases 2–6 status (2026-12-10, migration 97 / update 105)
+## Phases 2–6 status (2026-12-10, migration 98 / update 106)
 
 - **Phase 2, outcomes:**
   - Tapping a recommended card records an open, both for the card and for its rail.

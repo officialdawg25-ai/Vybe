@@ -7,7 +7,7 @@ const spec = { key: (t: T) => `post:${t.id}`, owner: (t: T) => t.owner, created:
 const NOW = Date.parse('2026-12-10T12:00:00Z')
 const old = '2026-11-01T00:00:00Z', fresh = '2026-12-09T12:00:00Z'
 
-describe('shared re-rank (migration 97)', () => {
+describe('shared re-rank (migration 98)', () => {
   it('moves cards seen often without opening to the end, keeping order, never dropping any', () => {
     const l = ['a', 'b', 'c', 'd'].map(id => ({ id }))
     expect(keys(rerank(l, { key: spec.key }, new Set(['post:a', 'post:c']), NOW))).toEqual(['b', 'd', 'a', 'c'])

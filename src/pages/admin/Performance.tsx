@@ -19,6 +19,8 @@ const LABELS: Record<string, { label: string; unit: 'ms' | 'score' | 'count' }> 
   reel_stall_ms: { label: 'Reel stall length', unit: 'ms' },
   live_first_frame: { label: 'Live: first video frame', unit: 'ms' },
   live_reconnect: { label: 'Live: reconnections', unit: 'count' },
+  feed_first_page: { label: 'Feed: first page loaded', unit: 'ms' },
+  feed_next_page: { label: 'Feed: next page loaded', unit: 'ms' },
 }
 const fmt = (v: number, unit: string) => unit === 'score' ? v.toFixed(3) : unit === 'count' ? String(Math.round(v)) : v >= 1000 ? `${(v / 1000).toFixed(2)} s` : `${Math.round(v)} ms`
 
@@ -42,6 +44,7 @@ export default function AdminPerformance() {
       <ScreenActivity />
       <Recommendations />
       <MediaHealthPanel days={days} />
+      <TierPanel days={days} />
       <Tabs value={days} onChange={setDays} items={[{ id: '1', label: '24 hours' }, { id: '7', label: '7 days' }, { id: '30', label: '30 days' }]} />
       {rows.loading && !rows.data ? <Spinner />
         : rows.error ? <ErrorState message={rows.error} onRetry={rows.reload} />
@@ -64,6 +67,34 @@ export default function AdminPerformance() {
             )
           })}
     </div>
+  )
+}
+
+const TIER_ORDER = ['excellent', 'good', 'moderate', 'poor', 'critical', 'offline', 'unknown']
+/** By measured network tier (migration 97): the same percentiles, split by how good the member's connection was. */
+function TierPanel({ days }: { days: Days }) {
+  const r = useAsync(async () => {
+    const { data, error } = await supabase.rpc('client_metrics_by_tier', { days: Number(days) })
+    if (error) { if (isMissingSchema(error)) return null; throw error }
+    return (data ?? []) as { name: string; route: string; tier: string; n: number; p50: number; p75: number; p95: number }[]
+  }, [days])
+  const keys = ['first_post', 'lcp', 'inp', 'reel_start', 'reel_stall_ms', 'feed_next_page']
+  const rows = (r.data ?? []).filter(x => keys.includes(x.name)).sort((a, b) => keys.indexOf(a.name) - keys.indexOf(b.name) || a.route.localeCompare(b.route) || TIER_ORDER.indexOf(a.tier) - TIER_ORDER.indexOf(b.tier))
+  return (
+    <section className="card stack" style={{ gap: 8 }} aria-labelledby="ap-tier">
+      <h2 className="t-section" id="ap-tier">By network (measured on the device)</h2>
+      {r.loading && !r.data ? <Spinner /> : r.error ? <ErrorState message={r.error} onRetry={r.reload} />
+        : r.data === null ? <p className="notice" role="status">Needs database update 105.</p>
+        : !rows.length ? <p className="t-meta">No samples with a network tier yet.</p>
+        : <table className="fin-table">
+            <thead><tr><th scope="col">Measure · screen · network</th><th scope="col">Samples</th><th scope="col">p50</th><th scope="col">p75</th><th scope="col">p95</th></tr></thead>
+            <tbody>{rows.map(x => { const u = LABELS[x.name]?.unit ?? 'ms'; return (
+              <tr key={`${x.name}-${x.route}-${x.tier}`}>
+                <th scope="row">{LABELS[x.name]?.label ?? x.name} · {x.route} · {x.tier}{x.n < 20 && <span className="t-meta"> (few samples)</span>}</th>
+                <td>{x.n}</td><td>{fmt(x.p50, u)}</td><td>{fmt(x.p75, u)}</td><td>{fmt(x.p95, u)}</td>
+              </tr>) })}</tbody>
+          </table>}
+    </section>
   )
 }
 
@@ -102,7 +133,7 @@ const RANKER_LABEL: Record<string, string> = {
 }
 const rate = (n: number, d: number) => (d ? `${((n / d) * 100).toFixed(n / d < 0.01 ? 2 : 1)}%` : '–')
 
-/** Recommendations (migrations 96–97): what was shown, opened and acted on, per surface, source and version, plus who
+/** Recommendations (migrations 96 and 98): what was shown, opened and acted on, per surface, source and version, plus who
  *  gets the shared re-rank and how many people are in the Home rail experiment. Real rows only; no person is named. */
 function Recommendations() {
   const [days, setDays] = useState('14')
@@ -148,7 +179,7 @@ function Recommendations() {
           <button className="btn sm" disabled={busy} onClick={() => void refresh()} style={{ alignSelf: 'end' }}>Match actions now</button>
         </div>)}
       {perf.loading && !perf.data ? <Spinner /> : perf.error ? <ErrorState message={perf.error} onRetry={perf.reload} />
-        : perf.data === null ? <p className="notice" role="status">Needs database update 105.</p>
+        : perf.data === null ? <p className="notice" role="status">Needs database update 106.</p>
         : !perf.data.length ? <p className="t-meta">Nothing recorded yet for this period. Rows appear as signed-in people use Home and Trending.</p>
         : <table className="fin-table">
             <thead><tr><th scope="col">Where</th><th scope="col">Source · version</th><th scope="col">Shown</th><th scope="col">People</th><th scope="col">Opened</th><th scope="col">Acted</th></tr></thead>
