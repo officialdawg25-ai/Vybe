@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { CalendarCheck } from 'lucide-react'
 import { useAsync, useSubmit } from '../lib/hooks'
 import { getCreator } from '../lib/creator'
 import { findCreator, fmtLength, listServices, requestBooking } from '../lib/bookings'
 import { money } from '../lib/tickets'
+import { openSlots } from '../lib/network'
 import { Avatar, Empty, ErrorState, Field, Spinner, errMsg, toast } from '../ui'
 
 /** Book a creator: pick a service (or ask for something custom), a time and say what you need. Nothing is charged here:
@@ -12,6 +13,7 @@ import { Avatar, Empty, ErrorState, Field, Spinner, errMsg, toast } from '../ui'
 export default function Book() {
   const { username } = useParams()
   const nav = useNavigate()
+  const [params] = useSearchParams()
   const d = useAsync(async () => {
     const p = await findCreator(username!)
     if (!p) return null
@@ -24,8 +26,10 @@ export default function Book() {
   const [location, setLocation] = useState('')
   const [message, setMessage] = useState('')
   const [busy, submit] = useSubmit()
+  const chosenMins = d.data?.services.find(s => s.id === service)?.duration_minutes ?? Math.round(Number(hours) * 60)
+  const slots = useAsync(async () => (d.data?.p && service != null && chosenMins >= 15 && chosenMins <= 1440 ? openSlots(d.data.p.id, chosenMins, 21) : null), [d.data?.p?.id, service, chosenMins])
   useEffect(() => { if (d.data?.p) document.title = `Book ${d.data.p.display_name} · VYBE` }, [d.data])
-  useEffect(() => { if (d.data && service == null) setService(d.data.services[0]?.id ?? 'custom') }, [d.data, service])
+  useEffect(() => { if (d.data && service == null) { const pick = params.get('service'); setService(d.data.services.find(x => x.id === pick)?.id ?? d.data.services[0]?.id ?? 'custom') } }, [d.data, service, params])
 
   if (d.loading) return <Spinner />
   if (d.error) return <ErrorState message={d.error} onRetry={d.reload} />
@@ -75,6 +79,18 @@ export default function Book() {
         <Field id="bk-t" label="Start time"><input id="bk-t" type="time" className="input" value={time} onChange={e => setTime(e.target.value)} /></Field>
         {!chosen && <Field id="bk-h" label="Hours"><input id="bk-h" className="input" inputMode="decimal" style={{ maxWidth: 90 }} value={hours} onChange={e => setHours(e.target.value)} /></Field>}
       </div>
+      {slots.data && slots.data.length > 0 && (
+        <div className="stack book-slots" style={{ gap: 6 }}>
+          <span className="t-meta">Open times from {p.display_name}’s booking hours</span>
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+            {slots.data.slice(0, 18).map(t => {
+              const x = new Date(t), dd = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`, tt = `${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`
+              const on = date === dd && time === tt
+              return <button key={t} type="button" className={`chip${on ? ' on' : ''}`} aria-pressed={on} onClick={() => { setDate(dd); setTime(tt) }}>
+                {x.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })} · {tt}</button>
+            })}
+          </div>
+        </div>)}
       <Field id="bk-l" label="Where (optional)"><input id="bk-l" className="input" maxLength={200} value={location} onChange={e => setLocation(e.target.value)} placeholder="Venue, city or “online”" /></Field>
       <Field id="bk-m" label="What do you need?" hint={`${message.length}/2000`}><textarea id="bk-m" className="input" rows={4} maxLength={2000} value={message} onChange={e => setMessage(e.target.value)} /></Field>
 

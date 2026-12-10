@@ -98,7 +98,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       // An encrypted call can only be answered on a phone that holds the keys.
       const lk = await import('livekit-client')
       e2eeKey = lk.isE2EESupported() ? await callKey(call.id, call.caller) : null
-      if (!e2eeKey) { toast('This call is end-to-end encrypted. Turn on secure chat on this device (open the chat) and ask them to call again.'); return decline() }
+      if (!e2eeKey) { toast('This call uses secure chat. Turn on secure chat on this device (open the chat) and ask them to call again.'); return decline() }
     }
     const { error } = await supabase.rpc('respond_call', { p_call: call.id, p_accept: true })
     if (error) { setIncoming(null); return toast(errMsg(error)) }
@@ -153,7 +153,7 @@ function CallScreen({ call, peer, uid, e2eeKey, onEnd }: { call: CallRow; peer: 
         const t = await callFunction<{ token: string; url: string }>('livekit-token', { call_id: call.id })
         if (!t?.token || !t?.url) throw new Error('Calls are not set up yet.')
         const lk = await import('livekit-client')
-        if (call.encrypted && !e2eeKey) throw new Error('This call is end-to-end encrypted, but this device does not hold the keys. Open the chat and turn on secure chat.')
+        if (call.encrypted && !e2eeKey) throw new Error('This call uses secure chat, but this device does not hold the keys. Open the chat and turn on secure chat.')
         let e2ee: { keyProvider: InstanceType<typeof lk.ExternalE2EEKeyProvider>; worker: Worker } | undefined = undefined
         if (call.encrypted && e2eeKey) {
           const keyProvider = new lk.ExternalE2EEKeyProvider()
@@ -209,7 +209,7 @@ function CallScreen({ call, peer, uid, e2eeKey, onEnd }: { call: CallRow; peer: 
     <div className="call" role="dialog" aria-modal="true" aria-label={`Call with ${name}`}>
       <div ref={remote} className="call-remote" />
       {!hasRemoteVideo && (
-        <div className="call-id"><Avatar size="lg" path={peer?.avatar_path} uid={peer?.id} name={name} /><h2>{name}</h2><p role="status" aria-live="polite">{status}</p>{call.encrypted && <p className="call-lock"><Lock size={14} aria-hidden /> End-to-end encrypted</p>}</div>
+        <div className="call-id"><Avatar size="lg" path={peer?.avatar_path} uid={peer?.id} name={name} /><h2>{name}</h2><p role="status" aria-live="polite">{status}</p>{call.encrypted && <p className="call-lock"><Lock size={14} aria-hidden /> Secure call · encrypted on your devices</p>}</div>
       )}
       {hasRemoteVideo && <p className="call-chip" role="status">{call.encrypted && <Lock size={12} aria-hidden />} {name} · {status}</p>}
       {call.kind === 'video' && phase !== 'error' && <div ref={local} className={`call-local${cam ? '' : ' off'}`} aria-label="Your camera" />}

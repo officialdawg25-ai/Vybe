@@ -7550,7 +7550,7 @@ describe('migration 82: actionable posts, challenge entries in the feed, why am 
 })
 
 describe('updates 89-91: legal consent, home actions, reactions, packaged', () => {
-  for (const n of [89, 90, 91, 92, 93, 94, 95, 96, 97]) it(`supabase/manual/update-${n}/run-me.sql runs again cleanly and every check row is true`, async () => {
+  for (const n of [89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99]) it(`supabase/manual/update-${n}/run-me.sql runs again cleanly and every check row is true`, async () => {
     await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`)
     const results = await db.exec(readFileSync(new URL(`../../supabase/manual/update-${n}/run-me.sql`, import.meta.url), 'utf8'))
     const rows = results[results.length - 1].rows as { item: string; ok: boolean; detail?: string }[]
@@ -7923,5 +7923,172 @@ describe('migration 89: discoverable public discussions', () => {
   it('needs a signed-in viewer and is not open to anon', async () => {
     await expect(server(`select * from public.public_discussions()`)).rejects.toThrow(/Sign in first/)
     expect((await server(`select has_function_privilege('anon', 'public.public_discussions(integer,integer,text,integer)', 'execute') x`))[0].x).toBe(false)
+  })
+})
+
+describe('migration 90: action graph, chat actions, unified search, event outbox', () => {
+  let amy = '', ben = '', cat = '', adm = '', dm = '', svc = '', plan = '', secret = '', opp = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n, display_name: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+
+  it('setup: apply 90 (twice)', async () => {
+    await db.exec(migration('20270116000090_action_graph.sql'))
+    await db.exec(migration('20270116000090_action_graph.sql'))
+    amy = await mk('m90amy'); ben = await mk('m90ben'); cat = await mk('m90cat'); adm = await mk('m90adm')
+    await server(`insert into public.staff (user_id, role) values ($1, 'admin')`, [adm])
+    await as(amy, `insert into public.creator_profiles (user_id, headline, open_to, visibility) values (auth.uid(), 'm90 sound engineer', '{bookings}', 'public')`)
+    svc = (await as(amy, `insert into public.booking_services (title, duration_minutes, price_cents) values ('m90 Live mixing', 120, 150000) returning id`))[0].id
+    dm = (await server(`insert into public.conversations (is_group, created_by) values (false, $1) returning id`, [ben]))[0].id
+    await server(`insert into public.conversation_members (conversation_id, user_id) values ($1, $2), ($1, $3)`, [dm, amy, ben])
+    plan = (await server(`insert into public.events (host, title, starts_at, visibility, city) values ($1, 'm90 Rooftop session', now() + interval '3 days', 'public', 'Durban') returning id`, [amy]))[0].id
+    secret = (await server(`insert into public.events (host, title, starts_at, visibility) values ($1, 'm90 Secret dinner', now() + interval '3 days', 'invite') returning id`, [cat]))[0].id
+    opp = (await server(`insert into public.opportunities (created_by, kind, title, description, compensation, city) values ($1, 'gig', 'm90 Need a sound engineer', 'Mix our live show in Durban.', 'paid', 'Durban') returning id`, [cat]))[0].id
+  })
+  it('links a plan into a chat, visible to both members and nobody else', async () => {
+    await as(amy, `insert into public.action_links (source_kind, source_id, target_kind, target_id, relation) values ('conversation', $1, 'plan', $2, 'shared')`, [dm, plan])
+    const seen = await as(ben, `select * from public.linked_items('conversation', $1)`, [dm])
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).toMatchObject({ kind: 'plan', title: 'm90 Rooftop session', subtitle: 'Durban', state: 'active', created_by: amy })
+    expect(await as(cat, `select * from public.linked_items('conversation', $1)`, [dm])).toHaveLength(0)
+    expect(await as(cat, `select * from public.action_links where source_id = $1`, [dm])).toHaveLength(0)
+  })
+  it('refuses links to things the writer cannot see, chats they are not in, and spoofed authors', async () => {
+    await expect(as(amy, `insert into public.action_links (source_kind, source_id, target_kind, target_id, relation) values ('conversation', $1, 'plan', $2, 'shared')`, [dm, secret])).rejects.toThrow(/row-level security/)
+    await expect(as(cat, `insert into public.action_links (source_kind, source_id, target_kind, target_id, relation) values ('conversation', $1, 'opportunity', $2, 'shared')`, [dm, opp])).rejects.toThrow(/row-level security/)
+    await expect(as(amy, `insert into public.action_links (source_kind, source_id, target_kind, target_id, relation, created_by) values ('conversation', $1, 'opportunity', $2, 'shared', $3)`, [dm, opp, ben])).rejects.toThrow(/permission denied/)
+    await expect(as(ben, `delete from public.action_links where source_id = $1 returning id`, [dm])).resolves.toHaveLength(0) // only the writer removes a link
+  })
+  it('a member who later loses sight of the target no longer sees the link', async () => {
+    await server(`update public.events set visibility = 'invite' where id = $1`, [plan])
+    expect(await as(ben, `select * from public.linked_items('conversation', $1)`, [dm])).toHaveLength(0)
+    await server(`update public.events set visibility = 'public' where id = $1`, [plan])
+  })
+  it('requests a booking from a one-to-one chat through the existing booking checks, and links it', async () => {
+    const b = (await as(ben, `select public.chat_request_booking($1, $2, now() + interval '5 days', 60, 'Durban', 'Please mix our Saturday show.') id`, [dm, svc]))[0].id
+    expect((await server(`select client, creator, status, price_cents from public.bookings where id = $1`, [b]))[0]).toEqual({ client: ben, creator: amy, status: 'requested', price_cents: 150000 })
+    const items = await as(amy, `select kind, relation, state from public.linked_items('conversation', $1)`, [dm])
+    expect(items).toContainEqual({ kind: 'booking', relation: 'requested', state: 'requested' })
+    await expect(as(cat, `select public.chat_request_booking($1, $2, now() + interval '5 days', 60, '', 'Please mix our Saturday show.')`, [dm, svc])).rejects.toThrow(/not in this chat/)
+    await expect(as(ben, `select public.chat_request_booking($1, $2, now() + interval '5 days', 60, '', 'too short')`, [dm, svc])).rejects.toThrow(/already have a request|at least a sentence/)
+  })
+  it('the booking and the plan wrote events to the outbox, processed once, readable by nobody but the server', async () => {
+    const ev = await server(`select kind from public.domain_events where subject_id in (select id from public.bookings where client = $1) or subject_id = $2 order by id`, [ben, plan])
+    expect(ev.map((e: any) => e.kind)).toEqual(expect.arrayContaining(['plan.active', 'booking.requested']))
+    await expect(as(ben, `select * from public.domain_events`)).rejects.toThrow(/permission denied/)
+    await expect(as(ben, `select public.domain_events_process(10)`)).rejects.toThrow(/permission denied/)
+    const n = (await server(`select public.domain_events_process(1000) n`))[0].n
+    expect(n).toBeGreaterThan(0)
+    expect((await server(`select public.domain_events_process(1000) n`))[0].n).toBe(0)
+    expect((await as(adm, `select public.admin_domain_events() j`))[0].j.pending).toBe(0)
+    await expect(as(ben, `select public.admin_domain_events()`)).rejects.toThrow(/forbidden/)
+  })
+  it('one search finds people, plans, opportunities and services, under each table’s own rules', async () => {
+    const r = await as(ben, `select kind, title, action from public.search_all('m90', 40)`)
+    const kinds = new Set(r.map((x: any) => x.kind))
+    expect([...kinds].sort()).toEqual(['opportunity', 'person', 'plan', 'service'])
+    expect(r.some((x: any) => x.title === 'm90 Secret dinner')).toBe(false)
+    expect(r.find((x: any) => x.kind === 'service')).toMatchObject({ title: 'm90 Live mixing', action: 'book' })
+    expect(r.find((x: any) => x.kind === 'opportunity')).toMatchObject({ action: 'apply' })
+    expect((await as(ben, `select kind from public.search_all('durban', 40)`)).map((x: any) => x.kind)).toEqual(expect.arrayContaining(['plan', 'opportunity']))
+    expect(await as(ben, `select * from public.search_all('%', 40)`)).toHaveLength(0)
+    await server(`insert into public.blocks (blocker, blocked) values ($1, $2)`, [amy, ben])
+    expect((await as(ben, `select title from public.search_all('m90', 40)`)).some((x: any) => x.title === 'm90amy' || x.title === 'm90 Live mixing')).toBe(false)
+    expect((await as(ben, `select kind, created_by from public.linked_items('conversation', $1)`, [dm]))).toEqual([{ kind: 'booking', created_by: ben }]) // links by someone who blocked you vanish; your own stay
+    await server(`delete from public.blocks where blocker = $1`, [amy])
+  })
+  it('the switches turn each area off', async () => {
+    await server(`update public.feature_switches set enabled = false where key in ('action_graph', 'chat_actions')`)
+    expect(await as(ben, `select * from public.linked_items('conversation', $1)`, [dm])).toHaveLength(0)
+    await expect(as(ben, `select public.chat_request_booking($1, $2, now() + interval '5 days', 60, '', 'Please mix our Saturday show.')`, [dm, svc])).rejects.toThrow(/switched off/)
+    await server(`update public.feature_switches set enabled = true where key in ('action_graph', 'chat_actions')`)
+  })
+})
+
+describe('migration 91: opportunity bookings, availability, looking-for alerts, my Pulse, participation', () => {
+  let amy = '', ben = '', cat = '', dan = '', opp = '', app = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n, display_name: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  // next Monday 10:00 in Johannesburg (UTC+2, no daylight saving), at least two days away
+  const monday = `(date_trunc('week', now() at time zone 'Africa/Johannesburg') + interval '7 days 10 hours') at time zone 'Africa/Johannesburg' + interval '7 days'`
+
+  it('setup: apply 91 (twice)', async () => {
+    await db.exec(migration('20270117000091_network_phases.sql'))
+    await db.exec(migration('20270117000091_network_phases.sql'))
+    amy = await mk('m91amy'); ben = await mk('m91ben'); cat = await mk('m91cat'); dan = await mk('m91dan')
+    await as(amy, `insert into public.creator_profiles (user_id, headline, open_to, visibility) values (auth.uid(), 'm91 photographer', '{bookings}', 'public')`)
+    opp = (await as(cat, `insert into public.opportunities (kind, title, description, compensation, city) values ('gig', 'm91 Wedding photographer', 'Shoot a small wedding in Cape Town.', 'paid', 'Cape Town') returning id`))[0].id
+    app = (await as(amy, `select public.opportunity_apply($1, 'I shoot weddings every weekend.') id`, [opp]))[0].id
+  })
+  it('only the publisher can book an applicant, and only once accepted; the booking links back to the opportunity', async () => {
+    await expect(as(cat, `select public.opportunity_book_applicant($1, now() + interval '3 days', 120, 'Cape Town', 'Please shoot our wedding day.')`, [app])).rejects.toThrow(/Accept the application first/)
+    await as(cat, `select public.opportunity_review($1, 'accepted')`, [app])
+    await expect(as(ben, `select public.opportunity_book_applicant($1, now() + interval '3 days', 120, 'Cape Town', 'Please shoot our wedding day.')`, [app])).rejects.toThrow(/Only the people who run/)
+    const b = (await as(cat, `select public.opportunity_book_applicant($1, now() + interval '3 days', 120, 'Cape Town', 'Please shoot our wedding day.') id`, [app]))[0].id
+    expect((await server(`select client, creator, status, price_cents from public.bookings where id = $1`, [b]))[0]).toEqual({ client: cat, creator: amy, status: 'requested', price_cents: null })
+    expect(await as(amy, `select kind, relation from public.linked_items('opportunity', $1)`, [opp])).toEqual([{ kind: 'booking', relation: 'came_from' }])
+    await server(`update public.bookings set status = 'cancelled' where id = $1`, [b])
+  })
+  it('weekly hours: only the creator edits them, requests must fit, others see free slots only', async () => {
+    await expect(as(ben, `insert into public.booking_availability (weekday, start_min, end_min) values (1, 540, 1020)`)).rejects.toThrow(/foreign key|row-level security/)
+    await as(amy, `insert into public.booking_availability (weekday, start_min, end_min) values (1, 540, 1020)`) // Mondays 09:00–17:00
+    await expect(as(amy, `insert into public.booking_availability (weekday, start_min, end_min, timezone) values (2, 540, 600, 'Mars/Olympus')`)).rejects.toThrow(/Unknown time zone/)
+    expect(await as(ben, `select * from public.booking_availability where creator = $1`, [amy])).toHaveLength(0)
+    const slots = await as(ben, `select starts_at from public.creator_open_slots($1, 60, 21)`, [amy])
+    expect(slots.length).toBeGreaterThan(0)
+    expect(slots.every((s: any) => new Date(s.starts_at).getUTCDay() === 1)).toBe(true)
+    await expect(as(ben, `select public.booking_request($1, null, ${monday} + interval '10 hours', 60, '', 'Shoot my portrait please.')`, [amy])).rejects.toThrow(/outside their booking hours/)
+    const b = (await as(ben, `select public.booking_request($1, null, ${monday}, 60, '', 'Shoot my portrait please.') id`, [amy]))[0].id
+    await as(amy, `select public.booking_respond($1, true, 80000, '')`, [b])
+    // the accepted hour is gone from the open slots, and nobody can request it now
+    const after = (await as(dan, `select starts_at from public.creator_open_slots($1, 60, 21)`, [amy])).map((s: any) => new Date(s.starts_at).getTime())
+    const taken = (await server(`select starts_at from public.bookings where id = $1`, [b]))[0].starts_at.getTime()
+    expect(after).not.toContain(taken)
+    await expect(as(dan, `select public.booking_request($1, null, ${monday} + interval '30 minutes', 60, '', 'Shoot my portrait please.')`, [amy])).rejects.toThrow(/already booked/)
+    await server(`insert into public.blocks (blocker, blocked) values ($1, $2)`, [amy, dan])
+    expect(await as(dan, `select * from public.creator_open_slots($1, 60, 21)`, [amy])).toHaveLength(0)
+    await server(`delete from public.blocks where blocker = $1`, [amy])
+  })
+  it('looking for: private to the owner, capped, and matched by the outbox to new public plans only', async () => {
+    const i = (await as(ben, `select public.intent_save('jazz rooftop', 'Durban') id`))[0].id
+    expect(await as(dan, `select * from public.intents where id = $1`, [i])).toHaveLength(0)
+    await expect(as(ben, `insert into public.intents (what) values ('sneaky')`)).rejects.toThrow(/permission denied/)
+    await server(`select public.domain_events_process(1000)`)
+    await server(`insert into public.events (host, title, description, starts_at, visibility, city) values ($1, 'm91 Rooftop Jazz Night', 'Live trio', now() + interval '4 days', 'public', 'Durban')`, [dan])
+    await server(`insert into public.events (host, title, starts_at, visibility, city) values ($1, 'm91 Private jazz rooftop', now() + interval '4 days', 'invite', 'Durban')`, [dan])
+    await server(`insert into public.events (host, title, starts_at, visibility, city) values ($1, 'm91 Jazz rooftop in Joburg', now() + interval '4 days', 'public', 'Johannesburg')`, [dan])
+    await server(`select public.domain_events_process(1000)`)
+    const got = await server(`select n.type, e.title from public.notifications n join public.events e on e.id = n.entity_id where n.user_id = $1 and n.type = 'intent_match'`, [ben])
+    expect(got).toEqual([{ type: 'intent_match', title: 'm91 Rooftop Jazz Night' }])
+    expect((await as(ben, `select matches from public.intents where id = $1`, [i]))[0].matches).toBe(1)
+    await as(ben, `delete from public.intents where id = $1`, [i])
+    await expect(as(ben, `select public.intent_save('ab')`)).rejects.toThrow(/check constraint/)
+    for (let k = 0; k < 10; k++) await as(ben, `select public.intent_save($1)`, [`m91 thing ${k}`])
+    await expect(as(ben, `select public.intent_save('one too many')`)).rejects.toThrow(/up to 10/)
+  })
+  it('my Pulse gathers what needs me and what is coming up', async () => {
+    const p = (await as(amy, `select public.my_pulse() j`))[0].j
+    expect(p.coming_up.some((x: any) => x.kind === 'booking')).toBe(false) // awaiting payment is not yet coming up
+    const b = (await as(ben, `select public.my_pulse() j`))[0].j
+    expect(b.needs_you).toContainEqual(expect.objectContaining({ kind: 'booking_pay', who: 'm91amy' }))
+    const d = (await as(dan, `select public.my_pulse() j`))[0].j
+    expect(d.coming_up.map((x: any) => x.title)).toEqual(expect.arrayContaining(['m91 Rooftop Jazz Night']))
+    const c = (await as(amy, `select public.my_pulse() j`))[0].j
+    expect(c.updates).toContainEqual(expect.objectContaining({ kind: 'application', status: 'accepted' }))
+  })
+  it('participation counts real records and follows the section audience (friends by default)', async () => {
+    expect((await as(dan, `select public.participation_facts($1) j`, [amy]))[0].j).toBeNull()
+    const own = (await as(amy, `select public.participation_facts($1) j`, [amy]))[0].j
+    expect(own).toMatchObject({ opportunities_won: 1, bookings_delivered: 0, audience: 'friends' })
+    await as(amy, `select public.set_section_audience('participation', 'everyone')`)
+    expect((await as(dan, `select public.participation_facts($1) j`, [amy]))[0].j).toMatchObject({ opportunities_won: 1 })
+  })
+  it('the switches turn each area off', async () => {
+    await server(`update public.feature_switches set enabled = false where key in ('opportunity_booking', 'intents', 'my_pulse', 'participation', 'availability')`)
+    await expect(as(cat, `select public.opportunity_book_applicant($1, now() + interval '3 days', 120, '', 'Please shoot our wedding day.')`, [app])).rejects.toThrow(/switched off/)
+    await expect(as(ben, `select public.intent_save('anything at all')`)).rejects.toThrow(/switched off/)
+    expect((await as(ben, `select public.my_pulse() j`))[0].j).toBeNull()
+    expect((await as(amy, `select public.participation_facts($1) j`, [amy]))[0].j).toBeNull()
+    expect(await as(ben, `select * from public.creator_open_slots($1, 60, 21)`, [amy])).toHaveLength(0)
+    await server(`update public.feature_switches set enabled = true where key in ('opportunity_booking', 'intents', 'my_pulse', 'participation', 'availability')`)
   })
 })

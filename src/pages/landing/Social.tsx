@@ -13,7 +13,7 @@ export function People() {
           <dl className="lx-defs">
             <div><dt>Friends and follows</dt><dd>Add friends, follow artists and organisers, and get suggestions based on mutual friends and shared interests.</dd></div>
             <div><dt>Profiles you control</dt><dd>Each part of your profile has its own audience: everyone, friends, or only you.</dd></div>
-            <div><dt>Messages and calls</dt><dd>One-to-one and group chats with photos, videos, files and voice notes, plus voice and video calls. With secure chat on, chats are end-to-end encrypted.</dd></div>
+            <div><dt>Messages and calls</dt><dd>One-to-one and group chats with photos, videos, files and voice notes, plus voice and video calls. With secure chat on, messages are encrypted on your devices before they’re sent.</dd></div>
             <div><dt>Memories</dt><dd>Share a moment for 24 hours, keep the best as highlights, and get replies in private.</dd></div>
           </dl>
         </div>

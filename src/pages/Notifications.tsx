@@ -5,6 +5,7 @@ import { useAsync } from '../lib/hooks'
 import { Avatar, Empty, ErrorState, Spinner, toast, errMsg } from '../ui'
 import { timeAgo } from '../lib/format'
 import type { PublicProfile } from '../lib/types'
+import { MyPulse } from '../components/MyPulse'
 
 interface N { id: string; type: string; entity_type: string | null; entity_id: string | null; read_at: string | null; created_at: string; actor: PublicProfile | null }
 
@@ -52,6 +53,7 @@ const TEXT: Record<string, string> = {
   plan_decision: 'asked the group something on a plan you’re part of',
   plan_task: 'gave you a job on a plan',
   discussion_invite: 'invited you into the conversation on a post',
+  intent_match: 'posted something that matches what you’re looking for',
 }
 function href(n: N, actor?: PublicProfile | null) {
   if (n.type === 'security') return '/app/settings/chat-security'
@@ -60,6 +62,7 @@ function href(n: N, actor?: PublicProfile | null) {
   if (n.type === 'sponsorship') return '/app/boost'
   if (n.type === 'opportunity_application') return n.entity_id ? `/app/discover/opportunities/${n.entity_id}` : '/app/discover/opportunities?tab=mine'
   if (n.type === 'application_update') return n.entity_id ? `/app/discover/opportunities/${n.entity_id}` : '/app/discover/opportunities?tab=applications'
+  if (n.entity_type === 'opportunity' && n.entity_id) return `/app/discover/opportunities/${n.entity_id}`
   if (n.type === 'credit_confirmed') return '/app/hq?tab=career'
   if (n.type === 'verification_update') return '/app/profile/settings/trust'
   if ((n.type === 'plan_decision' || n.type === 'plan_task') && n.entity_id) return `/app/plans/${n.entity_id}#pulse`
@@ -110,6 +113,7 @@ export default function Notifications() {
         <h1 className="t-title">Notifications</h1>
         {unread && <button className="btn sm" onClick={markAll}>Mark all read</button>}
       </div>
+      <MyPulse />
       {loading ? <Spinner /> : error ? <ErrorState message={error} onRetry={reload} /> : !data?.length ? <Empty title="You're all caught up">Likes, comments, invitations and friend requests will appear here.</Empty> : (
         <div className="list">
           {data.map(n => (

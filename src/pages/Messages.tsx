@@ -11,6 +11,8 @@ import { timeAgo } from '../lib/format'
 import { compactNumber, profileStats, type Stats } from '../lib/social'
 import { MAX_FILE_BYTES, fileSize, signedFileUrl, uploadAttachment, uploadMedia, validateAttachment, validateMedia } from '../lib/media'
 import { CameraCapture } from '../components/CameraCapture'
+import { ChatActionButtons, ChatActionSheet, ChatLinked } from '../components/ChatActions'
+import { listServices } from '../lib/bookings'
 import { useCalls } from '../components/CallProvider'
 import { ChatKeySheet } from '../components/ChatKeySheet'
 import { NewDeviceBanner } from '../components/DeviceLink'
@@ -270,6 +272,7 @@ function Thread({ id }: { id: string }) {
   const [online, setOnline] = useState(true)
   const bottom = useRef<HTMLDivElement>(null), camera = useRef<HTMLInputElement>(null), gallery = useRef<HTMLInputElement>(null), anyFile = useRef<HTMLInputElement>(null)
   const [cam, setCam] = useState(false), [attach, setAttach] = useState(false)
+  const [action, setAction] = useState<null | 'plan' | 'booking' | 'opportunity'>(null), [linkV, setLinkV] = useState(0)
   const { start: startCall, inCall } = useCalls()
   const names = useAsync(async () => {
     const { data } = await supabase.from('conversation_members').select('profiles:user_id(id,username,display_name,avatar_path,verified_until)').eq('conversation_id', id).neq('user_id', uid!)
@@ -283,6 +286,7 @@ function Thread({ id }: { id: string }) {
     return data as C | null
   }, [id])
   const other = !conv.data?.is_group ? names.data?.[0] : undefined
+  const bookable = useAsync(() => (other ? listServices(other.id).then(l => l.some(x => x.active)).catch(() => false) : Promise.resolve(false)), [other?.id])
   const stats = useAsync<Stats | null>(() => (other ? profileStats(other.id) : Promise.resolve(null)), [other?.id])
   const keys = useChatKeys()
   const sc = useSecureChat({ conversationId: id, uid, peerId: other?.id, keys, group: Boolean(conv.data?.is_group), epoch: conv.data?.key_epoch ?? 0, loading: conv.loading || names.loading })
@@ -444,18 +448,19 @@ function Thread({ id }: { id: string }) {
           </span>
         )}
       </header>
+      {uid && <ChatLinked conversation={id} uid={uid} version={linkV} />}
       {sc.status !== 'standard' && sc.status !== 'loading' && sc.status !== 'needs-setup' && sc.status !== 'waiting-key' && sc.status !== 'locked-out' && (other || conv.data?.is_group) && (
         <button type="button" className={`dm-secure${sc.status === 'peer-missing' ? ' off' : ''}${sc.change === 'changed' ? ' warn' : ''}`} onClick={() => setCodeSheet(true)}>
           {sc.change === 'changed' ? <><ShieldAlert size={14} aria-hidden /> {title}’s security code changed · Review</>
-            : sc.status === 'secure' ? <><Lock size={12} aria-hidden /> End-to-end encrypted<span className="sr-only">. Tap to verify the security code</span></>
-            : <><Lock size={14} aria-hidden /> Not end-to-end encrypted yet — {title} hasn’t turned on secure chat</>}
+            : sc.status === 'secure' ? <><Lock size={12} aria-hidden /> Secure chat · encrypted on your devices<span className="sr-only">. Tap to verify the security code</span></>
+            : <><Lock size={14} aria-hidden /> Secure chat is off — {title} hasn’t turned it on yet</>}
         </button>
       )}
       {conv.data?.is_group && sc.status === 'standard' && (keys.state === 'setup' || keys.state === 'restore') && (
-        <button type="button" className="dm-secure off" onClick={() => setKeySheet(true)}><Lock size={14} aria-hidden /> Not end-to-end encrypted · {keys.state === 'restore' ? 'Unlock' : 'Set up'} secure chat to encrypt this group</button>
+        <button type="button" className="dm-secure off" onClick={() => setKeySheet(true)}><Lock size={14} aria-hidden /> Secure chat is off · {keys.state === 'restore' ? 'Unlock' : 'Set up'} secure chat to encrypt this group</button>
       )}
       {sc.canEnableGroup && (
-        <button type="button" className="dm-secure off" onClick={() => setCodeSheet(true)}><Lock size={14} aria-hidden /> Not end-to-end encrypted · Turn on encryption for this group</button>
+        <button type="button" className="dm-secure off" onClick={() => setCodeSheet(true)}><Lock size={14} aria-hidden /> Secure chat is off · Turn it on for this group</button>
       )}
       {!online && <p className="notice err" role="status" style={{ margin: 8 }}>You're offline. Messages will send when you reconnect — tap a failed message to retry.</p>}
       <div className="dm-scroll" aria-live="polite">
@@ -475,12 +480,12 @@ function Thread({ id }: { id: string }) {
       </div>
       {sc.status === 'waiting-key' && (
         <div className="dm-banner" role="region" aria-label="Waiting for the group key">
-          <p><b>Waiting for the group key.</b> This group is end-to-end encrypted. A member who already has the key hands it to you automatically the next time they open this chat — you can read and send as soon as it arrives.</p>
+          <p><b>Waiting for the group key.</b> This group uses secure chat. A member who already has the key hands it to you automatically the next time they open this chat — you can read and send as soon as it arrives.</p>
         </div>
       )}
       {sc.status === 'locked-out' && (
         <div className="dm-banner" role="region" aria-label="Group is encrypted">
-          <p><b>This group is end-to-end encrypted.</b> This browser can’t do secure chat, so it can’t read or send here. Open VYBE in an up-to-date browser.</p>
+          <p><b>This group uses secure chat.</b> This browser can’t do secure chat, so it can’t read or send here. Open VYBE in an up-to-date browser.</p>
         </div>
       )}
       {sc.status === 'needs-setup' && (keys.state === 'restore' ? <NewDeviceBanner onUsePassphrase={() => setKeySheet(true)} /> : (
@@ -512,19 +517,20 @@ function Thread({ id }: { id: string }) {
         <Sheet title="Security code" onClose={() => setCodeSheet(false)}>
           <div className="stack" style={{ gap: 12 }}>
             {conv.data?.is_group ? (sc.canEnableGroup ? <>
-              <p className="t-support">Turn on end-to-end encryption for this group? From now on, messages, photos, videos, files and voice notes here are locked on each member’s device. Older messages stay as they are. Every member must turn on secure chat to read and send; the group key reaches them automatically.</p>
-              <button className="btn primary" onClick={async () => { try { await sc.enableGroup(); conv.reload(); setCodeSheet(false); toast('This group is now end-to-end encrypted') } catch (e) { toast(errMsg(e)) } }}><Lock size={16} aria-hidden /> Turn on encryption</button>
+              <p className="t-support">Turn on secure chat for this group? From now on, messages, photos, videos, files and voice notes here are locked on each member’s device. Older messages stay as they are. Every member must turn on secure chat to read and send; the group key reaches them automatically.</p>
+              <button className="btn primary" onClick={async () => { try { await sc.enableGroup(); conv.reload(); setCodeSheet(false); toast('Secure chat is on for this group') } catch (e) { toast(errMsg(e)) } }}><Lock size={16} aria-hidden /> Turn on encryption</button>
             </> : <p className="t-support">Each member’s device holds the group key, delivered sealed for their own secure-chat key. VYBE cannot read the messages. Anyone who has left or been removed no longer receives new keys.</p>)
             : sc.code ? <>
               <p className="t-support">Compare this code with {title} — in person or on a call you trust. If it matches on both phones, nobody can be listening in between you.</p>
               <p className="e2-code" aria-label="Security code">{sc.code}</p>
-            </> : <p className="t-support">{title} hasn’t turned on secure chat yet, so there is no code to compare. Until they do, messages are protected on their way to our servers but are not end-to-end encrypted.</p>}
+            </> : <p className="t-support">{title} hasn’t turned on secure chat yet, so there is no code to compare. Until they do, messages are protected on their way to our servers but are not locked on your devices.</p>}
             <p className="t-meta">Encrypted: message text, photos, videos, files and voice notes. Not hidden: who you talk to, when, and the size of attachments.</p>
             {sc.change === 'changed' && <button className="btn primary" onClick={() => { void sc.accept(); setCodeSheet(false) }}>I checked it — continue</button>}
             <button className="btn ghost" onClick={() => setCodeSheet(false)}>Close</button>
           </div>
         </Sheet>
       )}
+      {action && uid && <ChatActionSheet kind={action} conversation={id} uid={uid} peer={other ? { id: other.id, display_name: other.display_name, username: other.username } : undefined} onClose={() => setAction(null)} onDone={() => { setAction(null); setLinkV(v => v + 1) }} />}
       {cam && <CameraCapture onClose={() => setCam(false)} onCapture={f => { setCam(false); void sendMedia(f) }} onUnavailable={() => { setCam(false); camera.current?.click() }} />}
       {attach && (
         <Sheet title="Attach" onClose={() => setAttach(false)}>
@@ -532,6 +538,7 @@ function Thread({ id }: { id: string }) {
             <button type="button" onClick={() => { setAttach(false); gallery.current?.click() }}><span className="dm-attach-ico a1"><ImageIcon size={22} /></span><span><b>Photos and videos</b><small>From your gallery</small></span></button>
             <button type="button" onClick={() => { setAttach(false); setCam(true) }}><span className="dm-attach-ico a2"><Camera size={22} /></span><span><b>Camera</b><small>Take a photo or record a video</small></span></button>
             <button type="button" onClick={() => { setAttach(false); anyFile.current?.click() }}><span className="dm-attach-ico a3"><Paperclip size={22} /></span><span><b>Document or any file</b><small>PDF, Word, Excel, audio, zip and more — up to {fileSize(MAX_FILE_BYTES)}</small></span></button>
+            <ChatActionButtons canBook={Boolean(other && bookable.data)} onPick={k => { setAttach(false); setAction(k) }} />
           </div>
         </Sheet>
       )}
