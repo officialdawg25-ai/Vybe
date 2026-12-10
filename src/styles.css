@@ -3731,3 +3731,30 @@ ul.opp-rail > li { flex: none; display: flex; }
 .my-pulse .list .item a { padding: 6px 0; }
 .looking-for .chip.static { display: inline-flex; align-items: center; }
 .opp-book { border-top: 1px solid var(--line); padding-top: 8px; }
+
+/* ---- group calls and screen sharing (migration 95) ---- */
+.call-remote .call-share { object-fit: contain; }
+.call-remote .call-share ~ .call-video { position: absolute; z-index: 1; left: 14px; bottom: calc(110px + var(--sab)); width: 104px; height: 148px; border-radius: 16px; object-fit: cover; border: 2px solid rgba(255,255,255,.4); }
+.call-chip-low { top: auto; bottom: calc(104px + var(--sab)); font-weight: 600; font-size: .875rem; }
+/* The whole call fits the screen: every tile stays visible, because LiveKit pauses video that is scrolled out of view. */
+.gcall { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 10px; padding: calc(12px + var(--sat)) 12px calc(104px + var(--sab)); }
+.gcall-head { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.gcall-head b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gcall-head span { margin-left: auto; flex: none; color: rgba(255,255,255,.8); font-size: .875rem; }
+.gcall-stage { flex: 1 1 0; min-height: 0; border-radius: 16px; overflow: hidden; background: #000; }
+.gcall-stage video { width: 100%; height: 100%; object-fit: contain; }
+.gcall-grid { flex: 1 1 0; min-height: 0; display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); }
+.gcall-grid.n1, .gcall-grid.n2 { grid-template-columns: 1fr; }
+@media (min-width: 720px) {
+  .gcall-grid.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gcall-grid.n5, .gcall-grid.n6, .gcall-grid.n7, .gcall-grid.n8, .gcall-grid.n9 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.gcall-grid.strip { flex: 0 0 132px; display: flex; overflow-x: auto; }
+.gcall-grid.strip .gcall-tile { flex: none; width: 104px; }
+.gcall-tile { position: relative; margin: 0; min-height: 0; border-radius: 14px; overflow: hidden; background: rgba(255,255,255,.08); outline: 2px solid transparent; outline-offset: -2px; transition: outline-color .15s; }
+.gcall-tile.speaking { outline-color: #1fa85a; }
+.gcall-tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.gcall-tile figcaption { position: absolute; z-index: 2; left: 6px; bottom: 6px; max-width: calc(100% - 12px); padding: 2px 8px; border-radius: 999px; background: rgba(0,0,0,.55); font-size: .8125rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gcall-cover { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; background: #24223a; }
+.gcall-wait { flex: none; margin: 0; text-align: center; color: rgba(255,255,255,.8); }
+.dm-livecall { display: flex; align-items: center; gap: 10px; margin: 8px 12px 0; padding: 8px 12px; border-radius: 12px; background: var(--accent-soft, rgba(108,76,255,.12)); font-weight: 600; }

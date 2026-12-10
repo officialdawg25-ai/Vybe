@@ -7550,7 +7550,7 @@ describe('migration 82: actionable posts, challenge entries in the feed, why am 
 })
 
 describe('updates 89-91: legal consent, home actions, reactions, packaged', () => {
-  for (const n of [89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101]) it(`supabase/manual/update-${n}/run-me.sql runs again cleanly and every check row is true`, async () => {
+  for (const n of [89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103]) it(`supabase/manual/update-${n}/run-me.sql runs again cleanly and every check row is true`, async () => {
     await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`)
     const results = await db.exec(readFileSync(new URL(`../../supabase/manual/update-${n}/run-me.sql`, import.meta.url), 'utf8'))
     const rows = results[results.length - 1].rows as { item: string; ok: boolean; detail?: string }[]
@@ -8214,5 +8214,79 @@ describe('migration 93: group bookings (each pays their own share), outbox for t
     expect((await server(`select public.intents_semantic_sweep() n`))[0].n).toBe(1)
     expect((await server(`select count(*)::int n from public.notifications where user_id = $1 and type = 'intent_match' and entity_id = $2`, [fr2, ev]))[0].n).toBe(1)
     expect((await server(`select public.intents_semantic_sweep() n`))[0].n).toBe(0) // once only
+  })
+})
+
+describe('migration 95: group calls in group chats (screen sharing needs no database change)', () => {
+  let a = '', b = '', c = '', d = '', out = '', grp = '', dm = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n, display_name: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const friends = async (x: string, y: string) => db.query(`insert into public.friendships (requester, addressee, status) values ($1, $2, 'accepted')`, [x, y])
+
+  it('setup: apply 95 (twice)', async () => {
+    await db.exec(migration('20270121000095_group_calls.sql'))
+    await db.exec(migration('20270121000095_group_calls.sql'))
+    a = await mk('gcalice'); b = await mk('gcbob'); c = await mk('gccarol'); d = await mk('gcdan'); out = await mk('gcout')
+    for (const x of [b, c, d]) await friends(a, x)
+    grp = (await as(a, `select public.start_group('Gig crew', $1::uuid[]) id`, [[b, c, d]]))[0].id
+    dm = (await as(a, `select public.start_dm($1) as c`, [b]))[0].c
+  })
+  it('starting rings every member except blocked people; strangers see nothing', async () => {
+    await db.query(`insert into public.blocks (blocker, blocked) values ($1, $2)`, [d, a])
+    await expect(as(out, `select public.start_group_call($1, 'video')`, [grp])).rejects.toThrow(/not in this conversation/)
+    await expect(as(a, `select public.start_group_call($1, 'video')`, [dm])).rejects.toThrow(/one-to-one/)
+    await expect(as(a, `select public.start_call($1, 'video')`, [grp])).rejects.toThrow(/one-to-one/)          // the 1:1 path still refuses groups
+    const call = (await as(a, `select public.start_group_call($1, 'video') j`, [grp]))[0].j
+    expect(call).toMatchObject({ is_group: true, max_participants: 8, existing: false })
+    const ps = await server(`select user_id, status from public.call_participants where call_id = $1 order by status`, [call.id])
+    expect(ps.find((p: any) => p.user_id === a).status).toBe('joined')
+    expect(ps.filter((p: any) => p.status === 'invited').map((p: any) => p.user_id).sort()).toEqual([b, c].sort())   // d blocked a: not rung
+    expect(await as(b, `select 1 from public.calls where id = $1`, [call.id])).toHaveLength(1)                    // members see the call
+    expect(await as(out, `select 1 from public.calls where id = $1`, [call.id])).toHaveLength(0)
+    expect(await as(out, `select 1 from public.call_participants where call_id = $1`, [call.id])).toHaveLength(0)
+    expect((await as(b, `select count(*)::int n from public.call_participants where call_id = $1`, [call.id]))[0].n).toBe(3)
+    await expect(as(a, `insert into public.call_participants (call_id, user_id, status) values ($1, $2, 'joined')`, [call.id, out])).rejects.toThrow(/permission denied/)
+  })
+  it('tokens only for people who joined; starting again joins the call that is on; blocked people cannot join it', async () => {
+    const id = (await server(`select id from public.calls where conversation_id = $1 and status = 'active'`, [grp]))[0].id
+    expect((await as(a, `select public.call_token_gate($1) g`, [id]))[0].g).toMatchObject({ role: 'member', is_group: true, max_participants: 8 })
+    await expect(as(b, `select public.call_token_gate($1)`, [id])).rejects.toThrow(/Join the call first/)
+    await expect(as(out, `select public.call_token_gate($1)`, [id])).rejects.toThrow(/Join the call first/)
+    await expect(as(out, `select public.call_join($1)`, [id])).rejects.toThrow(/not found/)
+    await as(b, `select public.call_join($1)`, [id])
+    expect((await as(b, `select public.call_token_gate($1) g`, [id]))[0].g.role).toBe('member')
+    const again = (await as(c, `select public.start_group_call($1, 'audio') j`, [grp]))[0].j                      // no second call
+    expect(again).toMatchObject({ id, existing: true })
+    await expect(as(d, `select public.call_join($1)`, [id])).rejects.toThrow(/blocked/)
+  })
+  it('leaving, declining, the old end_call path, and the call ends when the last person leaves', async () => {
+    const id = (await server(`select id from public.calls where conversation_id = $1 and status = 'active'`, [grp]))[0].id
+    await as(a, `select public.end_call($1)`, [id])                                                                // the starter leaving does not end it for others
+    expect((await server(`select status from public.calls where id = $1`, [id]))[0].status).toBe('active')
+    await as(b, `select public.call_leave($1)`, [id])
+    await as(c, `select public.call_leave($1)`, [id])
+    expect((await server(`select status from public.calls where id = $1`, [id]))[0].status).toBe('ended')
+    await expect(as(b, `select public.call_join($1)`, [id])).rejects.toThrow(/ended/)
+    await expect(as(b, `select public.call_token_gate($1)`, [id])).rejects.toThrow(/Join the call first/)
+    const n = (await as(b, `select public.start_group_call($1, 'audio') j`, [grp]))[0].j
+    expect(n).toMatchObject({ existing: false, max_participants: 16 })
+    await as(c, `select public.call_decline($1)`, [n.id])
+    expect((await server(`select status from public.call_participants where call_id = $1 and user_id = $2`, [n.id, c]))[0].status).toBe('declined')
+    await as(c, `select public.call_join($1)`, [n.id])                                                             // can still join after declining
+    const room = (await server(`select room from public.calls where id = $1`, [n.id]))[0].room
+    await expect(as(b, `select public.call_room_finished($1)`, [room])).rejects.toThrow(/permission denied/)      // only the webhook (service role)
+    await server(`select public.call_room_finished($1)`, [room])
+    expect((await server(`select status from public.calls where id = $1`, [n.id]))[0].status).toBe('ended')
+    expect((await server(`select count(*)::int n from public.call_participants where call_id = $1 and status = 'joined'`, [n.id]))[0].n).toBe(0)
+  })
+  it('one-to-one calls are unchanged, and the switch turns group calls off', async () => {
+    const call = (await as(a, `select public.start_call($1, 'video') as c`, [dm]))[0].c
+    await as(b, `select public.respond_call($1, true)`, [call.id])
+    expect((await as(b, `select public.call_token_gate($1) g`, [call.id]))[0].g.role).toBe('callee')
+    await as(a, `select public.end_call($1)`, [call.id])
+    expect((await server(`select status from public.calls where id = $1`, [call.id]))[0].status).toBe('ended')
+    await server(`update public.feature_switches set enabled = false where key = 'group_calls'`)
+    await expect(as(c, `select public.start_group_call($1, 'video')`, [grp])).rejects.toThrow(/switched off/)
+    await server(`update public.feature_switches set enabled = true where key = 'group_calls'`)
   })
 })
