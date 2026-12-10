@@ -126,7 +126,25 @@ Thresholds (`LIMITS` in `network.ts`): weak < 0.8 Mbps or RTT > 1.5 s; excellent
 - `npm run build`: pass.
 
 ### 6.2 Lab before/after — VERIFIED (method: `scripts/velocity-lab.mjs`, mocked Supabase with +600 ms server time, real JPEGs over a throttled local server, CPU 4×, 3 runs each, medians)
-_Lab comparison (4g, slow, 2g; both builds) in progress — table to be filled from the run._
+| Profile | Measure | `main` (before) | this branch (after) | Change |
+|---|---|---|---|---|
+| 4g (9 Mbps, 80 ms) | cold first post | 2561 ms | 1788 ms | −773 ms (−30 %) |
+| | cold first picture | 3370 ms | 2259 ms | −1111 ms (−33 %) |
+| | warm first post | 1861 ms | 1209 ms | −652 ms (−35 %) |
+| | warm first picture | 3274 ms | 1475 ms | −1799 ms (−55 %) |
+| slow (1.6 Mbps, 150 ms) | cold first post | 3706 ms | 2964 ms | −742 ms (−20 %) |
+| | cold first picture | 4443 ms | 3403 ms | −1040 ms (−23 %) |
+| | warm first post | 1769 ms | 1028 ms | −741 ms (−42 %) |
+| | warm first picture | 3001 ms | 1249 ms | −1752 ms (−58 %) |
+| 2g (0.4 Mbps, 400 ms) | cold first post | 7918 ms | 7422 ms | −496 ms (−6 %) |
+| | cold first picture | 8669 ms | 7893 ms | −776 ms (−9 %) |
+| | warm first post | 1648 ms | 1034 ms | −614 ms (−37 %) |
+| | warm first picture | 2667 ms | 1271 ms | −1396 ms (−52 %) |
+| all | API calls (cold) / duplicates | 44–45 / 4 | 43 / 3 | −1 to −2 / −1 |
+| all | picture bytes, cold | 1118 KB | 1114 KB | no extra data |
+| all | scroll: pictures ready on arrival | 100 % | 100 % | unchanged |
+
+First paint is unchanged cold (it is bound by the JS bundle, which this pass did not change; on 2g the bundle download dominates, which is why the cold 2g gain is small). Cost: no extra bytes downloaded, one fewer request; the new module adds ~1 KB gz to the entry bundle (INFERRED from source size).
 
 Caveats: lab, not field. The mock removes server variance; real London latency adds to every saved round trip, so absolute savings in the field are INFERRED to be at least as large as in the lab, but this must be confirmed from `client_metrics` after deployment (Phase 7).
 
