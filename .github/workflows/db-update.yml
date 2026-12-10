@@ -62,6 +62,22 @@ jobs:
               -H "Origin: $o" -H "Access-Control-Request-Method: PUT" -H "Access-Control-Request-Headers: content-type" | grep -i "^HTTP\|^access-control" || true
           done
           echo "::endgroup::"
+          # Which bucket and account the functions sign uploads for. The API gives each secret's SHA-256, never its value,
+          # so this compares digests against the real names and prints only "matches" / "does not match".
+          echo "::group::Function secrets for uploads (digests only)"
+          curl -sS "https://api.supabase.com/v1/projects/$PROJECT_REF/secrets" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" > secrets.json
+          jq -r '.[].name' secrets.json | sort | tr '\n' ' '; echo
+          d() { jq -r --arg n "$1" '.[] | select(.name == $n) | .value' secrets.json; }
+          h() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
+          for b in $(curl -sS "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/r2/buckets" -H "Authorization: Bearer $CF_TOKEN" | jq -r '.result.buckets[].name'); do
+            [ "$(d R2_BUCKET)" = "$(h "$b")" ] && echo "R2_BUCKET is the bucket '$b'"
+          done
+          [ -n "$(d R2_BUCKET)" ] || echo "R2_BUCKET is not set"
+          [ "$(d CLOUDFLARE_ACCOUNT_ID)" = "$(h "$CF_ACCOUNT")" ] && echo "CLOUDFLARE_ACCOUNT_ID matches the Cloudflare account" || echo "CLOUDFLARE_ACCOUNT_ID does NOT match the Cloudflare account"
+          [ "$(d APP_ORIGIN)" = "$(h https://vybe.officialdawg25.workers.dev)" ] && echo "APP_ORIGIN is the workers.dev address" || echo "APP_ORIGIN is something else or unset"
+          echo "digest of R2_BUCKET looks like a SHA-256: $(d R2_BUCKET | grep -cE '^[0-9a-f]{64}$')"
+          rm -f secrets.json
+          echo "::endgroup::"
       # updates: "bank" reads (never changes) the AI budget and credit bank figures for the last 14 days.
       - name: Read the AI budget and credit bank (read-only)
         if: inputs.updates == 'bank'
