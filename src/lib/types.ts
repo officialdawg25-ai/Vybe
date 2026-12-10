@@ -84,6 +84,7 @@ export interface EventRow {
   ticket_url: string | null
   status: 'draft' | 'active' | 'postponed' | 'cancelled' | 'completed'
   category?: string | null
+  plan_kind?: 'spontaneous' | 'experience' | 'open_invite' | 'mission' | 'gathering'
   format?: 'in_person' | 'online' | 'hybrid'
   online_url?: string | null
   source?: 'vybe' | 'external'

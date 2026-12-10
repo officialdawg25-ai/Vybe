@@ -7550,7 +7550,7 @@ describe('migration 82: actionable posts, challenge entries in the feed, why am 
 })
 
 describe('updates 89-91: legal consent, home actions, reactions, packaged', () => {
-  for (const n of [89, 90, 91]) it(`supabase/manual/update-${n}/run-me.sql runs again cleanly and every check row is true`, async () => {
+  for (const n of [89, 90, 91, 92, 93]) it(`supabase/manual/update-${n}/run-me.sql runs again cleanly and every check row is true`, async () => {
     await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`)
     const results = await db.exec(readFileSync(new URL(`../../supabase/manual/update-${n}/run-me.sql`, import.meta.url), 'utf8'))
     const rows = results[results.length - 1].rows as { item: string; ok: boolean; detail?: string }[]
@@ -7569,5 +7569,156 @@ describe('migration 83: reactions in context', () => {
       await as(u, `insert into public.reactions (post_id, user_id, kind) values ($1, auth.uid(), $2) on conflict (post_id, user_id) do update set kind = excluded.kind`, [p, k])
     }
     await expect(as(u, `update public.reactions set kind = 'nope' where post_id = $1`, [p])).rejects.toThrow(/reactions_kind_check|permission denied/)
+  })
+})
+
+describe('migration 84: plans, pulse and next', () => {
+  const mk = async (name: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${name}@example.com`, JSON.stringify({ username: name })])).rows[0].id
+  let host: string, friend: string, maybe: string, outsider: string, ev: string, dec: string
+  it('applies and adds plan kinds without changing existing plans', async () => {
+    await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`)
+    await db.exec(migration('20270110000084_plans_pulse_next.sql'))
+    host = await mk('p84host'); friend = await mk('p84friend'); maybe = await mk('p84maybe'); outsider = await mk('p84out')
+    const old = (await db.query<{ n: number }>(`select count(*)::int n from public.events where plan_kind <> 'experience'`)).rows[0].n
+    expect(old).toBe(0)
+    ev = (await as(host, `insert into public.events (host, title, starts_at, plan_kind) values (auth.uid(), 'Hike', now() + interval '5 days', 'mission') returning id`))[0].id
+    await expect(as(host, `insert into public.events (host, title, starts_at, plan_kind) values (auth.uid(), 'X', now() + interval '1 day', 'party')`)).rejects.toThrow(/plan_kind/)
+    await as(friend, `insert into public.event_rsvps (event_id, user_id, status) values ($1, auth.uid(), 'going')`, [ev])
+    await as(maybe, `insert into public.event_rsvps (event_id, user_id, status) values ($1, auth.uid(), 'maybe')`, [ev])
+  })
+  it('works out the stage for each person from real records', async () => {
+    expect((await as(outsider, `select public.plan_stage($1) s`, [ev]))[0].s).toBe('discover')
+    expect((await as(maybe, `select public.plan_stage($1) s`, [ev]))[0].s).toBe('interest')
+    expect((await as(friend, `select public.plan_stage($1) s`, [ev]))[0].s).toBe('commit')
+  })
+  it('lets people taking part decide together, and no one else', async () => {
+    await expect(as(outsider, `select public.plan_decision_add($1, 'Where?', array['A','B'])`, [ev])).rejects.toThrow(/taking part/)
+    await expect(as(friend, `select public.plan_decision_add($1, 'Where?', array['A','a'])`, [ev])).rejects.toThrow(/2 to 12/)
+    dec = (await as(friend, `select public.plan_decision_add($1, 'Which trail?', array['Lion''s Head','Kloof Corner','Skeleton Gorge']) id`, [ev]))[0].id
+    expect((await as(friend, `select public.plan_stage($1) s`, [ev]))[0].s).toBe('coordinate')
+    const opts = await as(host, `select id, label from public.plan_decision_options where decision_id = $1 order by sort`, [dec])
+    expect(opts.map((o: any) => o.label)).toEqual(["Lion's Head", 'Kloof Corner', 'Skeleton Gorge'])
+    expect(await as(outsider, `select * from public.plan_decisions where id = $1`, [dec])).toHaveLength(0)
+    await expect(as(friend, `insert into public.plan_decision_votes (decision_id, option_id, user_id) values ($1, $2, auth.uid())`, [dec, opts[0].id])).rejects.toThrow(/permission denied/)
+    await as(friend, `select public.plan_vote($1, $2)`, [dec, opts[1].id])
+    await as(maybe, `select public.plan_vote($1, $2)`, [dec, opts[1].id])
+    await as(host, `select public.plan_vote($1, $2)`, [dec, opts[0].id])
+    const n = await db.query<{ n: number }>(`select count(*)::int n from public.notifications where type = 'plan_decision' and entity_id = $1`, [ev])
+    expect(n.rows[0].n).toBe(2) // host and maybe were told; not the person who asked
+    // NEXT shows the vote to whoever has not voted yet, until they vote
+    const other = (await as(host, `select public.plan_decision_add($1, 'When do we leave?', array['6am','7am']) id`, [ev]))[0].id
+    const next = (await as(friend, `select public.vybe_next(5) j`))[0].j
+    expect(next.some((i: any) => i.key === 'vote:' + other && i.href.endsWith('#pulse'))).toBe(true)
+    expect(next.some((i: any) => i.key === 'vote:' + dec)).toBe(false)
+    await as(friend, `select public.next_dismiss($1, 3)`, ['vote:' + other])
+    expect((await as(friend, `select public.vybe_next(5) j`))[0].j.some((i: any) => i.key === 'vote:' + other)).toBe(false)
+    // closing picks the most-voted option; only the asker or host may close
+    await expect(as(maybe, `select public.plan_decision_close($1)`, [dec])).rejects.toThrow(/host or whoever asked/)
+    expect((await as(friend, `select public.plan_decision_close($1) c`, [dec]))[0].c).toBe(opts[1].id)
+    await expect(as(maybe, `select public.plan_vote($1, $2)`, [dec, opts[0].id])).rejects.toThrow(/closed/)
+  })
+  it('tracks tasks and cost notes, with a fair estimate per person', async () => {
+    const t = (await as(host, `select public.plan_task_add($1, 'Bring water', now() + interval '2 days', $2) id`, [ev, friend]))[0].id
+    await expect(as(host, `select public.plan_task_add($1, 'Nope', null, $2)`, [ev, outsider])).rejects.toThrow(/taking part/)
+    await expect(as(maybe, `select public.plan_task_set($1, 'claim')`, [t])).rejects.toThrow(/already has/)
+    expect((await as(friend, `select public.vybe_next(5) j`))[0].j.some((i: any) => i.key === 'task:' + t)).toBe(true)
+    await as(friend, `select public.plan_task_set($1, 'done')`, [t])
+    await expect(as(maybe, `select public.plan_task_set($1, 'delete')`, [t])).rejects.toThrow(/Not yours/)
+    await as(friend, `select public.plan_cost_add($1, 'Parking', 9000, 'total')`, [ev])
+    await as(friend, `select public.plan_cost_add($1, 'Snacks', 5000, 'person')`, [ev])
+    const p = (await as(maybe, `select public.plan_pulse($1) j`, [ev]))[0].j
+    expect(p.role).toBe('maybe')
+    expect(p.going).toBe(2) // friend + host
+    expect(p.estimate_each_cents).toBe(4500 + 5000)
+    expect(p.tasks[0].done_at).not.toBeNull()
+    expect((await as(outsider, `select public.plan_pulse($1) j`, [ev]))[0].j.decisions).toBeUndefined()
+    await expect(as(friend, `update public.plan_costs set amount_cents = 1`)).rejects.toThrow(/permission denied/)
+  })
+  it('lists my plans by tab, and the switch turns Pulse off', async () => {
+    expect((await as(friend, `select id from public.my_plans('upcoming')`)).map((r: any) => r.id)).toContain(ev)
+    expect((await as(maybe, `select id from public.my_plans('upcoming')`)).map((r: any) => r.id)).not.toContain(ev)
+    expect((await as(maybe, `select id from public.my_plans('together')`)).map((r: any) => r.id)).toContain(ev)
+    expect(await as(outsider, `select id from public.my_plans('upcoming')`)).toHaveLength(0)
+    await expect(as(friend, `select public.admin_set_feature('plans_pulse', false)`)).rejects.toThrow(/forbidden/)
+    await db.exec(`reset role; update public.feature_switches set enabled = false where key = 'plans_pulse'`)
+    await expect(as(friend, `select public.plan_cost_add($1, 'Fuel', 100, 'total')`, [ev])).rejects.toThrow(/switched off/)
+    await db.exec(`reset role; update public.feature_switches set enabled = true where key = 'plans_pulse'`)
+  })
+})
+
+describe('migration 85: identity and trust', () => {
+  const mk = async (name: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${name}@example.com`, JSON.stringify({ username: name })])).rows[0].id
+  let amy: string, ben: string, cat: string, staff: string, req: string, cred: string
+  it('applies', async () => {
+    await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`)
+    await db.exec(migration('20270111000085_identity_trust.sql'))
+    amy = await mk('t85amy'); ben = await mk('t85ben'); cat = await mk('t85cat'); staff = await mk('t85staff')
+    await db.query(`insert into public.staff (user_id, role) values ($1, 'admin')`, [staff])
+    await db.query(`insert into public.friendships (requester, addressee, status) values ($1, $2, 'accepted')`, [amy, ben])
+    await db.query(`update public.profiles set interests = '{hiking,jazz}' where id = $1`, [amy])
+  })
+  it('shows each section only to the audience the member chose', async () => {
+    expect((await as(cat, `select public.profile_world($1) j`, [amy]))[0].j.interests).toEqual(['hiking', 'jazz'])
+    await as(amy, `select public.set_section_audience('interests', 'friends')`)
+    expect((await as(cat, `select public.profile_world($1) j`, [amy]))[0].j.interests).toBeUndefined()
+    expect((await as(ben, `select public.profile_world($1) j`, [amy]))[0].j.interests).toEqual(['hiking', 'jazz'])
+    await as(amy, `select public.set_section_audience('interests', 'only_me')`)
+    expect((await as(ben, `select public.profile_world($1) j`, [amy]))[0].j.interests).toBeUndefined()
+    expect((await as(amy, `select public.profile_world($1) j`, [amy]))[0].j.audiences.interests).toBe('only_me')
+    expect((await as(cat, `select public.profile_world($1) j`, [amy]))[0].j.experiences).toBeUndefined() // where you have been: friends by default
+    await expect(as(amy, `insert into public.profile_sections (user_id, section, audience) values (auth.uid(), 'credentials', 'everyone')`)).rejects.toThrow(/permission denied/)
+  })
+  it('gives facts, never a score', async () => {
+    const j = (await as(ben, `select public.profile_world($1) j`, [amy]))[0].j
+    expect(j.shared.friends).toBe(true)
+    expect(Object.keys(j.shared).sort()).toEqual(['communities', 'friends', 'mutual_friends', 'plans'])
+    expect(JSON.stringify(j)).not.toMatch(/score|rank|rating/i)
+  })
+  it('refuses ID document checks and keeps evidence private', async () => {
+    await expect(as(amy, `select public.verification_request('personal_id', 'Me', '[]')`)).rejects.toThrow(/identity provider/)
+    await expect(as(amy, `select public.verification_request('professional', 'Sound engineer', '[{"kind":"link","value":"http://insecure.example"}]')`)).rejects.toThrow(/check/)
+    req = (await as(amy, `select public.verification_request('professional', 'Sound engineer at Kwaito FM', '[{"kind":"link","value":"https://kwaito.example/team"},{"kind":"reference","value":"Station manager, Lerato"}]') id`))[0].id
+    await expect(as(amy, `select public.verification_request('professional', 'Again', '[]')`)).rejects.toThrow(/already have an open request/)
+    expect(await as(ben, `select * from public.verification_evidence`)).toHaveLength(0)
+    expect(await as(ben, `select * from public.verification_requests`)).toHaveLength(0)
+    await expect(as(amy, `update public.verification_requests set state = 'approved' where id = $1`, [req])).rejects.toThrow(/permission denied/)
+    await expect(as(amy, `insert into public.verification_credentials (user_id, request_id, scope, label, expires_at) values (auth.uid(), $1, 'professional', 'Verified', now() + interval '1 year')`, [req])).rejects.toThrow(/permission denied/)
+  })
+  it('only staff decide, never on their own request, and approving issues a credential', async () => {
+    await expect(as(amy, `select public.admin_verification_decide($1, 'approve')`, [req])).rejects.toThrow(/forbidden/)
+    expect((await as(staff, `select public.admin_verification_queue() q`))[0].q.some((r: any) => r.id === req && r.evidence.length === 2)).toBe(true)
+    await as(staff, `select public.admin_verification_decide($1, 'more_info', 'Please add a link from the station')`, [req])
+    await as(amy, `select public.verification_add_evidence($1, 'link', 'https://kwaito.example/staff/amy')`, [req])
+    expect((await as(amy, `select state from public.verification_requests where id = $1`, [req]))[0].state).toBe('submitted')
+    cred = (await as(staff, `select public.admin_verification_decide($1, 'approve', 'Confirmed with the station', null, 365) c`, [req]))[0].c
+    const mine = (await as(amy, `select public.my_verification() j`))[0].j
+    expect(mine.credentials[0]).toMatchObject({ label: 'Verified professional', valid: true })
+    expect(mine.requests[0].history.map((h: any) => h.step)).toEqual(['submitted', 'evidence_added', 'more_info_requested', 'evidence_added', 'resubmitted', 'approved', 'credential_issued'])
+    expect((await as(cat, `select public.profile_world($1) j`, [amy]))[0].j.credentials[0].label).toBe('Verified professional')
+    const sreq = (await as(staff, `select public.verification_request('account', 'This is me') id`))[0].id
+    await expect(as(staff, `select public.admin_verification_decide($1, 'approve')`, [sreq])).rejects.toThrow(/your own request/)
+  })
+  it('shares one credential, revocably, with one person or a link', async () => {
+    await as(amy, `select public.set_section_audience('credentials', 'only_me')`)
+    expect((await as(cat, `select public.profile_world($1) j`, [amy]))[0].j.credentials).toEqual([])
+    const s = (await as(amy, `select public.passport_share($1, 'person', $2, 7) j`, [cred, cat]))[0].j
+    expect((await as(cat, `select public.profile_world($1) j`, [amy]))[0].j.credentials[0]).toMatchObject({ label: 'Verified professional', shared: true })
+    expect((await as(ben, `select public.profile_world($1) j`, [amy]))[0].j.credentials).toEqual([])
+    await expect(as(ben, `select public.passport_share($1, 'link')`, [cred])).rejects.toThrow(/valid credential of yours/)
+    const link = (await as(amy, `select public.passport_share($1, 'link', null, 30) j`, [cred]))[0].j
+    expect((await as(ben, `select public.passport_view($1) j`, [link.token]))[0].j).toMatchObject({ valid: true, label: 'Verified professional' })
+    await as(amy, `select public.passport_revoke($1)`, [link.id])
+    expect((await as(ben, `select public.passport_view($1) j`, [link.token]))[0].j.valid).toBe(false)
+    await as(amy, `select public.passport_revoke($1)`, [s.id])
+    expect((await as(cat, `select public.profile_world($1) j`, [amy]))[0].j.credentials).toEqual([])
+  })
+  it('revoking a credential stops every share, and evidence is removed after its time', async () => {
+    const l2 = (await as(amy, `select public.passport_share($1, 'link', null, 30) j`, [cred]))[0].j
+    await as(staff, `select public.admin_credential_revoke($1, 'Left the station')`, [cred])
+    expect((await as(ben, `select public.passport_view($1) j`, [l2.token]))[0].j.valid).toBe(false)
+    expect((await as(amy, `select public.my_verification() j`))[0].j.credentials[0].valid).toBe(false)
+    await db.exec(`reset role; update public.verification_requests set purge_after = now() - interval '1 day' where id = '${req}'; select public.verification_housekeeping()`)
+    expect((await db.query(`select count(*)::int n from public.verification_evidence where request_id = $1`, [req])).rows[0]).toEqual({ n: 0 })
+    expect((await db.query(`select count(*)::int n from public.verification_events where request_id = $1 and step = 'evidence_purged'`, [req])).rows[0]).toEqual({ n: 1 })
   })
 })
