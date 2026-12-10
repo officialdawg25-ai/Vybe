@@ -162,12 +162,22 @@ const MAX_UPLOAD_TRIES = 4
  * to Cloudflare (progress reported), then the function confirms Stream received it. Nothing goes through Supabase
  * Storage. A dropped connection starts again with a fresh URL (a one-time URL cannot be resumed). Returns the video's path.
  */
+// Cloudflare Stream refused to create an upload (its token or account cannot take uploads right now). Until the app reloads,
+// videos go to R2 instead (played as a plain MP4/WebM), so posting a video never depends on Stream alone.
+let streamRefused = false
+const STREAM_REFUSED = /unavailable right now/i
+const FALLBACK = Symbol('r2')
+
 export async function uploadToStream(file: File, t: { onProgress?: (sent: number, total: number) => void; signal?: AbortSignal; first?: boolean; seconds?: number } = {}): Promise<{ path: string; type: 'video' }> {
-  return tracked('upload_video', queued(async () => {
+  const viaR2 = async () => ({ path: await (await import('./media')).uploadToR2('', file, t, 'video'), type: 'video' as const })
+  if (streamRefused) return viaR2()
+  const got = await tracked('upload_video', queued(async () => {
     for (let attempt = 0; ; attempt++) {
       if (t.signal?.aborted) throw new UploadError('cancelled', 'Upload cancelled.')
       try {
-        const u = await callFunction<{ uploadURL: string; path: string }>('stream-video', { action: 'upload-url', bytes: file.size, ...(t.seconds ? { seconds: t.seconds } : {}) })
+        let u: { uploadURL: string; path: string }
+        try { u = await callFunction<{ uploadURL: string; path: string }>('stream-video', { action: 'upload-url', bytes: file.size, ...(t.seconds ? { seconds: t.seconds } : {}) }) }
+        catch (e) { if (STREAM_REFUSED.test(String((e as Error).message))) { streamRefused = true; return FALLBACK } throw e }
         const form = new FormData(); form.append('file', file, file.name || 'video')
         const res = await xhrRequest({ method: 'POST', url: u.uploadURL, headers: {}, body: form as unknown as Blob, signal: t.signal, onProgress: sent => t.onProgress?.(Math.min(sent, file.size), file.size) })
         if (res.status === 413) throw new UploadError('too_large', 'This video is larger than the upload limit.')
@@ -183,6 +193,8 @@ export async function uploadToStream(file: File, t: { onProgress?: (sent: number
       }
     }
   }, t.first))
+  // Outside the Stream slot in the upload queue, so the R2 upload takes its own place in line (no waiting on itself).
+  return got === FALLBACK ? viaR2() : got
 }
 
 /** The poster frame of a Stream upload, as a share of its length (0–1). Best effort. */
@@ -192,4 +204,4 @@ export async function setStreamPoster(path: string, pct: number) {
 }
 
 /** Tests only. */
-export const _resetStream = () => { known.clear(); asking.clear(); broken.clear(); queue = new Set(); scheduled = false; unavailable = false; mode = undefined }
+export const _resetStream = () => { streamRefused = false; known.clear(); asking.clear(); broken.clear(); queue = new Set(); scheduled = false; unavailable = false; mode = undefined }

@@ -215,6 +215,22 @@ describe('media-url sounds and chat files straight to R2 (migration 53)', () => 
     expect(w.r2[`media/${fake}`]).toBeUndefined()
     expect(w.objects.map(x => [x.path, x.content_type, x.bucket])).toEqual([[note, 'audio/webm', 'media'], [song, 'audio/mpeg', 'media']])
   })
+  it('videos (when Stream will not take them): an MP4/MOV/WebM PUT URL under media/; the bytes must be a video; recorded', async () => {
+    const w = world()
+    const u = await w.call({ action: 'upload-url', kind: 'video', type: 'video/mp4', bytes: 8_000_000 })
+    expect(u.body.path).toMatch(new RegExp(`^${ME}/r2-[0-9a-f-]{36}\\.mp4$`))
+    expect(u.body.url).toContain('/vybe/media/')
+    expect((await w.call({ action: 'upload-url', kind: 'video', type: 'video/mp4', bytes: 60 * 1024 * 1024 })).status).toBe(413)
+    expect((await w.call({ action: 'upload-url', kind: 'video', type: 'image/png', bytes: 10 })).status).toBe(400)
+    const MP4 = new Uint8Array([0, 0, 0, 0x20, ...[...'ftypisom'].map(c => c.charCodeAt(0)), ...new Array(80).fill(3)])
+    const vid = `${ME}/r2-11111111-2222-4333-8444-555555555555.mp4`, web = `${ME}/r2-11111111-2222-4333-8444-666666666666.webm`, fake = `${ME}/r2-11111111-2222-4333-8444-777777777777.mp4`
+    w.r2[`media/${vid}`] = MP4; w.r2[`media/${web}`] = WEBM; w.r2[`media/${fake}`] = PNG
+    expect((await w.call({ action: 'confirm', kind: 'video', path: vid })).body).toEqual({ path: vid })
+    expect((await w.call({ action: 'confirm', kind: 'video', path: web })).body).toEqual({ path: web })
+    expect((await w.call({ action: 'confirm', kind: 'video', path: fake })).status).toBe(400)
+    expect(w.r2[`media/${fake}`]).toBeUndefined()
+    expect(w.objects.map(x => [x.path, x.content_type])).toEqual([[vid, 'video/mp4'], [web, 'video/webm']])
+  })
   it('chat files: any type but programs, up to 200 MB, under attachments/; recorded with the type it was sent as', async () => {
     const w = world()
     const u = await w.call({ action: 'upload-url', kind: 'file', type: 'application/pdf', name: 'x.pdf', bytes: 5_000_000 })
