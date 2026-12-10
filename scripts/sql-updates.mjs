@@ -202,6 +202,24 @@ const UPDATES = [
     checks: [
       ['the followers / following list exists for signed-in members only', "has_function_privilege('authenticated', 'public.profile_connections(uuid,text,integer,integer)', 'execute') and not has_function_privilege('anon', 'public.profile_connections(uuid,text,integer,integer)', 'execute')"],
     ] },
+  { n: 43, file: '20261125000043_booking_identity_eligibility.sql', title: 'Protected Booking 1: identity and eligibility',
+    need: ["exists (select 1 from pg_proc where proname = 'profile_connections')", 'apply migration 42 (supabase/manual/update-42) first.'],
+    checks: [
+      ['identity, claims, representatives, booking profiles and eligibility history exist', "to_regclass('public.protected_identities') is not null and to_regclass('public.identity_claims') is not null and to_regclass('public.artist_representatives') is not null and to_regclass('public.artist_booking_profiles') is not null and to_regclass('public.booking_eligibility') is not null"],
+      ['booking is switched off until you turn it on, with a 10 % buyer fee', "exists (select 1 from public.platform_config where id and protected_booking_enabled = false and booking_buyer_fee_bps = 1000)"],
+      ['eligibility cannot be called directly by members (only through booking functions)', "not has_function_privilege('authenticated', 'public.booking_eligibility_for(uuid)', 'execute') and not has_function_privilege('authenticated', 'public.assert_booking_allowed(uuid)', 'execute')"],
+      ['members cannot write identity tables directly', "not has_table_privilege('authenticated', 'public.protected_identities', 'insert') and not has_table_privilege('authenticated', 'public.identity_claims', 'insert') and not has_table_privilege('authenticated', 'public.artist_booking_profiles', 'insert')"],
+      ['new organisation names are checked against protected names', "exists (select 1 from pg_trigger where tgname = 'organizations_identity_review')"],
+    ] },
+  { n: 44, file: '20261126000044_protected_booking_core.sql', title: 'Protected Booking 2-3: bookings, signed terms and PayFast payments (10 % buyer fee)',
+    need: ["to_regclass('public.booking_eligibility') is not null", 'apply migration 43 (supabase/manual/update-43) first.'],
+    checks: [
+      ['bookings, terms, signatures, audit, allocations, orders and settlements exist', "to_regclass('public.bookings') is not null and to_regclass('public.booking_terms') is not null and to_regclass('public.booking_signatures') is not null and to_regclass('public.booking_audit_events') is not null and to_regclass('public.booking_payment_allocations') is not null and to_regclass('public.booking_orders') is not null and to_regclass('public.booking_settlements') is not null"],
+      ['contract versions, signatures, audit events and settlements are append-only', "(select count(*) from pg_trigger where tgname in ('booking_terms_immutable', 'booking_signatures_immutable', 'booking_audit_immutable', 'booking_settlements_immutable')) = 4"],
+      ['members cannot write booking tables directly', "not has_table_privilege('authenticated', 'public.bookings', 'insert') and not has_table_privilege('authenticated', 'public.bookings', 'update') and not has_table_privilege('authenticated', 'public.booking_orders', 'insert') and not has_table_privilege('authenticated', 'public.booking_payment_allocations', 'update')"],
+      ['only the payment webhook (service role) can confirm a booking payment or settle money', "not has_function_privilege('authenticated', 'public.fulfill_booking_order(uuid,text,text,bigint)', 'execute') and not has_function_privilege('authenticated', 'public.settle_booking(uuid,bigint,bigint,bigint,text,text,uuid)', 'execute')"],
+      ['the ledger knows the booking accounts', "(select pg_get_constraintdef(oid) from pg_constraint where conname = 'journal_lines_account_known') like '%booking_funds_held%' and (select pg_get_constraintdef(oid) from pg_constraint where conname = 'journal_lines_account_known') like '%booking_fee_revenue%'"],
+    ] },
 ]
 
 for (const u of UPDATES) {

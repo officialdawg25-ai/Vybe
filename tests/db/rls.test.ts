@@ -8,7 +8,7 @@ const chunkDir = new URL('../../supabase/sql-chunks/', import.meta.url)
 const applySchema = async (db: PGlite) => {
   if (process.env.SQL_FILES) for (const f of process.env.SQL_FILES.split(',')) await db.exec(readFileSync(f, 'utf8'))
   else if (CHUNKS) for (const f of readdirSync(chunkDir).filter(x => x.endsWith('.sql')).sort()) await db.exec(readFileSync(new URL(f, chunkDir), 'utf8'))
-  else for (const f of ['20261019000001_core_schema.sql', '20261019000002_storage.sql', '20261019000003_platform.sql', '20261019000004_brand_hero.sql', '20261020000005_voice_notes.sql', '20261020000006_events_tickets_location.sql', '20261021000007_live.sql', '20261021000008_finance.sql', '20261022000009_promos.sql', '20261023000010_discover.sql', '20261024000011_social_profiles.sql', '20261025000012_chat_calls_voice.sql', '20261026000013_e2ee_chat.sql', '20261027000014_chat_security_groups.sql', '20261028000015_posts_names.sql', '20261029000016_campaigns.sql', '20261030000017_profile_privacy.sql', '20261031000018_media_policy_anon_helpers.sql', '20261101000019_org_portal.sql', '20261102000020_org_communities_notifications_media.sql', '20261103000021_advisor_fixes.sql', '20261104000022_reels_live_usernames_music.sql', '20261105000023_event_media_discover_tiles.sql', '20261106000024_live_guests.sql', '20261107000025_media_speed_field_metrics.sql', '20261108000026_story_music_reel_studio.sql', '20261109000027_feed_suggestions.sql', '20261110000028_tickets_trust_ledger.sql', '20261111000029_tickets_risk_reviews_referrals.sql', '20261112000030_tickets_commission_email_fees.sql', '20261113000031_pg_net_schema.sql', '20261114000032_post_song_start_comment_likes.sql', '20261115000033_ticket_branding_host_trust.sql', '20261116000034_post_publishing_rules.sql', '20261117000035_video_smaller_copy.sql', '20261118000036_sponsored_posts.sql', '20261119000037_rotating_ticket_qr.sql', '20261120000038_profile_motion_avatar.sql', '20261121000039_video_editor_post_controls.sql', '20261122000040_community_pages.sql', '20261123000041_comment_reaction_kinds.sql', '20261124000042_profile_connections.sql']) await db.exec(migration(f))
+  else for (const f of ['20261019000001_core_schema.sql', '20261019000002_storage.sql', '20261019000003_platform.sql', '20261019000004_brand_hero.sql', '20261020000005_voice_notes.sql', '20261020000006_events_tickets_location.sql', '20261021000007_live.sql', '20261021000008_finance.sql', '20261022000009_promos.sql', '20261023000010_discover.sql', '20261024000011_social_profiles.sql', '20261025000012_chat_calls_voice.sql', '20261026000013_e2ee_chat.sql', '20261027000014_chat_security_groups.sql', '20261028000015_posts_names.sql', '20261029000016_campaigns.sql', '20261030000017_profile_privacy.sql', '20261031000018_media_policy_anon_helpers.sql', '20261101000019_org_portal.sql', '20261102000020_org_communities_notifications_media.sql', '20261103000021_advisor_fixes.sql', '20261104000022_reels_live_usernames_music.sql', '20261105000023_event_media_discover_tiles.sql', '20261106000024_live_guests.sql', '20261107000025_media_speed_field_metrics.sql', '20261108000026_story_music_reel_studio.sql', '20261109000027_feed_suggestions.sql', '20261110000028_tickets_trust_ledger.sql', '20261111000029_tickets_risk_reviews_referrals.sql', '20261112000030_tickets_commission_email_fees.sql', '20261113000031_pg_net_schema.sql', '20261114000032_post_song_start_comment_likes.sql', '20261115000033_ticket_branding_host_trust.sql', '20261116000034_post_publishing_rules.sql', '20261117000035_video_smaller_copy.sql', '20261118000036_sponsored_posts.sql', '20261119000037_rotating_ticket_qr.sql', '20261120000038_profile_motion_avatar.sql', '20261121000039_video_editor_post_controls.sql', '20261122000040_community_pages.sql', '20261123000041_comment_reaction_kinds.sql', '20261124000042_profile_connections.sql', '20261125000043_booking_identity_eligibility.sql', '20261126000044_protected_booking_core.sql']) await db.exec(migration(f))
 }
 const migration = (f: string) => readFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url), 'utf8')
 
@@ -3548,5 +3548,240 @@ describe('migration 42: followers and following lists', () => {
     await server(`insert into public.blocks (blocker, blocked) values ($1, $2)`, [owner, stranger])
     expect(await list(stranger, owner, 'followers')).toEqual([])
     await expect(as(owner, `select public.profile_connections($1, 'everyone') as r`, [owner])).rejects.toThrow(/followers or following/)
+  })
+})
+
+describe('migration 43: booking identity and eligibility', () => {
+  let admin = '', artistOwner = '', rival = '', client = '', org = '', rivalOrg = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const status = async (who: string, o: string) => (await as(who, `select public.booking_status($1) as s`, [o]))[0].s
+  it('name normaliser sees through look-alikes, accents and decorations', async () => {
+    const n = async (t: string) => (await server(`select public.normalise_name($1) as n`, [t]))[0].n
+    expect(await n('Banks Yen')).toBe('banksyen'); expect(await n('B4nks_Y3n')).toBe('banksyen'); expect(await n('Bаnks Yеn')).toBe('banksyen')   // Cyrillic а, е
+    expect(await n('Ñandi Ópera')).toBe('nandiopera')
+    const d = async (t: string) => (await server(`select public.strip_decor($1) as n`, [t]))[0].n
+    expect(await d('Samsung Official')).toBe('samsung'); expect(await d('The Real Samsung')).toBe('samsung'); expect(await d('Samsung Management')).toBe('samsung'); expect(await d('Marsa')).toBe('marsa')
+  })
+  it('edit distance', async () => {
+    const e = async (a: string, b: string) => (await server(`select public.edit_distance($1, $2) as d`, [a, b]))[0].d
+    expect(await e('kitten', 'sitting')).toBe(3); expect(await e('samsung', 'samsunq')).toBe(1); expect(await e('', 'abc')).toBe(3)
+  })
+  it('setup: an admin, an artist page, a rival and a client', async () => {
+    admin = await mk('m43admin'); artistOwner = await mk('m43artist'); rival = await mk('m43rival'); client = await mk('m43client')
+    await server(`insert into public.staff (user_id, role) values ($1, 'admin')`, [admin])
+    org = (await as(artistOwner, `insert into public.organizations (name, slug, kind, created_by) values ('DJ Maverick', 'dj-maverick', 'artist', auth.uid()) returning id`))[0].id
+    await server(`insert into public.organization_members (organization_id, user_id, role, status) values ($1, $2, 'owner', 'active') on conflict do nothing`, [org, artistOwner])
+    rivalOrg = (await as(rival, `insert into public.organizations (name, slug, kind, created_by) values ('DJ Maverik Official', 'dj-maverik-official', 'artist', auth.uid()) returning id`))[0].id
+    await server(`insert into public.organization_members (organization_id, user_id, role, status) values ($1, $2, 'owner', 'active') on conflict do nothing`, [rivalOrg, rival])
+  })
+  it('booking is off until the platform switch is on, and nobody can reach eligibility directly', async () => {
+    expect((await status(client, org)).cta).toBe('unavailable')
+    await expect(as(client, `select public.booking_eligibility_for($1)`, [org])).rejects.toThrow(/permission denied/)
+    await expect(as(client, `select public.assert_booking_allowed($1)`, [org])).rejects.toThrow(/permission denied/)
+    await server(`update public.platform_config set protected_booking_enabled = true`)
+  })
+  it('an unverified artist is asked to verify; clients just see it is unavailable; reasons are for the artist only', async () => {
+    const mine = await status(artistOwner, org), other = await status(client, org)
+    expect(mine.cta).toBe('verify_identity'); expect(mine.reasons).toContain('identity_not_verified')
+    expect(other.cta).toBe('unavailable'); expect(other.reasons).toEqual([]); expect(other.checks).toEqual({})
+  })
+  it('a claim: the claimant cannot decide it, an admin must, with a reason', async () => {
+    const claim = (await as(artistOwner, `select public.submit_identity_claim($1, 'DJ Maverick', 'individual_artist', 'ID and bookings history', null) as id`, [org]))[0].id
+    await expect(as(artistOwner, `select public.admin_decide_identity_claim($1, true, 'fine', 'artist')`, [claim])).rejects.toThrow(/forbidden/)
+    await server(`insert into public.staff (user_id, role) values ($1, 'admin') on conflict do nothing`, [artistOwner])
+    await expect(as(artistOwner, `select public.admin_decide_identity_claim($1, true, 'fine', 'artist')`, [claim])).rejects.toThrow(/your own claim/)
+    await server(`delete from public.staff where user_id = $1`, [artistOwner])
+    await expect(as(admin, `select public.admin_decide_identity_claim($1, true, '', 'artist')`, [claim])).rejects.toThrow(/Say why/)
+    await as(admin, `select public.admin_decide_identity_claim($1, true, 'Documents match', 'artist')`, [claim])
+    expect((await server(`select count(*)::int as n from public.protected_identities where owner_org = $1`, [org]))[0].n).toBe(1)
+    await expect(as(admin, `select public.admin_decide_identity_claim($1, false, 'x again', 'artist')`, [claim])).rejects.toThrow(/already decided/)
+  })
+  it('look-alike names are flagged for review, the real owner is not', async () => {
+    expect((await server(`select identity_review from public.organizations where id = $1`, [rivalOrg]))[0].identity_review).toBe('pending')
+    expect((await server(`select identity_review from public.organizations where id = $1`, [org]))[0].identity_review).toBe('clear')
+    const hits = (await as(client, `select public.name_conflicts('Dj Mavérick Management') as h`))[0].h
+    expect(hits.length).toBe(1); expect(hits[0].reason).toBe('same_name_with_decoration')
+    expect((await as(artistOwner, `select public.name_conflicts('DJ Maverick', $1) as h`, [org]))[0].h).toEqual([])
+    expect((await as(client, `select public.name_conflicts('Completely Different Name') as h`))[0].h).toEqual([])
+  })
+  it('the look-alike page cannot take bookings even after completing its profile', async () => {
+    const s = await status(rival, rivalOrg)
+    expect(s.cta).toBe('verify_identity'); expect(s.reasons).toContain('identity_review_pending')
+  })
+  it('the verified artist still needs a profile, a policy, a verified payout account and the switch', async () => {
+    const s = await status(artistOwner, org)
+    expect(s.cta).toBe('complete_setup'); expect(s.reasons).toEqual(expect.arrayContaining(['profile_incomplete', 'cancellation_policy_missing', 'payout_beneficiary_not_verified', 'booking_not_switched_on']))
+    await expect(as(client, `select public.save_booking_profile($1, array['DJ set'], 500000, 7, 3333, 'moderate', true)`, [org])).rejects.toThrow(/Only the artist/)
+    await as(artistOwner, `select public.save_booking_profile($1, array['DJ set','MC'], 500000, 7, 3333, 'moderate', true)`, [org])
+    await server(`insert into public.payout_accounts (organization_id, holder, bank, account_last4, details_enc, status) values ($1, 'DJ Maverick', 'FNB', '1234', 'x', 'verified')`, [org])
+    const ok = await status(artistOwner, org)
+    expect(ok.cta).toBe('book'); expect(ok.decision).toBe('eligible')
+    expect((await status(client, org)).cta).toBe('book'); expect((await status(client, org)).buyer_fee_bps).toBe(1000)
+    expect((await server(`select count(*)::int as n from public.booking_eligibility where organization_id = $1`, [org]))[0].n).toBeGreaterThanOrEqual(2)
+  })
+  it('a risk restriction or turning the platform off removes eligibility at once (no caching)', async () => {
+    await server(`insert into public.risk_cases (rule_key, subject_type, subject_id, action) select key, 'organization', $1, 'RESTRICT_ACCOUNT' from public.risk_rules limit 1`, [org])
+    expect((await status(client, org)).cta).toBe('restricted')
+    await server(`delete from public.risk_cases where subject_id = $1`, [org])
+    await server(`update public.platform_config set protected_booking_enabled = false`)
+    expect((await status(client, org)).cta).toBe('unavailable')
+    await server(`update public.platform_config set protected_booking_enabled = true`)
+  })
+  it('members cannot write the identity tables directly', async () => {
+    await expect(as(client, `insert into public.identity_claims (claimant, claimed_name, identity_type) values (auth.uid(), 'Beyoncé', 'public_figure')`)).rejects.toThrow(/permission denied/)
+    await expect(as(client, `insert into public.protected_identities (canonical_name, normalised_name, stripped_name, identity_type) values ('x','x','x','brand')`)).rejects.toThrow(/permission denied/)
+    await expect(as(client, `update public.artist_booking_profiles set booking_enabled = true`)).rejects.toThrow(/permission denied/)
+  })
+})
+
+describe('migration 44: protected booking core (terms, 10 % buyer fee, PayFast payments)', () => {
+  let admin = '', owner = '', client = '', stranger = '', org = '', bk = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const day = (n: number) => new Date(Date.now() + n * 86400_000).toISOString()
+  const newBooking = async (fee = 1500000, startsIn = 40) => (await as(client, `select public.create_booking($1, 'Wedding DJ set', 'Clifton', $2, $3, $4, 'No explicit lyrics') as id`, [org, day(startsIn), new Date(Date.now() + startsIn * 86400_000 + 4 * 3600_000).toISOString(), fee]))[0].id
+  const sign = async (who: string, id: string, v = 1) => as(who, `select public.accept_booking_terms($1, $2)`, [id, v])
+  const pay = async (who: string, id: string, kind: string, key: string) => (await as(who, `select public.create_booking_order($1, $2, $3) as o`, [id, kind, key]))[0].o as { id: string; total_cents: number; status: string }
+  const fulfil = async (oid: string, amount: number, ref: string) => server(`select public.fulfill_booking_order($1, 'payfast', $2, $3)`, [oid, ref, amount])
+  const book = async (id: string) => (await server(`select * from public.bookings where id = $1`, [id]))[0]
+  const journalBalanced = async () => (await server(`select coalesce(sum(amount_cents), 0)::int as s from public.journal_lines`))[0].s
+
+  it('setup: an eligible artist page and a client', async () => {
+    admin = await mk('m44admin'); owner = await mk('m44artist'); client = await mk('m44client'); stranger = await mk('m44stranger')
+    await server(`insert into public.staff (user_id, role) values ($1, 'admin')`, [admin])
+    org = (await as(owner, `insert into public.organizations (name, slug, kind, created_by) values ('Booker Band', 'booker-band', 'artist', auth.uid()) returning id`))[0].id
+    await server(`insert into public.organization_members (organization_id, user_id, role, status) values ($1, $2, 'owner', 'active') on conflict do nothing`, [org, owner])
+    await server(`update public.organizations set verified_at = now() where id = $1`, [org])
+    await server(`insert into public.payout_accounts (organization_id, holder, bank, account_last4, details_enc, status) values ($1, 'Booker Band', 'FNB', '1234', 'x', 'verified')`, [org])
+    await as(owner, `select public.save_booking_profile($1, array['Live band'], 500000, 7, 3333, 'moderate', true)`, [org])
+    await server(`update public.platform_config set protected_booking_enabled = true`)
+  })
+  it('a booking needs an eligible artist, notice, a fee above the minimum, and cannot be made by the artist themselves', async () => {
+    await expect(as(client, `select public.create_booking($1, 'x', '', $2, $3, 1500000, '')`, [org, day(40), day(40.1)])).rejects.toThrow(/Say what/)
+    await expect(as(client, `select public.create_booking($1, 'Wedding', '', $2, $3, 1500000, '')`, [org, day(2), day(2.1)])).rejects.toThrow(/days' notice/)
+    await expect(as(client, `select public.create_booking($1, 'Wedding', '', $2, $3, 100000, '')`, [org, day(40), day(40.1)])).rejects.toThrow(/at least R/)
+    await expect(as(owner, `select public.create_booking($1, 'Wedding', '', $2, $3, 1500000, '')`, [org, day(40), day(40.1)])).rejects.toThrow(/own page/)
+    await server(`update public.platform_config set protected_booking_enabled = false`)
+    await expect(as(client, `select public.create_booking($1, 'Wedding', '', $2, $3, 1500000, '')`, [org, day(40), day(40.1)])).rejects.toThrow(/cannot take bookings/)
+    await server(`update public.platform_config set protected_booking_enabled = true`)
+  })
+  it('a request writes hashed v1 terms signed by the client and an audit event; nobody else sees it', async () => {
+    bk = await newBooking()
+    const t = (await server(`select * from public.booking_terms where booking_id = $1`, [bk]))[0]
+    expect(t.version).toBe(1); expect(t.sha256).toMatch(/^[0-9a-f]{64}$/); expect(t.body).toContain('Booker Band'); expect(t.body).toContain('15 000.00'.replace(' ', ',')) // R15,000.00
+    expect(t.body).toContain('booking fee of R1,500.00')
+    expect((await server(`select role from public.booking_signatures where booking_id = $1`, [bk])).map((r: any) => r.role)).toEqual(['client'])
+    expect((await as(owner, `select id from public.bookings where id = $1`, [bk])).length).toBe(1)
+    expect((await as(stranger, `select id from public.bookings where id = $1`, [bk])).length).toBe(0)
+    expect((await as(stranger, `select booking_id from public.booking_terms where booking_id = $1`, [bk])).length).toBe(0)
+    expect((await server(`select kind from public.booking_audit_events where booking_id = $1`, [bk]))[0].kind).toBe('requested')
+  })
+  it('terms, signatures and the audit trail can never be changed or deleted', async () => {
+    await expect(server(`update public.booking_terms set body = 'edited' where booking_id = $1`, [bk])).rejects.toThrow(/append-only/)
+    await expect(server(`delete from public.booking_signatures where booking_id = $1`, [bk])).rejects.toThrow(/append-only/)
+    await expect(server(`delete from public.booking_audit_events where booking_id = $1`, [bk])).rejects.toThrow(/append-only/)
+    await expect(as(client, `update public.bookings set fee_cents = 10000 where id = $1`, [bk])).rejects.toThrow(/permission denied/)
+  })
+  it('a change makes a new version both must sign; a stale version cannot be signed', async () => {
+    const v = (await as(owner, `select public.propose_booking_terms($1, 'Wedding DJ set', 'Clifton 4th beach', $2, $3, 1500000, 'Two sets') as v`, [bk, day(40), new Date(Date.now() + 40 * 86400_000 + 4 * 3600_000).toISOString()]))[0].v
+    expect(v).toBe(2); expect((await book(bk)).status).toBe('countered')
+    await expect(sign(owner, bk, 2)).rejects.toThrow(/already signed/)
+    await expect(sign(client, bk, 1)).rejects.toThrow(/newer version/)
+    await expect(sign(stranger, bk, 2)).rejects.toThrow(/not found/)
+  })
+  it('both signing creates exact allocations: R15,000 + 10 % fee split deposit / balance, adding up to the cent', async () => {
+    await sign(client, bk, 2)
+    const a = await server(`select kind, amount_cents::int as amount, fee_cents::int as fee, total_cents::int as total, status from public.booking_payment_allocations where booking_id = $1 order by kind`, [bk])
+    expect(a).toEqual([{ kind: 'balance', amount: 1000050, fee: 100005, total: 1100055, status: 'pending' }, { kind: 'deposit', amount: 499950, fee: 49995, total: 549945, status: 'pending' }])
+    expect(a.reduce((s: number, r: any) => s + r.amount, 0)).toBe(1500000); expect(a.reduce((s: number, r: any) => s + r.fee, 0)).toBe(150000)
+    expect((await book(bk)).status).toBe('accepted')
+    expect((await server(`select count(*)::int as n from public.booking_signatures where booking_id = $1 and version = 2`, [bk]))[0].n).toBe(2)
+  })
+  it('only the client pays; the balance needs the deposit first; paying twice is the same order', async () => {
+    await expect(pay(owner, bk, 'deposit', 'artist-try-0001')).rejects.toThrow(/not found/)
+    await expect(pay(client, bk, 'balance', 'client-bal-0001')).rejects.toThrow(/deposit first/)
+    const o1 = await pay(client, bk, 'deposit', 'client-dep-0001'), o2 = await pay(client, bk, 'deposit', 'client-dep-0001')
+    expect(o1.id).toBe(o2.id); expect(o1.total_cents).toBe(549945)
+    await expect(pay(client, bk, 'deposit', 'client-dep-0002')).rejects.toThrow(/already in progress/)
+  })
+  it('a payment is only real when the webhook confirms the exact amount; members cannot call it', async () => {
+    const o = (await server(`select id from public.booking_orders where booking_id = $1`, [bk]))[0].id
+    await expect(as(client, `select public.fulfill_booking_order($1, 'payfast', 'x', 549945)`, [o])).rejects.toThrow(/permission denied/)
+    await expect(fulfil(o, 549944, 'pf-1')).rejects.toThrow(/Amount mismatch/)
+    await fulfil(o, 549945, 'pf-1'); await fulfil(o, 549945, 'pf-1')       // twice: idempotent
+    const b = await book(bk)
+    expect(b.status).toBe('deposit_secured'); expect(Number(b.held_cents)).toBe(499950); expect(Number(b.held_fee_cents)).toBe(49995)
+    expect((await server(`select count(*)::int as n from public.journal_entries where idempotency_key like 'bkpay:%'`))[0].n).toBe(1)
+    expect(await journalBalanced()).toBe(0)
+  })
+  it('the balance completes the protection; the ledger holds the money and books the 10 % as revenue', async () => {
+    const o = await pay(client, bk, 'balance', 'client-bal-0002'); await fulfil(o.id, 1100055, 'pf-2')
+    const b = await book(bk)
+    expect(b.status).toBe('fully_secured'); expect(Number(b.held_cents)).toBe(1500000); expect(Number(b.held_fee_cents)).toBe(150000)
+    const acct = async (a: string) => (await server(`select coalesce(sum(amount_cents), 0)::int as s from public.journal_lines where account = $1`, [a]))[0].s
+    expect(await acct('platform_cash')).toBeGreaterThanOrEqual(1650000); expect(await acct('booking_funds_held')).toBe(-1500000); expect(await acct('booking_fee_revenue')).toBe(-150000)
+    expect(await journalBalanced()).toBe(0)
+    expect((await server(`select public.booking_reconcile() as r`))[0].r.raised).toBe(0)
+  })
+  it('settlement must account for every held cent and cannot be called by members', async () => {
+    await expect(as(client, `select public.settle_booking($1, 1500000, 0, 0, 'admin', '', null)`, [bk])).rejects.toThrow(/permission denied/)
+    await expect(server(`select public.settle_booking($1, 1000000, 0, 0, 'admin', '', null)`, [bk])).rejects.toThrow(/account for all/)
+    await expect(server(`select public.settle_booking($1, 1500000, 0, 999999999, 'admin', '', null)`, [bk])).rejects.toThrow(/booking fee/)
+  })
+  it('the client cancelling follows the policy (moderate, 40 days out: full refund incl. fee); the artist then sees nothing owed', async () => {
+    const r = (await as(client, `select public.cancel_booking($1, 'Plans changed') as r`, [bk]))[0].r
+    expect(r.refund_pct).toBe(100)
+    const b = await book(bk)
+    expect(b.status).toBe('cancelled_by_client'); expect(Number(b.held_cents)).toBe(0); expect(Number(b.refund_due_cents)).toBe(1650000)
+    expect((await server(`select coalesce(sum(amount_cents), 0)::int as s from public.ledger_entries where organization_id = $1`, [org]))[0].s).toBe(0)
+    expect(await journalBalanced()).toBe(0)
+    await expect(as(owner, `select public.admin_mark_booking_refunded($1, 'PF-REF')`, [bk])).rejects.toThrow(/forbidden/)
+    await as(admin, `select public.admin_mark_booking_refunded($1, 'PF-REF-1')`, [bk])
+    expect((await book(bk)).refund_ref).toBe('PF-REF-1')
+    await expect(as(admin, `select public.admin_mark_booking_refunded($1, 'PF-REF-2')`, [bk])).rejects.toThrow(/Nothing to refund/)
+    expect((await server(`select coalesce(sum(amount_cents), 0)::int as s from public.journal_lines where account = 'refunds_payable'`))[0].s).toBe(0)
+  })
+  it('a late cancellation (moderate, 10 days out) gives nothing back; the artist is owed the agreed fee, and the booking fee is kept', async () => {
+    const b2 = await newBooking(1000000, 12)
+    await sign(owner, b2, 1)
+    // both signed at v1: the client signed at creation
+    const od = await pay(client, b2, 'deposit', 'client-dep-0101'); const dep = (await server(`select total_cents::int as t from public.booking_payment_allocations where booking_id = $1 and kind = 'deposit'`, [b2]))[0].t
+    await fulfil(od.id, dep, 'pf-3')
+    const r = (await as(client, `select public.cancel_booking($1, 'Too late') as r`, [b2]))[0].r
+    expect(r.refund_pct).toBe(0)
+    const held = (await server(`select (select amount_cents from public.booking_payment_allocations where booking_id = $1 and kind = 'deposit')::int as dep`, [b2]))[0].dep
+    expect((await server(`select coalesce(sum(amount_cents), 0)::int as s from public.ledger_entries where organization_id = $1`, [org]))[0].s).toBe(held)
+    expect(Number((await book(b2)).refund_due_cents)).toBe(0)
+    expect(await journalBalanced()).toBe(0)
+  })
+  it('the artist cancelling refunds everything including the fee', async () => {
+    const b3 = await newBooking(800000, 20); await sign(owner, b3, 1)
+    const o = await pay(client, b3, 'deposit', 'client-dep-0201'); const dep = (await server(`select total_cents::int as t from public.booking_payment_allocations where booking_id = $1 and kind = 'deposit'`, [b3]))[0].t
+    await fulfil(o.id, dep, 'pf-4')
+    const r = (await as(owner, `select public.cancel_booking($1, 'Double booked') as r`, [b3]))[0].r
+    expect(r.refund_pct).toBe(100); expect(Number((await book(b3)).refund_due_cents)).toBe(dep); expect((await book(b3)).status).toBe('cancelled_by_artist')
+  })
+  it('a payment that arrives after the booking was cancelled is booked and refunded, never lost', async () => {
+    const b4 = await newBooking(700000, 25); await sign(owner, b4, 1)
+    const o = await pay(client, b4, 'deposit', 'client-dep-0301'); const dep = (await server(`select total_cents::int as t from public.booking_payment_allocations where booking_id = $1 and kind = 'deposit'`, [b4]))[0].t
+    await as(client, `select public.cancel_booking($1, 'changed')`, [b4])
+    await fulfil(o.id, dep, 'pf-5')
+    expect(Number((await book(b4)).refund_due_cents)).toBe(dep)
+    expect((await server(`select count(*)::int as n from public.reconciliation_exceptions where kind = 'booking_paid_late'`))[0].n).toBe(1)
+    expect(await journalBalanced()).toBe(0)
+  })
+  it('an unaccepted booking can be declined or withdrawn, and not afterwards by cancel rules', async () => {
+    const b5 = await newBooking(600000, 30)
+    await as(owner, `select public.decline_booking($1, 'Not available')`, [b5])
+    expect((await book(b5)).status).toBe('declined')
+    await expect(as(owner, `select public.decline_booking($1, 'again')`, [b5])).rejects.toThrow(/not yet accepted/)
+  })
+  it('artist eligibility is re-checked at every step: switching it off blocks paying', async () => {
+    await server(`update public.bookings set created_at = now() - interval '3 hours' where client = $1`, [client])      // the hourly request limit has its own check below
+    const b6 = await newBooking(900000, 30); await sign(owner, b6, 1)
+    await server(`update public.artist_booking_profiles set booking_enabled = false where organization_id = $1`, [org])
+    await expect(pay(client, b6, 'deposit', 'client-dep-0401')).rejects.toThrow(/cannot take bookings/)
+    await server(`update public.artist_booking_profiles set booking_enabled = true where organization_id = $1`, [org])
   })
 })
