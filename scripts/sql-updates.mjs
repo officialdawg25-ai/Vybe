@@ -806,6 +806,12 @@ end $$;`,
       ['share invitations can be sent', "pg_get_constraintdef((select oid from pg_constraint where conname = 'notifications_type_check')) like '%booking_share%'"],
       ['group bookings have an off switch', "exists (select 1 from public.feature_switches where key = 'group_bookings')"],
     ] },
+  { n: 102, file: '20270120000094_r2_video_objects.sql', title: 'Videos stored in R2 (migration 94)',
+    need: ["(select prosrc from pg_proc where proname = 'trg_post_media_display_ok') like '%media_objects%'", 'apply update 100 first.'],
+    checks: [
+      ['R2 videos can be recorded', "pg_get_constraintdef((select oid from pg_constraint where conname = 'media_objects_content_type_check')) like '%video/(mp4|quicktime|webm)%'"],
+      ['pictures and sounds still allowed', "pg_get_constraintdef((select oid from pg_constraint where conname = 'media_objects_content_type_check')) like '%image/(jpeg|png|webp|gif)%'"],
+    ] },
 ]
 
 for (const u of UPDATES) {
