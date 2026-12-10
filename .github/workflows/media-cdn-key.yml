@@ -24,13 +24,13 @@ jobs:
       PROJECT_REF: ukgtcungmisthtmknxni
       APP: https://vybe.officialdawg25.workers.dev
     steps:
-      - name: Off: back to direct R2 links
+      - name: 'Off - back to direct R2 links'
         if: inputs.action == 'off'
         run: |
           code=$(curl -sS -o out.json -w '%{http_code}' -X DELETE "https://api.supabase.com/v1/projects/$PROJECT_REF/secrets" \
             -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'content-type: application/json' -d '["MEDIA_CDN_KEY"]')
           echo "Supabase: HTTP $code"; [ "$code" -lt 300 ]
-      - name: On: install a new key
+      - name: 'On - install a new key'
         if: inputs.action == 'on'
         run: |
           set -euo pipefail
