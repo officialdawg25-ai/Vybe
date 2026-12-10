@@ -74,3 +74,29 @@ describe('media edge (worker/index.ts)', () => {
     expect(await (await worker.fetch(new Request('https://vybe.example/app/reels'), env().e)).text()).toBe('app')
   })
 })
+
+describe('app pages without the landing page (worker/index.ts appShell)', async () => {
+  const { appShell } = await import('../../worker/index.ts')
+  const { readFileSync, existsSync } = await import('node:fs')
+  const sample = `<html><head><title>VYBE</title>
+      <link rel="preload" href="/assets/bricolage-grotesque-latin-wght-normal-X.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/assets/Landing-abc.css" />
+  </head><body>
+    <div id="prerender"><div class="lx"><div>nested</div><p>landing</p></div></div>
+    <div id="root"></div><script type="module" src="/assets/index-1.js"></script></body></html>`
+  it('drops the landing stylesheet, its font preload and the prerendered markup; keeps the rest', () => {
+    const out = appShell(sample)
+    expect(out).not.toContain('Landing-'); expect(out).not.toContain('prerender'); expect(out).not.toContain('bricolage')
+    expect(out).toContain('<div id="root"></div><script type="module" src="/assets/index-1.js"></script>')
+    expect(out).toContain('<title>VYBE</title>')
+  })
+  it('anything unexpected is served unchanged', () => {
+    expect(appShell('<html>broken</html>')).toBe('<html>broken</html>')
+  })
+  it.runIf(existsSync('dist/index.html'))('works on the real built page', () => {
+    const html = readFileSync('dist/index.html', 'utf8'), out = appShell(html)
+    expect(out).not.toContain('Landing-'); expect(out).not.toContain('id="prerender"')
+    expect(out).toContain('<div id="root"></div>')
+    expect(html.length - out.length).toBeGreaterThan(5000)
+  })
+})

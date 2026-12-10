@@ -14,6 +14,9 @@
  * uploaded file can never run as a page on the app's address. Byte ranges are supported (videos seek and stream).
  *
  * GET /m/_probe?e&s with key "_probe": 204 when the signing key matches (used once when the key is installed).
+ * GET /app, /app/* (the signed-in app, and what the Android and iPhone apps open): the same index.html without the
+ * public landing page's prerendered markup and its stylesheet, which only "/" uses (scripts/prerender-landing.mjs).
+ * That is one render-blocking stylesheet and the landing text less on every app start. Anything unexpected: unchanged.
  * Everything else goes to the static app (ASSETS).
  */
 export interface Env {
@@ -99,12 +102,33 @@ export async function handleMedia(req: Request, env: Env, cache: Cache | null, n
   return res
 }
 
+/** index.html for app routes: drops the landing stylesheet link and the #prerender block (pure, tested). */
+export function appShell(html: string): string {
+  const out = html
+    .replace(/\s*<link rel="stylesheet" href="\/assets\/Landing-[^"]+\.css"\s*\/?>/, '')
+    .replace(/\s*<link rel="preload" href="\/assets\/bricolage-grotesque-[^"]+\.woff2"[^>]*>/, '')
+    .replace(/<div id="prerender">[\s\S]*?<\/div>\s*(?=<div id="root">)/, '')
+  // Only if the result still looks like the app's page; otherwise serve the original.
+  return out.includes('<div id="root"></div>') && out.includes('<script') ? out : html
+}
+
+async function appPage(req: Request, env: Env): Promise<Response> {
+  const res = await env.ASSETS.fetch(req)
+  if (req.method !== 'GET' || res.status !== 200 || !(res.headers.get('content-type') ?? '').includes('text/html')) return res
+  const html = await res.text()
+  const h = new Headers(res.headers); h.delete('content-length'); h.delete('etag')
+  return new Response(appShell(html), { status: 200, headers: h })
+}
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url)
     if (url.pathname.startsWith('/m/')) {
       const cache = typeof caches !== 'undefined' ? (caches as unknown as { default: Cache }).default : null
       try { return await handleMedia(req, env, cache) } catch { return deny(502) }
+    }
+    if (url.pathname === '/app' || url.pathname.startsWith('/app/')) {
+      try { return await appPage(req, env) } catch { return env.ASSETS.fetch(req) }
     }
     return env.ASSETS.fetch(req)
   },
