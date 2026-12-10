@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { myAffinity, setLearning } from '../lib/engagement'
+import { forgetOne, recConfig, resetRecommendations, setPersonal } from '../lib/recs'
 import { ACTION_LABEL, appeal, mySafety, reasonLabel, type MyItem } from '../lib/safety'
 import { timeAgo } from '../lib/format'
 import { Collapse } from '../components/Collapse'
@@ -264,12 +265,52 @@ function FeedLearning() {
           : !rails.length && !more.length && !less.length ? <p className="t-meta">Nothing learned yet.</p>
           : <dl className="learn-list">
               {rails.length > 0 && <div><dt>On Home</dt><dd>{rails.map(([k, v]) => `${RAIL_NAME[k] ?? k} ${v > 0 ? 'more' : 'less'}`).join(' · ')}</dd></div>}
-              {more.length > 0 && <div><dt>More from</dt><dd>{more.map(c => `@${c.username ?? '…'}`).join(', ')}</dd></div>}
-              {less.length > 0 && <div><dt>Less from</dt><dd>{less.map(c => `@${c.username ?? '…'}`).join(', ')}</dd></div>}
+              {more.length > 0 && <div><dt>More from</dt><dd className="learn-chips">{more.map(c => <Forget key={c.id} label={`@${c.username ?? '…'}`} onForget={() => forget(c.id)} />)}</dd></div>}
+              {less.length > 0 && <div><dt>Less from</dt><dd className="learn-chips">{less.map(c => <Forget key={c.id} label={`@${c.username ?? '…'}`} onForget={() => forget(c.id)} />)}</dd></div>}
             </dl>}
         {!d.off && (rails.length > 0 || more.length > 0 || less.length > 0) && <button className="btn sm" disabled={busy} onClick={async () => { await flip(false); await flip(true); toast('Forgotten. VYBE starts learning again from now.') }}>Forget what VYBE learned</button>}
       </>}
+      <Personalisation />
     </section>
+  )
+  async function forget(id: string) {
+    setBusy(true)
+    try { await forgetOne('creator', id); await a.reload(); toast('Forgotten') } catch (e) { toast(errMsg(e)) } finally { setBusy(false) }
+  }
+}
+
+function Forget({ label, onForget }: { label: string; onForget: () => void }) {
+  return <span className="learn-chip">{label}<button type="button" className="linklike" aria-label={`Forget ${label}`} onClick={onForget}>Forget</button></span>
+}
+
+/** Personalisation per surface, and resetting everything recommendations know (migration 97). */
+function Personalisation() {
+  const c = useAsync(() => recConfig(true), [])
+  const [busy, setBusy] = useState(false)
+  const flip = async (surface: 'home' | 'discover', on: boolean) => {
+    setBusy(true)
+    try { await setPersonal(surface, on); await c.reload(); toast(on ? 'Personalised again' : 'Not personalised') } catch (e) { toast(errMsg(e)) } finally { setBusy(false) }
+  }
+  const reset = async () => {
+    if (!window.confirm('Reset your recommendations? VYBE forgets what it learned, the suggestions you hid and what you were shown. Posts you hid or people you muted or blocked stay that way.')) return
+    setBusy(true)
+    try { await resetRecommendations(); await c.reload(); toast('Reset. Recommendations start fresh from now.') } catch (e) { toast(errMsg(e)) } finally { setBusy(false) }
+  }
+  const d = c.data
+  return (
+    <div className="stack" style={{ gap: 4, marginTop: 14 }}>
+      <h3 className="t-name">Recommendations</h3>
+      <p className="t-meta">Turn personalisation off to see what everyone nearby sees: no ranking by your interests, friends or what VYBE learned.</p>
+      {!d ? <Spinner /> : <>
+        <label className="row" style={{ minHeight: 44 }}>
+          <input type="checkbox" checked={d.personal_home} disabled={busy} onChange={e => void flip('home', e.target.checked)} /> <span>Personalise suggestions on Home</span>
+        </label>
+        <label className="row" style={{ minHeight: 44 }}>
+          <input type="checkbox" checked={d.personal_discover} disabled={busy} onChange={e => void flip('discover', e.target.checked)} /> <span>Personalise Trending in Discover</span>
+        </label>
+        <button className="btn sm" style={{ justifySelf: 'start' }} disabled={busy} onClick={() => void reset()}>Reset all recommendations</button>
+      </>}
+    </div>
   )
 }
 

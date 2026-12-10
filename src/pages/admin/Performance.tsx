@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useAsync } from '../../lib/hooks'
 import { isMissingSchema } from '../../lib/tickets'
-import { ErrorState, Spinner, Tabs, errMsg } from '../../ui'
+import { ErrorState, Spinner, Tabs, errMsg, toast } from '../../ui'
 import { callFunction } from '../../lib/functions'
 
 interface Row { name: string; route: string; mode: string; n: number; p50: number; p75: number; p95: number }
@@ -40,6 +40,7 @@ export default function AdminPerformance() {
     <div className="stack">
       <StreamPanel />
       <ScreenActivity />
+      <Recommendations />
       <MediaHealthPanel days={days} />
       <Tabs value={days} onChange={setDays} items={[{ id: '1', label: '24 hours' }, { id: '7', label: '7 days' }, { id: '30', label: '30 days' }]} />
       {rows.loading && !rows.data ? <Spinner />
@@ -90,6 +91,77 @@ function ScreenActivity() {
             <thead><tr><th scope="col">Action</th><th scope="col">Times</th></tr></thead>
             <tbody>{rows.map(x => <tr key={x.action}><th scope="row">{x.action.replace(/_/g, ' ')}</th><td>{x.n.toLocaleString()}</td></tr>)}</tbody>
           </table>))}
+    </section>
+  )
+}
+
+interface RecRow { surface: string; slot: string; ranker: string; ranker_version: number; shown: number; people: number; opened: number; acted: number; kinds: Record<string, number> }
+const RANKER_LABEL: Record<string, string> = {
+  home_rails: 'Home rail order', feed_suggestions: 'Suggestions (interests, friends, place)', event_ranking: 'Event ranking', discovery_surprise: 'Something different',
+  recency: 'Newest first', shuffle: 'Random order', schedule: 'Soonest first', rerank: 'Shared re-rank',
+}
+const rate = (n: number, d: number) => (d ? `${((n / d) * 100).toFixed(n / d < 0.01 ? 2 : 1)}%` : '–')
+
+/** Recommendations (migrations 96–97): what was shown, opened and acted on, per surface, source and version, plus who
+ *  gets the shared re-rank and how many people are in the Home rail experiment. Real rows only; no person is named. */
+function Recommendations() {
+  const [days, setDays] = useState('14')
+  const [busy, setBusy] = useState(false)
+  const perf = useAsync(async () => {
+    const { data, error } = await supabase.rpc('rec_performance', { p_days: Number(days) })
+    if (error) { if (isMissingSchema(error)) return null; throw error }
+    return (data ?? []) as RecRow[]
+  }, [days])
+  const conf = useAsync(async () => {
+    const { data, error } = await supabase.rpc('admin_rec_config')
+    if (error) { if (isMissingSchema(error)) return null; throw error }
+    return data as { rerank: 'off' | 'staff' | 'all'; bandit_share: number; updated_at: string }
+  }, [])
+  const save = async (rerank: string, share: number) => {
+    setBusy(true)
+    try {
+      const { error } = await supabase.rpc('admin_set_rec_config', { p_rerank: rerank, p_bandit_share: share })
+      if (error) throw error
+      await conf.reload()
+    } catch (e) { toast(errMsg(e)) } finally { setBusy(false) }
+  }
+  const refresh = async () => {
+    setBusy(true)
+    try { const { error } = await supabase.rpc('admin_rec_outcomes_refresh'); if (error) throw error; await perf.reload() } catch (e) { toast(errMsg(e)) } finally { setBusy(false) }
+  }
+  const c = conf.data
+  return (
+    <section className="card stack" style={{ gap: 8 }} aria-labelledby="ap-rec">
+      <div className="row between"><h2 id="ap-rec" className="t-section">Recommendations</h2>
+        <select className="input" style={{ width: 'auto' }} value={days} onChange={e => setDays(e.target.value)} aria-label="Recommendations period"><option value="1">24 hours</option><option value="14">14 days</option><option value="90">90 days</option></select></div>
+      <p className="t-meta">Cards people actually saw (at least half on screen), how many they opened, and how many led to a real action within 7 days: a ticket, an RSVP, a follow, a join, an application, or a reaction, save or comment. Actions are matched every hour.</p>
+      {c && (
+        <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
+          <label className="field" style={{ minWidth: 200 }}><span>Shared re-rank</span>
+            <select className="input" value={c.rerank} disabled={busy} onChange={e => void save(e.target.value, c.bandit_share)}>
+              <option value="off">Off</option><option value="staff">Staff only</option><option value="all">Everyone</option>
+            </select></label>
+          <label className="field" style={{ minWidth: 200 }}><span>Home rail experiment (version 2)</span>
+            <select className="input" value={String(c.bandit_share)} disabled={busy} onChange={e => void save(c.rerank, Number(e.target.value))}>
+              {[0, 10, 20, 50].map(n => <option key={n} value={n}>{n ? `${n}% of people` : 'Not running'}</option>)}
+            </select></label>
+          <button className="btn sm" disabled={busy} onClick={() => void refresh()} style={{ alignSelf: 'end' }}>Match actions now</button>
+        </div>)}
+      {perf.loading && !perf.data ? <Spinner /> : perf.error ? <ErrorState message={perf.error} onRetry={perf.reload} />
+        : perf.data === null ? <p className="notice" role="status">Needs database update 105.</p>
+        : !perf.data.length ? <p className="t-meta">Nothing recorded yet for this period. Rows appear as signed-in people use Home and Trending.</p>
+        : <table className="fin-table">
+            <thead><tr><th scope="col">Where</th><th scope="col">Source · version</th><th scope="col">Shown</th><th scope="col">People</th><th scope="col">Opened</th><th scope="col">Acted</th></tr></thead>
+            <tbody>{perf.data.map(r => (
+              <tr key={`${r.surface}:${r.slot}:${r.ranker}:${r.ranker_version}`}>
+                <th scope="row">{r.surface} · {r.slot.replace(/_/g, ' ')}</th>
+                <td>{RANKER_LABEL[r.ranker] ?? r.ranker} · v{r.ranker_version}</td>
+                <td>{r.shown.toLocaleString()}</td><td>{r.people.toLocaleString()}</td>
+                <td>{r.opened.toLocaleString()} <span className="t-meta">({rate(r.opened, r.shown)})</span></td>
+                <td>{r.acted.toLocaleString()} <span className="t-meta">({rate(r.acted, r.shown)})</span></td>
+              </tr>))}</tbody>
+          </table>}
+      <p className="t-meta">To compare versions, read the same place and source across versions; small counts (under a few hundred shown) are too noisy to decide on.</p>
     </section>
   )
 }

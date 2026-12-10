@@ -21,6 +21,7 @@ import { explore as exploreOpps, budgetText, CATEGORIES, label as oppLabel, type
 import { RecapTile } from './discover/DiscoverRails'
 import { learn, ui } from '../lib/engagement'
 import { HOME_RAILS_VERSION, rec, useExposures } from '../lib/exposures'
+import { rerank, type RecConfig } from '../lib/recs'
 import { surprise } from '../lib/postExtras'
 
 /**
@@ -55,7 +56,12 @@ type RailRows = { people: PersonItem[]; reels: Post[]; memories: RailItem[]; pla
 /** Where distance is measured from: only a place the member chose or has on their profile (Home sets it), never a default city. */
 let rankPlace: { lat: number; lng: number } | null = null
 export const setSuggestionPlace = (p: { lat: number; lng: number } | null) => { rankPlace = p ? { lat: p.lat, lng: p.lng } : null }
-const ranked = (uid: string) => loadRanked(uid, rankPlace).catch(() => null)
+// Personalisation off for Home (Settings): no interest-, friend- or learning-based ranking; plain lists instead.
+// Re-rank on (staff first, then everyone): the shared re-rank in lib/recs over every rail's list.
+let recState: { personal: boolean; rerank: boolean; fatigue: Set<string> } = { personal: true, rerank: false, fatigue: new Set() }
+export const setRecState = (c: Pick<RecConfig, 'personal_home' | 'rerank' | 'fatigue'>) => { recState = { personal: c.personal_home, rerank: c.rerank, fatigue: new Set(c.fatigue) } }
+export const rerankOn = () => recState.rerank
+const ranked = (uid: string) => (recState.personal ? loadRanked(uid, rankPlace).catch(() => null) : Promise.resolve(null))
 const enough = <T,>(list: T[] | undefined) => (list && list.length >= MIN_ITEMS ? list : null)
 
 /** What each rail shows, already filtered, so "does this rail have enough to show" is known before it is placed. */
@@ -88,10 +94,23 @@ const LOADERS: { [K in SuggestionKind]: (uid: string) => Promise<RailRows[K]> } 
 // One answer per rail for a couple of minutes, shared by Home's placement check and the rail itself (no second request).
 const CACHE_MS = 2 * 60_000
 const cache = new Map<string, { at: number; p: Promise<unknown[]> }>()
+// How each rail's items are named for the re-rank and the exposure record (same "kind:id" as rec()).
+type Spec<T> = { key: (t: T) => string; owner?: (t: T) => string | null | undefined; created?: (t: T) => string | null | undefined }
+const SPEC: { [K in SuggestionKind]: Spec<RailRows[K][number]> } = {
+  people: { key: t => `profile:${t.id}` }, artists: { key: t => `org:${t.id}` }, memories: { key: t => `profile:${t.author.id}` },
+  reels: { key: t => `post:${t.id}`, owner: t => t.author, created: t => t.created_at },
+  surprise: { key: t => `post:${t.id}`, owner: t => t.author, created: t => t.created_at },
+  plans: { key: t => `event:${t.id}` }, trending: { key: t => `event:${t.id}` }, communities: { key: t => `community:${t.id}` },
+  live: { key: t => `live:${t.id}` }, recaps: { key: t => `recap:${t.id}` },
+  opportunities: { key: t => `opportunity:${t.id}`, owner: t => t.organization_id ?? t.created_by, created: t => t.published_at ?? t.created_at },
+}
 function railData<K extends SuggestionKind>(kind: K, uid: string): Promise<RailRows[K]> {
-  const key = `${uid}:${kind}`, hit = cache.get(key)
+  const key = `${uid}:${kind}:${recState.personal ? 'p' : 'n'}${recState.rerank ? 'r' : ''}`, hit = cache.get(key)
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.p as Promise<RailRows[K]>
-  const p = LOADERS[kind](uid).catch(() => [] as unknown as RailRows[K])   // a failed rail simply is not shown
+  const st = recState
+  const p = LOADERS[kind](uid)
+    .then(rows => (st.rerank ? rerank(rows as RailRows[K][number][], SPEC[kind] as Spec<RailRows[K][number]>, st.fatigue) as RailRows[K] : rows))
+    .catch(() => [] as unknown as RailRows[K])   // a failed rail simply is not shown
   cache.set(key, { at: Date.now(), p })
   return p
 }
@@ -106,10 +125,11 @@ export async function railsWithContent(kinds: SuggestionKind[], uid: string): Pr
   return kinds.filter((_, i) => ok[i])
 }
 
-/** One rail on Home. `position` is which rail this is on the page (0 first), recorded with what was seen (lib/exposures). */
-export function FeedSuggestion({ kind, position = 0 }: { kind: SuggestionKind; position?: number }) {
+/** One rail on Home. `position` is which rail this is on the page (0 first), recorded with what was seen (lib/exposures),
+ *  with the version of the Home rail rules and the chance this rail had of being placed here. */
+export function FeedSuggestion({ kind, position = 0, version = HOME_RAILS_VERSION, odds }: { kind: SuggestionKind; position?: number; version?: number; odds?: number }) {
   const [gone, setGone] = useState(false)
-  const seen = useExposures<HTMLDivElement>('home', kind)
+  const seen = useExposures<HTMLDivElement>('home', kind, [...(rerankOn() ? ['reranked'] : []), ...(recState.personal ? [] : ['not_personalised'])])
   if (gone) return null
   const hide = () => { snooze(kind); setGone(true); learn('rail', kind, -2); ui('home', `rail_hide_${kind}`) }
   // Opening anything in a rail teaches Home that this kind is welcome (lib/engagement); counted once per rail per visit.
@@ -118,7 +138,7 @@ export function FeedSuggestion({ kind, position = 0 }: { kind: SuggestionKind; p
     if (opened.current || !(e.target as HTMLElement).closest('a')) return
     opened.current = true; learn('rail', kind, 1); ui('home', `rail_open_${kind}`)
   }
-  return <div ref={seen} onClickCapture={onOpen} className="fsug-wrap" {...rec('rail', kind, position, 'home_rails', [], HOME_RAILS_VERSION)}>{rail(kind, hide)}</div>
+  return <div ref={seen} onClickCapture={onOpen} className="fsug-wrap" {...rec('rail', kind, position, 'home_rails', [], version, odds)}>{rail(kind, hide)}</div>
 }
 
 function rail(kind: SuggestionKind, hide: () => void) {

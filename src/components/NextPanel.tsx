@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { BellOff, CalendarClock, ChevronRight, Images, ListChecks, Mail, Vote, X } from 'lucide-react'
+import { BellOff, Bookmark, CalendarClock, ChevronRight, Images, ListChecks, Mail, Vote, X } from 'lucide-react'
 import { useAsync } from '../lib/hooks'
 import { NEXT_VERB, dismissNext, loadNext, until, type NextItem, type NextKind } from '../lib/plans'
 import { errMsg, toast } from '../ui'
 
-const ICON: Record<NextKind, typeof Vote> = { vote: Vote, task: ListChecks, prepare: CalendarClock, invite: Mail, poll: Vote, recap: Images }
+const ICON: Record<NextKind, typeof Vote> = { vote: Vote, task: ListChecks, prepare: CalendarClock, invite: Mail, poll: Vote, recap: Images, continue: Bookmark }
 
 /** VYBE NEXT: "What’s worth doing next?" Ranked by rules on the server from the member’s own plans, invites and polls.
  *  Shows nothing when there is nothing to do; never filler. */

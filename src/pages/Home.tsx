@@ -7,7 +7,8 @@ import { MemoryRail } from '../components/MemoryRail'
 import { GoLiveSheet, LiveNow } from '../components/LiveNow'
 import { usePlace } from '../lib/location'
 import { Feed } from '../components/Feed'
-import { FeedSuggestion, RAIL_WEIGHTS, SUGGESTION_KINDS, railsWithContent, setSuggestionPlace, snoozedKinds } from '../components/FeedSuggestions'
+import { FeedSuggestion, RAIL_WEIGHTS, SUGGESTION_KINDS, railsWithContent, setRecState, setSuggestionPlace, snoozedKinds } from '../components/FeedSuggestions'
+import { banditWeights, placementOdds, recConfig } from '../lib/recs'
 import { DEFAULT_CITY } from '../lib/cities'
 import { fetchPosts, friendIds, savedIds, takeFirstPage } from '../lib/posts'
 import { RAILS_PER_VISIT, friendsAndMe, pickRails, railSlot } from '../lib/feeds'
@@ -56,12 +57,24 @@ export default function Home() {
   // This visit's order: weighted by kind, nudged by what this reader opened or hid before (migration 75), drawn once.
   const [roll] = useState(() => Math.random().toString())
   const learned = useAsync(() => myAffinity().catch(() => null), [uid])
-  const order = useMemo(() => {
-    if (learned.loading) return null
+  // Who gets what (migration 97): personalisation off means base weights only and no People rail; the experiment group
+  // (version 2) also weighs each rail kind by its real action rate across everyone. Each rail records its placement odds.
+  const cfg = useAsync(() => (uid ? recConfig() : Promise.resolve(null)), [uid])
+  const plan = useMemo(() => {
+    if (learned.loading || cfg.loading) return null
+    const c = cfg.data
+    if (c) setRecState(c)
+    const personal = c?.personal_home ?? true
+    const kinds = personal ? SUGGESTION_KINDS : SUGGESTION_KINDS.filter(k => k !== 'people')
+    let weights = personal ? learnedWeights(RAIL_WEIGHTS, kinds, learned.data?.rails) : { ...RAIL_WEIGHTS }
+    const bandit = personal && c?.variant === 'bandit'
+    if (bandit) weights = banditWeights(weights, kinds, c?.rail_stats ?? null)
     let seed = [...roll].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 2147483647, 7)
     const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
-    return pickRails(SUGGESTION_KINDS, snoozedKinds(), rand, learnedWeights(RAIL_WEIGHTS, SUGGESTION_KINDS, learned.data?.rails))
-  }, [learned.loading, learned.data, roll])
+    const order = pickRails(kinds, snoozedKinds(), rand, weights)
+    return { order, version: bandit ? 2 : 1, odds: placementOdds(order, weights) }
+  }, [learned.loading, learned.data, cfg.loading, cfg.data, roll])
+  const order = plan?.order ?? null
   // Distance ranking only from a place the member chose or has on their profile, never Discover's default city.
   const real = place === DEFAULT_CITY ? null : place
   // Checked once the browser is idle after Home opens (at most ~2 s), so the first posts and their pictures go first.
@@ -76,7 +89,7 @@ export default function Home() {
     setSuggestionPlace(real)
     return (await railsWithContent(order, uid)).slice(0, RAILS_PER_VISIT)
   }, [idle, uid, order, real?.lat, real?.lng])
-  const between = useMemo(() => (i: number) => { const k = rails.data?.[railSlot(i)]; return k ? <FeedSuggestion key={`sug-${k}`} kind={k} position={railSlot(i)} /> : null }, [rails.data])
+  const between = useMemo(() => (i: number) => { const k = rails.data?.[railSlot(i)]; return k ? <FeedSuggestion key={`sug-${k}`} kind={k} position={railSlot(i)} version={plan?.version} odds={plan?.odds[k]} /> : null }, [rails.data, plan])
 
   const friends = useAsync(() => friendIds(uid!), [uid])
   // The reader's own Hide / Not interested / Mute (migration 73): applied as posts are shown, so paging is unaffected.
