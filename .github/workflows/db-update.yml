@@ -40,10 +40,11 @@ jobs:
           q() { curl -sS -G "https://api.supabase.com/v1/projects/$PROJECT_REF/analytics/endpoints/logs" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
                   --data-urlencode "sql=$1" --data-urlencode "iso_timestamp_start=$start" --data-urlencode "iso_timestamp_end=$end"; echo; }
           echo "::group::Calls by function and status"
-          q "select r.pathname as fn, resp.status_code as status, count(*) as n from function_edge_logs cross join unnest(metadata) as m cross join unnest(m.response) as resp cross join unnest(m.request) as r group by fn, status order by fn, status"
+          q "select log_attributes['request.pathname'] as fn, log_attributes['response.status_code'] as status, count() as n from logs where source = 'function_edge_logs' group by fn, status order by fn, status limit 200"
           echo "::endgroup::"
           echo "::group::Recent errors"
-          q "select timestamp, event_message from function_logs where regexp_contains(lower(event_message), 'error|fail|denied|refused|not set') order by timestamp desc limit 40"
+          q "select timestamp, log_attributes['function_id'] as fid, substring(event_message, 1, 400) as msg from logs where source = 'function_logs' and match(lower(event_message), 'error|fail|denied|refused|not set|missing') order by timestamp desc limit 60"
+          q "select arrayJoin(mapKeys(log_attributes)) as key, count() as n from logs where source = 'function_edge_logs' group by key order by n desc limit 60"
           echo "::endgroup::"
       - name: Apply, in order, stopping at the first failure
         if: inputs.updates != 'logs'
