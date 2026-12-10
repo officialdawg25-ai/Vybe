@@ -83,3 +83,13 @@ describe('policy uses the measured class when there is one', () => {
     expect(chooseProfile('auto', 'auto', { ...base, net: 'excellent' })).toBe('fhd')
   })
 })
+
+import { failure } from '../../src/lib/publisher'
+describe('publish failures are readable', () => {
+  it('a database error object shows its message, never "[object Object]"', () => {
+    expect(failure({ message: 'The smaller copy has not finished uploading, or is not a image file', code: '23514' })).toMatch(/smaller copy/)
+    expect(failure(new Error('The connection dropped.'))).toBe('The connection dropped.')
+    expect(failure({})).toBe('Something went wrong')
+    expect(failure(undefined)).toBe('Something went wrong')
+  })
+})

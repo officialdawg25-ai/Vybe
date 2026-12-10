@@ -279,6 +279,7 @@ function PushSwitch() {
   const [busy, setBusy] = useState(false)
   useEffect(() => { void pushState().then(setState) }, [])
   if (!state || state === 'unsupported') return null
+  if (state === 'update') return <p className="t-meta" style={{ margin: '0 0 8px' }}>Push notifications need the latest VYBE app for Android. <Link to="/download">Download the update</Link>, install it over this one (you stay signed in), then turn them on here.</p>
   const change = async (on: boolean) => {
     setBusy(true)
     try { if (on) { await enablePush(); toast('Push notifications are on for this phone.') } else await disablePush() }

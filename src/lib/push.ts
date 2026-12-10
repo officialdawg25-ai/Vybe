@@ -21,8 +21,11 @@ const plugin = () => import('@capacitor/push-notifications').then(m => m.PushNot
 export const pushSupported = () => isNative && Capacitor.isPluginAvailable('PushNotifications')
 export const pushWanted = () => pushSupported() && flag.get()
 
-export type PushState = 'unsupported' | 'off' | 'on' | 'blocked'
+export type PushState = 'unsupported' | 'update' | 'off' | 'on' | 'blocked'
+/** The installed Android app is older than the one that carries push (the web code updates itself; the app shell does not). */
+export const pushNeedsUpdate = () => isNative && !Capacitor.isPluginAvailable('PushNotifications')
 export async function pushState(): Promise<PushState> {
+  if (pushNeedsUpdate()) return 'update'
   if (!pushSupported()) return 'unsupported'
   try {
     const p = await (await plugin()).checkPermissions()

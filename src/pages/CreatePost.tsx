@@ -294,7 +294,12 @@ export default function CreatePost() {
             if (!m.error) discardUploads('media', uploaded.map(u => u.display))
           }
           if (m.error && isMissingSchema(m.error) && uploaded.some(u => u.poster)) m = await supabase.from('post_media').insert(uploaded.map((u, sort) => ({ post_id: postId, sort, path: u.path, type: u.type })))
-          if (m.error && !(isMissingSchema(m.error) && uploaded.length === 1)) { if (!reused) await supabase.from('posts').delete().eq('id', postId); throw m.error }
+          // The phone-sized display copy is only an optimisation: if the server will not take it, post the originals.
+          if (m.error && /smaller copy/i.test(m.error.message) && uploaded.some(u => u.display)) {
+            m = await supabase.from('post_media').insert(rows(false))
+            if (!m.error) discardUploads('media', uploaded.map(u => u.display))
+          }
+          if (m.error && !(isMissingSchema(m.error) && uploaded.length === 1)) { if (!reused) await supabase.from('posts').delete().eq('id', postId); throw new Error(errMsg(m.error)) }
         }
         savedId = postId
         if (quizAt >= 0 && !reused) { const a = await supabase.rpc('post_poll_answer', { p_post: postId, p_answer: quizAt }); if (a.error) toast('Posted. Open the quiz to mark the right answer before people can play.') }
