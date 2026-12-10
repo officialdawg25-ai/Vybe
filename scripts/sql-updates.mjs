@@ -788,6 +788,14 @@ end $$;`,
       ['participation is a Passport section, friends by default', "public.section_audience(gen_random_uuid(), 'participation') = 'friends'"],
       ['every new area has an off switch', "(select count(*) from public.feature_switches where key in ('opportunity_booking', 'availability', 'intents', 'my_pulse', 'participation')) = 5"],
     ] },
+  { n: 100, file: '20270118000092_r2_display_copies.sql', title: 'Photo posts with R2 display copies (migration 92)',
+    need: ["to_regclass('public.media_objects') is not null and exists (select 1 from pg_trigger where tgname = 'post_media_display_ok')", 'apply the R2 media updates (migrations 51–52) first.'],
+    checks: [
+      ['photo display copies in R2 are accepted', "(select prosrc from pg_proc where proname = 'trg_post_media_display_ok') like '%media_objects%'"],
+      ['profile clips in R2 are accepted', "(select prosrc from pg_proc where proname = 'trg_profiles_motion_ok') like '%media_objects%'"],
+      ['both checks still run as triggers', "exists (select 1 from pg_trigger where tgname = 'post_media_display_ok') and exists (select 1 from pg_trigger where tgname = 'profiles_motion_ok')"],
+      ['not callable over the API', "not has_function_privilege('authenticated', 'public.trg_post_media_display_ok()', 'execute')"],
+    ] },
 ]
 
 for (const u of UPDATES) {
