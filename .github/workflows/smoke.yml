@@ -1,0 +1,29 @@
+# Production smoke test: the live site answers as it should. Runs by hand and every 6 hours.
+#  - /app pages: the app's page, without the landing page's markup (worker/index.ts appShell), with the security headers.
+#  - /: the public landing page with its prerendered text.
+#  - /m/: the media edge refuses unsigned and forged links.
+name: Smoke test
+on:
+  workflow_dispatch:
+  schedule: [{ cron: '17 */6 * * *' }]
+permissions: { contents: read }
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env: { APP: 'https://vybe.officialdawg25.workers.dev' }
+    steps:
+      - name: Check the live site
+        run: |
+          set -u; fail=0
+          check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
+          curl -sS -D app.h -o app.html "$APP/app/reels"
+          check "/app/reels answers 200 with the app" 'grep -q " 200" app.h && grep -q "<div id=\"root\"></div>" app.html && grep -q "<script" app.html'
+          check "/app/reels has no landing markup or stylesheet" '! grep -q "id=\"prerender\"" app.html && ! grep -q "Landing-" app.html'
+          check "/app/reels keeps the security policy" 'grep -qi "^content-security-policy:" app.h'
+          curl -sS -o root.html "$APP/"
+          check "/ is the landing page with its text" 'grep -q "id=\"prerender\"" root.html'
+          echo "  /app page: $(wc -c < app.html) bytes, / page: $(wc -c < root.html) bytes"
+          check "/m/ refuses an unsigned link" '[ "$(curl -sS -o /dev/null -w "%{http_code}" "$APP/m/media/x/y.jpg")" = 403 ]'
+          check "/m/ refuses a forged link" '[ "$(curl -sS -o /dev/null -w "%{http_code}" "$APP/m/media/x/y.jpg?e=$(( $(date +%s) + 60 ))&s=forged")" = 403 ]'
+          exit $fail
