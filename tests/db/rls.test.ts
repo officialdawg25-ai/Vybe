@@ -7550,7 +7550,7 @@ describe('migration 82: actionable posts, challenge entries in the feed, why am 
 })
 
 describe('updates 89-91: legal consent, home actions, reactions, packaged', () => {
-  for (const n of [89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104]) it(`supabase/manual/update-${n}/run-me.sql runs again cleanly and every check row is true`, async () => {
+  for (const n of [89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106]) it(`supabase/manual/update-${n}/run-me.sql runs again cleanly and every check row is true`, async () => {
     await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`)
     const results = await db.exec(readFileSync(new URL(`../../supabase/manual/update-${n}/run-me.sql`, import.meta.url), 'utf8'))
     const rows = results[results.length - 1].rows as { item: string; ok: boolean; detail?: string }[]
@@ -8305,7 +8305,7 @@ describe('migration 96: recording which recommendations were shown (nothing abou
     await server(`insert into public.staff (user_id, role) values ($1, 'admin')`, [adm])
     ev = (await server(`select gen_random_uuid() id`))[0].id
     const v = await server(`select ranker from public.ranker_versions where version = 1 order by ranker`)
-    expect(v.map((r: any) => r.ranker)).toEqual(['discovery_surprise', 'event_ranking', 'feed_suggestions', 'home_rails', 'recency', 'schedule', 'shuffle'])
+    expect(v.map((r: any) => r.ranker)).toEqual(expect.arrayContaining(['discovery_surprise', 'event_ranking', 'feed_suggestions', 'home_rails', 'recency', 'schedule', 'shuffle']))
   })
   it('records what was seen, once per screen view, with the latest version stamped by the server', async () => {
     const n = (await as(a, `select public.record_exposures($1::jsonb) n`, [JSON.stringify([
@@ -8370,5 +8370,113 @@ describe('migration 96: recording which recommendations were shown (nothing abou
     const s = (await as(adm, `select public.rec_exposure_summary(7) s`))[0].s
     expect(s.find((r: any) => r.ranker === 'feed_suggestions')).toMatchObject({ surface: 'home', people: 1 })
     expect(JSON.stringify(s)).not.toContain(a)
+  })
+})
+
+describe('migration 98: what people did next, re-rank, personalisation, still thinking about it, rail experiment', () => {
+  let a = '', b = '', host = '', adm = '', ev = '', ev2 = '', post = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n, display_name: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  let rq = 0
+  const req = () => `00000000-0000-4000-8000-${String(++rq).padStart(12, '0')}`
+  const seen = (uid: string, items: Record<string, unknown>[]) => as(uid, `select public.record_exposures($1::jsonb) n`, [JSON.stringify(items)])
+  const item = (o: Record<string, unknown>) => ({ r: req(), s: 'home', sl: 'plans', p: 0, k: 'event', rk: 'feed_suggestions', ...o })
+
+  it('setup: apply 97 (twice)', async () => {
+    await db.exec(migration('20270124000098_discovery_phases.sql'))
+    await db.exec(migration('20270124000098_discovery_phases.sql'))
+    a = await mk('dpalice'); b = await mk('dpbob'); host = await mk('dphost'); adm = await mk('dpadmin')
+    await server(`insert into public.staff (user_id, role) values ($1, 'admin')`, [adm])
+    ev = (await as(host, `insert into public.events (host, title, starts_at) values (auth.uid(), 'Rooftop set', now() + interval '3 days') returning id`))[0].id
+    ev2 = (await as(host, `insert into public.events (host, title, starts_at) values (auth.uid(), 'Market day', now() + interval '4 days') returning id`))[0].id
+    post = (await as(host, `insert into public.posts (author, body, visibility) values (auth.uid(), 'New track', 'public') returning id`))[0].id
+  })
+  it('an open is recorded (and counts as seen); only actions after seeing count as outcomes', async () => {
+    const r1 = req()
+    await seen(a, [{ r: r1, s: 'home', sl: 'plans', p: 0, k: 'event', i: ev, rk: 'feed_suggestions' }])
+    await seen(a, [{ r: r1, s: 'home', sl: 'plans', p: 0, k: 'event', i: ev, rk: 'feed_suggestions', o: true }])     // opened later
+    await seen(a, [item({ i: ev2, o: true, pr: 0.25 })])                                                              // opened without a prior "seen"
+    await seen(a, [item({ k: 'post', sl: 'surprise', rk: 'discovery_surprise', i: post })])
+    await seen(a, [item({ k: 'rail', i: 'plans', sl: 'plans', rk: 'home_rails', r: r1 })])
+    const rows = await as(a, `select item_id, opened_at is not null o, propensity from public.rec_exposures where item_kind <> 'rail' order by id`)
+    expect(rows).toEqual([{ item_id: ev, o: true, propensity: null }, { item_id: ev2, o: true, propensity: 0.25 }, { item_id: post, o: false, propensity: null }])
+    await server(`update public.rec_exposures set created_at = now() - interval '1 hour' where user_id = $1`, [a])
+    await as(a, `insert into public.event_rsvps (event_id, user_id, status) values ($1, auth.uid(), 'going')`, [ev])
+    await as(a, `insert into public.reactions (post_id, user_id) values ($1, auth.uid())`, [post])
+    await as(b, `insert into public.reactions (post_id, user_id) values ($1, auth.uid())`, [post])                    // someone who never saw it
+    await expect(as(a, `select public.rec_outcomes_refresh(8)`)).rejects.toThrow(/permission denied/)
+    await expect(as(a, `select public.admin_rec_outcomes_refresh()`)).rejects.toThrow(/forbidden/)
+    expect((await as(adm, `select public.admin_rec_outcomes_refresh() n`))[0].n).toBe(3)                              // rsvp, engage, and the rail acted
+    expect((await as(adm, `select public.admin_rec_outcomes_refresh() n`))[0].n).toBe(0)                              // runs again without doubling
+    const out = await server(`select x.item_kind, o.outcome from public.rec_outcomes o join public.rec_exposures x on x.id = o.exposure_id order by x.id`)
+    expect(out).toEqual([{ item_kind: 'event', outcome: 'rsvp' }, { item_kind: 'post', outcome: 'engage' }, { item_kind: 'rail', outcome: 'acted' }])
+    await expect(as(a, `select 1 from public.rec_outcomes`)).rejects.toThrow(/permission denied/)                      // not readable by people
+  })
+  it('an action that happened before the card was seen is not credited to it', async () => {
+    await as(b, `insert into public.follows (follower, target_type, target_id) values (auth.uid(), 'profile', $1)`, [host])
+    await seen(b, [item({ k: 'profile', sl: 'people', i: host })])
+    await as(adm, `select public.admin_rec_outcomes_refresh()`)
+    expect(await server(`select 1 from public.rec_outcomes o join public.rec_exposures x on x.id = o.exposure_id where x.user_id = $1`, [b])).toHaveLength(0)
+  })
+  it('admins see shown → opened → acted per source and version; nobody else does', async () => {
+    await expect(as(a, `select public.rec_performance(14)`)).rejects.toThrow(/forbidden/)
+    const p = (await as(adm, `select public.rec_performance(14) p`))[0].p
+    expect(p.find((r: any) => r.slot === 'plans' && r.ranker === 'feed_suggestions')).toMatchObject({ shown: 2, opened: 2, acted: 1, people: 1, kinds: { rsvp: 1 } })
+    expect(JSON.stringify(p)).not.toContain(a)
+  })
+  it('re-rank is for staff by default; admins change who gets it and the experiment share; fatigue lists stale cards', async () => {
+    expect((await as(a, `select public.my_rec_config() c`))[0].c).toMatchObject({ rerank: false, variant: 'control', personal_home: true, personal_discover: true, fatigue: [], rail_stats: null })
+    expect((await as(adm, `select public.my_rec_config() c`))[0].c.rerank).toBe(true)
+    expect((await as(null, `select public.my_rec_config() c`).catch(() => [{ c: 'denied' }]))[0].c).toBe('denied')
+    await expect(as(a, `select public.admin_set_rec_config('all', 50)`)).rejects.toThrow(/forbidden/)
+    await expect(as(a, `select public.rec_rail_stats(14)`)).rejects.toThrow(/permission denied/)
+    expect((await as(adm, `select public.admin_set_rec_config('all', 99) c`))[0].c).toMatchObject({ rerank: 'all', bandit_share: 50 })
+    const stale = req()
+    for (let n = 0; n < 3; n++) await seen(a, [item({ k: 'post', sl: 'reels', rk: 'recency', i: (await server(`select gen_random_uuid() id`))[0].id })])   // three different cards once each
+    const old = (await server(`select gen_random_uuid() id`))[0].id
+    for (let n = 0; n < 3; n++) await seen(a, [item({ k: 'post', sl: 'reels', rk: 'recency', i: old })])
+    await seen(a, [item({ k: 'post', sl: 'reels', rk: 'recency', i: post, r: stale })])
+    const c = (await as(a, `select public.my_rec_config() c`))[0].c
+    expect(c.rerank).toBe(true)
+    expect(c.fatigue).toEqual([`post:${old}`])                                            // seen 3 times, never opened; the others were not
+    expect(['control', 'bandit']).toContain(c.variant)
+    // half of a group of people land in the experiment; the same person always gets the same answer
+    const vs = await Promise.all([a, b, host].map(async u => (await as(u, `select public.my_rec_config() c`))[0].c.variant))
+    expect(vs).toEqual(await Promise.all([a, b, host].map(async u => (await as(u, `select public.my_rec_config() c`))[0].c.variant)))
+    await as(adm, `select public.admin_set_rec_config('staff', 0)`)
+  })
+  it('each person switches personalisation per surface, forgets one thing, or resets everything (hide/mute stay)', async () => {
+    await as(a, `select public.set_rec_personal('home', false)`)
+    expect((await as(a, `select public.my_rec_config() c`))[0].c).toMatchObject({ personal_home: false, personal_discover: true })
+    await as(a, `select public.set_rec_personal('discover', false)`)
+    await as(a, `select public.set_rec_personal('home', true)`)
+    expect((await as(a, `select public.my_rec_config() c`))[0].c).toMatchObject({ personal_home: true, personal_discover: false })
+    await expect(as(a, `select public.set_rec_personal('settings', false)`)).rejects.toThrow(/Unknown surface/)
+    await as(a, `select public.record_engagement($1::jsonb)`, [JSON.stringify([{ t: 'learn', k: 'rail', key: 'plans', d: 2 }, { t: 'learn', k: 'creator', key: host, d: -2 }])])
+    await as(a, `select public.forget_affinity('creator', $1)`, [host])
+    expect((await as(a, `select kind from public.feed_affinity`)).map((r: any) => r.kind)).toEqual(['rail'])
+    await as(a, `select public.dismiss_suggestion('event', $1)`, [ev2])
+    await as(a, `insert into public.feed_prefs (kind, target_id) values ('mute', $1)`, [host]).catch(() => null)
+    const r = (await as(a, `select public.reset_my_recommendations() r`))[0].r
+    expect(r.learned).toBe(1); expect(r.dismissed).toBe(1); expect(r.seen).toBeGreaterThan(0)
+    expect(await as(a, `select 1 from public.rec_exposures`)).toHaveLength(0)
+    expect(await server(`select 1 from public.rec_outcomes o join public.rec_exposures x on x.id = o.exposure_id where x.user_id = $1`, [a])).toHaveLength(0)
+    expect((await as(a, `select public.my_rec_config() c`))[0].c.personal_discover).toBe(false)       // the switches are choices, not history
+  })
+  it('VYBE NEXT: still thinking about a plan you opened, until you answer; few tickets left only from real stock', async () => {
+    await seen(b, [item({ i: ev2, o: true })])
+    let next = (await as(b, `select public.vybe_next(5) n`))[0].n
+    expect(next.find((x: any) => x.key === `continue:${ev2}`)).toMatchObject({ kind: 'continue', title: 'Market day', context: null, href: `/app/plans/${ev2}` })
+    const tt = (await as(host, `insert into public.ticket_types (event_id, name, price_cents, quantity_total) values ($1, 'General', 0, 100) returning id`, [ev2]))[0].id
+    expect((await as(b, `select public.events_few_left($1::uuid[]) f`, [[ev2, ev]]))[0].f).toEqual([])
+    await server(`update public.ticket_types set quantity_total = 5 where id = $1`, [tt])
+    expect((await as(b, `select public.events_few_left($1::uuid[]) f`, [[ev2, ev]]))[0].f).toEqual([ev2])
+    await expect(as(b, `select public.event_few_left($1)`, [ev2])).rejects.toThrow(/permission denied/)
+    next = (await as(b, `select public.vybe_next(5) n`))[0].n
+    expect(next.find((x: any) => x.key === `continue:${ev2}`).context).toBe('Few tickets left')
+    await as(b, `insert into public.event_rsvps (event_id, user_id, status) values ($1, auth.uid(), 'declined')`, [ev2])
+    next = (await as(b, `select public.vybe_next(5) n`))[0].n
+    expect(next.some((x: any) => x.kind === 'continue')).toBe(false)                                    // answered: gone
+    expect((await as(host, `select public.vybe_next(5) n`))[0].n.some((x: any) => x.kind === 'continue')).toBe(false)
   })
 })

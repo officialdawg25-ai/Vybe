@@ -178,3 +178,29 @@ Built in migration 96 / update 104:
   - `rec_exposure_summary` gives admins counts only
 - On the client, `src/lib/exposures.ts` records a card once it is at least half on screen: Home rails (the rail and each card) and Discover → Trending (every tab).
 - Ranking and order are unchanged. Browser checks confirm Trending keeps the same order and that Home, Discover and social still pass.
+
+## Phases 2–6 status (2026-12-10, migration 98 / update 106)
+
+- **Phase 2, outcomes:**
+  - Tapping a recommended card records an open, both for the card and for its rail.
+  - Every hour, `rec_outcomes_refresh` matches each card that was seen to the strongest real action taken within 7 days *after* it was seen. The actions are a paid ticket, an RSVP (going or maybe), a follow, a community join, an application, or a reaction, save or comment. A rail counts as "acted" when any card in it led to an action.
+  - Admin → Performance → Recommendations shows shown → opened → acted for each surface, area, source and version, with rates. It also has "Match actions now".
+- **Phase 3, shared re-rank** (`rerank` v1, `src/lib/recs.ts`). It never drops anything:
+  - A card seen in 3 or more separate views over 7 days without being opened moves to the end.
+  - The same owner never appears twice in a row when another fits within 3 places.
+  - One item from the last 72 hours gets a place in the top 3.
+  - Who gets it is set in `rec_config`: off, staff (the default) or everyone. Re-ranked rows are tagged `reranked`.
+- **Phase 4, preference centre** (Settings → Your feed → Recommendations):
+  - Personalisation can be switched off separately for Home suggestions and for Discover Trending. Off means base weights only, no People rail, no interest- or friend-based suggestions, and Trending shows plain counts with no Friends going.
+  - Each learned creator can be forgotten on its own.
+  - "Reset all recommendations" asks for confirmation first. It keeps hidden posts, mutes, blocks and the learning switch.
+- **Phase 5, momentum:**
+  - VYBE NEXT now includes "Still thinking about it?" for plans someone opened from a recommendation in the last 14 days but hasn't answered or bought. It's always the lowest priority, and dismiss and snooze work as usual.
+  - "Few tickets left" appears only when real inventory has at most 10 units, or 10%, still on sale. It shows on Trending cards and in that VYBE NEXT item.
+  - Nothing is booked, paid or sent automatically.
+- **Phase 6, experiment:**
+  - `home_rails` v2 multiplies each rail kind's weight by an upper-confidence factor from real action rates across everyone, clamped to between 0.5 and 2. Kinds with fewer than 20 shows keep weight 1.
+  - People are assigned by a deterministic hash. The share starts at 0%; admins set 10, 20 or 50%.
+  - Every rail exposure now records the probability it had of being placed where it was, so versions can be compared fairly.
+
+Defaults when this went live: re-rank for staff only, experiment not running. Both are changed in Admin → Performance → Recommendations.

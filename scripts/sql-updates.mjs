@@ -839,6 +839,17 @@ end $$;`,
       ['only signed-in members can send samples', "has_function_privilege('authenticated', 'public.record_client_metrics(jsonb)', 'execute') and not has_function_privilege('anon', 'public.record_client_metrics(jsonb)', 'execute')"],
       ['tier summary is for admins only', "not has_function_privilege('anon', 'public.client_metrics_by_tier(integer)', 'execute')"],
     ] },
+  { n: 106, file: '20270124000098_discovery_phases.sql', title: 'Recommendations: what people did next, re-rank, personalisation switches, still thinking about it, Home rail experiment (migration 98)',
+    need: ["to_regclass('public.rec_exposures') is not null and to_regprocedure('public.vybe_next(integer)') is not null", 'apply update 104 (recommendations shown) and update 92 (VYBE NEXT) first.'],
+    checks: [
+      ['opens and outcomes are recorded', "exists (select 1 from information_schema.columns where table_name = 'rec_exposures' and column_name = 'opened_at') and to_regclass('public.rec_outcomes') is not null"],
+      ['outcomes are worked out by the server only', "not has_function_privilege('authenticated', 'public.rec_outcomes_refresh(integer)', 'execute') and has_function_privilege('authenticated', 'public.admin_rec_outcomes_refresh()', 'execute')"],
+      ['re-rank starts with staff only and the experiment starts at 0', "exists (select 1 from public.rec_config where rerank = 'staff' and bandit_share = 0) or exists (select 1 from public.rec_config where updated_by is not null)"],
+      ['each person can switch personalisation and reset', "has_function_privilege('authenticated', 'public.set_rec_personal(text,boolean)', 'execute') and has_function_privilege('authenticated', 'public.reset_my_recommendations()', 'execute')"],
+      ['global rail counts are not readable directly', "not has_function_privilege('authenticated', 'public.rec_rail_stats(integer)', 'execute')"],
+      ['VYBE NEXT knows still thinking about it', "(select prosrc from pg_proc where proname = 'vybe_next') like '%continue:%'"],
+      ['re-rank and rail version 2 are recorded', "exists (select 1 from public.ranker_versions where ranker = 'rerank' and version = 1) and exists (select 1 from public.ranker_versions where ranker = 'home_rails' and version = 2)"],
+    ] },
 ]
 
 for (const u of UPDATES) {

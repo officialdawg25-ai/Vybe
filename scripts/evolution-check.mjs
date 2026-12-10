@@ -452,7 +452,110 @@ if (part === 'all' || part === 'exposures') {
   check('no page errors (discover exposures)', d.errors.length === 0, d.errors.join(' | '))
   await d.ctx.close()
 
-  // Signed out: nothing is sent
+}
+
+// Discovery phases 2–6 (migration 98): opens, personalisation switches, the experiment group, the shared re-rank,
+// few tickets left from real stock, VYBE NEXT "still thinking about it?", the preference centre and the admin panel.
+if (part === 'all' || part === 'discovery') {
+  const sent = t => t.seen.rpc.filter(r => r.fn === 'record_exposures').flatMap(r => r.args?.items ?? [])
+  const flush = page => page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+  const ev = (n, o = {}) => ({ id: `e7e7e7e${n}-0000-4000-8000-000000000000`, title: `Event ${n}`, starts_at: day(n + 1), timezone: 'UTC', city: 'Durban', venue: null, cover_path: null, going: 5, price_from_cents: null,
+    hot: true, popular: 1, trending: 2, momentum: 2, friends: 0, follows: false, recommended: 3, why: [{ code: 'trending', n: 5 }], ...o })
+  const cfg = o => () => ({ rerank: false, variant: 'control', personal_home: true, personal_discover: true, fatigue: [], rail_stats: null, ...o })
+  const feed = Array.from({ length: 8 }, (_, i) => post(`0000dd${String(i).padStart(2, '0')}-0000-4000-8000-000000000000`, { body: `Post ${i}` }))
+  const only = keep => JSON.stringify(Object.fromEntries(['people', 'reels', 'memories', 'plans', 'artists', 'communities', 'live', 'trending', 'opportunities', 'recaps', 'surprise'].filter(k => !keep.includes(k)).map(k => [k, Date.now() + 864e5])))
+  const base = { recaps_home: () => ({ mine: [], suggested: [], public: [recap(1), recap(2)] }), record_exposures: a => a.items.length, record_engagement: a => a.events.length, my_feed_affinity: () => ({ off: false, rails: {}, creators: [] }), vybe_next: () => [] }
+
+  // 1. opening a card records an open for it and for its rail; the experiment group records version 2 and the odds
+  const h = await open(b, '/app', { posts: feed, viewport: { width: 390, height: 844 }, storage: { 'vybe:home-sug-snooze': only(['recaps']) }, tables: { feed_prefs: [] },
+    rpc: { ...base, my_rec_config: cfg({ variant: 'bandit', rail_stats: { recaps: { shown: 400, acted: 90 } } }) } })
+  await h.page.waitForSelector('.fsug', { timeout: 10000 })
+  await h.page.locator('.fsug').first().scrollIntoViewIfNeeded(); await h.page.waitForTimeout(700)
+  await h.page.locator('.fsug a.recap-tile').first().click(); await h.page.waitForTimeout(300)
+  await flush(h.page); await h.page.waitForTimeout(400)
+  const hs = sent(h)
+  const rail = hs.find(e => e.k === 'rail' && !e.o)
+  check('the experiment group records Home rail rules version 2 with the odds of its placement', rail?.v === 2 && rail.pr === 1, JSON.stringify(rail))
+  check('opening a recap records an open for the card and for its rail', hs.some(e => e.k === 'recap' && e.o && e.p === 0) && hs.some(e => e.k === 'rail' && e.o && e.i === 'recaps'), JSON.stringify(hs.filter(e => e.o)))
+  check('no page errors (opens)', h.errors.length === 0, h.errors.join(' | '))
+  await h.ctx.close()
+
+  // 2. Home not personalised: no People rail, no personal suggestions asked for, and each record says so
+  const people = [1, 2, 3, 4].map(n => ({ id: `0a0a0a0${n}-0000-4000-8000-000000000000`, username: `p${n}`, display_name: `P ${n}`, avatar_path: null, verified_until: null, interests: [] }))
+  const np = await open(b, '/app', { posts: feed, viewport: { width: 390, height: 844 }, storage: { 'vybe:home-sug-snooze': only(['recaps', 'people']) }, tables: { feed_prefs: [], profiles: people },
+    rpc: { ...base, my_rec_config: cfg({ personal_home: false }), suggest_people: () => people } })
+  await np.page.waitForSelector('.fsug', { timeout: 10000 })
+  await np.page.locator('.fsug').first().scrollIntoViewIfNeeded(); await np.page.waitForTimeout(800)
+  await flush(np.page); await np.page.waitForTimeout(300)
+  const titles = await np.page.locator('.fsug-title').allTextContents()
+  check('Home without personalisation shows no People rail', !titles.includes('Suggested for you') && titles.length >= 1, titles.join('|'))
+  check('Home without personalisation never asks for personal suggestions', !np.seen.rpc.some(r => r.fn === 'feed_suggestions'))
+  check('each record says it was not personalised', sent(np).length > 0 && sent(np).every(e => e.why?.includes('not_personalised')), JSON.stringify(sent(np).slice(0, 2)))
+  await np.ctx.close()
+
+  // 3. Trending: the re-rank moves a plan seen often without opening to the end; few tickets left is real; not personalised hides Friends going
+  const rails = { friends: [ev(1, { friends: 2, why: [{ code: 'friends_going', n: 2 }] })], trending: [ev(1), ev(2)], momentum: [ev(3)], popular: [], recommended: [] }
+  const tr = await open(b, '/app/discover?f=trending', { viewport: { width: 390, height: 844 },
+    rpc: { event_rails: () => rails, trending_events: () => [ev(2), ev(1), ev(3)].map(e => ({ ...e, trending: true })), record_exposures: a => a.items.length,
+      my_rec_config: cfg({ rerank: true, fatigue: [`event:${ev(2).id}`] }), events_few_left: a => a.p_events.filter(id => id === ev(3).id) } })
+  await tr.page.waitForSelector('.poster', { timeout: 8000 }); await tr.page.waitForTimeout(600)
+  const order = await tr.page.locator('.poster-title').allTextContents()
+  check('the re-rank moves a plan seen often without opening to the end', order.join('|') === 'Event 1|Event 3|Event 2', order.join('|'))
+  const pill = tr.page.locator('.poster', { hasText: 'Event 3' }).locator('.pill-few')
+  check('few tickets left shows only where the stock says so', await pill.count() === 1 && await tr.page.locator('.pill-few').count() === 1)
+  await flush(tr.page); await tr.page.waitForTimeout(300)
+  check('re-ranked records say so', sent(tr).length > 0 && sent(tr).every(e => e.why?.includes('reranked')))
+  await shot(tr.page, 'disc-trending-rerank')
+  check('no page errors (trending re-rank)', tr.errors.length === 0, tr.errors.join(' | '))
+  await tr.ctx.close()
+  const tn = await open(b, '/app/discover?f=trending', { viewport: { width: 390, height: 844 },
+    rpc: { event_rails: () => rails, trending_events: () => [ev(2), ev(1)].map(e => ({ ...e, trending: true })), record_exposures: a => a.items.length, my_rec_config: cfg({ personal_discover: false }) } })
+  await tn.page.waitForSelector('.poster', { timeout: 8000 })
+  const chips = await tn.page.locator('.d-rail-chips .chip').allTextContents()
+  check('Trending without personalisation has no Friends going and lists plain counts', !chips.includes('Friends going') && (await tn.page.locator('.poster-title').allTextContents()).join('|') === 'Event 1|Event 2|Event 3', chips.join('|'))
+  await tn.ctx.close()
+
+  // 4. VYBE NEXT: still thinking about it?
+  const nx = await open(b, '/app', { posts: feed, viewport: { width: 390, height: 844 }, storage: { 'vybe:home-sug-snooze': only([]) }, tables: { feed_prefs: [] },
+    rpc: { ...base, vybe_next: () => [{ key: `continue:${ev(4).id}`, kind: 'continue', title: 'Event 4', context: 'Few tickets left', href: `/app/plans/${ev(4).id}`, at: day(5) }] } })
+  await nx.page.waitForSelector('.nx-item', { timeout: 10000 }).catch(() => {})
+  const nt = await nx.page.locator('.nx-item').first().innerText().catch(() => '')
+  check('VYBE NEXT asks "still thinking about it?" and says when tickets are really low', nt.includes('Still thinking about it?') && nt.includes('Event 4') && nt.includes('Few tickets left'), nt)
+  await nx.ctx.close()
+
+  // 5. Settings: personalisation per surface, forget one creator, reset everything (asks first)
+  const st = await open(b, '/app/settings', { viewport: { width: 390, height: 844 }, rpc: { my_feed_affinity: () => ({ off: false, rails: { recaps: 3 }, creators: [{ id: AUTHOR, score: -4, username: 'thandi', display_name: 'Thandi' }] }),
+    my_rec_config: cfg({}), set_rec_personal: () => null, forget_affinity: () => null, reset_my_recommendations: () => ({ learned: 2, dismissed: 1, next: 0, seen: 40 }) } })
+  const sec = st.page.locator('section', { has: st.page.locator('#s-learn') })
+  await sec.getByText('Personalise suggestions on Home').waitFor({ timeout: 8000 })
+  await sec.getByLabel('Personalise Trending in Discover').click(); await st.page.waitForTimeout(300)
+  check('switching Trending personalisation off is saved for that surface only', st.seen.rpc.some(r => r.fn === 'set_rec_personal' && r.args?.p_surface === 'discover' && r.args?.p_on === false))
+  await sec.getByRole('button', { name: 'Forget @thandi' }).click(); await st.page.waitForTimeout(300)
+  check('one creator can be forgotten on its own', st.seen.rpc.some(r => r.fn === 'forget_affinity' && r.args?.p_kind === 'creator' && r.args?.p_key === AUTHOR))
+  let asked = ''
+  st.page.once('dialog', d => { asked = d.message(); void d.accept() })
+  await sec.getByRole('button', { name: 'Reset all recommendations' }).click(); await st.page.waitForTimeout(400)
+  check('reset asks first, says what stays, then resets', asked.includes('muted or blocked stay') && st.seen.rpc.some(r => r.fn === 'reset_my_recommendations'), asked)
+  await sec.scrollIntoViewIfNeeded(); await shot(st.page, 'disc-settings')
+  check('no page errors (settings)', st.errors.length === 0, st.errors.join(' | '))
+  await st.ctx.close()
+
+  // 6. Admin: real counts per source and version, who gets the re-rank, the experiment share
+  const ad = await open(b, '/admin/performance', { viewport: { width: 1280, height: 900 }, rpc: { is_admin: () => true, is_staff: () => true, staff_roles: () => ({ admin: true, moderator: true }),
+    ui_counts_summary: () => [], client_metrics_summary: () => [], admin_rec_config: () => ({ rerank: 'staff', bandit_share: 0, updated_at: day(0) }),
+    admin_set_rec_config: a => ({ rerank: a.p_rerank, bandit_share: a.p_bandit_share }), admin_rec_outcomes_refresh: () => 3,
+    rec_performance: () => [{ surface: 'home', slot: 'recaps', ranker: 'recency', ranker_version: 1, shown: 400, people: 120, opened: 40, acted: 8, kinds: { engage: 1 } }] } })
+  const ap = ad.page.locator('section', { has: ad.page.locator('#ap-rec') })
+  await ap.getByText('Newest first').waitFor({ timeout: 8000 }).catch(() => {})
+  const at = await ap.innerText()
+  check('admins see shown, opened and acted with rates per source and version', at.includes('home · recaps') && at.includes('Newest first · v1') && at.includes('40 (10.0%)') && at.includes('8 (2.0%)'), at.slice(0, 300))
+  await ap.getByLabel('Home rail experiment (version 2)').selectOption('10'); await ad.page.waitForTimeout(300)
+  check('admins can start the experiment for a share of people', ad.seen.rpc.some(r => r.fn === 'admin_set_rec_config' && r.args?.p_bandit_share === 10 && r.args?.p_rerank === 'staff'))
+  await ap.getByRole('button', { name: 'Match actions now' }).click(); await ad.page.waitForTimeout(300)
+  check('admins can match actions now', ad.seen.rpc.some(r => r.fn === 'admin_rec_outcomes_refresh'))
+  await shot(ad.page, 'disc-admin')
+  check('no page errors (admin)', ad.errors.length === 0, ad.errors.join(' | '))
+  await ad.ctx.close()
 }
 
 await b.close()

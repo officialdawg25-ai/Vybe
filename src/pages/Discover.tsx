@@ -28,6 +28,7 @@ import { OpportunityRail, RecapRail } from '../components/discover/DiscoverRails
 import { DiscussionRail } from '../components/discover/Discussions'
 import { eventRails, whyText, RAIL_LABEL, type RailKind, type Why } from '../lib/eventRanking'
 import { rec, useExposures } from '../lib/exposures'
+import { fewLeft, recConfig, rerank } from '../lib/recs'
 import type { Community, PublicProfile } from '../lib/types'
 
 export { rangeBounds }
@@ -134,23 +135,35 @@ interface Trend { id: string; title: string; starts_at: string; timezone: string
 const TREND_TABS: RailKind[] = ['trending', 'momentum', 'friends', 'popular']
 function TrendingView({ scope }: { scope: Scope }) {
   const [tab, setTab] = useState<RailKind | 'all'>('all')
-  const seen = useExposures<HTMLOListElement>('discover', `trend_${tab}`)
   const list = useAsync(async () => {
     const place = scope.lat != null && scope.lng != null ? { lat: scope.lat, lng: scope.lng } : null
-    const [{ data, error }, rails] = await Promise.all([
+    const [{ data, error }, rails, cfg] = await Promise.all([
       supabase.rpc('trending_events', { p_lat: scope.lat ?? null, p_lng: scope.lng ?? null, p_radius_km: scope.radiusKm ?? 100, p_limit: 20 }),
       eventRails(place, scope.radiusKm ?? 100, 20).catch(() => null),
+      recConfig(),
     ])
     if (error) { if (isMissingSchema(error)) return null; throw error }
-    return { all: (Array.isArray(data) ? data : []) as Trend[], rails }
+    let all = (Array.isArray(data) ? data : []) as Trend[]
+    // Personalisation off (Settings): no friends' or follows' weight. "All" is then the same counts for everyone nearby:
+    // trending, picking up and popular, in that order.
+    if (!cfg.personal_discover && rails) {
+      const seenIds = new Set<string>()
+      all = [...rails.trending, ...rails.momentum, ...rails.popular].filter(e => !seenIds.has(e.id) && seenIds.add(e.id)).map(e => ({ ...e, trending: e.hot, why: e.why.filter(w => w.code !== 'friends_going' && w.code !== 'follows_host') }))
+    }
+    const few = await fewLeft(all.map(t => t.id)).catch(() => new Set<string>())
+    return { all, rails, cfg, few }
   }, [JSON.stringify(scope)])
+  const cfg = list.data?.cfg
+  const seen = useExposures<HTMLOListElement>('discover', `trend_${tab}`, [...(cfg?.rerank ? ['reranked'] : []), ...(cfg && !cfg.personal_discover ? ['not_personalised'] : [])])
   if (list.loading && !list.data) return <Spinner />
   if (list.error) return <ErrorState message={list.error} onRetry={list.reload} />
   if (list.data === null) return <p className="notice" role="status">Trending needs the latest database update.</p>
-  const { all, rails } = list.data!
+  const { all, rails, few } = list.data!
   if (!all.length) return <Empty title={scope.lat != null ? `Nothing coming up near ${scope.label}` : 'Nothing coming up yet'} action={<Link className="btn primary" to="/app/plans?new=1">Host something</Link>}>Try All locations or a wider radius.</Empty>
-  const tabs = TREND_TABS.filter(k => (rails?.[k].length ?? 0) > 0)
-  const shown: Trend[] = tab === 'all' || !rails ? all : rails[tab].map(e => ({ ...e, trending: e.hot }))
+  const tabs = TREND_TABS.filter(k => (rails?.[k].length ?? 0) > 0 && (k !== 'friends' || cfg?.personal_discover !== false))
+  const listed: Trend[] = tab === 'all' || !rails ? all : rails[tab].map(e => ({ ...e, trending: e.hot }))
+  // The shared re-rank (staff first): plans this person keeps seeing without opening move to the end.
+  const shown = cfg?.rerank ? rerank(listed, { key: t => `event:${t.id}` }, new Set(cfg.fatigue)) : listed
   const hot = all.filter(t => t.trending).length
   return (
     <>
@@ -159,12 +172,12 @@ function TrendingView({ scope }: { scope: Scope }) {
           {(['all', ...tabs] as (RailKind | 'all')[]).map(k => <button key={k} type="button" className="chip" aria-pressed={tab === k} onClick={() => { ui('trending', `tab_${k}`); setTab(k) }}>{k === 'all' ? 'All' : RAIL_LABEL[k]}</button>)}
         </div>)}
       <p className="d-note">{tab === 'friends' ? 'Plans your friends said they’re going to.' : tab === 'popular' ? 'The most people going and holding tickets.' : tab === 'momentum' ? 'More people joined this week than before.' : hot ? `${hot} ${hot === 1 ? 'plan is' : 'plans are'} picking up: counted from different people saying they’re going or buying tickets in the last 7 days.` : 'Nothing is picking up this week yet, so these are the soonest plans.'}</p>
-      <ol ref={seen} className="poster-grid" style={{ listStyle: 'none', padding: 0 }}>{shown.map((t, n) => <li key={t.id} {...rec('event', t.id, n, 'event_ranking', t.why?.map(w => w.code))}><TrendPoster t={t} /></li>)}</ol>
+      <ol ref={seen} className="poster-grid" style={{ listStyle: 'none', padding: 0 }}>{shown.map((t, n) => <li key={t.id} {...rec('event', t.id, n, 'event_ranking', t.why?.map(w => w.code))}><TrendPoster t={t} few={few.has(t.id)} /></li>)}</ol>
     </>
   )
 }
 
-function TrendPoster({ t }: { t: Trend }) {
+function TrendPoster({ t, few }: { t: Trend; few?: boolean }) {
   const cover = useSigned(t.cover_path)
   const at = new Date(t.starts_at)
   return (
@@ -174,6 +187,7 @@ function TrendPoster({ t }: { t: Trend }) {
         <span className="poster-shade" aria-hidden />
         <span className="poster-date" aria-hidden><b>{new Intl.DateTimeFormat(undefined, { day: 'numeric', timeZone: t.timezone }).format(at)}</b><span>{new Intl.DateTimeFormat(undefined, { month: 'short', timeZone: t.timezone }).format(at)}</span></span>
         {t.trending && <span className="pill-live"><Flame size={12} aria-hidden /> Trending</span>}
+        {few && <span className="pill-few">Few tickets left</span>}
         <span className="poster-over">
           <span className="poster-title clamp-2">{t.title}</span>
           <span className="poster-line clamp-1">{[t.venue, t.city].filter(Boolean).join(', ') || 'Location to be announced'}</span>

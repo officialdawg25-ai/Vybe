@@ -55,7 +55,7 @@ export const addCost = (event: string, label: string, cents: number, per: 'total
 export const deleteCost = (cost: string) => call<null>('plan_cost_delete', { p_cost: cost })
 
 /** VYBE NEXT: ranked on the server by rules (no AI). Each item expires by itself. */
-export type NextKind = 'vote' | 'task' | 'prepare' | 'invite' | 'poll' | 'recap'
+export type NextKind = 'vote' | 'task' | 'prepare' | 'invite' | 'poll' | 'recap' | 'continue'
 export type NextItem = { key: string; kind: NextKind; title: string; context: string | null; href: string; at: string | null }
 export const loadNext = async (limit = 5): Promise<NextItem[]> => {
   const { data, error } = await supabase.rpc('vybe_next', { p_limit: limit })
@@ -65,6 +65,7 @@ export const loadNext = async (limit = 5): Promise<NextItem[]> => {
 export const dismissNext = (key: string, snoozeHours: number | null) => call<null>('next_dismiss', { p_key: key, p_snooze_hours: snoozeHours })
 export const NEXT_VERB: Record<NextKind, string> = {
   vote: 'Vote', task: 'Your task', prepare: 'Coming up', invite: 'You’re invited', poll: 'Poll closing', recap: 'Add to the memory',
+  continue: 'Still thinking about it?',
 }
 
 /** Rand amounts for cost notes. */
