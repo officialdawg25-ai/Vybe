@@ -762,6 +762,13 @@ end $$;`,
       ['nothing was put on sale by this update', "not exists (select 1 from public.community_plans where on_sale) and not exists (select 1 from public.commission_rates where product = 'community_plan')"],
       ['an edited community plan goes off sale', "exists (select 1 from pg_trigger where tgname = 'community_plan_off_sale' and not tgisinternal)"],
     ] },
+  { n: 97, file: '20270115000089_public_discussions.sql', title: 'Discoverable public discussions: active conversations on public posts, listed on Discover (migration 89)',
+    need: ["exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'comments' and column_name = 'hidden_at') and exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'posts' and column_name = 'moderation_state')", 'apply updates 95 (conversations) and 80 (safety) first.'],
+    checks: [
+      ['authors can keep a conversation off Discover', "exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'posts' and column_name = 'discussion_discoverable')"],
+      ['signed-in people can list discussions, anonymous visitors cannot', "has_function_privilege('authenticated', 'public.public_discussions(integer,integer,text,integer)', 'execute') and not has_function_privilege('anon', 'public.public_discussions(integer,integer,text,integer)', 'execute')"],
+      ['recent comments are indexed', "to_regclass('public.comments_recent_idx') is not null"],
+    ] },
 ]
 
 for (const u of UPDATES) {

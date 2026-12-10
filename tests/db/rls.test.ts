@@ -7550,7 +7550,7 @@ describe('migration 82: actionable posts, challenge entries in the feed, why am 
 })
 
 describe('updates 89-91: legal consent, home actions, reactions, packaged', () => {
-  for (const n of [89, 90, 91, 92, 93, 94, 95, 96]) it(`supabase/manual/update-${n}/run-me.sql runs again cleanly and every check row is true`, async () => {
+  for (const n of [89, 90, 91, 92, 93, 94, 95, 96, 97]) it(`supabase/manual/update-${n}/run-me.sql runs again cleanly and every check row is true`, async () => {
     await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`)
     const results = await db.exec(readFileSync(new URL(`../../supabase/manual/update-${n}/run-me.sql`, import.meta.url), 'utf8'))
     const rows = results[results.length - 1].rows as { item: string; ok: boolean; detail?: string }[]
@@ -7861,5 +7861,67 @@ describe('migration 88: checkout for plans (Studio, creator, community)', () => 
     await as(owner, `select public.community_plan_save($1, $2, '{"price_cents":6000}')`, [club, plan])
     expect((await server(`select status, on_sale from public.community_plans where id = $1`, [plan]))[0]).toEqual({ status: 'submitted', on_sale: false })
     await expect(as(mem, `select public.create_plan_order('community', $1, 'ozow', 'idem-88-c2')`, [plan])).rejects.toThrow(/isn’t on sale yet/)
+  })
+})
+
+describe('migration 89: discoverable public discussions', () => {
+  let amy = '', ben = '', cat = '', dan = '', eve = '', open = '', quiet = '', friendsOnly = '', optOut = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n, display_name: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const post = async (author: string, body: string, vis = 'public') => (await server(`insert into public.posts (author, body, visibility) values ($1, $2, $3) returning id`, [author, body, vis]))[0].id
+  const say = async (p: string, who: string, body: string) => (await server(`insert into public.comments (post_id, author, body) values ($1, $2, $3) returning id`, [p, who, body]))[0].id
+  const list = async (uid: string, q: string | null = null) => as(uid, `select * from public.public_discussions(20, 0, $1)`, [q])
+
+  it('setup: apply 89 (twice)', async () => {
+    await db.exec(migration('20270115000089_public_discussions.sql'))
+    await db.exec(migration('20270115000089_public_discussions.sql'))
+    amy = await mk('m89amy'); ben = await mk('m89ben'); cat = await mk('m89cat'); dan = await mk('m89dan'); eve = await mk('m89eve')
+    await server(`insert into public.friendships (requester, addressee, status) values ($1, $2, 'accepted')`, [eve, ben])
+    open = await post(amy, 'Which m89 venue has the best sound in town?')
+    await say(open, ben, 'The warehouse, easily'); await say(open, cat, 'Disagree, the m89 jazz cellar')
+    quiet = await post(amy, 'm89 only one reply here'); await say(quiet, ben, 'Hello')
+    friendsOnly = await post(amy, 'm89 friends only', 'friends'); await say(friendsOnly, ben, 'a'); await say(friendsOnly, cat, 'b')
+    optOut = await post(dan, 'm89 keep this off Discover'); await say(optOut, ben, 'a'); await say(optOut, cat, 'b')
+    await as(dan, `update public.posts set discussion_discoverable = false where id = $1`, [optOut])
+  })
+  it('lists only public posts with two or more people talking, with real counts and a quoted comment', async () => {
+    const rows = (await list(eve)).filter((r: any) => [open, quiet, friendsOnly, optOut].includes(r.post_id))
+    expect(rows.map((r: any) => r.post_id)).toEqual([open])
+    expect(rows[0]).toMatchObject({ people: 2, comments: 2, friends_in: 1, username: 'm89amy', has_media: false })
+    expect(rows[0].snippet).toBe('Disagree, the m89 jazz cellar')
+    await expect(as(eve, `update public.posts set discussion_discoverable = false where id = $1`, [open])).resolves.toBeDefined()
+    expect((await server(`select discussion_discoverable d from public.posts where id = $1`, [open]))[0].d).toBe(true) // not her post: RLS leaves it alone
+  })
+  it('never counts or quotes hidden, held or old comments, and respects hidden counts', async () => {
+    const hid = await say(open, dan, 'm89 rude remark')
+    await as(amy, `select public.comment_set_flag($1, 'hide', true)`, [hid])
+    await say(open, eve, 'm89 held'); await db.exec(`reset role; select set_config('vybe.moderating', 'on', false); update public.comments set moderation_state = 'pending' where body = 'm89 held'; select set_config('vybe.moderating', '', false)`)
+    let r = (await list(cat)).find((x: any) => x.post_id === open)
+    expect(r).toMatchObject({ people: 2, comments: 2 })
+    expect(r.snippet).not.toMatch(/rude|held/)
+    await server(`update public.posts set hide_counts = true where id = $1`, [open])
+    r = (await list(cat)).find((x: any) => x.post_id === open)
+    expect(r.people).toBeNull(); expect(r.comments).toBeNull()
+    await server(`update public.posts set hide_counts = false where id = $1`, [open])
+    await server(`update public.comments set created_at = now() - interval '10 days' where post_id = $1`, [open])
+    expect((await list(cat)).some((x: any) => x.post_id === open)).toBe(false)
+    await server(`update public.comments set created_at = now() where post_id = $1`, [open])
+  })
+  it('prefers a highlighted comment as the quote, searches posts and comments, and hides blocked authors', async () => {
+    const best = (await server(`select id from public.comments where body = 'The warehouse, easily'`))[0].id
+    await as(amy, `select public.comment_set_flag($1, 'highlight', true)`, [best])
+    let r = (await list(eve)).find((x: any) => x.post_id === open)
+    expect(r).toMatchObject({ snippet: 'The warehouse, easily', snippet_highlighted: true, snippet_by: 'm89ben' })
+    expect((await list(eve, 'JAZZ cellar')).map((x: any) => x.post_id)).toContain(open)
+    expect((await list(eve, 'best sound')).map((x: any) => x.post_id)).toContain(open)
+    expect((await list(eve, 'nothing like this m89')).length).toBe(0)
+    expect((await list(eve, '%')).map((x: any) => x.post_id)).not.toContain(open) // a wildcard is searched for literally
+    await server(`insert into public.blocks (blocker, blocked) values ($1, $2)`, [amy, eve])
+    expect((await list(eve)).some((x: any) => x.post_id === open)).toBe(false)
+    await server(`delete from public.blocks where blocker = $1 and blocked = $2`, [amy, eve])
+  })
+  it('needs a signed-in viewer and is not open to anon', async () => {
+    await expect(server(`select * from public.public_discussions()`)).rejects.toThrow(/Sign in first/)
+    expect((await server(`select has_function_privilege('anon', 'public.public_discussions(integer,integer,text,integer)', 'execute') x`))[0].x).toBe(false)
   })
 })

@@ -25,6 +25,7 @@ import { discoverMatches } from '../lib/intelligence'
 import { Avatar, Empty, ErrorState, Spinner, errMsg, toast, useSigned } from '../ui'
 import { OrgRail, OrgTile } from '../components/discover/OrgRail'
 import { OpportunityRail, RecapRail } from '../components/discover/DiscoverRails'
+import { DiscussionRail } from '../components/discover/Discussions'
 import { eventRails, whyText, RAIL_LABEL, type RailKind, type Why } from '../lib/eventRanking'
 import type { Community, PublicProfile } from '../lib/types'
 
@@ -316,6 +317,7 @@ function ForYou({ scope, topic, placeName, setMode }: { scope: Scope; topic: str
       <OrgRail title="Organisers" kinds={ORGANISERS} seeAll={() => setMode('artists')} />
       {/* People first (who), then what you can do with them (opportunities), then proof of real experiences (recaps). */}
       <OpportunityRail />
+      <DiscussionRail />
       <RecapRail />
       {(communities.data?.length ?? 0) > 0 && (
         <section aria-labelledby="d-comms" className="d-sec">
