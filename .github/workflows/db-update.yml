@@ -73,6 +73,12 @@ jobs:
             [ "$(d R2_BUCKET)" = "$(h "$b")" ] && echo "R2_BUCKET is the bucket '$b'"
           done
           [ -n "$(d R2_BUCKET)" ] || echo "R2_BUCKET is not set"
+          for b in vybe-private-media vybe-public-media; do
+            for v in "$b " " $b" "$(printf '%s\n' "$b")" "\"$b\"" "'$b'" "$b/" "/$b" "https://$CF_ACCOUNT.r2.cloudflarestorage.com/$b" "https://$CF_ACCOUNT.r2.cloudflarestorage.com" "$CF_ACCOUNT.r2.cloudflarestorage.com/$b" "VYBE-PRIVATE-MEDIA" "vybe_private_media" "vybe-media" "vybe" "media" "vybe-private" "private-media"; do
+              [ "$(d R2_BUCKET)" = "$(h "$v")" ] && echo "R2_BUCKET is a variant of '$b' (form: $(printf '%s' "$v" | sed "s/$CF_ACCOUNT/<account>/" | od -c | head -2 | tr -s ' ' | tr '\n' ' '))"
+            done
+          done
+          [ "$(d CLOUDFLARE_R2_ENDPOINT)" = "$(h "https://$CF_ACCOUNT.r2.cloudflarestorage.com")" ] && echo "CLOUDFLARE_R2_ENDPOINT is the account endpoint"
           [ "$(d CLOUDFLARE_ACCOUNT_ID)" = "$(h "$CF_ACCOUNT")" ] && echo "CLOUDFLARE_ACCOUNT_ID matches the Cloudflare account" || echo "CLOUDFLARE_ACCOUNT_ID does NOT match the Cloudflare account"
           [ "$(d APP_ORIGIN)" = "$(h https://vybe.officialdawg25.workers.dev)" ] && echo "APP_ORIGIN is the workers.dev address" || echo "APP_ORIGIN is something else or unset"
           echo "digest of R2_BUCKET looks like a SHA-256: $(d R2_BUCKET | grep -cE '^[0-9a-f]{64}$')"
