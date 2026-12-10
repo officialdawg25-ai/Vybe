@@ -3,6 +3,7 @@ import { Play, RotateCcw, Send, Square, SwitchCamera, Video, X } from 'lucide-re
 import { useSigned, toast } from '../ui'
 import { playSound } from '../lib/sounds'
 import { micConstraints } from './VoiceNote'
+import { holdMedia } from '../lib/syncAudio'
 
 /** Video notes: short round selfie clips (like voice notes, with your face). One minute at most, about 1 Mbps. */
 export const MAX_VIDEO_NOTE_MS = 60_000
@@ -57,6 +58,8 @@ function VideoNoteRecorder({ onClose, onSend }: { onClose: () => void; onSend: (
     return () => { alive = false }
   }, [facing, round])
   useEffect(() => () => { if (timer.current) clearInterval(timer.current); if (rec.current?.state === 'recording') rec.current.stop(); stopTracks() }, [])
+  // While the sheet is open, everything playing in the app is paused so it is not recorded; it carries on when it closes.
+  useEffect(() => holdMedia(), [])
   useEffect(() => () => { if (clip) URL.revokeObjectURL(clip.url) }, [clip])
 
   const start = () => {
@@ -86,8 +89,8 @@ function VideoNoteRecorder({ onClose, onSend }: { onClose: () => void; onSend: (
     <div className="vn-sheet" role="dialog" aria-modal="true" aria-label="Record a video note">
       <button className="vn-close icon-btn" aria-label="Close" onClick={() => { stopTracks(); onClose() }}><X size={22} /></button>
       <div className={`vn-circle${state === 'recording' ? ' rec' : ''}`} style={{ ['--p' as string]: `${(ms / MAX_VIDEO_NOTE_MS) * 100}` }}>
-        {state !== 'review' && state !== 'sending' && <video ref={live} muted playsInline autoPlay className={facing === 'user' ? 'mirror' : ''} aria-label="Camera preview" />}
-        {(state === 'review' || state === 'sending') && clip && <video src={clip.url} playsInline autoPlay loop controls={false} aria-label="Your video note" />}
+        {state !== 'review' && state !== 'sending' && <video ref={live} data-own-recording="" muted playsInline autoPlay className={facing === 'user' ? 'mirror' : ''} aria-label="Camera preview" />}
+        {(state === 'review' || state === 'sending') && clip && <video src={clip.url} data-own-recording="" playsInline autoPlay loop controls={false} aria-label="Your video note" />}
       </div>
       <p className="vnote-time" role="status">{state === 'recording' ? `● ${fmt(ms)} / 1:00` : state === 'review' ? `${fmt(clip?.ms ?? 0)} recorded` : state === 'error' ? err : state === 'starting' ? 'Starting the camera…' : 'Tap to record (up to a minute)'}</p>
       <div className="vn-controls">
