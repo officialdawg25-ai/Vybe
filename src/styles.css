@@ -3651,3 +3651,16 @@ ul.opp-rail > li { flex: none; display: flex; }
 .pf-paid { margin: 2px 0 0; font-size: 12px; color: var(--muted, #6b7280); text-align: center; }
 .tc-file { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; overflow-wrap: anywhere; }
 .tc-file-pick { cursor: pointer; justify-self: start; }
+/* VYBE Identity: profile opening (who they are, into, open to); counts kept quiet */
+.pf-into { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 8px 0 0; }
+.pf-chip { font-size: 12.5px; padding: 3px 10px; border-radius: 999px; background: var(--surface-2, #f1f1f4); color: var(--text, #111); }
+.pf-open { margin: 8px 0 0; font-size: 13.5px; text-align: center; color: var(--muted, #6b7280); }
+.pf-open b { color: var(--text, #111); font-weight: 600; margin-right: 4px; }
+.pf-stats.pf-stats-quiet { margin: 10px auto 0; padding: 0; background: none; border-radius: 0; display: flex; justify-content: center; gap: 14px; width: auto; }
+.pf-stats.pf-stats-quiet li { display: block; }
+.pf-stats.pf-stats-quiet li + li { border-left: 0; }
+.pf-stats.pf-stats-quiet .pf-stat { display: inline-flex; align-items: baseline; gap: 4px; padding: 2px 0; background: none; }
+.pf-stats.pf-stats-quiet b { font-size: 13.5px; font-weight: 700; }
+.pf-stats.pf-stats-quiet span { font-size: 13px; font-weight: 500; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .pf-chip { background: rgba(255,255,255,.08); color: #eee; } }
+:root[data-theme="dark"] .pf-chip { background: rgba(255,255,255,.08); color: #eee; }

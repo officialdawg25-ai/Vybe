@@ -9,7 +9,7 @@ const month = (iso: string) => new Date(iso).toLocaleDateString(undefined, { mon
 
 /** Personal World: identity, interests, experiences, contributions and opportunities. The server returns only the
  *  sections this viewer may see (profile_world); a missing section is simply not shown. */
-export function PersonalWorld({ userId, username, name, owner }: { userId: string; username: string; name: string; owner: boolean }) {
+export function PersonalWorld({ userId, username, name, owner, friend = false }: { userId: string; username: string; name: string; owner: boolean; friend?: boolean }) {
   const w = useAsync(() => loadWorld(userId), [userId])
   if (w.loading && !w.data) return <Spinner />
   const d = w.data
@@ -23,7 +23,9 @@ export function PersonalWorld({ userId, username, name, owner }: { userId: strin
       {!owner && (
         <div className="pw-actions" aria-label={`Things to do with ${name}`}>
           {d.can?.book && <Link className="btn sm" to={`/app/book/${username}`}><CalendarCheck size={16} aria-hidden /> Book</Link>}
-          <Link className="btn sm" to="/app/plans?new=1"><CalendarPlus size={16} aria-hidden /> Plan something</Link>
+          {friend || d.shared?.friends
+            ? <Link className="btn sm" to={`/app/plans?new=1&invite=${userId}`}><CalendarPlus size={16} aria-hidden /> Invite to a plan</Link>
+            : <Link className="btn sm" to="/app/plans?new=1"><CalendarPlus size={16} aria-hidden /> Plan something</Link>}
           {d.can?.opportunities && opps[0] && <Link className="btn sm" to={`/app/discover/opportunities/${opps[0].id}`}><Briefcase size={16} aria-hidden /> Their opportunities</Link>}
         </div>
       )}
