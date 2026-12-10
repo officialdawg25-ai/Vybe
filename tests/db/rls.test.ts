@@ -7452,3 +7452,15 @@ describe('migration 80: ideas, goals, collaborators, friends activity, something
     expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
   })
 })
+
+describe('update 88: posting check, rolled back', () => {
+  it('tries each kind of post as a member, reports each step and keeps nothing', async () => {
+    await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false), set_config('vybe.moderating', '', false)`)
+    await db.exec(`alter table auth.users add column if not exists last_sign_in_at timestamptz`)   // as on Supabase
+    const before = (await db.query<{ n: number }>(`select count(*)::int n from public.posts`)).rows[0].n
+    const results = await db.exec(readFileSync(new URL('../../supabase/manual/update-88/run-me.sql', import.meta.url), 'utf8'))
+    const rows = results[results.length - 1].rows as { item: string; ok: boolean; detail: string }[]
+    expect(rows.filter(r => r.ok !== true).map(r => `${r.item}: ${r.detail}`)).toEqual([])
+    expect((await db.query<{ n: number }>(`select count(*)::int n from public.posts`)).rows[0].n).toBe(before)
+  })
+})

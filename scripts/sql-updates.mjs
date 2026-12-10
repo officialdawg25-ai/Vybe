@@ -656,6 +656,50 @@ update public.safety_settings set screen_new = true;`,
       ['last post overall', "true", "(select coalesce(max(created_at)::text, 'never') from public.posts)"],
       ['moderation queue', "true", "(select count(*) || ' waiting; oldest ' || coalesce(min(created_at)::text, '-') || '; errors: ' || coalesce(string_agg(distinct left(last_error, 80), ' | '), 'none') from public.moderation_queue)"],
     ] },
+  // Read-only in effect: as a real member, try each kind of post inside a block that is always rolled back, and report
+  // the database's own error for any step that fails. Nothing is kept.
+  { n: 88, sql: `create temp table if not exists vybe_smoke (step text primary key, ok boolean, detail text);
+truncate vybe_smoke;
+do $$
+declare u uuid; pid uuid; step text; k text := 'smoke-' || md5(random()::text);
+begin
+  select p.id into u from public.profiles p join auth.users au on au.id = p.id
+   where not public.is_minor(p.id) and public.restriction_now(p.id) is null order by au.last_sign_in_at desc nulls last limit 1;
+  if u is null then insert into vybe_smoke values ('member', false, 'no member found'); return; end if;
+  insert into vybe_smoke values ('member', true, 'tested as the most recently signed-in member');
+  foreach step in array array['text post', 'photo post', 'song post', 'comment'] loop
+    begin
+      insert into public.media_objects (path, owner, bytes, content_type, source) values (u || '/' || k || '.jpg', u, 1000, 'image/jpeg', 'upload'), (u || '/' || k || '.mp3', u, 1000, 'audio/mpeg', 'upload') on conflict do nothing;
+      perform set_config('request.jwt.claim.sub', u::text, true);
+      perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
+      perform set_config('role', 'authenticated', true);
+      if step = 'text post' then
+        insert into public.posts (author, body) values (u, 'Checking that posting works') returning id into pid;
+      elsif step = 'photo post' then
+        insert into public.posts (author, body, media_path, media_type) values (u, 'Photo check', u || '/' || k || '.jpg', 'image') returning id into pid;
+        insert into public.post_media (post_id, sort, path, type) values (pid, 0, u || '/' || k || '.jpg', 'image');
+      elsif step = 'song post' then
+        insert into public.posts (author, body, music_path, music_title) values (u, 'Song check', u || '/' || k || '.mp3', 'Check') returning id into pid;
+      elsif step = 'comment' then
+        select id into pid from public.posts where moderation_state = 'published' and public.can_view_post(posts) limit 1;
+        if pid is not null then insert into public.comments (post_id, author, body) values (pid, u, 'Checking comments'); end if;
+      end if;
+      raise exception 'vybe-smoke-ok';
+    exception when others then
+      insert into vybe_smoke values (step, sqlerrm = 'vybe-smoke-ok', case when sqlerrm = 'vybe-smoke-ok' then 'works (rolled back)' else sqlstate || ': ' || sqlerrm end);
+    end;
+  end loop;
+end $$;`,
+    title: 'Try posting as a member, then undo (read-only in effect)',
+    need: ["to_regclass('public.media_objects') is not null", 'apply update 52 first.'],
+    checks: [
+      ['a member to test with', "coalesce((select ok from vybe_smoke where step = 'member'), false)", "coalesce((select detail from vybe_smoke where step = 'member'), '')"],
+      ['text post', "coalesce((select ok from vybe_smoke where step = 'text post'), false)", "coalesce((select detail from vybe_smoke where step = 'text post'), 'not run')"],
+      ['photo post', "coalesce((select ok from vybe_smoke where step = 'photo post'), false)", "coalesce((select detail from vybe_smoke where step = 'photo post'), 'not run')"],
+      ['song post', "coalesce((select ok from vybe_smoke where step = 'song post'), false)", "coalesce((select detail from vybe_smoke where step = 'song post'), 'not run')"],
+      ['comment', "coalesce((select ok from vybe_smoke where step = 'comment'), false)", "coalesce((select detail from vybe_smoke where step = 'comment'), 'not run')"],
+      ['nothing was kept', "not exists (select 1 from public.posts where body in ('Checking that posting works', 'Photo check', 'Song check') and created_at > now() - interval '10 minutes')"],
+    ] },
 ]
 
 for (const u of UPDATES) {
