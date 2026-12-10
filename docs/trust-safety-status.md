@@ -51,7 +51,7 @@ All of these are built on the one `posts` table and inside the safety gate (PR #
 | Ripple ("inspired by") | BUILT (PR #66) |
 | Follow-through updates and following a story | BUILT (PR #66) |
 | Time capsule | BUILT (PR #66) |
-| Reaction Spectrum (11 reactions) | BUILT (PR #66) |
+| Reactions in context: one reaction button per post whose emoji fits what the post is and says (celebration, loss, humour, question, scenery, song, video, opportunity, challenge); hold for five picked for the post, then all 17. A loss never offers Haha, Fire or Mind blown. Replaces the separate heart and smiley buttons | BUILT (migration 83, update 91) |
 | AI community digest reads only published posts | BUILT (PR #66) |
 | Ask for ideas (Living Feed): ideas are ordinary comments marked as ideas, so each is checked; votes are comment likes; the author chooses one, and every contributor and follower is told once | BUILT (migration 80, update 86) |
 | Goals (Collective Milestones): ideas, votes, ripples or reactions, counted by the server from real, distinct, published records (never the author); reached and announced once | BUILT (migration 80) |
@@ -67,7 +67,10 @@ All of these are built on the one `posts` table and inside the safety gate (PR #
 | Item | Status | Evidence |
 |---|---|---|
 | Why uploads failed: both R2 buckets had **no CORS configuration**, so the browser's PUT of every picture, song, voice note and chat file was refused (preflight 403). Database inserts were fine (update 88: text, photo, song and comment inserts all succeed for a real member, rolled back). | DIAGNOSED | Cloudflare API: "The CORS configuration does not exist" on both buckets; preflight from the app origin answers 403 |
-| Fix: `scripts/r2-cors.mjs` adds the app's rule (GET, PUT, HEAD from the app origin), keeping any existing rules; runs from "Apply database update" with `r2-cors` and on every functions deploy | BUILT; applying it to production needs your approval (it changes live Cloudflare storage settings) | — |
+| Fix: `scripts/r2-cors.mjs` adds the app's rule (GET, PUT, HEAD from the app origin), keeping any existing rules; runs from "Apply database update" with `r2-cors` and on every functions deploy | VERIFIED (applied 10 Dec 2026 with your approval) | Both buckets report the rule; a preflight PUT from the app origin now returns Access-Control-Allow-Origin (logs mode, run on main) |
 | Password show/hide eye on sign in, sign up, reset and chat passphrases | BUILT | Browser check |
 | Terms of Service, Privacy Policy (POPIA), Music Library and Player Terms, Copyright and Takedown, Child Safety, Payments/Tickets/Refunds, Cookies | DRAFTS, awaiting South African legal review. Placeholders in [square brackets] must be completed (entity details, Information Officer, contact emails, ECTA s43 information) | `docs/legal/*.md`, shown at /legal |
 | Agree and continue: on the terms screen, inside the app for members who have not agreed, and before the music library and the VYBE music player; the server records doc, version, time and where | BUILT (migration 81, update 89) | DB tests; browser check |
+
+| Reels and feed error "more than one relationship was found for posts and comments" (migration 80 added a second link) | FIXED: the embeds name `comments_post_id_fkey` | Live since site version 45529bce |
+| Deployed 10 Dec 2026: PR #69 (main 2e05da9); updates 89, 90, 91 every check true; site version 45529bce; functions redeployed | VERIFIED | GitHub Actions logs |
