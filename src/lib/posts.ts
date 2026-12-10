@@ -3,7 +3,7 @@ import { isMissingSchema } from './tickets'
 import type { Post } from './types'
 import { PUBLIC_ORIGIN } from './native'
 
-export const BASE_SELECT = '*, profiles:author(id,username,display_name,avatar_path), reactions(count), comments(count), mine_reaction:reactions(user_id), mine_save:saves(user_id)'
+export const BASE_SELECT = '*, profiles:author(id,username,display_name,avatar_path), reactions(count), comments!comments_post_id_fkey(count), mine_reaction:reactions(user_id), mine_save:saves(user_id)'
 /** Adds the organization ("page") and shared-plan embeds. Needs migration 6; fetchPosts falls back to BASE_SELECT without it. */
 export const POST_SELECT_6 = `${BASE_SELECT}, org:organizations!organization_id(id,name,slug), event:events!event_id(id,title,starts_at,timezone,city,venue,status)`
 /** Migration 11: gallery, tagged friends, song preview and the author's verified badge. */

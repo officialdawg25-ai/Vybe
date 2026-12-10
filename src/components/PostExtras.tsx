@@ -121,11 +121,12 @@ function ChainSheet({ postId, kind, onClose, uid }: { postId: string; kind: 'rip
 }
 
 /** The Reaction Spectrum: one reaction per person, chosen from a wider range than a like. */
-export function ReactionSheet({ current, onPick, onClose }: { current: ReactionKind | null; onPick: (k: ReactionKind | null) => void; onClose: () => void }) {
+export function ReactionSheet({ current, onPick, onClose, first = [] }: { current: ReactionKind | null; onPick: (k: ReactionKind | null) => void; onClose: () => void; first?: readonly ReactionKind[] }) {
+  const ordered = [...REACTIONS].sort((a, b) => (first.indexOf(a[0]) + 1 || 99) - (first.indexOf(b[0]) + 1 || 99))
   return (
     <Sheet title="React" onClose={onClose}>
       <div className="reactx-grid" role="group" aria-label="Reactions">
-        {REACTIONS.map(([k, emoji, label]) => (
+        {ordered.map(([k, emoji, label]) => (
           <button key={k} className={`reactx${current === k ? ' on' : ''}`} aria-pressed={current === k} onClick={() => onPick(current === k ? null : k)}>
             <span aria-hidden>{emoji}</span><small>{label}</small>
           </button>))}

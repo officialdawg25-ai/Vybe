@@ -39,8 +39,8 @@ const mk = async opts => {
 }
 let t = await mk({})
 await t.page.goto(BASE + '/app'); await t.page.waitForSelector('.igp-act', { timeout: 10000 })
-await t.page.getByRole('button', { name: 'Like', exact: true }).first().click(); await t.page.waitForTimeout(900)
-check('a like fills the heart', await t.page.locator('.igp-act svg.liked, .igp-act svg.heart-pop').count() >= 1)
+await t.page.locator('.rctx-btn').first().click(); await t.page.waitForTimeout(900)
+check('a reaction lights up the button', await t.page.locator('.rctx-btn.on .rctx-emoji.heart-pop').count() >= 1)
 check('the like was saved', t.seen.reactions.length === 1 && t.seen.reactions[0].post_id === 'p1')
 check('no grey tap highlight', await t.page.evaluate(() => /rgba\(0, 0, 0, 0\)|transparent/.test(getComputedStyle(document.documentElement).getPropertyValue('-webkit-tap-highlight-color'))))
 check('no page errors', t.errors.length === 0, t.errors.join(' | '))

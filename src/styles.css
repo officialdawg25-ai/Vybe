@@ -3534,3 +3534,15 @@ ul.opp-rail > li { flex: none; display: flex; }
 .postx-opp > svg { color: var(--brand); flex: none; }
 .postx-challenge { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; padding: 6px 12px; border-radius: var(--r-pill, 999px); background: var(--brand-soft); color: var(--text); font-size: .875rem; text-decoration: none; }
 .why-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+
+/* One reaction button that fits the post (lib/reactionContext): tap for the best fit, hold for the others */
+.rctx { position: relative; display: inline-flex; align-items: center; }
+.rctx-btn .rctx-emoji { font-size: 24px; line-height: 1; filter: grayscale(1); opacity: .7; transition: filter .15s, opacity .15s; }
+.rctx-btn.on .rctx-emoji, .rctx-btn:hover .rctx-emoji { filter: none; opacity: 1; }
+.rctx-btn { touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.rctx-strip { position: absolute; left: -4px; bottom: calc(100% + 6px); z-index: 5; display: flex; gap: 2px; padding: 4px; border-radius: var(--r-pill, 999px); background: var(--surface); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0,0,0,.18); animation: rctx-in .14s ease-out; }
+.rctx-pick { width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; font-size: 24px; display: grid; place-items: center; cursor: pointer; }
+.rctx-pick:hover, .rctx-pick:focus-visible, .rctx-pick.on { background: var(--brand-soft); outline: none; }
+.rctx-pick.more { font-size: 16px; color: var(--text-2); }
+@keyframes rctx-in { from { transform: translateY(6px) scale(.96); opacity: 0 } to { transform: none; opacity: 1 } }
+@media (prefers-reduced-motion: reduce) { .rctx-strip { animation: none; } }

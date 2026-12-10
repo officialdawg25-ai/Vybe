@@ -20,6 +20,9 @@ export const REACTIONS = [
   ['like', '👍', 'Like'], ['love', '❤️', 'Love'], ['laugh', '😂', 'Haha'], ['wow', '😮', 'Wow'],
   ['inspired', '💡', 'Inspired'], ['relatable', '🙋', 'Relatable'], ['respect', '🙌', 'Respect'], ['curious', '🤔', 'Curious'],
   ['support', '🤝', 'Support'], ['mind_blown', '🤯', 'Mind blown'], ['made_my_day', '☀️', 'Made my day'],
+  // migration 83: offered when they fit the post (lib/reactionContext)
+  ['fire', '🔥', 'Fire'], ['congrats', '🎉', 'Congrats'], ['beautiful', '😍', 'Beautiful'], ['hugs', '🫂', 'Sending hugs'],
+  ['vibing', '🎶', 'Vibing'], ['count_me_in', '✋', 'Count me in'],
 ] as const
 export type ReactionKind = typeof REACTIONS[number][0]
 export const reactionOf = (k: string | null | undefined) => REACTIONS.find(r => r[0] === k) ?? null

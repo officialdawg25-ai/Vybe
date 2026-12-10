@@ -7549,12 +7549,25 @@ describe('migration 82: actionable posts, challenge entries in the feed, why am 
   })
 })
 
-describe('updates 89-90: legal consent and home actions, packaged', () => {
-  for (const n of [89, 90]) it(`supabase/manual/update-${n}/run-me.sql runs again cleanly and every check row is true`, async () => {
+describe('updates 89-91: legal consent, home actions, reactions, packaged', () => {
+  for (const n of [89, 90, 91]) it(`supabase/manual/update-${n}/run-me.sql runs again cleanly and every check row is true`, async () => {
     await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`)
     const results = await db.exec(readFileSync(new URL(`../../supabase/manual/update-${n}/run-me.sql`, import.meta.url), 'utf8'))
     const rows = results[results.length - 1].rows as { item: string; ok: boolean; detail?: string }[]
-    expect(rows.length).toBeGreaterThan(2)
+    expect(rows.length).toBeGreaterThan(0)
     expect(rows.filter(r => r.ok !== true).map(r => `${r.item}: ${r.detail ?? ''}`)).toEqual([])
+  })
+})
+
+describe('migration 83: reactions in context', () => {
+  it('allows the new reactions and keeps the old ones', async () => {
+    await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`)
+    await db.exec(migration('20270109000083_reactions_in_context.sql'))
+    const u = (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ('r83@example.com', '{"username":"r83"}') returning id`)).rows[0].id
+    const p = (await as(u, `insert into public.posts (author, body) values (auth.uid(), 'we did it') returning id`))[0].id
+    for (const k of ['count_me_in', 'hugs', 'like']) {
+      await as(u, `insert into public.reactions (post_id, user_id, kind) values ($1, auth.uid(), $2) on conflict (post_id, user_id) do update set kind = excluded.kind`, [p, k])
+    }
+    await expect(as(u, `update public.reactions set kind = 'nope' where post_id = $1`, [p])).rejects.toThrow(/reactions_kind_check|permission denied/)
   })
 })

@@ -715,6 +715,11 @@ end $$;`,
       ['cards show the opportunity and the challenge entry', "position('opportunity' in pg_get_functiondef('public.post_extras(uuid[])'::regprocedure)) > 0 and position('community_challenge_entries' in pg_get_functiondef('public.post_extras(uuid[])'::regprocedure)) > 0"],
       ['why am I seeing this is for signed-in readers who can see the post', "position('can_view_post' in pg_get_functiondef('public.post_why(uuid)'::regprocedure)) > 0 and not has_function_privilege('anon', 'public.post_why(uuid)', 'execute')"],
     ] },
+  { n: 91, file: '20270109000083_reactions_in_context.sql', title: 'Reactions that fit each post: fire, congrats, beautiful, hugs, vibing and count me in (migration 83)',
+    need: ["to_regprocedure('public.post_extras(uuid[])') is not null", 'apply update 82 first.'],
+    checks: [
+      ['the new reactions are allowed and the old ones still are', "pg_get_constraintdef((select oid from pg_constraint where conname = 'reactions_kind_check')) like '%count_me_in%' and pg_get_constraintdef((select oid from pg_constraint where conname = 'reactions_kind_check')) like '%made_my_day%'"],
+    ] },
 ]
 
 for (const u of UPDATES) {

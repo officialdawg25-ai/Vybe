@@ -493,7 +493,7 @@ const song = t.page.locator('.igp').filter({ hasText: 'Sunset run at the beach' 
 check('post card: the song shows under the name like Instagram, place and feeling below the caption area', (await song.locator('.igp-sub').textContent())?.includes('Bongeziwe · Zange') && await song.getByText(/feeling happy/).isVisible() && await song.getByText('Clifton Beach').isVisible())
 check('text-only posts render as a text card (no empty media box)', await song.locator('.igp-text').count() === 1 && await song.locator('.igp-media').count() === 0)
 await card.locator('.igp-media').dblclick(); await t.page.waitForTimeout(400)
-check('double-tapping the media likes the post and shows the heart', await card.locator('.igp-burst').count() === 1 && await card.getByRole('button', { name: 'Remove like' }).count() === 1)
+check('double-tapping the media likes the post and shows the heart', await card.locator('.igp-burst').count() === 1 && await card.getByRole('button', { name: /^Your reaction/ }).count() === 1)
 await card.getByRole('button', { name: /^Follow Bob/ }).click(); await t.page.waitForTimeout(300)
 check('tapping Follow on a post follows the author and hides the button', t.seen.follows.length === 1 && await card.getByRole('button', { name: /^Follow Bob/ }).count() === 0)
 check('feed: no horizontal overflow', !(await overflow(t.page)))

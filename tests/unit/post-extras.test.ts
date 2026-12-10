@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { pollProblem, pollRow, reactionOf, timeLeft, REACTIONS , goalText, goalProblem, friendsText } from '../../src/lib/postExtras'
 
@@ -15,7 +16,11 @@ describe('post extras (migration 78)', () => {
     expect(pollRow({ ...base, question: ' Which? ', options: [' A ', '', 'B'], closes_at: 'z' })).toEqual({ kind: 'poll', question: 'Which?', options: ['A', 'B'], closes_at: 'z' })
   })
   it('names every reaction the database allows, and only those', () => {
-    expect(REACTIONS.map(r => r[0])).toEqual(['like', 'love', 'laugh', 'wow', 'inspired', 'relatable', 'respect', 'curious', 'support', 'mind_blown', 'made_my_day'])
+    // The allowed kinds come from the newest migration that sets reactions_kind_check (migration 83).
+    const sql = readFileSync('supabase/migrations/20270109000083_reactions_in_context.sql', 'utf8')
+    const allowed = [...(sql.match(/kind in\s*\(([^)]*)\)/i)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map(m => m[1])
+    expect(allowed.length).toBeGreaterThan(11)
+    expect(REACTIONS.map(r => r[0]).sort()).toEqual([...allowed].sort())
     expect(reactionOf('angry')).toBeNull()
   })
   it('says how long a poll has left', () => {

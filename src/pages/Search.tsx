@@ -32,7 +32,7 @@ export default function Search() {
       if (error) throw error; return data as (PublicProfile & { bio: string })[]
     }
     if (tab === 'posts') {
-      const { data, error } = await supabase.from('posts').select('*, profiles:author(id,username,display_name,avatar_path), reactions(count), comments(count), mine_reaction:reactions(user_id), mine_save:saves(user_id)').ilike('body', `%${q}%`).eq('mine_reaction.user_id', uid!).order('created_at', { ascending: false }).limit(20)
+      const { data, error } = await supabase.from('posts').select('*, profiles:author(id,username,display_name,avatar_path), reactions(count), comments!comments_post_id_fkey(count), mine_reaction:reactions(user_id), mine_save:saves(user_id)').ilike('body', `%${q}%`).eq('mine_reaction.user_id', uid!).order('created_at', { ascending: false }).limit(20)
       if (error) throw error; return data as unknown as Post[]
     }
     if (tab === 'plans') {

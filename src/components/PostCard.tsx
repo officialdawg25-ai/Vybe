@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Bookmark, CalendarDays, ExternalLink, GitBranch, ListOrdered, Megaphone, Globe, HelpCircle, ThumbsUp, Heart, MapPin, MessageCircle, MoreHorizontal, Music2, Send, SmilePlus, Users, UsersRound } from 'lucide-react'
+import { Bookmark, CalendarDays, ExternalLink, GitBranch, ListOrdered, Megaphone, Globe, HelpCircle, ThumbsUp, MapPin, MessageCircle, MoreHorizontal, Music2, Send, Users, UsersRound } from 'lucide-react'
 import type { Post } from '../lib/types'
 import { isMissingSchema } from '../lib/tickets'
 import { supabase } from '../lib/supabase'
@@ -24,6 +24,7 @@ import { setFeedClock, useFeedSong } from '../lib/feedSound'
 import { brandUrl } from '../lib/social'
 import { signedUrl, discardUploads } from '../lib/media'
 import { loadExtras, postWhy, reactionOf, setExtras, useExtras, whyText, type ReactionKind, type WhyReason } from '../lib/postExtras'
+import { reactionContext } from '../lib/reactionContext'
 import { ActionLinks, CollabInvite, CollabSheet, FriendsLine, GoalBar, IdeasBox, PollBox, PostLinks, ReactionSheet, ReactionSummary, StoryRow } from './PostExtras'
 
 const VIS = {
@@ -128,8 +129,9 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
     if (error && error.code !== '23505') { onChange(prev); toast(errMsg(error)) } else loadExtras(post.id, true)
   }
   /** Pick a reaction from the spectrum (or take yours back): still one reaction per person, counted on the heart. */
+  const [picked, setPicked] = useState<ReactionKind | null>(null)
   const setReaction = async (k: ReactionKind | null) => {
-    setPicker(false)
+    setPicker(false); setPicked(k)
     if (!k) return setLike(false)
     if (!liked) { if (post.author !== uid) learn('creator', post.author, 1); playSound('like'); onChange({ ...post, mine_reaction: [{ user_id: uid! }], reactions: [{ count: likes + 1 }] }) }
     if (x) setExtras(post.id, { ...x, my_reaction: k })
@@ -138,7 +140,18 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
     if (error) toast(isMissingSchema(error) || /reactions_kind_check/.test(error.message) ? 'This needs the latest VYBE update on the server.' : errMsg(error))
     loadExtras(post.id, true)
   }
-  const myReaction = liked ? reactionOf(x?.my_reaction) : null
+  const myReaction = liked ? reactionOf(picked ?? x?.my_reaction) : null
+  // Reactions that fit this post (what it is and what it says): one tap gives the best fit, hold for the others.
+  const rctx = useMemo(() => reactionContext({
+    body: post.body, media: gallery.map(g => g.type as 'image' | 'video'), song: Boolean(post.music_title || post.music_path), reel: isReel,
+    poll: Boolean(x?.poll), ideas: Boolean(x?.ideas), goal: Boolean(x?.goal), opportunity: Boolean(x?.opportunity), event: Boolean(post.event_id), challenge: Boolean(x?.challenge),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [post.body, post.music_title, post.music_path, post.event_id, isReel, gallery.length, x?.poll, x?.ideas, x?.goal, x?.opportunity, x?.challenge])
+  const lead = reactionOf(rctx.lead)!
+  const [strip, setStrip] = useState(false)
+  useEffect(() => { if (!strip) return; const t = window.setTimeout(() => setStrip(false), 5000); return () => window.clearTimeout(t) }, [strip])
+  const holdRef = useRef<{ t?: number; held?: boolean }>({})
+  const quickReact = () => { if (liked) void setReaction(null); else { void setReaction(rctx.lead); setStrip(true) } }
   /** The author's controls (update 39): optimistic, rolled back with the reason if the server refuses. */
   const setControl = async (change: { comments_off?: boolean; hide_counts?: boolean; allow_ripples?: boolean }) => {
     const prev = post
@@ -195,8 +208,8 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
       {x?.my_collab === 'invited' && <CollabInvite postId={post.id} />}
 
       {gallery.length > 0
-        ? <PostMedia items={gallery} liked={liked} onDoubleTap={() => setLike(true)} silent={Boolean(song)} onClock={song ? onClock : undefined} onOpenVideo={isReel ? openReel : undefined} />
-        : hasText && !editing && <div className="igp-text" onDoubleClick={() => setLike(true)}><p>{post.body}</p></div>}
+        ? <PostMedia items={gallery} liked={liked} onDoubleTap={() => { if (!liked) void setReaction(rctx.lead) }} silent={Boolean(song)} onClock={song ? onClock : undefined} onOpenVideo={isReel ? openReel : undefined} />
+        : hasText && !editing && <div className="igp-text" onDoubleClick={() => { if (!liked) void setReaction(rctx.lead) }}><p>{post.body}</p></div>}
       {x?.poll && <PollBox postId={post.id} poll={x.poll} mine={mine} />}
       {x?.ideas && <IdeasBox postId={post.id} x={x} uid={uid} mine={mine} />}
       {x?.goal && <GoalBar goal={x.goal} />}
@@ -205,8 +218,24 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
       {ad && ad.goal !== 'engage' && <AdCta ad={ad} post={post} />}
 
       <div className="igp-actions">
-        <button className="igp-act" aria-pressed={liked} aria-label={liked ? 'Remove like' : 'Like'} onClick={() => setLike(!liked)}>{myReaction && myReaction[0] !== 'like' ? <span className="reactx-mine heart-pop" aria-hidden>{myReaction[1]}</span> : <Heart size={26} className={liked ? 'liked heart-pop' : ''} fill={liked ? 'currentColor' : 'none'} key={liked ? 'on' : 'off'} />}{likes > 0 && !hideCounts && <span>{compactNumber(likes)}</span>}</button>
-        <button className="igp-act igp-react" aria-label={myReaction ? `Your reaction: ${myReaction[2]}. Change it` : 'More reactions'} aria-haspopup="dialog" onClick={() => setPicker(true)}><SmilePlus size={22} /></button>
+        <span className="rctx">
+          <button className={`igp-act rctx-btn${liked ? ' on' : ''}`} aria-pressed={liked}
+            aria-label={liked ? `Your reaction: ${(myReaction ?? lead)[2]}. Tap to remove, hold to change` : `React ${lead[2]}. Hold for more reactions`}
+            onPointerDown={() => { holdRef.current.held = false; holdRef.current.t = window.setTimeout(() => { holdRef.current.held = true; setStrip(true) }, 420) }}
+            onPointerUp={() => window.clearTimeout(holdRef.current.t)} onPointerLeave={() => window.clearTimeout(holdRef.current.t)}
+            onContextMenu={e => { e.preventDefault(); setStrip(true) }}
+            onClick={() => { if (holdRef.current.held) { holdRef.current.held = false; return } quickReact() }}>
+            <span className={`rctx-emoji${liked ? ' heart-pop' : ''}`} key={liked ? 'on' : 'off'} aria-hidden>{(liked ? myReaction ?? reactionOf('like')! : lead)[1]}</span>
+            {likes > 0 && !hideCounts && <span>{compactNumber(likes)}</span>}
+          </button>
+          {strip && (
+            <span className="rctx-strip" role="group" aria-label="Reactions for this post">
+              {rctx.offer.map(k => { const r = reactionOf(k)!; const on = myReaction?.[0] === k
+                return <button key={k} className={`rctx-pick${on ? ' on' : ''}`} aria-pressed={on} aria-label={r[2]} title={r[2]} onClick={() => { setStrip(false); void setReaction(on ? null : k) }}><span aria-hidden>{r[1]}</span></button> })}
+              <button className="rctx-pick more" aria-label="All reactions" onClick={() => { setStrip(false); setPicker(true) }}>···</button>
+            </span>
+          )}
+        </span>
         <Link className="igp-act" aria-label={commentsOff ? 'Comments are turned off' : hideCounts ? 'Comments' : `Comments, ${comments}`} to={`/app/posts/${post.id}`}><MessageCircle size={26} />{comments > 0 && !hideCounts && <span>{compactNumber(comments)}</span>}</Link>
         <button className="igp-act" aria-label="Share" onClick={share}><Send size={25} /></button>
         <span className="grow" />
@@ -297,7 +326,7 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
         </Sheet>
       )}
       {collabOpen && x && uid && <CollabSheet postId={post.id} uid={uid} mine={mine} x={x} onClose={() => setCollabOpen(false)} />}
-      {picker && <ReactionSheet current={myReaction ? myReaction[0] : null} onPick={k => void setReaction(k)} onClose={() => setPicker(false)} />}
+      {picker && <ReactionSheet first={rctx.offer} current={myReaction ? myReaction[0] : null} onPick={k => void setReaction(k)} onClose={() => setPicker(false)} />}
       {report && <ReportSheet target={{ type: 'post', id: post.id }} onClose={() => setReport(false)} />}
     </article>
   )
