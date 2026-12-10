@@ -4,6 +4,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { Bell, Download, ChevronDown, ChevronUp, Clapperboard, SquarePlay, Wallet, Sparkles, Briefcase, Ticket, CalendarDays, CalendarCheck, Compass, Home, LogOut, MessageCircle, Radio, Search, Settings, Shield, Building2, Users, UsersRound } from 'lucide-react'
 import { useAuth } from './auth/AuthProvider'
 import { usePush } from './lib/push'
+import { PushPrompt } from './components/PushPrompt'
 import { configProblem, configured, supabase } from './lib/supabase'
 import { signOutThisTab } from './lib/session'
 import { t } from './lib/i18n'
@@ -247,6 +248,7 @@ export function Shell() {
         <main id="main" className={`main${wide ? ' wide' : ''}`} tabIndex={-1}>
           {!configured && <div className="notice err" role="alert">{configProblem()}</div>}
           <PublishBar />
+          <PushPrompt />
           <ConsentGate source="app" title="Our terms" intro="VYBE has terms of service and a privacy policy. Please read and agree to them to keep using VYBE."><PortalBoundary key={pathname} area="This page" compact><Outlet /></PortalBoundary></ConsentGate>
         </main>
       </div>
