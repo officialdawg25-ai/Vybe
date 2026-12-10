@@ -18,6 +18,7 @@ create table if not exists public.feature_switches (
 alter table public.feature_switches enable row level security;
 drop policy if exists feature_switches_read on public.feature_switches;
 create policy feature_switches_read on public.feature_switches for select to authenticated using (true);
+revoke all on public.feature_switches from anon, authenticated;
 grant select on public.feature_switches to authenticated;
 insert into public.feature_switches (key, note) values
   ('plans_pulse', 'Decisions, votes, tasks and cost notes on plans'),
@@ -133,6 +134,8 @@ drop policy if exists plan_tasks_read on public.plan_tasks;
 create policy plan_tasks_read on public.plan_tasks for select to authenticated using (public.plan_role(event_id) is not null);
 drop policy if exists plan_costs_read on public.plan_costs;
 create policy plan_costs_read on public.plan_costs for select to authenticated using (public.plan_role(event_id) is not null);
+-- Supabase grants new tables to anon and authenticated by default; take that back so only the functions below write.
+revoke all on public.plan_decisions, public.plan_decision_options, public.plan_decision_votes, public.plan_tasks, public.plan_costs from anon, authenticated;
 grant select on public.plan_decisions, public.plan_decision_options, public.plan_decision_votes, public.plan_tasks, public.plan_costs to authenticated;
 -- No insert/update/delete grants: writes only through the functions below.
 
@@ -389,6 +392,7 @@ create table if not exists public.next_dismissals (
 alter table public.next_dismissals enable row level security;
 drop policy if exists next_dismissals_own on public.next_dismissals;
 create policy next_dismissals_own on public.next_dismissals for select to authenticated using (user_id = auth.uid());
+revoke all on public.next_dismissals from anon, authenticated;
 grant select on public.next_dismissals to authenticated;
 
 create or replace function public.next_dismiss(p_key text, p_snooze_hours integer default null) returns void
