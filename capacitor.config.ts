@@ -12,7 +12,9 @@ const config: CapacitorConfig = {
   server: { url: `${APP_URL}/app`, errorPath: 'offline.html' },
   android: {
     allowMixedContent: false,
-    captureInput: true,
+    // Off: with it on, the WebView hands the keyboard a bare connection with no text-field details, so Gboard and other
+    // keyboards turn off word suggestions, autocorrect and swipe typing in every field.
+    captureInput: false,
     webContentsDebuggingEnabled: false,
   },
   plugins: {

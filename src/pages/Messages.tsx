@@ -522,7 +522,7 @@ function Thread({ id }: { id: string }) {
       )}
       <form onSubmit={submit} className="dm-bar" style={sc.status === 'needs-setup' || sc.status === 'waiting-key' || sc.status === 'locked-out' || sc.blocked ? { display: 'none' } : undefined}>
         <button type="button" className="dm-cam" aria-label="Open the camera" onClick={() => setCam(true)}><Camera size={22} /></button>
-        <input className="dm-input" aria-label="Message" placeholder="Message…" value={text} onChange={e => setText(e.target.value)} maxLength={4000} autoComplete="off" />
+        <input className="dm-input" aria-label="Message" placeholder="Message…" value={text} onChange={e => setText(e.target.value)} maxLength={4000} autoComplete="on" autoCorrect="on" autoCapitalize="sentences" spellCheck enterKeyHint="send" />
         {text.trim()
           ? <button className="dm-send" aria-label="Send message"><Send size={20} /></button>
           : <span className="dm-tools">
