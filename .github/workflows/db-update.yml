@@ -28,7 +28,7 @@ jobs:
       - name: Check the token and the requested updates
         run: |
           if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then echo "::error::SUPABASE_ACCESS_TOKEN is empty."; exit 1; fi
-          [ "$UPDATES" = "logs" ] || [ "$UPDATES" = "r2-cors" ] && exit 0
+          [ "$UPDATES" = "logs" ] || [ "$UPDATES" = "r2-cors" ] || [ "$UPDATES" = "bank" ] && exit 0
           for n in $UPDATES; do
             [[ "$n" =~ ^[0-9]{2}$ ]] || { echo "::error::'$n' is not an update number"; exit 1; }
             [ -f "supabase/manual/update-$n/run-me.sql" ] || { echo "::error::supabase/manual/update-$n/run-me.sql does not exist"; exit 1; }
@@ -62,8 +62,22 @@ jobs:
               -H "Origin: $o" -H "Access-Control-Request-Method: PUT" -H "Access-Control-Request-Headers: content-type" | grep -i "^HTTP\|^access-control" || true
           done
           echo "::endgroup::"
+      # updates: "bank" reads (never changes) the AI budget and credit bank figures for the last 14 days.
+      - name: Read the AI budget and credit bank (read-only)
+        if: inputs.updates == 'bank'
+        run: |
+          set -euo pipefail
+          sql="select jsonb_pretty(jsonb_build_object(
+            'settings', (select to_jsonb(s) - 'updated_at' from public.ai_settings s),
+            'closed_through', (select closed_through from public.ai_bank_state),
+            'balance_neurons', public.ai_bank_balance(),
+            'days', (select jsonb_agg(to_jsonb(b) order by b.day desc) from public.ai_budget_days b where b.day > current_date - 14),
+            'ledger', (select jsonb_agg(jsonb_build_object('at', l.created_at, 'kind', l.kind, 'neurons', l.neurons, 'day', l.day, 'feature', l.feature, 'note', l.note) order by l.created_at desc) from (select * from public.ai_bank_ledger order by created_at desc limit 40) l)
+          )) as report"
+          jq -n --arg q "$sql" '{query: $q}' > body.json
+          curl -sS -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' --data @body.json | jq -r '.[0].report // .'
       - name: Apply, in order, stopping at the first failure
-        if: inputs.updates != 'logs' && inputs.updates != 'r2-cors'
+        if: inputs.updates != 'logs' && inputs.updates != 'r2-cors' && inputs.updates != 'bank'
         run: |
           set -euo pipefail
           for n in $UPDATES; do
