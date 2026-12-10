@@ -1,3 +1,7 @@
 User-agent: *
 Allow: /
 Disallow: /app
+Disallow: /admin
+Disallow: /org
+
+Sitemap: https://vybe.officialdawg25.workers.dev/sitemap.xml

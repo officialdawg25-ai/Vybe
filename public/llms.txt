@@ -1,0 +1,26 @@
+# VYBE
+
+> VYBE is a social discovery and experience platform. People use it to discover events and things to do, connect with friends, make plans together, buy tickets, join communities, share posts, reels and recaps, and follow artists and creators. Organisers use it to list events, sell tickets and check people in at the door. Tagline: "Life is better together."
+
+VYBE runs on the web and as an Android app, and can be added to an iPhone home screen from Safari. Ticket payments are taken through PayFast; refunds for cancelled or moved events follow the Payments, Tickets and Refunds policy.
+
+## What people can do on VYBE
+
+- Discover: events, people, artists, communities and opportunities, near you or in a place you choose, ordered by date, distance or interests.
+- Tickets: ticket types and tiers, reserved seating with a short hold while you pay, digital tickets with a QR code, transfers, and scanning at the door.
+- Friends and plans: friends and follows, messages and calls, and plans with a time, place and RSVPs.
+- Communities: groups around shared interests, with their own posts and events.
+- Content: posts, reels, memories (24 hours unless kept as a highlight), recaps and live broadcasts.
+- Artists and creators: Creator HQ with a brand kit, portfolio, music releases, bookings, Stage and opportunities.
+- Organisers: an organisation portal for teams, events, ticket sales, door scanning and payouts.
+- Brands: sponsored posts and organisation campaigns, always labelled "Sponsored".
+
+## Pages
+
+- [Home](https://vybe.officialdawg25.workers.dev/): what VYBE is and how it works
+- [Get the app](https://vybe.officialdawg25.workers.dev/download)
+- [Policies](https://vybe.officialdawg25.workers.dev/legal)
+- [Terms of Service](https://vybe.officialdawg25.workers.dev/legal/terms)
+- [Privacy Policy](https://vybe.officialdawg25.workers.dev/legal/privacy)
+- [Community Guidelines](https://vybe.officialdawg25.workers.dev/legal/guidelines)
+- [Payments, Tickets and Refunds](https://vybe.officialdawg25.workers.dev/legal/payments)

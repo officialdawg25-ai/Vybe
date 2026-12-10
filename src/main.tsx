@@ -13,6 +13,9 @@ import { startMediaHealth } from './lib/mediaHealth'
 import { ConnectionBanner, registerServiceWorker } from './lib/offlineMode'
 import './styles.css'
 
+// The prerendered landing markup (scripts/prerender-landing.mjs) is only for "/": Landing removes it there, other routes drop it now.
+if (location.pathname !== '/') document.getElementById('prerender')?.remove()
+
 unlockAudioOnGesture()
 void initNative()
 startUpdateChecks()
