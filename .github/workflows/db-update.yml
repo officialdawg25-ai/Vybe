@@ -83,6 +83,9 @@ jobs:
           [ "$(d CLOUDFLARE_ACCOUNT_ID)" = "$(h "$CF_ACCOUNT")" ] && echo "CLOUDFLARE_ACCOUNT_ID matches the Cloudflare account" || echo "CLOUDFLARE_ACCOUNT_ID does NOT match the Cloudflare account"
           [ "$(d APP_ORIGIN)" = "$(h https://vybe.officialdawg25.workers.dev)" ] && echo "APP_ORIGIN is the workers.dev address" || echo "APP_ORIGIN is something else or unset"
           echo "digest of R2_BUCKET looks like a SHA-256: $(d R2_BUCKET | grep -cE '^[0-9a-f]{64}$')"
+          echo "Stream (read-only): storage usage and the newest upload's state"
+          curl -sS "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/stream/storage-usage" -H "Authorization: Bearer $CF_TOKEN" | jq -c '{success, errors, result}'
+          curl -sS "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/stream?limit=3" -H "Authorization: Bearer $CF_TOKEN" | jq -c '{success, errors, n: (.result|length?), states: [.result[]?.status.state], created: [.result[]?.created]}'
           rm -f secrets.json
           echo "::endgroup::"
       # updates: "bank" reads (never changes) the AI budget and credit bank figures for the last 14 days.
