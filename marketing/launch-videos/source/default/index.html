@@ -1,0 +1,173 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face{font-family:Inter;src:url(inter.woff2) format('woff2');font-weight:100 900}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1920px;height:1080px;overflow:hidden;background:#0b0a14;font-family:Inter,sans-serif;color:#fff;-webkit-font-smoothing:antialiased}
+#stage{position:absolute;inset:0;overflow:hidden}
+.bg{position:absolute;inset:-200px;background:
+  radial-gradient(900px 700px at var(--gx,30%) var(--gy,40%),rgba(106,76,255,.42),transparent 70%),
+  radial-gradient(800px 600px at var(--hx,80%) var(--hy,75%),rgba(147,102,169,.32),transparent 70%),#0b0a14}
+.grain{position:absolute;inset:0;background:linear-gradient(180deg,rgba(255,255,255,.02),rgba(0,0,0,.25))}
+.layer{position:absolute;inset:0;display:none}
+.word{display:inline-block;margin-right:.24em;will-change:transform,opacity}
+.h1{font-weight:800;letter-spacing:-.035em;line-height:1.02}
+.hook{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;font-size:132px}
+.hook .accent{background:linear-gradient(90deg,#b9a8ff,#8c76ff 45%,#d78bd0);-webkit-background-clip:text;color:transparent}
+.phone{position:absolute;width:432px;height:898px;border-radius:64px;background:#141320;padding:14px;
+  box-shadow:0 0 0 2px rgba(255,255,255,.12),0 50px 120px rgba(0,0,0,.55),0 0 160px rgba(106,76,255,.25)}
+.screen{position:relative;width:100%;height:100%;border-radius:50px;overflow:hidden;background:#fff}
+.screen img{position:absolute;left:0;top:0;width:100%;height:auto;will-change:transform}
+.notch{position:absolute;top:26px;left:50%;width:110px;height:30px;margin-left:-55px;border-radius:20px;background:#0b0a14;z-index:5}
+.tap{position:absolute;width:90px;height:90px;margin:-45px 0 0 -45px;border-radius:50%;border:4px solid rgba(106,76,255,.9);background:rgba(106,76,255,.18);z-index:6;pointer-events:none}
+.cap{position:absolute;left:150px;width:900px}
+.kicker{font-size:26px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#b9a8ff}
+.title{font-size:88px;font-weight:800;letter-spacing:-.035em;line-height:1.04;margin-top:22px}
+.sub{font-size:36px;font-weight:500;color:rgba(255,255,255,.72);margin-top:30px;line-height:1.3;letter-spacing:-.01em}
+.chips{display:flex;gap:16px;justify-content:center;margin-top:34px}
+.chip{padding:16px 30px;border-radius:999px;background:rgba(255,255,255,.08);border:1.5px solid rgba(255,255,255,.16);font-size:30px;font-weight:650}
+.cta{display:inline-block;padding:26px 58px;border-radius:999px;background:#6a4cff;font-size:40px;font-weight:750;box-shadow:0 20px 60px rgba(106,76,255,.55)}
+</style></head>
+<body><div id="stage">
+  <div class="bg" id="bg"></div><div class="grain"></div><div id="flash" style="position:absolute;inset:0;background:radial-gradient(1200px 800px at 50% 50%,rgba(140,118,255,.9),transparent 70%);opacity:0"></div>
+
+  <!-- S1 hook -->
+  <div class="layer" id="s1"><div class="hook h1" id="hook"></div></div>
+
+  <!-- S2-S4 shared phone + captions -->
+  <div class="layer" id="s24">
+    <div class="cap" id="cap" style="top:330px"></div>
+    <div class="phone" id="ph" style="left:1240px;top:91px"><div class="screen" id="scr"><div class="notch"></div></div></div>
+  </div>
+
+  <!-- S5 three phones -->
+  <div class="layer" id="s5">
+    <div id="s5cap" style="position:absolute;left:0;right:0;top:64px;text-align:center"></div>
+    <div class="phone" id="p5a"><div class="screen"><img src="shots3x/FEED"></div></div>
+    <div class="phone" id="p5b"><div class="screen"><img src="shots3x/MEM"></div></div>
+    <div class="phone" id="p5c"><div class="screen"><img src="shots3x/CHAT"></div></div>
+  </div>
+
+  <!-- S6 outro -->
+  <div class="layer" id="s6" style="text-align:center">
+    <img id="mark" src="vybe-mark.svg" style="position:absolute;left:50%;top:190px;width:250px;margin-left:-125px">
+    <img id="wm" src="vybe-wordmark-white.svg" style="position:absolute;left:50%;top:500px;height:120px;transform:translateX(-50%)">
+    <div id="tag" class="h1" style="position:absolute;left:0;right:0;top:680px;font-size:64px;font-weight:700"></div>
+    <div id="ctaw" style="position:absolute;left:0;right:0;top:820px"><span class="cta">Get the app</span><div style="margin-top:22px;font-size:28px;color:rgba(255,255,255,.6);font-weight:600">Android · Web</div></div>
+  </div>
+</div>
+<script>
+const SH = window.SHOTS;  // screen names, set by render.mjs
+const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
+const p=(t,a,b)=>clamp((t-a)/(b-a));
+const eo=x=>1-Math.pow(1-x,3);              // ease out cubic
+const eio=x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2;
+const back=x=>{const c=1.6;return 1+(c+1)*Math.pow(x-1,3)+c*Math.pow(x-1,2)};
+const $=id=>document.getElementById(id);
+
+function words(el,text,cls=''){el.innerHTML=text.split(' ').map(w=>`<span class="word ${cls}">${w}</span>`).join('');return [...el.children]}
+// hook
+const hookW=words($('hook'),"Where's everyone going tonight?");
+hookW[2].classList.add('accent');hookW[3].classList.add('accent');
+// captions for S2-S4
+const caps=[
+  {t0:2.0,t1:4.0,html:`<img src="vybe-wordmark-white.svg" style="height:120px;display:block"><div class="title" style="font-size:96px;margin-top:46px">Life is better<br>together.</div><div class="sub">Host a plan and let your people find it.</div>`},
+  {t0:4.0,t1:8.0,html:`<div class="kicker">Find the plan</div><div class="title">Discover what<br>moves you.</div><div class="sub">Plans, communities and people near you.</div>`},
+  {t0:8.0,t1:12.0,html:`<div class="kicker">Get in</div><div class="title">Get tickets in<br>a few taps.</div><div class="sub">Pay on PayFast or Ozow's secure page.</div>`},
+];
+$('cap').innerHTML=caps.map((c,i)=>`<div id="c${i}" style="position:absolute;left:0;top:0;width:900px">${c.html}</div>`).join('');
+caps.forEach((c,i)=>{c.el=$('c'+i);c.parts=[...c.el.children]});
+// phone screens S2-S4: [start, file, scrollFrom, scrollTo]  (scroll in css px of the 404px-wide screen)
+const SCR=window.SCREENS;
+const scr=$('scr');
+SCR.forEach(s=>{const im=document.createElement('img');im.src='shots3x/'+s.f;scr.appendChild(im);s.el=im});
+const taps=window.TAPS||[];
+taps.forEach(tp=>{const d=document.createElement('div');d.className='tap';d.style.left=tp.x+'px';d.style.top=tp.y+'px';scr.appendChild(d);tp.el=d});
+// S5 caption
+$('s5cap').innerHTML=`<div class="title h1" style="font-size:76px;margin:0" id="s5t"></div><div class="chips" id="chips">${['Reels','Memories','Live','Encrypted chats'].map(c=>`<span class="chip">${c}</span>`).join('')}</div>`;
+const s5W=words($('s5t'),'Find your people, share the moment.');
+const chips=[...$('chips').children];
+const tagW=words($('tag'),'Life is better together.');
+for(const [id,k] of [['p5a','FEED'],['p5b','MEM'],['p5c','CHAT']]) $(id).querySelector('img').src='shots3x/'+window.S5[k];
+
+function show(id,on){$(id).style.display=on?'block':'none'}
+
+window.render=function(t){
+  // background drift (continuous)
+  const bg=$('bg');
+  bg.style.setProperty('--gx',(30+8*Math.sin(t*.35))+'%');bg.style.setProperty('--gy',(40+6*Math.cos(t*.3))+'%');
+  bg.style.setProperty('--hx',(78-10*Math.sin(t*.25))+'%');bg.style.setProperty('--hy',(72+6*Math.sin(t*.4))+'%');
+
+  const fl=t>=2.0?Math.exp(-(t-2.0)*6):0; $('flash').style.opacity=fl*0.55;
+  // ---- S1 hook 0-2
+  show('s1',t<2.0);
+  if(t<2.0){
+    hookW.forEach((w,i)=>{const k=eo(p(t,0.08+i*0.17,0.38+i*0.17));w.style.opacity=k;w.style.transform=`translateY(${(1-k)*60}px) scale(${0.9+0.1*k})`;w.style.filter=`blur(${(1-k)*10}px)`});
+    const out=eio(p(t,1.78,2.0));
+    $('hook').style.transform=`translateY(-50%) scale(${1+out*0.5})`;$('hook').style.opacity=1-out;$('hook').style.filter=`blur(${out*14}px)`;
+  }
+
+  // ---- S2-S4 phone 2-12
+  const on24=t>=2.0&&t<12.0; show('s24',on24);
+  if(on24){
+    // phone entrance 2.0-2.6, exit 11.75-12.0 (slides right; S5 takes over)
+    const inn=back(p(t,2.05,2.65)), out=eio(p(t,11.72,12.0));
+    $('ph').style.transform=`translateY(${(1-inn)*900 + out*40}px) rotate(${(1-inn)*8}deg) scale(${1-out*0.08})`;
+    $('ph').style.opacity=clamp(p(t,2.05,2.25))*(1-out);
+    // screens: each slides in from right over 0.35s at its start
+    SCR.forEach((s,i)=>{
+      const nx=SCR[i+1];const ent=i===0?1:eio(p(t,s.t,s.t+0.38));
+      const vis=t>=(i===0?0:s.t) && (!nx||t<nx.t+0.38);
+      s.el.style.display=vis?'block':'none';if(!vis)return;
+      const sc=eio(p(t,s.t+0.5,(nx?nx.t:12)-0.1));
+      const y=-(s.y0+(s.y1-s.y0)*sc);
+      const lag=nx?eio(p(t,nx.t,nx.t+0.38)):0;      // old screen parallax out to the left
+      s.el.style.transform=`translate(${(1-ent)*404 - lag*120}px,${y}px)`;
+      s.el.style.zIndex=i;s.el.style.filter=lag?`brightness(${1-lag*0.4})`:'none';
+    });
+    taps.forEach(tp=>{const k=p(t,tp.t,tp.t+0.45);tp.el.style.display=k>0&&k<1?'block':'none';tp.el.style.transform=`scale(${0.5+k*0.9})`;tp.el.style.opacity=k<0.25?k*4:(1-k)/0.75});
+    // captions: staggered out (0.3s before cut), staggered in after cut
+    caps.forEach((c,ci)=>{
+      const vis=t>=c.t0&&t<c.t1; c.el.style.display=vis?'block':'none'; if(!vis)return;
+      c.parts.forEach((el,j)=>{
+        const kin=eo(p(t,c.t0+0.05+j*0.12,c.t0+0.5+j*0.12));
+        const kout=ci===2?0:eio(p(t,c.t1-0.32+j*0.06,c.t1-0.06+j*0.06));
+        el.style.opacity=kin*(1-kout);
+        el.style.transform=`translateX(${(1-kin)*-70 + kout*-50}px)`;
+        el.style.filter=`blur(${(1-kin)*8+kout*8}px)`;
+      });
+    });
+    // S4 caption fades out with the phone
+    if(t>=8)caps[2].el.style.opacity=1-eio(p(t,11.7,11.95));
+  }
+
+  // ---- S5 three phones 12-16
+  const on5=t>=12.0&&t<16.0; show('s5',on5);
+  if(on5){
+    const L=[['p5a',-1],['p5b',0],['p5c',1]];
+    L.forEach(([id,k],i)=>{
+      const e=back(p(t,12.0+i*0.12,12.6+i*0.12)), o=eio(p(t,15.72,16.0));
+      const x=960-216+k*430, y=200+Math.abs(k)*30;
+      const drift=Math.sin((t-12)*0.9+i)*6;
+      $(id).style.left=x+'px';$(id).style.top=y+'px';
+      $(id).style.transform=`translateY(${(1-e)*700+drift + o*30}px) rotate(${k*6*e}deg) scale(${(k?0.74:0.82)*(1-o*0.06)})`;
+      $(id).style.opacity=clamp(p(t,12.0+i*0.12,12.2+i*0.12))*(1-o);
+      $(id).style.zIndex=k?1:2;
+      const img=$(id).querySelector('img');img.style.transform=`translateY(${-window.S5Y[i]*eio(p(t,13.0,15.6))}px)`;
+    });
+    s5W.forEach((w,i)=>{const k=eo(p(t,12.05+i*0.07,12.45+i*0.07));w.style.opacity=k*(1-eio(p(t,15.72,15.95)));w.style.transform=`translateY(${(1-k)*40}px)`});
+    chips.forEach((c,i)=>{const k=back(p(t,12.6+i*0.1,13.0+i*0.1));c.style.opacity=clamp(p(t,12.6+i*0.1,12.8+i*0.1))*(1-eio(p(t,15.72,15.95)));c.style.transform=`scale(${0.6+0.4*k})`});
+  }
+
+  // ---- S6 outro 16-20
+  const on6=t>=16.0; show('s6',on6);
+  if(on6){
+    const m=back(p(t,16.0,16.6));$('mark').style.transform=`scale(${0.4+0.6*m}) rotate(${(1-m)*-12}deg)`;$('mark').style.opacity=clamp(p(t,16.0,16.2));
+    const w=eo(p(t,16.25,16.75));$('wm').style.opacity=w;$('wm').style.transform=`translateX(-50%) translateY(${(1-w)*40}px)`;
+    tagW.forEach((x,i)=>{const k=eo(p(t,16.6+i*0.1,17.0+i*0.1));x.style.opacity=k;x.style.transform=`translateY(${(1-k)*30}px)`;x.style.filter=`blur(${(1-k)*6}px)`});
+    const c=back(p(t,17.3,17.8));$('ctaw').style.opacity=clamp(p(t,17.3,17.5));$('ctaw').style.transform=`scale(${0.7+0.3*c})`;
+    // gentle pulse on the 18.0 hit
+    const hit=Math.exp(-Math.max(0,t-18.0)*5)*(t>=18?1:0);$('mark').style.filter=`drop-shadow(0 0 ${20+60*hit}px rgba(147,102,169,${0.5+0.4*hit}))`;
+  }
+};
+</script></body></html>
