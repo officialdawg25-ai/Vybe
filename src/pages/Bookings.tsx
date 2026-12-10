@@ -18,7 +18,7 @@ export default function Bookings() {
   useEffect(() => { if (list.data && !list.data.some(b => b.client === uid) && list.data.some(b => b.creator === uid)) setTab('requests') }, [list.data, uid])
   if (list.loading) return <Spinner />
   if (list.error) return <ErrorState message={list.error} onRetry={list.reload} />
-  const rows = list.data!.filter(b => (tab === 'mine' ? b.client === uid : b.creator === uid))
+  const rows = list.data!.filter(b => (tab === 'mine' ? b.creator !== uid : b.creator === uid)) // "I booked" includes bookings friends asked me to share
   const open = rows.filter(b => OPEN.has(b.status)), past = rows.filter(b => !OPEN.has(b.status))
   return (
     <div className="stack" style={{ gap: 16 }}>

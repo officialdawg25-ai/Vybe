@@ -54,6 +54,7 @@ const TEXT: Record<string, string> = {
   plan_task: 'gave you a job on a plan',
   discussion_invite: 'invited you into the conversation on a post',
   intent_match: 'posted something that matches what you’re looking for',
+  booking_share: 'asked you to share a booking, or answered your request to share one',
 }
 function href(n: N, actor?: PublicProfile | null) {
   if (n.type === 'security') return '/app/settings/chat-security'

@@ -74,3 +74,19 @@ export const fmtWhen = (iso: string, mins: number) => {
   return `${d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}, ${d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })} · ${fmtLength(mins)}`
 }
 export const fmtLength = (mins: number) => mins < 60 ? `${mins} min` : mins % 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins / 60} h`
+
+// ---------------------------------------------------------------- group bookings (migration 92)
+export interface ShareRow { id: string; member: string; username: string; name: string; avatar_path: string | null; cents: number; status: 'invited' | 'accepted' | 'declined' | 'paid' }
+export interface SplitView { enabled: boolean; price: number; paid: number; shares: number; client_paid: number; client_due: number; rows: ShareRow[] }
+/** Who is sharing a booking and what is left for the person who booked. Null on a server without update 100. */
+export async function bookingSplit(id: string): Promise<SplitView | null> {
+  const { data, error } = await supabase.rpc('booking_split_view', { p_booking: id })
+  if (error) { if (/booking_split_view|PGRST202|42883/.test(`${error.code} ${error.message}`)) return null; throw new Error(error.message) }
+  return (data ?? null) as SplitView | null
+}
+export const inviteShare = async (booking: string, member: string, cents: number) =>
+  must(await supabase.rpc('booking_share_invite', { p_booking: booking, p_member: member, p_cents: cents })) as string
+export const respondShare = async (share: string, accept: boolean) => must(await supabase.rpc('booking_share_respond', { p_share: share, p_accept: accept }))
+export const removeShare = async (share: string) => must(await supabase.rpc('booking_share_remove', { p_share: share }))
+export const adminBookingPayments = async (id: string) =>
+  must(await supabase.rpc('admin_booking_payments', { p_booking: id })) as { order: string; buyer: string; username: string; cents: number; provider: string; provider_ref: string | null; paid_at: string; share: string | null }[]
