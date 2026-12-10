@@ -13,7 +13,7 @@ import { MAX_FILE_BYTES, fileSize, signedFileUrl, uploadAttachment, uploadMedia,
 import { CameraCapture } from '../components/CameraCapture'
 import { ChatActionButtons, ChatActionSheet, ChatLinked } from '../components/ChatActions'
 import { listServices } from '../lib/bookings'
-import { useCalls } from '../components/CallProvider'
+import { useCalls, type CallRow } from '../components/CallProvider'
 import { ChatKeySheet } from '../components/ChatKeySheet'
 import { NewDeviceBanner } from '../components/DeviceLink'
 import { getConversationKey, peerPublicKeys, refreshChatKeys, useChatKeys } from '../lib/chatKeys'
@@ -273,7 +273,7 @@ function Thread({ id }: { id: string }) {
   const bottom = useRef<HTMLDivElement>(null), camera = useRef<HTMLInputElement>(null), gallery = useRef<HTMLInputElement>(null), anyFile = useRef<HTMLInputElement>(null)
   const [cam, setCam] = useState(false), [attach, setAttach] = useState(false)
   const [action, setAction] = useState<null | 'plan' | 'booking' | 'opportunity'>(null), [linkV, setLinkV] = useState(0)
-  const { start: startCall, inCall } = useCalls()
+  const { start: startCall, join: joinCall, inCall, activeId } = useCalls()
   const names = useAsync(async () => {
     const { data } = await supabase.from('conversation_members').select('profiles:user_id(id,username,display_name,avatar_path,verified_until)').eq('conversation_id', id).neq('user_id', uid!)
     return ((data ?? []) as unknown as { profiles: PublicProfile }[]).map(x => x.profiles)
@@ -286,6 +286,19 @@ function Thread({ id }: { id: string }) {
     return data as C | null
   }, [id])
   const other = !conv.data?.is_group ? names.data?.[0] : undefined
+  // A group call that is on in this chat (migration 95), so members who missed the ring can join it.
+  const [liveCall, setLiveCall] = useState<CallRow | null>(null)
+  useEffect(() => {
+    if (!conv.data?.is_group) { setLiveCall(null); return }
+    let on = true
+    const load = async () => {
+      const { data, error } = await supabase.from('calls').select('*').eq('conversation_id', id).eq('is_group', true).eq('status', 'active').gt('created_at', new Date(Date.now() - 6 * 3600_000).toISOString()).order('created_at', { ascending: false }).limit(1)
+      if (on) setLiveCall(error ? null : ((data as CallRow[] | null)?.[0] ?? null))   // before migration 95 there is no is_group column: no banner
+    }
+    void load()
+    const ch = supabase.channel(`gcall:${id}`).on('postgres_changes', { event: '*', schema: 'public', table: 'calls', filter: `conversation_id=eq.${id}` }, () => void load()).subscribe()
+    return () => { on = false; supabase.removeChannel(ch) }
+  }, [id, conv.data?.is_group, activeId])
   const bookable = useAsync(() => (other ? listServices(other.id).then(l => l.some(x => x.active)).catch(() => false) : Promise.resolve(false)), [other?.id])
   const stats = useAsync<Stats | null>(() => (other ? profileStats(other.id) : Promise.resolve(null)), [other?.id])
   const keys = useChatKeys()
@@ -441,13 +454,20 @@ function Thread({ id }: { id: string }) {
         {other
           ? <Link to={`/app/u/${other.username}`} className="dm-who"><Avatar size="sm" path={other.avatar_path} uid={other.id} name={title} /><span className="dm-who-t"><b><NameTick name={title} profile={other} /></b><span>@{other.username}</span></span><ChevronRight size={16} aria-hidden /></Link>
           : <div className="dm-who"><Avatar size="sm" path={names.data?.[0]?.avatar_path} uid={names.data?.[0]?.id} name={title} /><span className="dm-who-t"><b>{title}</b><span>{(names.data?.length ?? 0) + 1} people</span></span></div>}
-        {other && (
+        {(other || conv.data?.is_group) && (
           <span className="dm-calls">
-            <button className="icon-btn" aria-label={`Voice call ${title}`} disabled={inCall} onClick={() => void startCall(id, 'audio')}><Phone size={22} /></button>
-            <button className="icon-btn" aria-label={`Video call ${title}`} disabled={inCall} onClick={() => void startCall(id, 'video')}><Video size={24} /></button>
+            <button className="icon-btn" aria-label={conv.data?.is_group ? `Group voice call in ${title}` : `Voice call ${title}`} disabled={inCall} onClick={() => void startCall(id, 'audio', { group: Boolean(conv.data?.is_group), title })}><Phone size={22} /></button>
+            <button className="icon-btn" aria-label={conv.data?.is_group ? `Group video call in ${title}` : `Video call ${title}`} disabled={inCall} onClick={() => void startCall(id, 'video', { group: Boolean(conv.data?.is_group), title })}><Video size={24} /></button>
           </span>
         )}
       </header>
+      {liveCall && liveCall.id !== activeId && (
+        <div className="dm-livecall" role="status">
+          {liveCall.kind === 'video' ? <Video size={18} aria-hidden /> : <Phone size={18} aria-hidden />}
+          <span className="grow">A group {liveCall.kind === 'video' ? 'video' : 'voice'} call is on</span>
+          <button className="btn sm primary" disabled={inCall} onClick={() => void joinCall(liveCall, title)}>Join</button>
+        </div>
+      )}
       {uid && <ChatLinked conversation={id} uid={uid} version={linkV} />}
       {sc.status !== 'standard' && sc.status !== 'loading' && sc.status !== 'needs-setup' && sc.status !== 'waiting-key' && sc.status !== 'locked-out' && (other || conv.data?.is_group) && (
         <button type="button" className={`dm-secure${sc.status === 'peer-missing' ? ' off' : ''}${sc.change === 'changed' ? ' warn' : ''}`} onClick={() => setCodeSheet(true)}>

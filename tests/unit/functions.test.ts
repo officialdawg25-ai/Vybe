@@ -308,6 +308,18 @@ describe('livekit', () => {
     expect((await handleLiveToken(authed('tok', { call_id: CID }), refused.deps)).status).toBe(403)
     expect((await handleLiveToken(authed('tok', { call_id: 'nope' }), fake({ users: user }).deps)).status).toBe(400)
   })
+  it('group call tokens (migration 95): every member who joined publishes, and the room holds what the call allows', async () => {
+    const CID = '7c7c7c7c-0000-4000-8000-000000000095'
+    const f = fake({ users: user, gate: { ok: true, body: { room: 'call-grp', kind: 'video', name: 'Carol', role: 'member', is_group: true, max_participants: 8 } } })
+    const out = await (await handleLiveToken(authed('tok', { call_id: CID }), f.deps)).json() as { token: string; is_group: boolean }
+    expect(out.is_group).toBe(true)
+    const v = (await verifyJwt(out.token, ENV.LIVEKIT_API_SECRET!) as { video: Record<string, unknown> }).video
+    expect(v).toMatchObject({ room: 'call-grp', canPublish: true, canSubscribe: true }); expect(v.canPublishSources).toBeUndefined()   // screen share allowed
+    expect(JSON.parse(f.calls.find(c => c.url.endsWith('/CreateRoom'))!.body)).toMatchObject({ name: 'call-grp', max_participants: 8 })
+    const silly = fake({ users: user, gate: { ok: true, body: { room: 'call-grp', kind: 'audio', name: 'C', role: 'member', is_group: true, max_participants: 999 } } })
+    await handleLiveToken(authed('tok', { call_id: CID }), silly.deps)
+    expect(JSON.parse(silly.calls.find(c => c.url.endsWith('/CreateRoom'))!.body).max_participants).toBe(16)                         // never more than 16
+  })
   it('requires sign-in, a stream id and configuration', async () => {
     expect((await handleLiveToken(post({ stream_id: SID }), fake({ users: user }).deps)).status).toBe(401)
     expect((await handleLiveToken(authed('tok', {}), fake({ users: user }).deps)).status).toBe(400)
@@ -382,6 +394,13 @@ describe('livekit', () => {
     const sha3 = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pub)))))
     const p = await send(await tokenFor({ sha256: sha3 }), pub); expect(p.f.rpcs('live_host_published')).toEqual([{ p_room: 'room-abc', p_identity: UID }])
     expect(p.f.rpcs('live_apply_event')).toHaveLength(0)
+    // Group calls (migration 95): a finished call room closes the call; stream rooms never reach call_room_finished.
+    const fin = JSON.stringify({ event: 'room_finished', room: { name: 'call-grp' } })
+    const sha4 = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(fin)))))
+    expect((await send(await tokenFor({ sha256: sha4 }), fin)).f.rpcs('call_room_finished')).toEqual([{ p_room: 'call-grp' }])
+    const sfin = JSON.stringify({ event: 'room_finished', room: { name: 'room-abc' } })
+    const sha5 = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sfin)))))
+    expect((await send(await tokenFor({ sha256: sha5 }), sfin)).f.rpcs('call_room_finished')).toHaveLength(0)
   })
   it('token helpers: expired and wrongly signed tokens fail verification', async () => {
     const t = await signToken({ apiKey: 'k', secret: 'sss', video: {}, ttlSec: 10, now: 1_000_000 })

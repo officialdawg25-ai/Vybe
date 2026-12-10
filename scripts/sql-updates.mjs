@@ -811,6 +811,15 @@ end $$;`,
     checks: [
       ['R2 videos can be recorded', "pg_get_constraintdef((select oid from pg_constraint where conname = 'media_objects_content_type_check')) like '%video/(mp4|quicktime|webm)%'"],
       ['pictures and sounds still allowed', "pg_get_constraintdef((select oid from pg_constraint where conname = 'media_objects_content_type_check')) like '%image/(jpeg|png|webp|gif)%'"],
+    ] },  { n: 103, file: '20270121000095_group_calls.sql', title: 'Voice and video calls in group chats (migration 95)',
+    need: ["to_regclass('public.calls') is not null and to_regclass('public.feature_switches') is not null", 'apply the calls update (migration 12) and update 92 (feature switches) first.'],
+    checks: [
+      ['group calls are recorded with their people', "to_regclass('public.call_participants') is not null and not has_table_privilege('authenticated', 'public.call_participants', 'insert')"],
+      ['joining and leaving only through the checked functions', "has_function_privilege('authenticated', 'public.call_join(uuid)', 'execute') and has_function_privilege('authenticated', 'public.start_group_call(uuid,text)', 'execute')"],
+      ['only the LiveKit webhook closes rooms', "not has_function_privilege('authenticated', 'public.call_room_finished(text)', 'execute')"],
+      ['the token gate knows group calls', "(select prosrc from pg_proc where proname = 'call_token_gate') like '%call_participants%'"],
+      ['one-to-one calls still need a callee', "exists (select 1 from pg_constraint where conname = 'calls_callee_shape')"],
+      ['group calls have an off switch', "exists (select 1 from public.feature_switches where key = 'group_calls')"],
     ] },
 ]
 
