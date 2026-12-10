@@ -7,6 +7,7 @@ import { money } from '../lib/tickets'
 import { playSound } from '../lib/sounds'
 import { HOUSE, promoUrl, safeLink, slideLabel, track, useBillboard, useBillboardSound, useInView, useReducedMotion, type BillboardItem, type Placement, type PromoSlide, type TrendingEvent } from '../lib/promos'
 import type { Place } from '../lib/location'
+import { supabase } from '../lib/supabase'
 
 /**
  * The Home billboard: the screen between the header and the composer. Trending plans near you, interleaved with slides
@@ -148,8 +149,30 @@ function BillboardMedia({ src, type, poster, pos, audible }: { src: string; type
   return <img className="bb-media" src={still} alt="" style={{ objectPosition: pos }} decoding="async" onError={() => { if (type !== 'video') fail(); setStillFailed(true) }} />
 }
 
+/** A slide that points at a plan or an opportunity shows its real state: a cancelled, past or closed target never keeps
+ *  saying "Get tickets" or "Apply". Read under the viewer's own RLS; anything it cannot read keeps the slide's label. */
+function useLiveState(href: string | null): string | null {
+  const [state, setState] = useState<string | null>(null)
+  useEffect(() => {
+    setState(null)
+    const plan = href?.match(/^\/app\/plans\/([0-9a-f-]{36})/i)?.[1], opp = href?.match(/^\/app\/discover\/opportunities\/([0-9a-f-]{36})/i)?.[1]
+    let live = true
+    if (plan) void supabase.from('events').select('status, starts_at, ends_at').eq('id', plan).maybeSingle().then(({ data }) => {
+      if (!live || !data) return
+      const end = new Date(data.ends_at ?? data.starts_at).getTime()
+      setState(data.status === 'cancelled' ? 'Cancelled' : end < Date.now() ? 'This plan has ended' : null)
+    })
+    else if (opp) void supabase.from('opportunities').select('status').eq('id', opp).maybeSingle().then(({ data }) => {
+      if (live && data && data.status !== 'open') setState('No longer taking applications')
+    })
+    return () => { live = false }
+  }, [href])
+  return state
+}
+
 export function SponsoredSlide({ s, audible }: { s: PromoSlide; audible: boolean }) {
   const link = safeLink(s.cta_url)
+  const liveState = useLiveState(link && !link.external ? link.href : null)
   const src = s.media_path ? promoUrl(s.media_path) : null
   const poster = s.poster_path ? promoUrl(s.poster_path) : undefined
   const pos = `${s.focal_x}% ${s.focal_y}%`
@@ -161,7 +184,7 @@ export function SponsoredSlide({ s, audible }: { s: PromoSlide; audible: boolean
         <span className={`bb-eyebrow${s.kind === 'house' || s.kind === 'announcement' ? ' bb-house' : ' bb-ad'}`}>{slideLabel(s)}</span>
         <h2 className="bb-title clamp-2">{s.title}</h2>
         {s.subtitle && <p className="bb-sub clamp-2">{s.subtitle}</p>}
-        <span className="bb-row"><span className="bb-cta">{s.cta_label}</span></span>
+        <span className="bb-row">{liveState ? <span className="bb-cta bb-cta-off">{liveState}</span> : <span className="bb-cta">{s.cta_label}</span>}</span>
       </div>
     </>
   )

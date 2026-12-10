@@ -12,7 +12,7 @@ const TRUST = [
   { h: 'You choose your audience', p: 'Every post can go to everyone, friends only or a community, and each part of your profile has its own setting.' },
   { h: 'Report and block', p: 'Report any post, comment, message or account, and block anyone. Blocked people can’t find or message you.' },
   { h: 'Checked before it appears', p: 'New posts and comments are screened before anyone else sees them. Decisions are logged and can be appealed.' },
-  { h: 'Encrypted conversations', p: 'With secure chat on, one-to-one and group chats are end-to-end encrypted. VYBE can’t read them.' },
+  { h: 'Encrypted conversations', p: 'With secure chat on, one-to-one and group chats are encrypted on your devices before they’re sent.' },
   { h: 'Stricter defaults for under-18s', p: 'Messages and follows are friends-only and can’t be widened, and younger members are left out of people suggestions.' },
   { h: 'Tickets that can’t be copied', p: 'Ticket codes are signed and keep changing, and every scan is checked by the server against the event, gate and time.' },
 ]

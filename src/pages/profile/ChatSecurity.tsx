@@ -48,7 +48,7 @@ export default function ChatSecurity() {
         {keys.state === 'loading' ? <Spinner /> : keys.state === 'unsupported' ? (
           <p className="t-support">Secure chat is not available in this browser or on this server yet.</p>
         ) : keys.state === 'ready' ? (
-          <p className="t-support">On. Your one-to-one and group chats are end-to-end encrypted automatically. VYBE cannot read them. When you sign in on a new phone or browser, you approve it from here or from any device you already use.</p>
+          <p className="t-support">On. Your one-to-one and group chats are encrypted on your devices automatically, so VYBE’s servers keep only locked messages. This encryption hasn’t been independently audited yet. When you sign in on a new phone or browser, you approve it from here or from any device you already use.</p>
         ) : keys.state === 'setup' ? (
           <p className="t-support">Setting up secure chat on this device…</p>
         ) : (
@@ -82,7 +82,7 @@ export default function ChatSecurity() {
                 <p className="t-support" style={{ margin: '6px 0 12px' }}>
                   {info.data?.escrow
                     ? 'On. If you lose your passphrase and recovery key, VYBE can release your chat key after a waiting period (72 hours by default) and your account password. We alert all your devices and you can cancel any time.'
-                    : 'Off. Chats stay strictly end-to-end encrypted: nobody, including VYBE, can recover your key.'}
+                    : 'Off. Nobody, including VYBE, can recover your key for you.'}
                 </p>
                 <p className="e2-warn" style={{ marginBottom: 12 }}><ShieldAlert size={18} aria-hidden /> Turning this on gives VYBE’s systems a sealed copy of your chat key. Anyone who broke into both our database and our server secrets could open it, so your chats would no longer be end-to-end encrypted in the strictest sense. Leave it off if you prefer maximum privacy.</p>
                 {info.data?.escrow

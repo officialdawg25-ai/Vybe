@@ -53,7 +53,7 @@ export type PassportView = { valid: boolean; reason: string | null; label?: stri
 export const viewPassport = (token: string) => call<PassportView>('passport_view', { p_token: token })
 
 /** Personal World (profile_world): only the sections the viewer may see are returned by the server. */
-export type Section = 'interests' | 'experiences' | 'contributions' | 'opportunities' | 'credentials'
+export type Section = 'interests' | 'experiences' | 'contributions' | 'opportunities' | 'credentials' | 'participation'
 export type Audience = 'everyone' | 'friends' | 'only_me'
 export const SECTIONS: { id: Section; label: string; text: string }[] = [
   { id: 'credentials', label: 'Credentials', text: 'What VYBE has checked about you' },
@@ -61,6 +61,7 @@ export const SECTIONS: { id: Section; label: string; text: string }[] = [
   { id: 'experiences', label: 'Experiences', text: 'Plans you went to' },
   { id: 'contributions', label: 'Contributions', text: 'Communities, plans you hosted, memories you made' },
   { id: 'opportunities', label: 'Opportunities', text: 'Open gigs and calls you posted' },
+  { id: 'participation', label: 'Participation', text: 'How many plans, bookings and opportunities you took part in. Counts only, never a score' },
 ]
 export type World = {
   enabled: boolean; mine?: boolean; audiences?: Record<Section, Audience> | null

@@ -3705,3 +3705,29 @@ ul.opp-rail > li { flex: none; display: flex; }
 .disc-search input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 10px 0; font: inherit; color: inherit; }
 .disc-search input:focus { outline: none; }
 .disc-search:focus-within { outline: 2px solid var(--brand); outline-offset: 1px; }
+
+/* One search (migration 90) */
+.srch-all { list-style: none; padding: 0; margin: 0; }
+.srch-hit { gap: 12px; align-items: center; }
+.srch-kind { flex: none; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; font-weight: 800; background: var(--brand-soft); color: var(--brand); }
+.srch-act { flex: none; white-space: nowrap; }
+@media (max-width: 420px) { .srch-hit { flex-wrap: wrap; } .srch-act { margin-left: 52px; } }
+.dm-attach-ico.a4 { background: linear-gradient(135deg, #e0457b, #8f1f4d); }
+.dm-attach-ico.a5 { background: linear-gradient(135deg, #2f80ed, #173f87); }
+.dm-attach-ico.a6 { background: linear-gradient(135deg, #5b6b7a, #2b3540); }
+.dm-linked { padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.dm-linked .hscroll { gap: 8px; margin: 0; padding: 0; }
+.dm-link { flex: none; display: flex; align-items: flex-start; gap: 2px; max-width: 260px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+.dm-link-body { display: grid; gap: 1px; padding: 8px 4px 8px 10px; min-width: 0; color: inherit; text-decoration: none; }
+.dm-link-x { width: 32px; height: 32px; }
+.dm-pick { list-style: none; padding: 0; margin: 0; }
+.dm-pick .item { width: 100%; text-align: left; background: transparent; border: 0; font: inherit; color: inherit; gap: 12px; align-items: center; }
+.dm-pick .item > .grow { display: grid; min-width: 0; }
+
+/* Network phases 4–6 */
+.bb-cta.bb-cta-off { background: rgba(255,255,255,.22); color: #fff; font-weight: 600; }
+.book-slots .chip { font-variant-numeric: tabular-nums; }
+.my-pulse .pulse-h { margin: 0; text-transform: uppercase; letter-spacing: .04em; font-size: .75rem; }
+.my-pulse .list .item a { padding: 6px 0; }
+.looking-for .chip.static { display: inline-flex; align-items: center; }
+.opp-book { border-top: 1px solid var(--line); padding-top: 8px; }

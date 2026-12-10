@@ -769,6 +769,25 @@ end $$;`,
       ['signed-in people can list discussions, anonymous visitors cannot', "has_function_privilege('authenticated', 'public.public_discussions(integer,integer,text,integer)', 'execute') and not has_function_privilege('anon', 'public.public_discussions(integer,integer,text,integer)', 'execute')"],
       ['recent comments are indexed', "to_regclass('public.comments_recent_idx') is not null"],
     ] },
+  { n: 98, file: '20270116000090_action_graph.sql', title: 'Connected foundation: action links, chat actions, one search and the event outbox (migration 90)',
+    need: ["to_regclass('public.feature_switches') is not null and to_regclass('public.bookings') is not null and to_regclass('public.opportunities') is not null", 'apply updates 92 (plans and Pulse) and 49 (bookings) first.'],
+    checks: [
+      ['links exist and people cannot set who wrote one', "to_regclass('public.action_links') is not null and not has_column_privilege('authenticated', 'public.action_links', 'created_by', 'insert')"],
+      ['the event outbox exists and only the server reads it', "to_regclass('public.domain_events') is not null and not has_table_privilege('authenticated', 'public.domain_events', 'select')"],
+      ['only the server runs the outbox consumer', "not has_function_privilege('authenticated', 'public.domain_events_process(integer)', 'execute')"],
+      ['visibility checks run as the reader', "not (select prosecdef from pg_proc where oid = 'public.entity_visible(text,uuid)'::regprocedure) and not (select prosecdef from pg_proc where oid = 'public.search_all(text,integer)'::regprocedure)"],
+      ['every new area has an off switch', "(select count(*) from public.feature_switches where key in ('action_graph', 'chat_actions', 'unified_search')) = 3"],
+    ] },
+  { n: 99, file: '20270117000091_network_phases.sql', title: 'Network: book from opportunities, booking hours, looking-for alerts, my Pulse, participation (migration 91)',
+    need: ["to_regclass('public.action_links') is not null and to_regclass('public.domain_events') is not null and to_regclass('public.profile_sections') is not null", 'apply update 98 (connected foundation) and 93 (identity and trust) first.'],
+    checks: [
+      ['booking hours exist and only their owner reads them', "to_regclass('public.booking_availability') is not null and not has_column_privilege('authenticated', 'public.booking_availability', 'creator', 'insert')"],
+      ['looking-for alerts are private and written only through intent_save', "to_regclass('public.intents') is not null and not has_table_privilege('authenticated', 'public.intents', 'insert')"],
+      ['requests are checked against hours and accepted bookings', "exists (select 1 from pg_trigger where tgname = 'booking_time' and tgrelid = 'public.bookings'::regclass)"],
+      ['alerts can be sent', "pg_get_constraintdef((select oid from pg_constraint where conname = 'notifications_type_check')) like '%intent_match%'"],
+      ['participation is a Passport section, friends by default', "public.section_audience(gen_random_uuid(), 'participation') = 'friends'"],
+      ['every new area has an off switch', "(select count(*) from public.feature_switches where key in ('opportunity_booking', 'availability', 'intents', 'my_pulse', 'participation')) = 5"],
+    ] },
 ]
 
 for (const u of UPDATES) {
