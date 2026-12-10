@@ -106,22 +106,37 @@ export async function uploadToR2(uid: string, file: Blob, t: Transfer = {}, kind
 }
 
 const cache = new Map<string, { url: string; exp: number }>()
-// Last signed address per path, kept on the device (bounded) and used ONLY while offline: the service worker serves the
-// picture it already has for that path whatever the address's expiry, so saved pictures show with no connection.
+// Last signed address per path, kept on the device (bounded, removed on sign-out) with the moment it stops working.
+//  * Online, an address that is still valid for more than a minute is used as it is on the next app start, so pictures the
+//    device already holds paint without waiting for a new signing round trip first (Velocity: warm start). The server
+//    issued it to this account and it expires on its own schedule, exactly as when it was kept in memory.
+//  * Offline, the last address is used whatever its expiry: the service worker serves the picture it already has for that
+//    path, so saved pictures show with no connection.
+// Older entries (a bare address, no expiry) are only ever used offline.
 const LAST_MAX = 800
-let last: Map<string, string> | null = null
+type Last = string | [string, number]
+let last: Map<string, Last> | null = null
 let lastSave: number | undefined
-const lastMap = () => (last ??= new Map(Object.entries(readJson<Record<string, string>>(OFFLINE_KEYS.urls) ?? {})))
-function remember(path: string, url: string) {
-  const m = lastMap(); m.delete(path); m.set(path, url)
+const lastMap = () => (last ??= new Map(Object.entries(readJson<Record<string, Last>>(OFFLINE_KEYS.urls) ?? {})))
+function remember(path: string, url: string, exp: number) {
+  const m = lastMap(); m.delete(path); m.set(path, [url, exp])
   while (m.size > LAST_MAX) m.delete(m.keys().next().value!)
   if (typeof window !== 'undefined') { window.clearTimeout(lastSave); lastSave = window.setTimeout(() => writeJson(OFFLINE_KEYS.urls, Object.fromEntries(m)), 1500) }
 }
-const offlineUrl = (path: string) => (isOffline() ? lastMap().get(path) ?? null : null)
-export const forgetOfflineUrls = () => { last = new Map() }
+const lastUrl = (e: Last | undefined) => (e == null ? null : typeof e === 'string' ? e : e[0])
+const offlineUrl = (path: string) => (isOffline() ? lastUrl(lastMap().get(path)) : null)
+/** A still-valid address from an earlier visit, adopted into the session cache. */
+function remembered(path: string): { url: string; exp: number } | undefined {
+  const e = lastMap().get(path)
+  if (!Array.isArray(e) || typeof e[1] !== 'number') return undefined
+  const hit = { url: e[0], exp: e[1] }
+  cache.set(path, hit)
+  return hit
+}
+export const forgetOfflineUrls = () => { last = new Map(); cache.clear() }
 const inflight = new Map<string, Promise<string | null>>()
-const fresh = (path: string) => { const hit = cache.get(path); return hit && hit.exp > Date.now() + 60_000 ? hit.url : null }
-const keep = (path: string, url: string, exp: number) => { cache.set(path, { url, exp }); remember(path, url) }
+const fresh = (path: string) => { const hit = cache.get(path) ?? remembered(path); return hit && hit.exp > Date.now() + 60_000 ? hit.url : null }
+const keep = (path: string, url: string, exp: number) => { cache.set(path, { url, exp }); remember(path, url, exp) }
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 const TTL = 3600
 
@@ -193,7 +208,13 @@ export async function signedUrl(path: string): Promise<string | null> {
 }
 
 /** Forget a cached URL (it expired or failed to load) so the next read signs a new one. */
-export const invalidateSigned = (path?: string | null) => { if (path) cache.delete(path) }
+export const invalidateSigned = (path?: string | null) => {
+  if (!path) return
+  cache.delete(path)
+  // The stored copy of that address must not come back on the next read: keep it for offline use only.
+  const m = lastMap(), e = m.get(path)
+  if (Array.isArray(e)) m.set(path, e[0])
+}
 /** Milliseconds until a cached URL needs refreshing (null when nothing is cached). */
 export const signedExpiresIn = (path?: string | null) => { const hit = path ? cache.get(path) : null; return hit ? Math.max(0, hit.exp - Date.now() - 90_000) : null }
 

@@ -77,5 +77,8 @@ export const pagePaths = (posts: Post[]) => {
     : [p.media_path, p.profiles?.avatar_path])
 }
 
+/** The videos a page of posts holds, for one batched Stream lookup. */
+export const videoPaths = (posts: { post_media?: { path: string; type: string }[] | null }[]) => posts.flatMap(p => (p.post_media ?? []).filter(m => m.type === 'video').map(m => m.path))
+
 /** How far ahead to start fetching the next page: less with data saver (chosen in Settings, or the browser's own setting / a slow connection). */
 export const prefetchMargin = (): string => currentPolicy().pageMargin

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useReducer, useState } from 'react'
+import { onNetChange, snapshot, type NetClass } from './velocity/network'
 
 /**
  * How much VYBE downloads and decodes on this device. A per-device choice (phones and laptops differ), so it lives in this
@@ -28,7 +29,18 @@ export function useDataMode(): DataMode {
   return m
 }
 
-export interface Conditions { saveData: boolean; effectiveType: string; cores: number; memoryGb: number | null; reducedMotion: boolean }
+export interface Conditions {
+  saveData: boolean; effectiveType: string; cores: number; memoryGb: number | null; reducedMotion: boolean
+  /** The connection class this device measured (lib/velocity/network), once it has enough samples. When present it is
+   *  used instead of effectiveType, which Safari and the iPhone do not report and Chrome caps at "4g". */
+  net?: NetClass
+}
+/** Slow connection: measured weak when measured, else what the browser reports (2G or 3G). */
+export const isSlow = (c: Conditions) => (c.net ? c.net === 'weak' : /(^|-)2g$/.test(c.effectiveType) || c.effectiveType === '3g')
+function measuredNet(): { net?: NetClass } {
+  const s = snapshot()
+  return s.source === 'measured' ? { net: s.cls } : {}
+}
 export function readConditions(): Conditions {
   const n = (typeof navigator !== 'undefined' ? navigator : {}) as Navigator & { connection?: { saveData?: boolean; effectiveType?: string }; deviceMemory?: number }
   return {
@@ -37,6 +49,7 @@ export function readConditions(): Conditions {
     cores: n.hardwareConcurrency ?? 8,
     memoryGb: typeof n.deviceMemory === 'number' ? n.deviceMemory : null,
     reducedMotion: typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches,
+    ...measuredNet(),
   }
 }
 
@@ -57,7 +70,7 @@ export interface Policy {
 }
 /** The behaviour a mode resolves to on this device right now. Pure, so it is unit-tested. */
 export function resolvePolicy(mode: DataMode, c: Conditions): Policy {
-  const slow = /(^|-)2g$/.test(c.effectiveType) || c.effectiveType === '3g'
+  const slow = isSlow(c)
   const saver = mode === 'saver' || (mode === 'auto' && (c.saveData || slow))
   const lowEnd = mode === 'device' || (mode === 'auto' && ((c.memoryGb != null && c.memoryGb <= 2) || c.cores <= 2))
   return {
@@ -71,5 +84,8 @@ export function resolvePolicy(mode: DataMode, c: Conditions): Policy {
 export const currentPolicy = () => resolvePolicy(current ?? getDataMode(), readConditions())
 export function usePolicy(): Policy {
   const m = useDataMode()
+  // Re-read when the measured connection class changes (Wi-Fi to mobile, a weak patch), not on every request.
+  const [, bump] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => onNetChange(bump), [])
   return resolvePolicy(m, readConditions())
 }

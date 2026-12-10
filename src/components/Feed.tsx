@@ -5,7 +5,7 @@ import { PAGE, cursorOf } from '../lib/posts'
 import { primeSignedUrls } from '../lib/media'
 import { markFirstPost } from '../lib/metrics'
 import { supabase } from '../lib/supabase'
-import { appendPage, olderThanPage, pagePaths, prefetchMargin, readFeed, reconcile, withConfirmed, writeFeed } from '../lib/feedCache'
+import { appendPage, olderThanPage, pagePaths, prefetchMargin, videoPaths, readFeed, reconcile, withConfirmed, writeFeed } from '../lib/feedCache'
 import { PostCard } from './PostCard'
 import { useAds, type AdItem } from './useAds'
 import { adSlot } from '../lib/sponsor'
@@ -173,4 +173,3 @@ export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, a
 }
 
 /** Videos on a page of posts (asked about together: which have an adaptive Stream copy). */
-const videoPaths = (posts: { post_media?: { path: string; type: string }[] | null }[]) => posts.flatMap(p => (p.post_media ?? []).filter(m => m.type === 'video').map(m => m.path))

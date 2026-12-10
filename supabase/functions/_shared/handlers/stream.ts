@@ -209,7 +209,11 @@ export async function handleStreamVideo(req: Request, deps: Deps): Promise<Respo
     const d = await cf('/direct_upload', { method: 'POST', body: JSON.stringify({ maxDurationSeconds, requireSignedURLs: true, creator: me.id, expiry: new Date(now + 30 * 60_000).toISOString(), meta: { owner: me.id } }) })
     const out = (await d.json().catch(() => null)) as { success?: boolean; result?: { uploadURL?: string; uid?: string }; errors?: { message?: string }[] } | null
     const uid = out?.result?.uid, uploadURL = out?.result?.uploadURL
-    if (!d.ok || !out?.success || !uid || !/^[0-9a-f]{32}$/.test(uid) || !uploadURL?.startsWith('https://')) return json({ error: 'Video uploads are unavailable right now. Try again shortly.' }, 502)
+    if (!d.ok || !out?.success || !uid || !/^[0-9a-f]{32}$/.test(uid) || !uploadURL?.startsWith('https://')) {
+      // Cloudflare's own reason (no secrets in it) goes to the function log, so a refusal can be diagnosed.
+      console.error(`stream direct_upload refused: ${d.status} ${JSON.stringify(out?.errors ?? []).slice(0, 300)}`)
+      return json({ error: 'Video uploads are unavailable right now. Try again shortly.' }, 502)
+    }
     const path = `${me.id}/stream-${uid}`
     const ins = await svc.rest('/rest/v1/stream_videos', { method: 'POST', body: JSON.stringify({ media_path: path, uid, owner: me.id, status: 'uploading' }) })
     if (!ins.ok) { await cf(`/${uid}`, { method: 'DELETE' }).catch(() => null); return json({ error: 'Could not start the upload.' }, 500) }

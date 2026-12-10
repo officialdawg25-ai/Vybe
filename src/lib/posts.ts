@@ -94,6 +94,12 @@ export function prefetchFirstPage(uid: string) {
   if (warm?.uid === uid && Date.now() - warm.at < 15_000) return
   const p = fetchPosts({ uid }); p.catch(() => {})
   warm = { uid, at: Date.now(), p }
+  // As soon as the page arrives, sign its pictures and look up its videos, so they are ready when Home renders instead of
+  // starting another round trip only after the posts are on screen. The same calls the feed makes; they are deduplicated.
+  void p.then(async posts => {
+    const [{ pagePaths, videoPaths }, { primeSignedUrls }, { primeStream }] = await Promise.all([import('./feedCache'), import('./media'), import('./stream')])
+    void primeSignedUrls(pagePaths(posts)); primeStream(videoPaths(posts))
+  }).catch(() => {})
 }
 export function takeFirstPage(uid: string): Promise<Post[]> | null {
   const w = warm; warm = null
