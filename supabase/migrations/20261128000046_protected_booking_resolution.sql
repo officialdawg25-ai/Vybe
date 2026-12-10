@@ -374,3 +374,78 @@ revoke execute on function public.claim_dispute(uuid), public.propose_ruling(uui
   public.execute_ruling(uuid), public.admin_sweep_bookings(), public.refresh_booking(uuid) from public, anon;
 grant execute on function public.claim_dispute(uuid), public.propose_ruling(uuid, bigint, bigint, bigint, text), public.confirm_ruling(uuid, boolean, text), public.appeal_dispute(uuid, text),
   public.execute_ruling(uuid), public.admin_sweep_bookings(), public.refresh_booking(uuid) to authenticated;
+
+-- ------------------------------------------------------------------------------------------------------ platform settings
+-- The switch and the numbers behind it, for administrators (audited). The switch stays OFF until the owner decides the legal
+-- questions in docs/protected-booking-spec.md.
+create or replace function public.admin_booking_config() returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare c public.platform_config;
+begin
+  if not public.is_admin() then raise exception 'forbidden' using errcode = '42501'; end if;
+  select * into c from public.platform_config where id;
+  return jsonb_build_object('enabled', c.protected_booking_enabled, 'buyer_fee_bps', c.booking_buyer_fee_bps, 'release_hold_hours', c.booking_release_hold_hours,
+                            'high_value_cents', c.booking_high_value_cents, 'appeal_hours', c.booking_appeal_hours);
+end $$;
+create or replace function public.admin_set_booking_config(p_enabled boolean, p_buyer_fee_bps integer, p_release_hold_hours integer, p_high_value_cents bigint, p_appeal_hours integer) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_admin() then raise exception 'forbidden' using errcode = '42501'; end if;
+  if p_buyer_fee_bps not between 0 and 3000 then raise exception 'The booking fee must be between 0 and 30 percent'; end if;
+  if p_release_hold_hours not between 0 and 336 then raise exception 'The release hold must be between 0 and 336 hours'; end if;
+  if p_appeal_hours not between 1 and 336 then raise exception 'The appeal window must be between 1 and 336 hours'; end if;
+  if p_high_value_cents < 0 then raise exception 'Enter an amount'; end if;
+  update public.platform_config set protected_booking_enabled = coalesce(p_enabled, false), booking_buyer_fee_bps = p_buyer_fee_bps, booking_release_hold_hours = p_release_hold_hours,
+         booking_high_value_cents = p_high_value_cents, booking_appeal_hours = p_appeal_hours where id;
+  insert into public.audit_log (actor, action, entity_type, entity_id, detail) values (auth.uid(), 'booking.config', 'platform', null,
+    jsonb_build_object('enabled', p_enabled, 'buyer_fee_bps', p_buyer_fee_bps, 'release_hold_hours', p_release_hold_hours, 'high_value_cents', p_high_value_cents, 'appeal_hours', p_appeal_hours));
+end $$;
+
+-- Administrators read identity-claim documents (private bucket; claimants upload to their own folder).
+drop policy if exists booking_evidence_select on storage.objects;
+create policy booking_evidence_select on storage.objects for select to authenticated
+  using (bucket_id = 'booking-evidence' and ((storage.foldername(name))[1] = (select auth.uid())::text
+         or exists (select 1 from public.booking_evidence e where e.file_path = name and public.can_read_booking_record(e.booking_id))
+         or (public.is_admin() and exists (select 1 from public.identity_claims c where c.file_path = name))));
+
+revoke execute on function public.admin_booking_config(), public.admin_set_booking_config(boolean, integer, integer, bigint, integer) from public, anon;
+grant execute on function public.admin_booking_config(), public.admin_set_booking_config(boolean, integer, integer, bigint, integer) to authenticated;
+
+-- ----------------------------------------------------------------------------------------- what a reviewer sees
+-- Reviewers are not parties, so they cannot read bookings directly. These two functions give them exactly what a ruling needs
+-- (the signed terms, the money held, the timeline, the frozen record) and nothing about the people beyond their names.
+create or replace function public.dispute_queue() returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare cfg public.platform_config;
+begin
+  if not public.is_dispute_reviewer() then raise exception 'forbidden' using errcode = '42501'; end if;
+  select * into cfg from public.platform_config where id;
+  return coalesce((select jsonb_agg(jsonb_build_object('id', d.id, 'booking_id', d.booking_id, 'kind', d.kind, 'status', d.status, 'opened_at', d.opened_at, 'response_due_at', d.response_due_at,
+      'appeal_until', d.appeal_until, 'appeal_count', d.appeal_count, 'assigned_to', d.assigned_to, 'title', b.title, 'fee_cents', b.fee_cents, 'held_cents', b.held_cents,
+      'high_value', b.fee_cents >= cfg.booking_high_value_cents, 'conflict', public.reviewer_has_conflict(b.id, auth.uid()),
+      'needs_second', coalesce((d.ruling->>'needs_second')::boolean, false) and d.status = 'in_review',
+      'reviewed_by_me', exists (select 1 from public.dispute_reviews r where r.dispute_id = d.id and r.reviewer = auth.uid())) order by d.opened_at)
+    from public.booking_disputes d join public.bookings b on b.id = d.booking_id where d.status in ('open', 'in_review', 'ruled', 'appealed')), '[]'::jsonb);
+end $$;
+
+create or replace function public.dispute_case(p_dispute uuid) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare d public.booking_disputes; b public.bookings; t public.booking_terms;
+begin
+  if not public.is_dispute_reviewer() then raise exception 'forbidden' using errcode = '42501'; end if;
+  select * into d from public.booking_disputes where id = p_dispute;
+  if not found then raise exception 'Dispute not found'; end if;
+  if public.reviewer_has_conflict(d.booking_id, auth.uid()) then raise exception 'You are connected to this booking and cannot review it'; end if;
+  select * into b from public.bookings where id = d.booking_id;
+  select * into t from public.booking_terms where booking_id = b.id and version = b.version;
+  return jsonb_build_object(
+    'booking', jsonb_build_object('id', b.id, 'title', b.title, 'venue', b.venue, 'starts_at', b.starts_at, 'ends_at', b.ends_at, 'fee_cents', b.fee_cents, 'held_cents', b.held_cents,
+      'held_fee_cents', b.held_fee_cents, 'status', b.status, 'policy', b.cancellation_policy, 'artist', (select o.name from public.organizations o where o.id = b.artist_org),
+      'client', (select coalesce(nullif(p.display_name, ''), p.username) from public.profiles p where p.id = b.client)),
+    'terms', jsonb_build_object('version', t.version, 'body', t.body, 'sha256', t.sha256),
+    'signatures', coalesce((select jsonb_agg(jsonb_build_object('role', s.role, 'signed_at', s.signed_at)) from public.booking_signatures s where s.booking_id = b.id and s.version = b.version), '[]'::jsonb),
+    'events', coalesce((select jsonb_agg(jsonb_build_object('kind', e.kind, 'at', e.created_at) order by e.id) from public.booking_audit_events e where e.booking_id = b.id), '[]'::jsonb),
+    'frozen', d.frozen);
+end $$;
+revoke execute on function public.dispute_queue(), public.dispute_case(uuid) from public, anon;
+grant execute on function public.dispute_queue(), public.dispute_case(uuid) to authenticated;

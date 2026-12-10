@@ -63,6 +63,11 @@ const AdminVerification = lazy(() => import('./pages/admin/Verification'))
 const AdminSponsorship = lazy(() => import('./pages/admin/Sponsorship'))
 const Boost = lazy(() => import('./pages/Boost'))
 const BoostPost = lazy(() => import('./pages/BoostPost'))
+const BookingsList = lazy(() => import('./pages/bookings/List'))
+const BookingRequest = lazy(() => import('./pages/bookings/Request'))
+const BookingDetail = lazy(() => import('./pages/bookings/Detail'))
+const AdminResolution = lazy(() => import('./pages/admin/Bookings').then(m => ({ default: m.Resolution })))
+const AdminBookings = lazy(() => import('./pages/admin/Bookings').then(m => ({ default: m.BookingsAdmin })))
 const People = lazy(() => import('./pages/People'))
 const Privacy = lazy(() => import('./pages/Privacy'))
 
@@ -87,6 +92,26 @@ function AdminPerformancePage() {
       <h1 className="t-title" style={{ marginBottom: 4 }}>Performance</h1>
       <p className="t-meta" style={{ marginBottom: 16 }}>Measured on members’ own devices</p>
       <AdminPerformance />
+    </>
+  )
+}
+
+function AdminResolutionPage() {
+  return (
+    <>
+      <h1 className="t-title" style={{ marginBottom: 4 }}>Resolution Centre</h1>
+      <p className="t-meta" style={{ marginBottom: 16 }}>Booking disputes: independent review, second reviewer for high value, one appeal</p>
+      <AdminResolution />
+    </>
+  )
+}
+
+function AdminBookingsPage() {
+  return (
+    <>
+      <h1 className="t-title" style={{ marginBottom: 4 }}>Protected bookings</h1>
+      <p className="t-meta" style={{ marginBottom: 16 }}>Name claims, refunds to record, reconciliation and settings</p>
+      <AdminBookings />
     </>
   )
 }
@@ -181,6 +206,9 @@ export function App() {
           <Route path="profile/settings/tags" element={<ReviewTags />} />
           <Route path="profile/settings/privacy" element={<PrivacyCenter />} />
           <Route path="profile/settings/verified" element={<VerifiedPage />} />
+          <Route path="bookings" element={<BookingsList />} />
+          <Route path="bookings/:id" element={<BookingDetail />} />
+          <Route path="book/:slug" element={<BookingRequest />} />
           <Route path="boost" element={<Boost />} />
           <Route path="boost/:postId" element={<BoostPost />} />
           <Route path="communities" element={<Communities />} />
@@ -208,6 +236,8 @@ export function App() {
         {/* Separate portals: platform admin (/admin) and organizations (/org); the user portal stays at /app. */}
         <Route path="/admin" element={<PortalBoundary area="The admin portal"><Suspense fallback={<Spinner />}><RequireAuth><AdminPortal /></RequireAuth></Suspense></PortalBoundary>}>
           <Route index element={<Moderation />} />
+          <Route path="resolution" element={<AdminResolutionPage />} />
+          <Route path="bookings" element={<AdminOnly><AdminBookingsPage /></AdminOnly>} />
           <Route path="brand" element={<AdminOnly><BrandPage /></AdminOnly>} />
           <Route path="discover" element={<AdminOnly><DiscoverAdminPage /></AdminOnly>} />
           <Route path="music" element={<AdminOnly><AdminMusicPage /></AdminOnly>} />

@@ -13,6 +13,7 @@ import { DoorScanner } from '../components/tickets/DoorScanner'
 import { FinancePanel } from '../components/FinancePanel'
 import { RefundQueue } from '../components/RefundQueue'
 import { OrgCampaigns } from '../components/OrgCampaigns'
+import { ArtistSetup } from '../components/bookings/ArtistSetup'
 import { OrgHistory, OrgNotifPrefs, OrgOverview } from '../components/OrgOverview'
 import { OrgCommunities } from '../components/OrgCommunities'
 import { MediaLibrary } from '../components/MediaLibrary'
@@ -39,8 +40,8 @@ export function OrgDashboard() {
   const { slug } = useParams()
   const { uid } = useAuth()
   const [params, setParams] = useSearchParams()
-  type Tab = 'overview' | 'events' | 'posts' | 'communities' | 'media' | 'checkin' | 'campaigns' | 'finance' | 'members' | 'settings'
-  const tab = (['overview', 'events', 'posts', 'communities', 'media', 'checkin', 'campaigns', 'finance', 'members', 'settings'].includes(params.get('tab') ?? '') ? params.get('tab') : 'overview') as Tab
+  type Tab = 'overview' | 'events' | 'posts' | 'communities' | 'media' | 'checkin' | 'campaigns' | 'finance' | 'bookings' | 'members' | 'settings'
+  const tab = (['overview', 'events', 'posts', 'communities', 'media', 'checkin', 'campaigns', 'finance', 'bookings', 'members', 'settings'].includes(params.get('tab') ?? '') ? params.get('tab') : 'overview') as Tab
   const org = useAsync(async () => {
     // Cover, website, links and location arrive with migration 19; until then the portal works with the original columns.
     let identity = true
@@ -68,13 +69,14 @@ export function OrgDashboard() {
       </div>
       {o.description && <p className="t-support" style={{ marginBottom: 12 }}>{o.description}</p>}
       <Tabs value={tab} onChange={t => setParams({ tab: t }, { replace: true })}
-        items={[{ id: 'overview', label: 'Overview' }, { id: 'events', label: 'Events' }, { id: 'posts', label: 'Page posts' }, { id: 'communities', label: 'Communities' }, { id: 'media', label: 'Media' }, { id: 'checkin', label: 'Check-in' }, ...(manage ? [{ id: 'campaigns' as const, label: 'Campaigns' }, { id: 'finance' as const, label: 'Finance' }] : []), { id: 'members', label: 'Members' }, ...(manage ? [{ id: 'settings' as const, label: 'Settings' }] : [])]} />
+        items={[{ id: 'overview', label: 'Overview' }, { id: 'events', label: 'Events' }, { id: 'posts', label: 'Page posts' }, { id: 'communities', label: 'Communities' }, { id: 'media', label: 'Media' }, { id: 'checkin', label: 'Check-in' }, ...(manage ? [{ id: 'campaigns' as const, label: 'Campaigns' }, { id: 'finance' as const, label: 'Finance' }, ...(o.kind === 'artist' ? [{ id: 'bookings' as const, label: 'Bookings' }] : [])] : []), { id: 'members', label: 'Members' }, ...(manage ? [{ id: 'settings' as const, label: 'Settings' }] : [])]} />
       {tab === 'overview' && <OrgOverview orgId={o.id} slug={o.slug} />}
       {tab === 'events' && <OrgEvents org={o} />}
       {tab === 'posts' && <OrgPosts org={o} />}
       {tab === 'communities' && <OrgCommunities orgId={o.id} orgName={o.name} manage={manage} />}
       {tab === 'media' && <MediaLibrary orgId={o.id} canManage={manage} />}
       {tab === 'checkin' && <OrgCheckIn org={o} />}
+      {tab === 'bookings' && manage && <ArtistSetup orgId={o.id} orgName={o.name} />}
       {tab === 'campaigns' && manage && <OrgCampaigns orgId={o.id} orgName={o.name} />}
       {tab === 'finance' && manage && <><FinancePanel orgId={o.id} /><h2 className="t-section" style={{ margin: '24px 0 8px' }}>Refund requests</h2><RefundQueue orgId={o.id} /></>}
       {tab === 'members' && <>

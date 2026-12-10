@@ -1,0 +1,31 @@
+# Protected Booking deadlines. Every 30 minutes this runs public.sweep_bookings() (migration 46) through the same Supabase
+# Management API SQL endpoint and token as "Apply database update". The sweep expires unpaid deposits and unanswered requests,
+# applies the cancellation terms to an unpaid balance, opens a dispute when an artist never arrives or nobody confirms the
+# service, releases a both-confirmed booking after its hold, and carries out a ruling once its appeal window has closed.
+# It never releases money because someone is silent. Safe to run any time and as often as you like; it can also be run by hand
+# from Actions → "Booking deadlines" → Run workflow. It does nothing (and says so) until update 46 has been applied.
+name: Booking deadlines
+on:
+  schedule: [{ cron: '7,37 * * * *' }]
+  workflow_dispatch:
+concurrency: { group: booking-sweep, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: ukgtcungmisthtmknxni
+    steps:
+      - name: Run the sweep
+        run: |
+          set -euo pipefail
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then echo "::error::SUPABASE_ACCESS_TOKEN is empty."; exit 1; fi
+          q="select case when to_regprocedure('public.sweep_bookings()') is null then jsonb_build_object('skipped', 'update 46 is not applied yet') else public.sweep_bookings() end as result"
+          jq -n --arg q "$q" '{query: $q}' > body.json
+          code=$(curl -sS -o out.json -w '%{http_code}' -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' --data @body.json)
+          cat out.json; echo
+          if [ "$code" -lt 200 ] || [ "$code" -ge 300 ]; then echo "::error::The sweep failed (HTTP $code)."; exit 1; fi
+          jq -e '.[0].result.errors // 0 | . == 0' out.json > /dev/null || echo "::warning::Some bookings could not be processed. See Admin → Finance → exceptions (booking_sweep_error)."

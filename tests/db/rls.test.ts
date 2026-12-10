@@ -4099,6 +4099,32 @@ describe('migration 46: resolution centre, deadlines and fraud rules', () => {
     await server(`update public.risk_rules set enabled = false where key = 'booking_new_accounts'`)
   })
 
+  it('reviewers see the queue and the case file, not strangers; a connected reviewer is refused', async () => {
+    const id = await secured(500000)
+    const dId = (await as(client, `select public.raise_booking_dispute($1, 'other', 'The artist arrived late and left early')  as d`, [id]))[0].d
+    await expect(as(stranger, `select public.dispute_queue()`)).rejects.toThrow(/forbidden/)
+    await expect(as(stranger, `select public.dispute_case($1)`, [dId])).rejects.toThrow(/forbidden/)
+    const q = (await as(rev[2], `select public.dispute_queue() as q`))[0].q as any[]
+    const row = q.find(x => x.id === dId)
+    expect(row.title).toBe('Wedding set'); expect(row.conflict).toBe(false); expect(Number(row.held_cents)).toBe(500000)
+    const c = (await as(rev[2], `select public.dispute_case($1) as c`, [dId]))[0].c
+    expect(c.booking.artist).toBe('Barn Band'); expect(c.terms.body.length).toBeGreaterThan(50); expect(c.terms.sha256).toMatch(/^[0-9a-f]{64}$/); expect(c.signatures.length).toBe(2)
+    await server(`insert into public.staff (user_id, role) values ($1, 'dispute_reviewer')`, [owner])
+    await expect(as(owner, `select public.dispute_case($1)`, [dId])).rejects.toThrow(/connected to this booking/)
+    expect((await as(owner, `select public.dispute_queue() as q`))[0].q.find((x: any) => x.id === dId).conflict).toBe(true)
+    await server(`delete from public.staff where user_id = $1`, [owner])
+  })
+
+  it('the switch and the numbers are administrators only, validated and audited', async () => {
+    await expect(as(owner, `select public.admin_booking_config()`)).rejects.toThrow(/forbidden/)
+    await expect(as(owner, `select public.admin_set_booking_config(true, 1000, 24, 5000000, 72)`)).rejects.toThrow(/forbidden/)
+    await expect(as(admin, `select public.admin_set_booking_config(true, 4000, 24, 5000000, 72)`)).rejects.toThrow(/between 0 and 30/)
+    await as(admin, `select public.admin_set_booking_config(true, 1000, 24, 5000000, 72)`)
+    const c = (await as(admin, `select public.admin_booking_config() as c`))[0].c
+    expect(c).toEqual({ enabled: true, buyer_fee_bps: 1000, release_hold_hours: 24, high_value_cents: 5000000, appeal_hours: 72 })
+    expect((await server(`select count(*)::int as n from public.audit_log where action = 'booking.config'`))[0].n).toBeGreaterThan(0)
+  })
+
   it('only administrators run the sweep by hand; a person opening a booking applies its deadlines; reconciliation is clean', async () => {
     await expect(as(stranger, `select public.sweep_bookings()`)).rejects.toThrow(/permission denied/)
     await expect(as(stranger, `select public.admin_sweep_bookings()`)).rejects.toThrow(/forbidden/)

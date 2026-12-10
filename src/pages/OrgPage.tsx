@@ -10,6 +10,7 @@ import { useAsync } from '../lib/hooks'
 import { fetchPosts } from '../lib/posts'
 import { supabase } from '../lib/supabase'
 import { isMissingSchema } from '../lib/tickets'
+import { rpc, type Eligibility } from '../lib/booking'
 import { Avatar, Empty, ErrorState, Spinner, useSigned } from '../ui'
 
 interface Org { id: string; name: string; slug: string; kind: string; description: string; avatar_path: string | null; verified_at: string | null; cover_path?: string | null; website?: string | null; links?: { label: string; url: string }[]; location?: string | null }
@@ -27,6 +28,7 @@ export default function OrgPage() {
     return r.data as unknown as Org | null
   }, [slug])
   const cover = useSigned(org.data?.cover_path ?? null)
+  const booking = useAsync(async () => (org.data ? await rpc<Eligibility>('booking_status', { p_org: org.data.id }).catch(() => null) : null), [org.data?.id])
   const stats = useFollowStats('organization', org.data?.id ?? '00000000-0000-0000-0000-000000000000')
   const events = useAsync(async () => {
     if (!org.data) return [] as Ev[]
@@ -49,6 +51,7 @@ export default function OrgPage() {
           <h1 className="t-title">{o.name}{o.verified_at && <BadgeCheck size={20} aria-label="Verified by VYBE" style={{ marginLeft: 6, color: 'var(--brand)', verticalAlign: '-3px' }} />}</h1>
           <p className="t-meta">{ORG_KIND_LABEL[o.kind] ?? o.kind}{stats.data ? ` · ${stats.data.followers} ${stats.data.followers === 1 ? 'follower' : 'followers'}` : ''}</p>
         </div>
+        {booking.data?.cta === 'book' && <Link className="btn primary" to={`/app/book/${o.slug}`}>Book</Link>}
         <FollowButton type="organization" id={o.id} following={Boolean(stats.data?.following)} onChange={() => stats.reload()} size="md" label={o.name} />
       </header>
       {o.description && <p style={{ whiteSpace: 'pre-wrap', marginBottom: 16 }}>{o.description}</p>}
