@@ -72,6 +72,9 @@ const ManagePosts = lazy(() => import('./pages/profile/ProfileSettings').then(m 
 const ReviewTags = lazy(() => import('./pages/profile/ProfileSettings').then(m => ({ default: m.ReviewTags })))
 const PrivacyCenter = lazy(() => import('./pages/profile/ProfileSettings').then(m => ({ default: m.PrivacyCenter })))
 const VerifiedPage = lazy(() => import('./pages/profile/Verified'))
+const TrustCentre = lazy(() => import('./pages/profile/TrustCentre'))
+const WorldPrivacy = lazy(() => import('./pages/profile/WorldPrivacy'))
+const PassportPage = lazy(() => import('./pages/Passport'))
 const AdminMusic = lazy(() => import('./pages/admin/Music'))
 const AdminVerification = lazy(() => import('./pages/admin/Verification'))
 const AdminSponsorship = lazy(() => import('./pages/admin/Sponsorship'))
@@ -250,6 +253,9 @@ export function App() {
           <Route path="profile/settings/tags" element={<ReviewTags />} />
           <Route path="profile/settings/privacy" element={<PrivacyCenter />} />
           <Route path="profile/settings/verified" element={<VerifiedPage />} />
+          <Route path="profile/settings/trust" element={<TrustCentre />} />
+          <Route path="profile/settings/world" element={<WorldPrivacy />} />
+          <Route path="passport/:token" element={<PassportPage />} />
           <Route path="boost" element={<Boost />} />
           <Route path="boost/:postId" element={<BoostPost />} />
           <Route path="communities" element={<Communities />} />

@@ -729,6 +729,15 @@ end $$;`,
       ['the planning and next functions exist and are not open to visitors', "to_regprocedure('public.plan_pulse(uuid)') is not null and to_regprocedure('public.vybe_next(integer)') is not null and not has_function_privilege('anon', 'public.plan_vote(uuid,uuid)', 'execute')"],
       ['the switches are on', "(select count(*) from public.feature_switches where key in ('plans_pulse', 'vybe_next') and enabled) = 2"],
     ] },
+  { n: 93, file: '20270111000085_identity_trust.sql', title: 'Identity and trust: Personal World with per-section audiences, scoped verification, Trust Passport, shared facts (migration 85)',
+    need: ["to_regclass('public.feature_switches') is not null", 'apply update 92 first.'],
+    checks: [
+      ['verification tables are private and members cannot write them', "(select bool_and(c.relrowsecurity) from pg_class c where c.relname in ('verification_requests', 'verification_evidence', 'verification_events', 'verification_credentials', 'trust_shares', 'profile_sections') and c.relnamespace = 'public'::regnamespace) and not has_table_privilege('authenticated', 'public.verification_credentials', 'insert') and not has_table_privilege('authenticated', 'public.verification_requests', 'update')"],
+      ['ID document checks are refused until a provider is connected', "pg_get_functiondef('public.verification_request(text,text,jsonb,uuid)'::regprocedure) like '%identity provider%'"],
+      ['evidence links must be https', "pg_get_constraintdef((select oid from pg_constraint where conrelid = 'public.verification_evidence'::regclass and contype = 'c' and pg_get_constraintdef(oid) like '%https%')) like '%https%'"],
+      ['only staff can decide', "pg_get_functiondef('public.admin_verification_decide(uuid,text,text,text,integer)'::regprocedure) like '%is_admin()%' and not has_function_privilege('anon', 'public.profile_world(uuid)', 'execute')"],
+      ['the switches are on', "(select count(*) from public.feature_switches where key in ('identity_world', 'verification_centre', 'trust_passport') and enabled) = 3"],
+    ] },
 ]
 
 for (const u of UPDATES) {

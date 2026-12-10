@@ -97,3 +97,34 @@ What I will not do:
 - show public trust scores;
 - collect ID documents "just in case";
 - turn on paid features.
+
+## 7. Build status (phases 1–6)
+
+Built on the existing tables: `events` stays the single plans table, `profiles` the single profile, `notifications` the single inbox, `audit_log` the single staff record. Every new table has RLS on, and members have no direct write grants; every change goes through a checked server function. Each phase has a switch in `feature_switches` that staff can turn off from Admin → Verification.
+
+| Phase | What shipped | Database | Switch |
+|---|---|---|---|
+| 1. Plans home | Kind of plan (spontaneous, experience, open invite, mission, gathering) as the first step of a plan; Plans tabs Discover / Your upcoming / Planning together / Your experiences | migration 84 (update 92) | — |
+| 2. VYBE Pulse | On a plan: lifecycle trail, group questions with votes, jobs people can claim, shared costs with an each-person estimate; only host, going and maybe see it | migration 84 | `plans_pulse` |
+| 3. VYBE NEXT | “What’s next” on Home and Plans: votes waiting, jobs, plans to prepare, invites, memories to make; “Not now” snoozes or hides | migration 84 | `vybe_next` |
+| 4. Personal World | A World tab on profiles: what VYBE checked, interests, experiences, contributions, open opportunities, what you share with them as plain facts; the owner chooses Everyone / Friends / Only me per section; blocked people see nothing; under-18s are friends-only | migration 85 (update 93) | `identity_world` |
+| 5. Verification Centre | Members ask VYBE to check one thing (account, professional, organisation, organiser, achievement) with links, references or notes; staff review, ask for more, decline or approve with a validity; every step is logged and the member is notified | migration 85 | `verification_centre` |
+| 6. Trust Passport | A member shares a valid credential with one person or a private link (1–90 days) and can stop it at any time; revoking a credential stops its shares | migration 85 | `trust_passport` |
+
+The lifecycle Pulse shows (`plan_stage`), worked out per viewer from data the plan already has: discover → interest → coordinate → commit → prepare → experience → remember → continue (or cancelled).
+
+### Choices taken because the decisions in section 4 were not answered
+- **Paid “VYBE Verified” tick:** left as it is. The Verification Centre states plainly that it is bought separately and does not check identity.
+- **Personal ID:** not offered. No identity provider is connected, so the server refuses the request and VYBE collects no ID documents or biometrics.
+- **Evidence:** links (https only), references and notes; no file uploads. Evidence is deleted 90 days after a decision and immediately on withdrawal (`verification_housekeeping`, daily when pg_cron is available).
+- **Monetisation:** none built.
+- **No trust score:** shared facts only (friends, mutual friends, plans and communities in common).
+
+### Still needed
+- Legal review of the verification wording and retention (POPIA) before promoting it.
+- A decision on the paid tick and an identity provider if personal ID checks are wanted.
+
+### Tests
+- DB (PGlite): migration 84 and 85 suites in `tests/db/rls.test.ts`, packaged updates 92 and 93.
+- Unit: `tests/unit/plans.test.ts`, `tests/unit/verify.test.ts`.
+- Browser: `scripts/plans-check.mjs`, `scripts/trust-check.mjs`.

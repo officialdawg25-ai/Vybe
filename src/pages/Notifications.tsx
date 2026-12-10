@@ -49,6 +49,8 @@ const TEXT: Record<string, string> = {
   post_milestone: 'reached the goal on a post you follow',
   collab_invite: 'invited you to collaborate on a post',
   collab_accepted: 'is now collaborating on your post',
+  plan_decision: 'asked the group something on a plan you’re part of',
+  plan_task: 'gave you a job on a plan',
 }
 function href(n: N, actor?: PublicProfile | null) {
   if (n.type === 'security') return '/app/settings/chat-security'
@@ -58,6 +60,8 @@ function href(n: N, actor?: PublicProfile | null) {
   if (n.type === 'opportunity_application') return n.entity_id ? `/app/discover/opportunities/${n.entity_id}` : '/app/discover/opportunities?tab=mine'
   if (n.type === 'application_update') return n.entity_id ? `/app/discover/opportunities/${n.entity_id}` : '/app/discover/opportunities?tab=applications'
   if (n.type === 'credit_confirmed') return '/app/hq?tab=career'
+  if (n.type === 'verification_update') return '/app/profile/settings/trust'
+  if ((n.type === 'plan_decision' || n.type === 'plan_task') && n.entity_id) return `/app/plans/${n.entity_id}#pulse`
   if (n.entity_type === 'experience') return `/app/recaps/${n.entity_id}${n.type === 'recap_activity' || n.type === 'recap_request' ? '?tab=studio' : ''}`
   if (n.entity_type === 'music_release') return `/app/music/r/${n.entity_id}`
   if (n.entity_type === 'booking') return `/app/bookings/${n.entity_id}`
@@ -135,6 +139,8 @@ export default function Notifications() {
                   ? <p><b>VYBE STAGE</b> — there is news about a stage pass. Tap to see it.</p>
                   : n.type === 'sponsorship'
                   ? <p><b>VYBE</b> — there is news about your boosted post. Tap to see its status and results.</p>
+                  : n.type === 'verification_update'
+                  ? <p><b>VYBE Trust</b> — there is news about your verification. Tap to see it.</p>
                   : n.type === 'campaign'
                   ? <p><b>VYBE</b> reviewed one of your organisation’s campaigns. Open the organisation’s Campaigns tab to see the decision.</p>
                   : <p><b>{n.actor?.display_name || n.actor?.username || 'Someone'}</b> {TEXT[n.type] ?? 'did something'}</p>}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { discardUploads } from '../../lib/media'
 import { Link, useNavigate } from 'react-router-dom'
-import { Archive, ArrowLeft, BadgeCheck, ChevronRight, Eye, FileText, Images, Lock, Megaphone, Settings2, Share2, Sparkles, Tag, UserPlus, type LucideIcon } from 'lucide-react'
+import { Archive, ArrowLeft, BadgeCheck, ChevronRight, Eye, FileText, Globe2, Images, Lock, ShieldCheck, Megaphone, Settings2, Share2, Sparkles, Tag, UserPlus, type LucideIcon } from 'lucide-react'
 import { useAuth } from '../../auth/AuthProvider'
 import { supabase } from '../../lib/supabase'
 import { MEMORY_BG, authorMemories, type Memory } from '../../lib/social'
@@ -39,6 +39,8 @@ export default function ProfileSettings() {
     { to: '/app/media', icon: Images, label: 'Media library', hint: 'Your photos and videos, and their upload checks' },
     { to: '/app/profile/settings/tags', icon: Tag, label: 'Review tags', hint: 'Posts you’re tagged in' },
     { to: '/app/profile/settings/privacy', icon: Lock, label: 'Privacy Center', hint: 'Messages, followers, blocked accounts' },
+    { to: '/app/profile/settings/world', icon: Globe2, label: 'Your world', hint: 'Who sees your interests, experiences and credentials' },
+    { to: '/app/profile/settings/trust', icon: ShieldCheck, label: 'Verification and sharing', hint: 'Get a role or organisation checked; share it with whom you choose' },
     { to: '/app/boost', icon: Megaphone, label: 'Ads & boosts', hint: 'Boost a post and see how it performs' },
     { to: '/app/profile/settings/verified', icon: BadgeCheck, label: 'VYBE Verified', hint: isVerified(profile) ? 'Your badge is active' : 'Get the blue tick' },
   ]

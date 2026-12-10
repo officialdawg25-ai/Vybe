@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Ban, Briefcase, CalendarCheck, Camera, ChevronLeft, Clapperboard, Ellipsis, Heart, Images, LayoutGrid, Link2, MessageCircle, Pencil, Play, Settings2, Share2, SquarePlus, UserRound, UserSquare } from 'lucide-react'
+import { Ban, Briefcase, CalendarCheck, Camera, ChevronLeft, Clapperboard, Ellipsis, Globe2, Heart, Images, LayoutGrid, Link2, MessageCircle, Pencil, Play, Settings2, Share2, SquarePlus, UserRound, UserSquare } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync } from '../lib/hooks'
@@ -20,9 +20,10 @@ import { VerifiedBadge } from '../components/VerifiedBadge'
 import { CreatorWork, useCreatorPage } from '../components/CreatorWork'
 import { Avatar, Empty, ErrorState, Sheet, Spinner, errMsg, toast, useSigned } from '../ui'
 import type { Profile } from '../lib/types'
+import { PersonalWorld } from '../components/PersonalWorld'
 import { PUBLIC_ORIGIN } from '../lib/native'
 
-type Tab = 'posts' | 'shots' | 'tagged' | 'about' | 'work'
+type Tab = 'posts' | 'shots' | 'tagged' | 'about' | 'work' | 'world'
 const COLS = 'id,username,display_name,bio,avatar_path,location,interests,dm_policy'
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -38,7 +39,7 @@ export default function ProfilePage() {
   const [people, setPeople] = useState<'followers' | 'following' | null>(null)
   const gridTop = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = useState(false)
-  const [tab, setTab] = useState<Tab>(() => (params.get('tab') === 'work' ? 'work' : 'posts'))
+  const [tab, setTab] = useState<Tab>(() => (params.get('tab') === 'work' ? 'work' : params.get('tab') === 'world' ? 'world' : 'posts'))
   const [crop, setCrop] = useState<{ file: File; kind: 'avatar' | 'cover' } | null>(null)
   const avatarIn = useRef<HTMLInputElement>(null), coverIn = useRef<HTMLInputElement>(null)
   const viewAs = params.get('as') === 'public' ? 'public' : params.get('as') === 'friend' ? 'friend' : null
@@ -183,7 +184,7 @@ export default function ProfilePage() {
       )}
 
       <div className="igtabs pf-tabs" role="tablist" aria-label="Profile sections">
-        {([['posts', LayoutGrid, 'Posts'], ['shots', Clapperboard, 'Shots'], ['tagged', UserSquare, 'Tagged'], ...(creatorPage.data ? [['work', Briefcase, 'Work'] as const] : []), ['about', UserRound, 'About']] as const).map(([k, Ico, label]) => (
+        {([['posts', LayoutGrid, 'Posts'], ['shots', Clapperboard, 'Shots'], ['tagged', UserSquare, 'Tagged'], ...(creatorPage.data ? [['work', Briefcase, 'Work'] as const] : []), ['world', Globe2, 'World'], ['about', UserRound, 'About']] as const).map(([k, Ico, label]) => (
           <button key={k} role="tab" aria-selected={tab === k} aria-label={label} title={label} className={`igtab pf-tab${tab === k ? ' on' : ''}`} onClick={() => setTab(k)}><Ico size={22} /><span>{label}</span></button>
         ))}
       </div>
@@ -196,7 +197,8 @@ export default function ProfilePage() {
         </div>
       )}
       {tab === 'work' && <CreatorWork userId={p.id} name={name} owner={owner} />}
-      {tab !== 'about' && tab !== 'work' && <Grid authorId={p.id} kind={tab} publicOnly={Boolean(preview && viewAs === 'public')} owner={owner} name={name} />}
+      {tab === 'world' && <PersonalWorld userId={p.id} username={p.username} name={name} owner={owner} />}
+      {tab !== 'about' && tab !== 'work' && tab !== 'world' && <Grid authorId={p.id} kind={tab} publicOnly={Boolean(preview && viewAs === 'public')} owner={owner} name={name} />}
 
       {menu && (
         <Sheet title={name} onClose={() => setMenu(false)}>
