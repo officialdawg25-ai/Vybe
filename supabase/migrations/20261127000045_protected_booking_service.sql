@@ -368,7 +368,7 @@ begin
   end if;
   if a->>'status' = 'both_confirm' then
     select * into cfg from public.platform_config where id;
-    select exists (select 1 from public.risk_cases r where r.status in ('open', 'monitoring', 'appealed') and ((r.subject_type = 'organization' and r.subject_id = b.artist_org) or (r.subject_type = 'user' and r.subject_id in (b.client)))) into flagged;
+    select exists (select 1 from public.risk_cases r where r.status in ('open', 'monitoring', 'appealed') and r.action <> 'MONITOR' and ((r.subject_type = 'organization' and r.subject_id = b.artist_org) or (r.subject_type = 'user' and r.subject_id in (b.client)))) into flagged;
     if flagged then
       perform public.open_dispute_internal(p_booking, null, 'other', 'Both sides confirmed delivery, but an open risk flag needs a person to look first.');
     else

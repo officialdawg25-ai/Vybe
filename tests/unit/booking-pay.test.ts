@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { handleOzowNotify, handlePayStart, handlePayfastItn } from '../../supabase/functions/_shared/handlers/pay.ts'
+import { handlePayStart, handlePayfastItn } from '../../supabase/functions/_shared/handlers/pay.ts'
 import { payfastSignature } from '../../supabase/functions/_shared/payments.ts'
 import type { Deps, Env } from '../../supabase/functions/_shared/http.ts'
 

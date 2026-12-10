@@ -229,6 +229,14 @@ const UPDATES = [
       ['members cannot write these tables directly or sign check-in codes', "not has_table_privilege('authenticated', 'public.booking_evidence', 'insert') and not has_table_privilege('authenticated', 'public.booking_disputes', 'insert') and not has_function_privilege('authenticated', 'public.bk_sig(uuid,uuid,bigint)', 'execute')"],
       ['dispute reviewers can be added as staff', "(select pg_get_constraintdef(oid) from pg_constraint where conname = 'staff_role_check') like '%dispute_reviewer%'"],
     ] },
+  { n: 46, file: '20261128000046_protected_booking_resolution.sql', title: 'Protected Booking 5-6: resolution centre, deadlines sweep and fraud rules',
+    need: ["to_regclass('public.booking_disputes') is not null", 'apply migration 45 (supabase/manual/update-45) first.'],
+    checks: [
+      ['dispute reviews exist and are append-only', "to_regclass('public.dispute_reviews') is not null and exists (select 1 from pg_trigger where tgname = 'dispute_reviews_immutable')"],
+      ['only reviewers and administrators can rule; the sweep is not public', "not has_function_privilege('anon', 'public.propose_ruling(uuid,bigint,bigint,bigint,text)', 'execute') and not has_function_privilege('authenticated', 'public.sweep_bookings()', 'execute') and not has_function_privilege('authenticated', 'public.touch_booking(uuid)', 'execute') and not has_function_privilege('authenticated', 'public.execute_ruling_internal(uuid)', 'execute')"],
+      ['booking fraud rules exist', "(select count(*) from public.risk_rules where key like 'booking\\_%') = 4"],
+      ['bookings re-check risk when their status changes', "exists (select 1 from pg_trigger where tgname = 'bookings_risk')"],
+    ] },
 ]
 
 for (const u of UPDATES) {

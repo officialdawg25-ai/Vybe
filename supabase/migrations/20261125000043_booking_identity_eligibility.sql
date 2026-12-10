@@ -214,7 +214,7 @@ begin
   chk := chk || jsonb_build_object('cancellation_policy_set', bp.cancellation_policy is not null);
   select exists (select 1 from public.payout_accounts pa where pa.organization_id = p_org and pa.status = 'verified') into payout;
   chk := chk || jsonb_build_object('payout_beneficiary_verified', payout);
-  select exists (select 1 from public.risk_cases r where r.subject_type = 'organization' and r.subject_id = p_org and r.status in ('open', 'monitoring', 'appealed') and r.action in ('RESTRICT_ACCOUNT', 'ESCALATE_TO_TRUST'))
+  select exists (select 1 from public.risk_cases r where r.subject_type = 'organization' and r.subject_id = p_org and r.status in ('open', 'monitoring', 'appealed') and r.action in ('RESTRICT_ACCOUNT', 'ESCALATE_TO_TRUST_TEAM'))
     into restricted;
   chk := chk || jsonb_build_object('no_restriction', not restricted);
   chk := chk || jsonb_build_object('booking_switched_on', coalesce(bp.booking_enabled, false));
