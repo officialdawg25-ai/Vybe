@@ -29,3 +29,7 @@ jobs:
         run: supabase functions deploy --project-ref "$PROJECT_REF" --yes
       - name: List what is live
         run: supabase functions list --project-ref "$PROJECT_REF"
+      # Uploads go from the browser straight to R2, which refuses them without a CORS rule for the app: keep it in place.
+      - name: Keep browser uploads to R2 allowed
+        env: { CF_ACCOUNT: '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}', CF_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}' }
+        run: node scripts/r2-cors.mjs

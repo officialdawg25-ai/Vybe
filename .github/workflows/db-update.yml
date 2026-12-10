@@ -28,11 +28,15 @@ jobs:
       - name: Check the token and the requested updates
         run: |
           if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then echo "::error::SUPABASE_ACCESS_TOKEN is empty."; exit 1; fi
-          [ "$UPDATES" = "logs" ] && exit 0
+          [ "$UPDATES" = "logs" ] || [ "$UPDATES" = "r2-cors" ] && exit 0
           for n in $UPDATES; do
             [[ "$n" =~ ^[0-9]{2}$ ]] || { echo "::error::'$n' is not an update number"; exit 1; }
             [ -f "supabase/manual/update-$n/run-me.sql" ] || { echo "::error::supabase/manual/update-$n/run-me.sql does not exist"; exit 1; }
           done
+      # updates: "r2-cors" adds the app's browser upload rule to the R2 buckets when missing (existing rules are kept).
+      - name: Let the app upload to R2 from the browser
+        if: inputs.updates == 'r2-cors'
+        run: node scripts/r2-cors.mjs && node scripts/r2-cors.mjs --check
       # updates: "logs" reads (never changes) the last day of Edge Function calls and errors, to diagnose uploads and signing.
       - name: Read Edge Function logs (read-only)
         if: inputs.updates == 'logs'
@@ -59,7 +63,7 @@ jobs:
           done
           echo "::endgroup::"
       - name: Apply, in order, stopping at the first failure
-        if: inputs.updates != 'logs'
+        if: inputs.updates != 'logs' && inputs.updates != 'r2-cors'
         run: |
           set -euo pipefail
           for n in $UPDATES; do
