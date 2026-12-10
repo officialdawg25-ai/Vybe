@@ -39,11 +39,13 @@ export default function Home() {
   const [goLive, setGoLive] = useState(false)
   const loc = useLocation()
   // A post the server just confirmed (from the composer). Taken once, then cleared from history so a reload never replays it.
-  const [posted, setPosted] = useState<Post | null>(() => (loc.state as { posted?: Post } | null)?.posted ?? null)
+  // Reels never appear in Home's feed (only in the reels suggestions rail), so a just-posted reel is never put at the top.
+  const notReel = (p: Post | null | undefined) => p && !(p as { is_reel?: boolean }).is_reel ? p : null
+  const [posted, setPosted] = useState<Post | null>(() => notReel((loc.state as { posted?: Post } | null)?.posted))
   useEffect(() => { if (posted) nav('.', { replace: true, state: null }) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   // Published in the background (lib/publisher): shown at the top as soon as the server confirms it.
   useEffect(() => {
-    const on = (e: Event) => setPosted((e as CustomEvent<Post>).detail)
+    const on = (e: Event) => { const p = notReel((e as CustomEvent<Post>).detail); if (p) setPosted(p) }
     window.addEventListener(POSTED_EVENT, on); return () => window.removeEventListener(POSTED_EVENT, on)
   }, [])
   useEffect(() => { document.title = 'Home · VYBE' }, [])
