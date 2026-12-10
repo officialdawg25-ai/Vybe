@@ -7550,7 +7550,7 @@ describe('migration 82: actionable posts, challenge entries in the feed, why am 
 })
 
 describe('updates 89-91: legal consent, home actions, reactions, packaged', () => {
-  for (const n of [89, 90, 91, 92, 93, 94]) it(`supabase/manual/update-${n}/run-me.sql runs again cleanly and every check row is true`, async () => {
+  for (const n of [89, 90, 91, 92, 93, 94, 95]) it(`supabase/manual/update-${n}/run-me.sql runs again cleanly and every check row is true`, async () => {
     await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`)
     const results = await db.exec(readFileSync(new URL(`../../supabase/manual/update-${n}/run-me.sql`, import.meta.url), 'utf8'))
     const rows = results[results.length - 1].rows as { item: string; ok: boolean; detail?: string }[]
@@ -7754,5 +7754,52 @@ describe('migration 86: verification evidence files in private storage', () => {
     expect((await as(amy, `select public.evidence_visible($1) v`, [file]))[0].v).toBe(false)
     await db.exec(`reset role; update public.media_objects set created_at = now() - interval '3 hours' where path = '${file}'`)
     expect((await db.query(`select path, bucket from public.r2_orphans(50)`)).rows).toContainEqual({ path: file, bucket: 'evidence' })
+  })
+})
+
+describe('migration 87: richer conversations on posts', () => {
+  const mk = async (name: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${name}@example.com`, JSON.stringify({ username: name })])).rows[0].id
+  let ann: string, bo: string, cy: string, post: string, c1: string, c2: string
+  it('applies', async () => {
+    await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`)
+    await db.exec(migration('20270113000087_conversations.sql'))
+    ann = await mk('t87ann'); bo = await mk('t87bo'); cy = await mk('t87cy')
+    await db.query(`insert into public.friendships (requester, addressee, status) values ($1, $2, 'accepted')`, [ann, bo])
+    post = (await as(ann, `insert into public.posts (author, body, visibility) values (auth.uid(), 'Sunday hike, who is in?', 'public') returning id`))[0].id
+  })
+  it('keeps replies to replies in the thread, and on the same post', async () => {
+    c1 = (await as(bo, `insert into public.comments (post_id, author, body) values ($1, auth.uid(), 'Me!') returning id`, [post]))[0].id
+    c2 = (await as(cy, `insert into public.comments (post_id, author, body, parent_id) values ($1, auth.uid(), 'Me too', $2) returning id`, [post, c1]))[0].id
+    expect((await as(ann, `insert into public.comments (post_id, author, body, parent_id) values ($1, auth.uid(), 'Great', $2) returning parent_id`, [post, c2]))[0].parent_id).toBe(c2)
+    const other = (await as(ann, `insert into public.posts (author, body, visibility) values (auth.uid(), 'Other', 'public') returning id`))[0].id
+    await expect(as(bo, `insert into public.comments (post_id, author, body, parent_id) values ($1, auth.uid(), 'x', $2)`, [other, c1])).rejects.toThrow(/another post/)
+  })
+  it('lets only the post author highlight (up to 3) or hide; writers cannot set either', async () => {
+    await expect(as(bo, `select public.comment_set_flag($1, 'highlight', true)`, [c1])).rejects.toThrow(/post's author/)
+    await expect(as(bo, `update public.comments set highlighted_at = now(), hidden_at = now() where id = $1`, [c1])).rejects.toThrow(/permission denied/)
+    expect((await as(bo, `select highlighted_at, hidden_at from public.comments where id = $1`, [c1]))[0]).toEqual({ highlighted_at: null, hidden_at: null })
+    await as(ann, `select public.comment_set_flag($1, 'highlight', true)`, [c1])
+    expect((await as(cy, `select highlighted_at from public.comments where id = $1`, [c1]))[0].highlighted_at).not.toBeNull()
+    await as(ann, `select public.comment_set_flag($1, 'hide', true)`, [c2])
+    expect(await as(bo, `select id from public.comments where id = $1`, [c2])).toHaveLength(0)
+    expect(await as(cy, `select id from public.comments where id = $1`, [c2])).toHaveLength(1)   // its writer still sees it
+    expect(await as(ann, `select id from public.comments where id = $1`, [c2])).toHaveLength(1)
+    await as(ann, `select public.comment_set_flag($1, 'hide', false)`, [c2])
+    expect(await as(bo, `select id from public.comments where id = $1`, [c2])).toHaveLength(1)
+  })
+  it('honours who can comment', async () => {
+    await as(ann, `update public.posts set comment_audience = 'friends' where id = $1`, [post])
+    await expect(as(cy, `insert into public.comments (post_id, author, body) values ($1, auth.uid(), 'hi')`, [post])).rejects.toThrow(/Only friends/)
+    await as(bo, `insert into public.comments (post_id, author, body) values ($1, auth.uid(), 'friend here')`, [post])
+    await as(ann, `update public.posts set comment_audience = 'followers' where id = $1`, [post])
+    await expect(as(cy, `insert into public.comments (post_id, author, body) values ($1, auth.uid(), 'hi')`, [post])).rejects.toThrow(/follow/)
+    await as(cy, `insert into public.follows (follower, target_type, target_id) values (auth.uid(), 'profile', $1)`, [ann])
+    await as(cy, `insert into public.comments (post_id, author, body) values ($1, auth.uid(), 'following now')`, [post])
+    await as(ann, `update public.posts set comment_audience = 'everyone' where id = $1`, [post])
+  })
+  it('invites friends into the conversation, never strangers', async () => {
+    expect((await as(ann, `select public.discussion_invite($1, $2::uuid[]) n`, [post, [bo, cy]]))[0].n).toBe(1)
+    await db.exec(`reset role`)
+    expect((await db.query(`select user_id, type, actor_id from public.notifications where type = 'discussion_invite' and entity_id = $1`, [post])).rows).toEqual([{ user_id: bo, type: 'discussion_invite', actor_id: ann }])
   })
 })

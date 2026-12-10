@@ -15,7 +15,10 @@ const session = { access_token: token, refresh_token: 'r', token_type: 'bearer',
 const me = { id: ME, username: 'alice', display_name: 'Alice', bio: 'Hi there', avatar_path: null, cover_path: null, location: 'Cape Town', interests: ['Music'], dm_policy: 'friends', follow_policy: 'everyone', show_followers: 'public', notif_prefs: {}, onboarded_at: now, verified_until: null }
 const other = { id: OTHER, username: 'bob', display_name: 'Bob', avatar_path: null }
 const post = { id: 'p1', author: OTHER, body: 'Sunset run at the beach', media_path: null, media_type: null, visibility: 'public', community_id: null, event_id: null, created_at: now, edited_at: null, profiles: other, reactions: [{ count: 2 }], comments: [{ count: 1 }], mine_reaction: [], mine_save: [], feeling: 'happy', place_name: 'Clifton Beach', post_media: [], tags: [{ profiles: { id: ME, username: 'alice', display_name: 'Alice' } }], music_title: 'Zange', music_artist: 'Bongeziwe', music_track_id: null, music_url: 'https://example.com/zange' }
-const comments = [{ id: 'c1', post_id: 'p1', author: OTHER, parent_id: null, body: 'Looks amazing, wish I was there with you all', audio_path: null, audio_ms: null, created_at: now, edited_at: null, profiles: other }, { id: 'c2', post_id: 'p1', author: ME, parent_id: 'c1', body: 'Come next time!', audio_path: null, audio_ms: null, created_at: now, edited_at: null, profiles: { id: ME, username: 'alice', display_name: 'Alice', avatar_path: null } }]
+const comments = [{ id: 'c1', post_id: 'p1', author: OTHER, parent_id: null, body: 'Looks amazing, wish I was there with you all', audio_path: null, audio_ms: null, created_at: now, edited_at: null, profiles: other }, { id: 'c2', post_id: 'p1', author: ME, parent_id: 'c1', body: 'Come next time!', audio_path: null, audio_ms: null, created_at: now, edited_at: null, profiles: { id: ME, username: 'alice', display_name: 'Alice', avatar_path: null } },
+  { id: 'c3', post_id: 'p1', author: OTHER, parent_id: 'c2', body: 'Deal, Saturday then', audio_path: null, audio_ms: null, created_at: now, edited_at: null, profiles: other },
+  { id: 'c4', post_id: 'p1', author: OTHER, parent_id: 'c3', body: 'Bring the speaker', audio_path: null, audio_ms: null, created_at: now, edited_at: null, profiles: other },
+  { id: 'c5', post_id: 'p1', author: OTHER, parent_id: null, body: 'Best run of the year', audio_path: null, audio_ms: null, created_at: now, edited_at: null, highlighted_at: now, profiles: other }]
 const post2 = { ...post, id: 'p2', body: 'Golden hour at Clifton, no filter at all', feeling: null, place_name: null, music_title: null, music_artist: null, music_url: null, tags: [], media_path: `${OTHER}/a.png`, media_type: 'image', post_media: [{ path: `${OTHER}/a.png`, type: 'image', sort: 0 }, { path: `${OTHER}/b.png`, type: 'image', sort: 1 }, { path: `${OTHER}/c.png`, type: 'image', sort: 2 }], reactions: [{ count: 77800 }], comments: [{ count: 188 }] }
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64')
 
@@ -119,6 +122,8 @@ async function open({ width = 375, height = 780, url = '/app', rail = true, veri
     }
     if (u.pathname.startsWith('/rest/v1/rpc/')) {
       const name = u.pathname.replace('/rest/v1/rpc/', ''); seen.rpc.push({ name, body: body() })
+      if (name === 'friends_list') return json([{ ...other, close: false, since: now, sort_name: 'bob' }])
+      if (name === 'discussion_invite') return json(1)
       const R = {
         memory_rail: rail ? [{ author: { ...other, verified_until: new Date(Date.now() + 864e5 * 30).toISOString() }, count: 2, unseen: 1, latest_at: now, friend: true, cover: { kind: 'text', media_path: null, text_body: 'Golden hour', bg: 'rose' } }] : [],
         author_memories: [{ id: 'm1', kind: 'text', media_path: null, text_body: 'Golden hour', bg: 'rose', created_at: now, expires_at: later, visibility: 'friends', highlight: false, highlight_title: null, mine_reaction: null, seen: false, views: 3, reactions: 1, replies: 1 }, { id: 'm2', kind: 'text', media_path: null, text_body: 'Second one', bg: 'teal', created_at: now, expires_at: later, visibility: 'friends', highlight: false, highlight_title: null, mine_reaction: null, seen: false, views: 0, reactions: 0, replies: 0 }],
@@ -873,12 +878,45 @@ check('post shows feeling, place, tag and song under the author', await t.page.g
 const box = async sel => t.page.locator(sel).first().boundingBox()
 const bub = await box('.cmt-bubble'), act = await box('.cmt-actions'), comp = await box('.cmt-composer'), area = await box('.cmt-box')
 check('comments: actions sit directly under the bubble, left-aligned with it', Boolean(bub && act) && act.y >= bub.y + bub.height - 1 && act.y - (bub.y + bub.height) < 24 && Math.abs(act.x - bub.x) < 20, JSON.stringify({ bub, act }))
-check('comments: Reply and Report are on one line with no overlap', await t.page.evaluate(() => { const b = [...document.querySelectorAll('.cmt-actions')[0].querySelectorAll('button')].map(x => x.getBoundingClientRect()); return b.length >= 2 && b.every((r, i) => i === 0 || (r.left >= b[i - 1].right - 1 && Math.abs(r.top - b[0].top) < 6)) }))
+check('comments: Reply and Report are on one line with no overlap', await t.page.evaluate(() => { const b = [...document.querySelectorAll('.cmt-actions')[0].querySelectorAll('button')].map(x => x.getBoundingClientRect()); return b.length >= 2 && b.every((r, i) => i === 0 || (r.left >= b[i - 1].right - 1 && Math.abs(r.top - b[0].top) < 6)) }), await t.page.evaluate(() => JSON.stringify([...document.querySelectorAll('.cmt-actions')[0].querySelectorAll('button')].map(x => [x.textContent, Math.round(x.getBoundingClientRect().left), Math.round(x.getBoundingClientRect().right), Math.round(x.getBoundingClientRect().top)]))))
 check('comments: composer is inside the viewport and does not cover the tab bar', Boolean(comp) && comp.x >= 0 && comp.x + comp.width <= 376 && comp.y + comp.height <= 780 - 60)
 check('comments: the input pill, mic and send controls share one rounded box', Boolean(area) && await t.page.getByRole('button', { name: /Record a voice note/ }).count() === 1 && await t.page.getByRole('button', { name: 'Post comment' }).isVisible())
 check('comments: nested replies are indented under their parent', await t.page.evaluate(() => { const n = document.querySelector('.cmt-list.nested .cmt'); const p = document.querySelector('.cmt'); return Boolean(n && p && n.getBoundingClientRect().left > p.getBoundingClientRect().left + 20) }))
 check('comments: no horizontal overflow', !(await overflow(t.page)))
 await t.ctx.close()
+
+/* --------------------------------------------------------------------------- Conversations (update 95) */
+t = await open({ url: '/app/posts/p1' })
+await t.page.waitForTimeout(400)
+check('conversations: a highlighted comment is shown first, with its badge', await t.page.evaluate(() => document.querySelector('.cmts > .cmt-list > .cmt')?.textContent?.includes('Best run of the year')) && await t.page.getByText('Highlighted by the author').isVisible())
+check('conversations: replies to replies stay in the thread (three levels)', await t.page.evaluate(() => { const c3 = [...document.querySelectorAll('.cmt')].find(e => e.querySelector('.cmt-text')?.textContent === 'Deal, Saturday then'); const c2 = [...document.querySelectorAll('.cmt')].find(e => e.querySelector('.cmt-text')?.textContent === 'Come next time!'); return Boolean(c3 && c2 && c3.getBoundingClientRect().left > c2.getBoundingClientRect().left + 20) }))
+check('conversations: deeper replies line up instead of drifting off a phone screen', await t.page.evaluate(() => { const f = t => [...document.querySelectorAll('.cmt')].find(e => e.querySelector('.cmt-text')?.textContent === t); const a = f('Deal, Saturday then'), b = f('Bring the speaker'); return Boolean(a && b && Math.abs(a.getBoundingClientRect().left - b.getBoundingClientRect().left) < 4) }))
+check('conversations: every comment can be replied to', await t.page.getByRole('button', { name: 'Reply', exact: true }).count() === 5)
+check('conversations: someone else’s post shows no highlight or hide controls', await t.page.getByRole('button', { name: /^(Highlight|Hide)$/ }).count() === 0)
+check('conversations: reply starters fit the post (a beach sunset)', await t.page.getByRole('group', { name: 'Ways to start a reply' }).getByRole('button', { name: 'Where is this?' }).isVisible())
+await t.page.getByRole('button', { name: 'Where is this?' }).click()
+check('conversations: a starter fills the box and sends nothing by itself', await t.page.getByLabel('Write a comment').inputValue() === 'Where is this?' && !t.seen.rpc.some(r => r.name === 'comments'))
+await t.page.getByRole('button', { name: 'Invite friends' }).click()
+await t.page.getByRole('checkbox').first().check()
+await t.page.getByRole('button', { name: /^Invite 1/ }).click()
+await t.page.waitForTimeout(300)
+const inv = t.seen.rpc.find(r => r.name === 'discussion_invite')
+check('conversations: inviting friends asks the server, with the post and chosen friends only', inv?.body?.p_post === 'p1' && JSON.stringify(inv.body.p_users) === JSON.stringify([OTHER]), JSON.stringify(inv?.body))
+check('conversations: no horizontal overflow', !(await overflow(t.page)))
+await shot(t.page, 'conversations')
+await t.ctx.close()
+post.author = ME; post.profiles = me
+t = await open({ url: '/app/posts/p1' })
+await t.page.waitForTimeout(400)
+check('conversations: on my post I can highlight and hide other people’s comments', await t.page.getByRole('button', { name: 'Hide', exact: true }).count() === 4 && await t.page.getByRole('button', { name: 'Unhighlight' }).count() === 1)
+await t.page.getByRole('button', { name: 'Highlight', exact: true }).first().click()
+await t.page.waitForTimeout(300)
+const fl = t.seen.rpc.find(r => r.name === 'comment_set_flag')
+check('conversations: highlighting asks the server (which checks I wrote the post)', fl?.body?.p_kind === 'highlight' && fl.body.p_on === true, JSON.stringify(fl?.body))
+await t.page.getByRole('button', { name: 'More options' }).first().click()
+check('conversations: post options say who can comment', await t.page.getByRole('group', { name: 'Who can comment' }).isVisible())
+await t.ctx.close()
+post.author = OTHER; post.profiles = other
 
 /* ------------------------------------------------------------------------------------------- Names stay in sync */
 t = await open({ url: '/app/posts/p1', meOver: { display_name: 'Chief DAWG' } })

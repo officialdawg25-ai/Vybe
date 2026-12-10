@@ -55,3 +55,19 @@ export function reactionContext(p: ReactionContextInput): ReactionContext {
   offer = offer.slice(0, 5)
   return { lead: offer[0], offer, mood }
 }
+
+/**
+ * Ways to start a reply that fit the post, from the same on-device reading as the reactions (no AI call). Tapping one only
+ * fills the comment box; nothing is sent until the person sends it.
+ */
+export function replyStarters(p: ReactionContextInput): string[] {
+  const { mood } = reactionContext(p)
+  if (mood === 'grief') return ['Sending you love', 'Thinking of you', 'Here if you need anything']
+  if (mood === 'celebration') return ['Congratulations!', 'So proud of you', 'Well deserved']
+  if (p.event || p.opportunity) return ['I’m in', 'Count me in', 'What time?']
+  if (p.ideas) return ['Idea: ', 'What about ', 'Love where this is going']
+  if (mood === 'question') return ['Here’s what worked for me: ', 'Good question', 'Following for answers']
+  if (mood === 'funny') return ['😂 I needed this', 'Too good', 'Not you doing this']
+  if (mood === 'scenic') return ['Where is this?', 'Stunning', 'Adding this to my list']
+  return ['Love this', 'Tell me more', 'So true']
+}

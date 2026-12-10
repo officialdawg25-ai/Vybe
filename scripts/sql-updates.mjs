@@ -746,6 +746,14 @@ end $$;`,
       ['a file is checked before it can be evidence', "exists (select 1 from pg_trigger where tgname = 'verification_evidence_guard' and not tgisinternal)"],
       ['purged evidence files are swept from storage', "pg_get_functiondef('public.media_in_use(text)'::regprocedure) like '%verification_evidence%'"],
     ] },
+  { n: 95, file: '20270113000087_conversations.sql', title: 'Richer conversations: threads, highlighted and hidden comments, who can comment, discussion invitations (migration 87)',
+    need: ["to_regclass('public.comments') is not null", 'apply update 94 first.'],
+    checks: [
+      ['comments can be highlighted or hidden, and posts say who can comment', "exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'comments' and column_name = 'highlighted_at') and exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'posts' and column_name = 'comment_audience') and not exists (select 1 from public.posts where comment_audience <> 'everyone')"],
+      ['hidden comments are seen only by their writer, the post author and staff', "exists (select 1 from pg_policies where tablename = 'comments' and policyname = 'comments_not_hidden' and permissive = 'RESTRICTIVE')"],
+      ['only the post author can highlight or hide', "pg_get_functiondef('public.comment_set_flag(uuid,text,boolean)'::regprocedure) like '%post''''s author%' and not has_function_privilege('anon', 'public.comment_set_flag(uuid,text,boolean)', 'execute')"],
+      ['discussion invitations reach friends only', "pg_get_functiondef('public.discussion_invite(uuid,uuid[])'::regprocedure) like '%are_friends%'"],
+    ] },
 ]
 
 for (const u of UPDATES) {

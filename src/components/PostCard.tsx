@@ -1,3 +1,4 @@
+import type { CommentAudience } from './Comments'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Bookmark, CalendarDays, ExternalLink, GitBranch, Heart, ListOrdered, Megaphone, Globe, HelpCircle, ThumbsUp, MapPin, MessageCircle, MoreHorizontal, Music2, Send, Users, UsersRound } from 'lucide-react'
@@ -153,7 +154,7 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
   const holdRef = useRef<{ t?: number; held?: boolean }>({})
   const quickReact = () => { if (liked) void setReaction(null); else void setReaction('like') }
   /** The author's controls (update 39): optimistic, rolled back with the reason if the server refuses. */
-  const setControl = async (change: { comments_off?: boolean; hide_counts?: boolean; allow_ripples?: boolean }) => {
+  const setControl = async (change: { comments_off?: boolean; hide_counts?: boolean; allow_ripples?: boolean; comment_audience?: CommentAudience }) => {
     const prev = post
     onChange({ ...post, ...change })
     const { error } = await supabase.from('posts').update(change).eq('id', post.id).eq('author', uid!)
@@ -287,6 +288,7 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
             {mine && x && !x.follow_up_of && <button className="btn" onClick={() => { setMenu(false); void setControl({ allow_ripples: !x.allow_ripples }).then(() => loadExtras(post.id, true)) }}>{x.allow_ripples ? 'Turn off ripples' : 'Allow ripples'}</button>}
             {!mine && !ad && x?.allow_ripples && !x.release_at && (post.moderation_state ?? 'published') === 'published' && <Link className="btn" to={`/app/create?ripple=${post.id}`} onClick={() => setMenu(false)}><GitBranch size={18} aria-hidden /> Ripple: post something inspired by this</Link>}
             {mine && <button className="btn" onClick={() => { setMenu(false); void setControl({ comments_off: !commentsOff }) }}>{commentsOff ? 'Turn on commenting' : 'Turn off commenting'}</button>}
+            {mine && !commentsOff && <div className="who-cmt" role="group" aria-label="Who can comment"><span>Who can comment</span>{(['everyone', 'followers', 'friends'] as const).map(a => <button key={a} className={`chip${(post.comment_audience ?? 'everyone') === a ? ' on' : ''}`} aria-pressed={(post.comment_audience ?? 'everyone') === a} onClick={() => void setControl({ comment_audience: a })}>{a === 'everyone' ? 'Everyone' : a === 'followers' ? 'Followers' : 'Friends'}</button>)}</div>}
             {mine && <button className="btn" onClick={() => { setMenu(false); void setControl({ hide_counts: !post.hide_counts }) }}>{post.hide_counts ? 'Show like and comment counts' : 'Hide like and comment counts'}</button>}
             {mine && <button className="btn danger" onClick={remove}>Delete post</button>}
             {post.music_url && <a className="btn" href={post.music_url} target="_blank" rel="noopener noreferrer nofollow ugc" onClick={() => setMenu(false)}><ExternalLink size={18} aria-hidden /> Listen to {post.music_title ?? 'the song'}</a>}

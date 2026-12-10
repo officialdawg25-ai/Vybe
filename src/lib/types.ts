@@ -60,6 +60,8 @@ export interface Post {
   reel_edit?: unknown
   /** Author's post controls (update 39): no new comments / likes and comment counts hidden from others. */
   comments_off?: boolean
+  /** Update 95: who may comment. */
+  comment_audience?: 'everyone' | 'followers' | 'friends'
   hide_counts?: boolean
   /** Trust & Safety (migration 76). Only the author ever receives a post that isn't published or limited. */
   moderation_state?: 'pending' | 'published' | 'limited' | 'removed'
