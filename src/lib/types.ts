@@ -63,6 +63,8 @@ export interface Post {
   /** Update 95: who may comment. */
   comment_audience?: 'everyone' | 'followers' | 'friends'
   hide_counts?: boolean
+  /** Migration 89: the author lets an active conversation on this public post be listed on Discover (on by default). */
+  discussion_discoverable?: boolean
   /** Trust & Safety (migration 76). Only the author ever receives a post that isn't published or limited. */
   moderation_state?: 'pending' | 'published' | 'limited' | 'removed'
 }

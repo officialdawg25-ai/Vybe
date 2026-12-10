@@ -171,7 +171,7 @@ async function open({ width = 375, height = 780, url = '/app', rail = true, veri
       if (t === 'profile_details') { seen.upserts.push(b); return route.fulfill({ status: 201, headers: h, body: '' }) }
       return route.fulfill({ status: 201, headers: h, body: '' })
     }
-    if (r.method() === 'PATCH') { if (t === 'profiles') seen.profilePatch.push(body()); return route.fulfill({ status: 204, headers: h, body: '' }) }
+    if (r.method() === 'PATCH') { if (t === 'profiles') seen.profilePatch.push(body()); if (t === 'posts') (seen.postPatch ??= []).push(body()); return route.fulfill({ status: 204, headers: h, body: '' }) }
     if (t === 'posts' && r.method() === 'GET') seen.postGets.push(u.search)
     const rows = {
       chat_recovery_requests: srv.requests.map(r => ({ user_id: ME, ...r })), chat_key_events: srv.events.map(e => ({ user_id: ME, ...e })), conversation_keys: srv.convKeys,
@@ -915,6 +915,9 @@ const fl = t.seen.rpc.find(r => r.name === 'comment_set_flag')
 check('conversations: highlighting asks the server (which checks I wrote the post)', fl?.body?.p_kind === 'highlight' && fl.body.p_on === true, JSON.stringify(fl?.body))
 await t.page.getByRole('button', { name: 'More options' }).first().click()
 check('conversations: post options say who can comment', await t.page.getByRole('group', { name: 'Who can comment' }).isVisible())
+await t.page.getByRole('button', { name: 'Keep the conversation off Discover' }).click()
+await t.page.waitForTimeout(300)
+check('conversations: the author can keep the conversation off Discover (update 97)', (t.seen.postPatch ?? []).some(b => b?.discussion_discoverable === false), JSON.stringify(t.seen.postPatch))
 await t.ctx.close()
 post.author = OTHER; post.profiles = other
 

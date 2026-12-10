@@ -25,6 +25,7 @@ const Notifications = lazy(() => import('./pages/Notifications'))
 const ProfilePage = lazy(() => import('./pages/ProfilePage'))
 const Settings = lazy(() => import('./pages/Settings'))
 const PostPage = lazy(() => import('./pages/PostPage'))
+const Discussions = lazy(() => import('./pages/Discussions'))
 const OrderPage = lazy(() => import('./pages/Orders'))
 const PlanCheckout = lazy(() => import('./pages/Checkout').then(m => ({ default: m.PlanCheckout })))
 const CheckoutResult = lazy(() => import('./pages/Checkout').then(m => ({ default: m.CheckoutResult })))
@@ -267,6 +268,7 @@ export function App() {
           <Route path="messages/:id" element={<Messages />} />
           <Route path="notifications" element={<Notifications />} />
           <Route path="posts/:id" element={<PostPage />} />
+          <Route path="discussions" element={<Discussions />} />
           <Route path="u/:username" element={<ProfilePage />} />
           <Route path="settings" element={<Settings />} />
           <Route path="settings/chat-security" element={<ChatSecurity />} />
