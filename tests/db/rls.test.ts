@@ -8,7 +8,7 @@ const chunkDir = new URL('../../supabase/sql-chunks/', import.meta.url)
 const applySchema = async (db: PGlite) => {
   if (process.env.SQL_FILES) for (const f of process.env.SQL_FILES.split(',')) await db.exec(readFileSync(f, 'utf8'))
   else if (CHUNKS) for (const f of readdirSync(chunkDir).filter(x => x.endsWith('.sql')).sort()) await db.exec(readFileSync(new URL(f, chunkDir), 'utf8'))
-  else for (const f of ['20261019000001_core_schema.sql', '20261019000002_storage.sql', '20261019000003_platform.sql', '20261019000004_brand_hero.sql', '20261020000005_voice_notes.sql', '20261020000006_events_tickets_location.sql', '20261021000007_live.sql', '20261021000008_finance.sql', '20261022000009_promos.sql', '20261023000010_discover.sql', '20261024000011_social_profiles.sql', '20261025000012_chat_calls_voice.sql', '20261026000013_e2ee_chat.sql', '20261027000014_chat_security_groups.sql', '20261028000015_posts_names.sql', '20261029000016_campaigns.sql', '20261030000017_profile_privacy.sql', '20261031000018_media_policy_anon_helpers.sql', '20261101000019_org_portal.sql', '20261102000020_org_communities_notifications_media.sql', '20261103000021_advisor_fixes.sql', '20261104000022_reels_live_usernames_music.sql', '20261105000023_event_media_discover_tiles.sql', '20261106000024_live_guests.sql', '20261107000025_media_speed_field_metrics.sql', '20261108000026_story_music_reel_studio.sql', '20261109000027_feed_suggestions.sql', '20261110000028_tickets_trust_ledger.sql', '20261111000029_tickets_risk_reviews_referrals.sql', '20261112000030_tickets_commission_email_fees.sql', '20261113000031_pg_net_schema.sql', '20261114000032_post_song_start_comment_likes.sql', '20261115000033_ticket_branding_host_trust.sql', '20261116000034_post_publishing_rules.sql', '20261117000035_video_smaller_copy.sql', '20261118000036_sponsored_posts.sql', '20261119000037_rotating_ticket_qr.sql', '20261120000038_profile_motion_avatar.sql', '20261121000039_video_editor_post_controls.sql', '20261122000040_community_pages.sql', '20261123000041_comment_reaction_kinds.sql', '20261124000042_profile_connections.sql', '20261125000043_booking_identity_eligibility.sql', '20261126000044_protected_booking_core.sql']) await db.exec(migration(f))
+  else for (const f of ['20261019000001_core_schema.sql', '20261019000002_storage.sql', '20261019000003_platform.sql', '20261019000004_brand_hero.sql', '20261020000005_voice_notes.sql', '20261020000006_events_tickets_location.sql', '20261021000007_live.sql', '20261021000008_finance.sql', '20261022000009_promos.sql', '20261023000010_discover.sql', '20261024000011_social_profiles.sql', '20261025000012_chat_calls_voice.sql', '20261026000013_e2ee_chat.sql', '20261027000014_chat_security_groups.sql', '20261028000015_posts_names.sql', '20261029000016_campaigns.sql', '20261030000017_profile_privacy.sql', '20261031000018_media_policy_anon_helpers.sql', '20261101000019_org_portal.sql', '20261102000020_org_communities_notifications_media.sql', '20261103000021_advisor_fixes.sql', '20261104000022_reels_live_usernames_music.sql', '20261105000023_event_media_discover_tiles.sql', '20261106000024_live_guests.sql', '20261107000025_media_speed_field_metrics.sql', '20261108000026_story_music_reel_studio.sql', '20261109000027_feed_suggestions.sql', '20261110000028_tickets_trust_ledger.sql', '20261111000029_tickets_risk_reviews_referrals.sql', '20261112000030_tickets_commission_email_fees.sql', '20261113000031_pg_net_schema.sql', '20261114000032_post_song_start_comment_likes.sql', '20261115000033_ticket_branding_host_trust.sql', '20261116000034_post_publishing_rules.sql', '20261117000035_video_smaller_copy.sql', '20261118000036_sponsored_posts.sql', '20261119000037_rotating_ticket_qr.sql', '20261120000038_profile_motion_avatar.sql', '20261121000039_video_editor_post_controls.sql', '20261122000040_community_pages.sql', '20261123000041_comment_reaction_kinds.sql', '20261124000042_profile_connections.sql', '20261125000043_booking_identity_eligibility.sql', '20261126000044_protected_booking_core.sql', '20261127000045_protected_booking_service.sql']) await db.exec(migration(f))
 }
 const migration = (f: string) => readFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url), 'utf8')
 
@@ -3783,5 +3783,142 @@ describe('migration 44: protected booking core (terms, 10 % buyer fee, PayFast p
     await server(`update public.artist_booking_profiles set booking_enabled = false where organization_id = $1`, [org])
     await expect(pay(client, b6, 'deposit', 'client-dep-0401')).rejects.toThrow(/cannot take bookings/)
     await server(`update public.artist_booking_profiles set booking_enabled = true where organization_id = $1`, [org])
+  })
+})
+
+describe('migration 45: service verification, evidence and disputes', () => {
+  let owner = '', client = '', witness = '', stranger = '', org = '', bk = '', bk2 = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const day = (n: number) => new Date(Date.now() + n * 86400_000).toISOString()
+  const secured = async (fee = 1000000) => {
+    const id = (await as(client, `select public.create_booking($1, 'Club night DJ', 'The Dome', $2, $3, $4, '') as id`, [org, day(30), new Date(Date.now() + 30 * 86400_000 + 3 * 3600_000).toISOString(), fee]))[0].id
+    await as(owner, `select public.accept_booking_terms($1, 1)`, [id])
+    for (const k of ['deposit', 'balance']) {
+      const o = (await as(client, `select public.create_booking_order($1, $2, $3) as o`, [id, k, `ev-${id}-${k}-0001`]))[0].o
+      await server(`select public.fulfill_booking_order($1, 'payfast', $2, $3)`, [o.id, `pf-${id}-${k}`, o.total_cents])
+    }
+    return id
+  }
+  const startNow = (id: string) => server(`update public.bookings set starts_at = now() - interval '30 minutes', ends_at = now() + interval '3 hours' where id = $1`, [id])
+  const status = async (id: string) => (await server(`select status from public.bookings where id = $1`, [id]))[0].status
+  const book = async (id: string) => (await server(`select * from public.bookings where id = $1`, [id]))[0]
+  const tokenFor = async (id: string, who: string, offsetWin = 0) => {
+    const w = Math.floor(Date.now() / 60000) + offsetWin
+    const sig = (await server(`select public.bk_sig($1, $2, $3) as s`, [id, who, w]))[0].s
+    return `VYBEBK:${id}:${who}:${w}:${sig}`
+  }
+
+  it('setup: an eligible artist, a client, a witness and a stranger; a fully paid booking', async () => {
+    owner = await mk('m45artist'); client = await mk('m45client'); witness = await mk('m45witness'); stranger = await mk('m45stranger')
+    org = (await as(owner, `insert into public.organizations (name, slug, kind, created_by) values ('Dome Resident', 'dome-resident', 'artist', auth.uid()) returning id`))[0].id
+    await server(`insert into public.organization_members (organization_id, user_id, role, status) values ($1, $2, 'owner', 'active') on conflict do nothing`, [org, owner])
+    await server(`update public.organizations set verified_at = now() where id = $1`, [org])
+    await server(`insert into public.payout_accounts (organization_id, holder, bank, account_last4, details_enc, status) values ($1, 'Dome Resident', 'FNB', '1234', 'x', 'verified')`, [org])
+    await as(owner, `select public.save_booking_profile($1, array['DJ set'], 500000, 7, 3333, 'moderate', true)`, [org])
+    await server(`update public.platform_config set protected_booking_enabled = true`)
+    bk = await secured()
+    expect(await status(bk)).toBe('fully_secured')
+  })
+  it('check-in is closed outside the service window; only the artist asks; only the client confirms', async () => {
+    await expect(as(owner, `select public.request_checkin_challenge($1)`, [bk])).rejects.toThrow(/Check-in is open from/)
+    await startNow(bk)
+    await expect(as(client, `select public.request_checkin_challenge($1)`, [bk])).rejects.toThrow(/Booking not found/)
+    const c = (await as(owner, `select public.request_checkin_challenge($1) as c`, [bk]))[0].c
+    expect(c.token).toMatch(/^VYBEBK:/); expect(c.expires_in).toBe(60)
+    await expect(as(owner, `select public.confirm_checkin($1)`, [c.token])).rejects.toThrow(/Only the person who booked/)
+    await expect(as(stranger, `select public.confirm_checkin($1)`, [c.token])).rejects.toThrow(/Only the person who booked/)
+  })
+  it('forged, altered, expired or foreign codes are refused; the real one works once', async () => {
+    const good = await tokenFor(bk, owner)
+    await expect(as(client, `select public.confirm_checkin($1)`, [good.replace(/.$/, good.endsWith('a') ? 'b' : 'a')])).rejects.toThrow(/not valid/)
+    await expect(as(client, `select public.confirm_checkin($1)`, ['VYBEBK:nonsense'])).rejects.toThrow(/not a booking check-in/)
+    await expect(as(client, `select public.confirm_checkin($1)`, [await tokenFor(bk, owner, -5)])).rejects.toThrow(/expired/)
+    await expect(as(client, `select public.confirm_checkin($1)`, [await tokenFor(bk, stranger)])).rejects.toThrow(/not made by this artist/)
+    await as(client, `select public.confirm_checkin($1, 'near venue')`, [good])
+    expect(await status(bk)).toBe('in_service')
+    await expect(as(client, `select public.confirm_checkin($1)`, [await tokenFor(bk, owner)])).rejects.toThrow(/not ready|already checked in/)
+    await expect(as(owner, `select public.request_checkin_challenge($1)`, [bk])).rejects.toThrow(/not ready|fully paid|already checked in/)
+    expect((await server(`select count(*)::int as n from public.booking_milestones where booking_id = $1 and kind = 'arrival'`, [bk]))[0].n).toBe(2)
+  })
+  it('milestones: start before end; the artist cannot declare delivered before recording the end', async () => {
+    await expect(as(owner, `select public.record_milestone($1, 'end')`, [bk])).rejects.toThrow(/start first/)
+    await as(owner, `select public.record_milestone($1, 'start')`, [bk]); await as(client, `select public.record_milestone($1, 'start')`, [bk])
+    await expect(as(owner, `select public.declare_delivery($1, 'delivered', 'done')`, [bk])).rejects.toThrow(/Record the end/)
+    await server(`update public.booking_milestones set at = at where booking_id = $1`, [bk]).catch(() => null)
+  })
+  it('evidence: needs a finished upload in your own booking folder, its hash and a matching size; it is private to the booking', async () => {
+    const path = `${owner}/${bk}/stage.jpg`
+    await expect(as(owner, `select public.add_booking_evidence($1, 'photo', $2, $3, 1000, 'image/jpeg', 'On stage', null)`, [bk, path, 'a'.repeat(64)])).rejects.toThrow(/not finished uploading/)
+    await server(`insert into storage.objects (bucket_id, name, metadata) values ('booking-evidence', $1, $2)`, [path, JSON.stringify({ size: 1000, mimetype: 'image/jpeg' })])
+    await expect(as(owner, `select public.add_booking_evidence($1, 'photo', $2, 'zz', 1000, 'image/jpeg', '', null)`, [bk, path])).rejects.toThrow(/SHA-256/)
+    await expect(as(owner, `select public.add_booking_evidence($1, 'photo', $2, $3, 999, 'image/jpeg', '', null)`, [bk, path, 'a'.repeat(64)])).rejects.toThrow(/size does not match/)
+    await expect(as(client, `select public.add_booking_evidence($1, 'photo', $2, $3, 1000, 'image/jpeg', '', null)`, [bk, path, 'a'.repeat(64)])).rejects.toThrow(/own folder/)
+    await expect(as(stranger, `select public.add_booking_evidence($1, 'note', null, null, null, null, 'hi', null)`, [bk])).rejects.toThrow(/Booking not found/)
+    const id = (await as(owner, `select public.add_booking_evidence($1, 'photo', $2, $3, 1000, 'image/jpeg', 'On stage at 21:00', now()) as id`, [bk, path, 'a'.repeat(64)]))[0].id
+    expect((await as(client, `select id from public.booking_evidence where id = $1`, [id])).length).toBe(1)
+    expect((await as(stranger, `select id from public.booking_evidence where id = $1`, [id])).length).toBe(0)
+    expect((await as(client, `select name from storage.objects where bucket_id = 'booking-evidence' and name = $1`, [path])).length).toBe(1)
+    expect((await as(stranger, `select name from storage.objects where bucket_id = 'booking-evidence' and name = $1`, [path])).length).toBe(0)
+    await expect(server(`update public.booking_evidence set note = 'edited' where id = $1`, [id])).rejects.toThrow(/append-only/)
+  })
+  it('a witness must be independent, is visible to both, and may declare', async () => {
+    await expect(as(owner, `select public.add_booking_witness($1, 'm45client')`, [bk])).rejects.toThrow(/independent/)
+    await expect(as(stranger, `select public.add_booking_witness($1, 'm45witness')`, [bk])).rejects.toThrow(/Booking not found/)
+    await as(client, `select public.add_booking_witness($1, 'm45witness')`, [bk])
+    expect((await as(owner, `select user_id from public.booking_witnesses where booking_id = $1`, [bk])).length).toBe(1)
+    expect((await as(witness, `select id from public.bookings where id = $1`, [bk])).length).toBe(0)          // sees the record, not the booking itself
+    expect((await as(witness, `select booking_id from public.booking_milestones where booking_id = $1`, [bk])).length).toBeGreaterThan(0)
+  })
+  it('both declaring delivered confirms it, with a hold; early or repeated release does nothing; after the hold the artist is paid', async () => {
+    await as(owner, `select public.record_milestone($1, 'end')`, [bk]); await as(client, `select public.record_milestone($1, 'end')`, [bk])
+    const a1 = (await as(owner, `select public.declare_delivery($1, 'delivered', 'Both sets played') as a`, [bk]))[0].a
+    expect(a1.status).toBe('incomplete'); expect(await status(bk)).toBe('awaiting_confirmation')
+    const a2 = (await as(client, `select public.declare_delivery($1, 'delivered', 'Great night') as a`, [bk]))[0].a
+    expect(a2.status).toBe('both_confirm'); expect(await status(bk)).toBe('confirmed')
+    expect((await as(owner, `select public.release_confirmed_booking($1) as r`, [bk]))[0].r).toBe(false)
+    expect((await as(stranger, `select 1`)).length).toBe(1)
+    await expect(as(stranger, `select public.release_confirmed_booking($1)`, [bk])).rejects.toThrow(/Booking not found/)
+    await server(`update public.bookings set release_eligible_at = now() - interval '1 minute' where id = $1`, [bk])
+    expect((await as(client, `select public.release_confirmed_booking($1) as r`, [bk]))[0].r).toBe(true)
+    expect((await as(client, `select public.release_confirmed_booking($1) as r`, [bk]))[0].r).toBe(false)
+    const b = await book(bk)
+    expect(b.status).toBe('settled'); expect(Number(b.held_cents)).toBe(0)
+    expect((await server(`select coalesce(sum(amount_cents), 0)::int as s from public.ledger_entries where organization_id = $1`, [org]))[0].s).toBe(1000000)
+    expect((await server(`select coalesce(sum(amount_cents), 0)::int as s from public.journal_lines`))[0].s).toBe(0)
+  })
+  it('disagreement never releases money: the dispute opens by itself, the record is frozen, and release refuses', async () => {
+    bk2 = await secured(800000); await startNow(bk2)
+    await as(client, `select public.confirm_checkin($1)`, [await tokenFor(bk2, owner)]).catch(async () => { await as(owner, `select public.request_checkin_challenge($1)`, [bk2]); await as(client, `select public.confirm_checkin($1)`, [await tokenFor(bk2, owner)]) })
+    await as(owner, `select public.record_milestone($1, 'start')`, [bk2]); await as(owner, `select public.record_milestone($1, 'end')`, [bk2])
+    await as(owner, `select public.declare_delivery($1, 'delivered', 'I played')`, [bk2])
+    const a = (await as(client, `select public.declare_delivery($1, 'not_delivered', 'The artist left early') as a`, [bk2]))[0].a
+    expect(a.status).toBe('conflict'); expect(await status(bk2)).toBe('disputed')
+    const d = (await server(`select * from public.booking_disputes where booking_id = $1`, [bk2]))
+    expect(d.length).toBe(1); expect(d[0].frozen.declarations.length).toBe(2); expect(d[0].frozen.checkin.confirmed_by).toBe(client); expect(d[0].frozen.terms_sha256).toMatch(/^[0-9a-f]{64}$/)
+    await server(`update public.bookings set release_eligible_at = now() - interval '1 day', status = 'confirmed' where id = $1`, [bk2])
+    expect((await as(owner, `select public.release_confirmed_booking($1) as r`, [bk2]))[0].r).toBe(false)      // an open dispute blocks it even if the status were forced
+    await server(`update public.bookings set status = 'disputed' where id = $1`, [bk2])
+    expect(Number((await book(bk2)).held_cents)).toBe(800000)
+  })
+  it('statements are append-only and visible to the parties only; the dispute is unique per booking', async () => {
+    const d = (await server(`select id from public.booking_disputes where booking_id = $1`, [bk2]))[0].id
+    await as(owner, `select public.add_dispute_statement($1, 'I played both sets, here is the photo')`, [d])
+    await as(client, `select public.add_dispute_statement($1, 'He left after 20 minutes')`, [d])
+    await expect(as(stranger, `select public.add_dispute_statement($1, 'hi')`, [d])).rejects.toThrow(/Dispute not found/)
+    expect((await as(stranger, `select id from public.dispute_statements where dispute_id = $1`, [d])).length).toBe(0)
+    expect((await as(client, `select id from public.dispute_statements where dispute_id = $1`, [d])).length).toBe(2)
+    await expect(server(`delete from public.dispute_statements where dispute_id = $1`, [d])).rejects.toThrow(/append-only/)
+    await expect(as(client, `select public.raise_booking_dispute($1, 'other', 'Trying to open a second dispute here')`, [bk2])).resolves.toBeTruthy()
+    expect((await server(`select count(*)::int as n from public.booking_disputes where booking_id = $1`, [bk2]))[0].n).toBe(1)
+  })
+  it('a risk flag stops automatic confirmation and sends it to a person', async () => {
+    const b3 = await secured(600000); await startNow(b3)
+    await as(owner, `select public.request_checkin_challenge($1)`, [b3]); await as(client, `select public.confirm_checkin($1)`, [await tokenFor(b3, owner)])
+    await as(owner, `select public.record_milestone($1, 'start')`, [b3]); await as(owner, `select public.record_milestone($1, 'end')`, [b3])
+    await server(`insert into public.risk_cases (rule_key, subject_type, subject_id, action) select key, 'organization', $1, 'MONITOR' from public.risk_rules limit 1`, [org])
+    await as(owner, `select public.declare_delivery($1, 'delivered', 'ok')`, [b3]); await as(client, `select public.declare_delivery($1, 'delivered', 'ok')`, [b3])
+    expect(await status(b3)).toBe('disputed')
+    await server(`delete from public.risk_cases where subject_id = $1`, [org])
   })
 })

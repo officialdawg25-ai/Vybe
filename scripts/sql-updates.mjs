@@ -220,6 +220,15 @@ const UPDATES = [
       ['only the payment webhook (service role) can confirm a booking payment or settle money', "not has_function_privilege('authenticated', 'public.fulfill_booking_order(uuid,text,text,bigint)', 'execute') and not has_function_privilege('authenticated', 'public.settle_booking(uuid,bigint,bigint,bigint,text,text,uuid)', 'execute')"],
       ['the ledger knows the booking accounts', "(select pg_get_constraintdef(oid) from pg_constraint where conname = 'journal_lines_account_known') like '%booking_funds_held%' and (select pg_get_constraintdef(oid) from pg_constraint where conname = 'journal_lines_account_known') like '%booking_fee_revenue%'"],
     ] },
+  { n: 45, file: '20261127000045_protected_booking_service.sql', title: 'Protected Booking 4: service verification, evidence and dispute records',
+    need: ["to_regclass('public.bookings') is not null", 'apply migration 44 (supabase/manual/update-44) first.'],
+    checks: [
+      ['check-ins, milestones, evidence, declarations, disputes and statements exist', "to_regclass('public.booking_checkins') is not null and to_regclass('public.booking_milestones') is not null and to_regclass('public.booking_evidence') is not null and to_regclass('public.booking_verifications') is not null and to_regclass('public.booking_disputes') is not null and to_regclass('public.dispute_statements') is not null"],
+      ['evidence, declarations, milestones, check-ins and statements are append-only', "(select count(*) from pg_trigger where tgname in ('booking_evidence_immutable', 'booking_verifications_immutable', 'dispute_statements_immutable', 'booking_milestones_immutable', 'booking_checkins_immutable')) = 5"],
+      ['the evidence bucket is private', "exists (select 1 from storage.buckets where id = 'booking-evidence' and public = false)"],
+      ['members cannot write these tables directly or sign check-in codes', "not has_table_privilege('authenticated', 'public.booking_evidence', 'insert') and not has_table_privilege('authenticated', 'public.booking_disputes', 'insert') and not has_function_privilege('authenticated', 'public.bk_sig(uuid,uuid,bigint)', 'execute')"],
+      ['dispute reviewers can be added as staff', "(select pg_get_constraintdef(oid) from pg_constraint where conname = 'staff_role_check') like '%dispute_reviewer%'"],
+    ] },
 ]
 
 for (const u of UPDATES) {
