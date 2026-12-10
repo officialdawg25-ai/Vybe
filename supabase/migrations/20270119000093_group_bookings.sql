@@ -1,4 +1,4 @@
--- Migration 92: the remaining network phases, approved by the owner.
+-- Migration 93: the remaining network phases, approved by the owner.
 --
 --   Group bookings (split pay). While a booking waits for payment, the person who booked it may invite friends to cover
 --   part of the price. Each share is at least R50; at most 10 shares. An invitee pays NOTHING until they accept their

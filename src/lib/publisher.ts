@@ -30,6 +30,12 @@ const subs = new Set<() => void>()
 const emit = () => { snapshot = [...entries.values()].map(e => e.job); subs.forEach(f => f()) }
 const patch = (id: string, p: Partial<PublishJob>) => { const e = entries.get(id); if (e) { e.job = { ...e.job, ...p }; emit() } }
 
+/** A readable reason for any failure: Error, a database error object ({ message }) or anything else, never "[object Object]". */
+export const failure = (err: unknown): string => {
+  if (err instanceof Error) return err.message
+  if (err && typeof err === 'object' && typeof (err as { message?: unknown }).message === 'string') return (err as { message: string }).message
+  return typeof err === 'string' && err ? err : 'Something went wrong'
+}
 function start(id: string) {
   const e = entries.get(id); if (!e) return
   patch(id, { status: 'running', error: undefined })
@@ -40,7 +46,7 @@ function start(id: string) {
     if (e.job.kind === 'memory') window.dispatchEvent(new Event(MEMORY_POSTED_EVENT))
     else if (result) window.dispatchEvent(new CustomEvent<Post>(POSTED_EVENT, { detail: result }))
     setTimeout(() => remove(id), DONE_MS)
-  }, err => patch(id, { status: 'failed', error: err instanceof Error ? err.message : String(err ?? 'Something went wrong') }))
+  }, err => patch(id, { status: 'failed', error: failure(err) }))
 }
 function remove(id: string) {
   const e = entries.get(id); if (!e) return

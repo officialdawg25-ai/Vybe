@@ -75,10 +75,10 @@ export const fmtWhen = (iso: string, mins: number) => {
 }
 export const fmtLength = (mins: number) => mins < 60 ? `${mins} min` : mins % 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins / 60} h`
 
-// ---------------------------------------------------------------- group bookings (migration 92)
+// ---------------------------------------------------------------- group bookings (migration 93)
 export interface ShareRow { id: string; member: string; username: string; name: string; avatar_path: string | null; cents: number; status: 'invited' | 'accepted' | 'declined' | 'paid' }
 export interface SplitView { enabled: boolean; price: number; paid: number; shares: number; client_paid: number; client_due: number; rows: ShareRow[] }
-/** Who is sharing a booking and what is left for the person who booked. Null on a server without update 100. */
+/** Who is sharing a booking and what is left for the person who booked. Null on a server without update 101. */
 export async function bookingSplit(id: string): Promise<SplitView | null> {
   const { data, error } = await supabase.rpc('booking_split_view', { p_booking: id })
   if (error) { if (/booking_split_view|PGRST202|42883/.test(`${error.code} ${error.message}`)) return null; throw new Error(error.message) }

@@ -7550,7 +7550,7 @@ describe('migration 82: actionable posts, challenge entries in the feed, why am 
 })
 
 describe('updates 89-91: legal consent, home actions, reactions, packaged', () => {
-  for (const n of [89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100]) it(`supabase/manual/update-${n}/run-me.sql runs again cleanly and every check row is true`, async () => {
+  for (const n of [89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101]) it(`supabase/manual/update-${n}/run-me.sql runs again cleanly and every check row is true`, async () => {
     await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`)
     const results = await db.exec(readFileSync(new URL(`../../supabase/manual/update-${n}/run-me.sql`, import.meta.url), 'utf8'))
     const rows = results[results.length - 1].rows as { item: string; ok: boolean; detail?: string }[]
@@ -8093,7 +8093,7 @@ describe('migration 91: opportunity bookings, availability, looking-for alerts, 
   })
 })
 
-describe('migration 92: group bookings (each pays their own share), outbox for tickets, intents by meaning', () => {
+describe('migration 93: group bookings (each pays their own share), outbox for tickets, intents by meaning', () => {
   let cli = '', cre = '', fr1 = '', fr2 = '', str = '', bk = ''
   const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n, display_name: n })])).rows[0].id
   const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
@@ -8113,8 +8113,8 @@ describe('migration 92: group bookings (each pays their own share), outbox for t
   }
 
   it('setup: apply 92 (twice)', async () => {
-    await db.exec(migration('20270118000092_group_bookings.sql'))
-    await db.exec(migration('20270118000092_group_bookings.sql'))
+    await db.exec(migration('20270119000093_group_bookings.sql'))
+    await db.exec(migration('20270119000093_group_bookings.sql'))
     cli = await mk('m92cli'); cre = await mk('m92cre'); fr1 = await mk('m92fr1'); fr2 = await mk('m92fr2'); str = await mk('m92str')
     await as(cre, `insert into public.creator_profiles (user_id, headline, open_to, visibility) values (auth.uid(), 'm92 band', '{bookings}', 'public')`)
     await friends(cli, fr1); await friends(cli, fr2)

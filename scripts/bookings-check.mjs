@@ -166,7 +166,7 @@ async function open(url, w = {}, viewport = { width: 390, height: 844 }) {
   await t.ctx.close()
 }
 
-// 4b. Group booking (migration 92): the client invites a friend for a share; the friend accepts, then pays only their share.
+// 4b. Group booking (migration 93): the client invites a friend for a share; the friend accepts, then pays only their share.
 {
   const acc = booking({ status: 'awaiting_payment' })
   const split = { enabled: true, price: 250000, paid: 0, client_due: 200000, rows: [{ id: 'share-1', member: CAROL, username: 'carol', name: 'Carol', avatar_path: null, cents: 50000, status: 'invited' }] }
