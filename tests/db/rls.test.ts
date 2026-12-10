@@ -7550,7 +7550,7 @@ describe('migration 82: actionable posts, challenge entries in the feed, why am 
 })
 
 describe('updates 89-91: legal consent, home actions, reactions, packaged', () => {
-  for (const n of [89, 90, 91, 92, 93]) it(`supabase/manual/update-${n}/run-me.sql runs again cleanly and every check row is true`, async () => {
+  for (const n of [89, 90, 91, 92, 93, 94]) it(`supabase/manual/update-${n}/run-me.sql runs again cleanly and every check row is true`, async () => {
     await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`)
     const results = await db.exec(readFileSync(new URL(`../../supabase/manual/update-${n}/run-me.sql`, import.meta.url), 'utf8'))
     const rows = results[results.length - 1].rows as { item: string; ok: boolean; detail?: string }[]
@@ -7720,5 +7720,39 @@ describe('migration 85: identity and trust', () => {
     await db.exec(`reset role; update public.verification_requests set purge_after = now() - interval '1 day' where id = '${req}'; select public.verification_housekeeping()`)
     expect((await db.query(`select count(*)::int n from public.verification_evidence where request_id = $1`, [req])).rows[0]).toEqual({ n: 0 })
     expect((await db.query(`select count(*)::int n from public.verification_events where request_id = $1 and step = 'evidence_purged'`, [req])).rows[0]).toEqual({ n: 1 })
+  })
+})
+
+describe('migration 86: verification evidence files in private storage', () => {
+  const mk = async (name: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${name}@example.com`, JSON.stringify({ username: name })])).rows[0].id
+  let amy: string, ben: string, staff: string, req: string, file: string
+  it('applies', async () => {
+    await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`)
+    await db.exec(migration('20270112000086_evidence_files.sql'))
+    amy = await mk('t86amy'); ben = await mk('t86ben'); staff = await mk('t86staff')
+    await db.query(`insert into public.staff (user_id, role) values ($1, 'admin')`, [staff])
+    file = `${amy}/r2-11111111-2222-4333-8444-555555555555.pdf`
+  })
+  it('takes a file only once its upload was checked into the evidence bucket, and only the uploader’s own', async () => {
+    await expect(as(amy, `select public.verification_request('organiser', 'Ran 12 socials', $1::jsonb)`, [JSON.stringify([{ kind: 'file', value: file }])])).rejects.toThrow(/finished uploading/)
+    await db.exec(`reset role`)
+    await db.query(`insert into public.media_objects (path, owner, bytes, content_type, source, bucket) values ($1, $2, 1000, 'application/pdf', 'upload', 'evidence')`, [file, amy])
+    await db.query(`insert into public.media_objects (path, owner, bytes, content_type, source, bucket) values ($1, $2, 1000, 'application/pdf', 'upload', 'evidence')`, [`${ben}/r2-11111111-2222-4333-8444-666666666666.pdf`, ben])
+    await expect(as(amy, `select public.verification_request('organiser', 'Ran 12 socials', $1::jsonb)`, [JSON.stringify([{ kind: 'file', value: `${ben}/r2-11111111-2222-4333-8444-666666666666.pdf` }])])).rejects.toThrow(/own uploads/)
+    await expect(as(amy, `select public.verification_request('organiser', 'Ran 12 socials', '[{"kind":"file","value":"../media/x.pdf"}]')`)).rejects.toThrow(/own uploads|check/)
+    req = (await as(amy, `select public.verification_request('organiser', 'Ran 12 socials', $1::jsonb) id`, [JSON.stringify([{ kind: 'file', value: file }])]))[0].id
+  })
+  it('opens only for the member and staff; the file counts as in use only while its evidence exists', async () => {
+    expect((await as(amy, `select public.evidence_visible($1) v`, [file]))[0].v).toBe(true)
+    expect((await as(staff, `select public.evidence_visible($1) v`, [file]))[0].v).toBe(true)
+    expect((await as(ben, `select public.evidence_visible($1) v`, [file]))[0].v).toBe(false)
+    await db.exec(`reset role`)
+    expect((await db.query(`select public.media_in_use($1) v`, [file])).rows[0]).toEqual({ v: true })
+    await as(amy, `select public.verification_withdraw($1)`, [req])
+    await db.exec(`reset role; select public.verification_housekeeping()`)
+    expect((await db.query(`select public.media_in_use($1) v`, [file])).rows[0]).toEqual({ v: false })
+    expect((await as(amy, `select public.evidence_visible($1) v`, [file]))[0].v).toBe(false)
+    await db.exec(`reset role; update public.media_objects set created_at = now() - interval '3 hours' where path = '${file}'`)
+    expect((await db.query(`select path, bucket from public.r2_orphans(50)`)).rows).toContainEqual({ path: file, bucket: 'evidence' })
   })
 })

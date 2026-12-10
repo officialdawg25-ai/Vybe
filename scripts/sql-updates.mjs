@@ -738,6 +738,14 @@ end $$;`,
       ['only staff can decide', "pg_get_functiondef('public.admin_verification_decide(uuid,text,text,text,integer)'::regprocedure) like '%is_admin()%' and not has_function_privilege('anon', 'public.profile_world(uuid)', 'execute')"],
       ['the switches are on', "(select count(*) from public.feature_switches where key in ('identity_world', 'verification_centre', 'trust_passport') and enabled) = 3"],
     ] },
+  { n: 94, file: '20270112000086_evidence_files.sql', title: 'Verification evidence files, in the private bucket only, opened by the member and staff only (migration 86)',
+    need: ["to_regclass('public.verification_evidence') is not null", 'apply update 93 first.'],
+    checks: [
+      ['evidence files are allowed and stored only under the private evidence bucket', "pg_get_constraintdef((select oid from pg_constraint where conname = 'media_objects_bucket_check')) like '%evidence%' and pg_get_constraintdef((select oid from pg_constraint where conname = 'verification_evidence_file_path')) like '%r2-%'"],
+      ['only the member and staff can open them', "to_regprocedure('public.evidence_visible(text)') is not null and not has_function_privilege('anon', 'public.evidence_visible(text)', 'execute')"],
+      ['a file is checked before it can be evidence', "exists (select 1 from pg_trigger where tgname = 'verification_evidence_guard' and not tgisinternal)"],
+      ['purged evidence files are swept from storage', "pg_get_functiondef('public.media_in_use(text)'::regprocedure) like '%verification_evidence%'"],
+    ] },
 ]
 
 for (const u of UPDATES) {

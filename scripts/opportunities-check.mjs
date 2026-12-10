@@ -44,7 +44,7 @@ const overflow = page => page.evaluate(() => document.documentElement.scrollWidt
   await page.waitForSelector('.opp-card')
   check('See all opens the hub inside Discover', (await page.locator('.opp-card').count()) === 2)
   check('Discover stays the active navigation item', (await page.locator('#bottomnav a.active, #bottomnav a[aria-current="page"]').first().getAttribute('href'))?.endsWith('/app/discover'))
-  check('person publisher shows the existing VYBE Verified tick', await page.locator('.opp-card').first().locator('[aria-label="VYBE Verified"]').isVisible())
+  check('person publisher shows the existing VYBE Verified tick', await page.locator('.opp-card').first().locator('[aria-label^="VYBE Verified"]').isVisible())
   check('organisation shows its existing Verified by VYBE mark', await page.locator('.opp-card').nth(1).locator('[aria-label="Verified by VYBE"]').isVisible())
   check('hub has no sideways scroll', (await overflow(page)) <= 0)
   await shot(page, 'opp-explore')

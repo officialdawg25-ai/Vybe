@@ -1,4 +1,4 @@
-// Browser checks for contextual reactions: one reaction button whose emoji fits the post, a hold for the strip, no heart+smiley pair.
+// Browser checks for reactions: one heart button first (tap likes), and holding it opens the reactions that fit the post.
 // Run: CHROMIUM_PATH=… SHOTS=… node scripts/reactions-check.mjs (preview on :4174 with mock env)
 import { launch, open, post } from './media-harness.mjs'
 
@@ -15,9 +15,10 @@ const grad = card('graduating today'), grief = card('Rest in peace'), fun = card
 
 check('the old heart and smiley-plus pair is gone', await t.page.getByRole('button', { name: 'Like', exact: true }).count() === 0 && await t.page.getByRole('button', { name: 'More reactions', exact: true }).count() === 0)
 check('each post has exactly one reaction button', await grad.locator('.rctx-btn').count() === 1 && await grief.locator('.rctx-btn').count() === 1)
-check('a celebration leads with Congrats', (await grad.locator('.rctx-btn').getAttribute('aria-label'))?.startsWith('React Congrats'), await grad.locator('.rctx-btn').getAttribute('aria-label'))
-check('a loss leads with hugs', (await grief.locator('.rctx-btn').getAttribute('aria-label'))?.startsWith('React Sending hugs'), await grief.locator('.rctx-btn').getAttribute('aria-label'))
-check('a joke leads with Haha', (await fun.locator('.rctx-btn').getAttribute('aria-label'))?.startsWith('React Haha'))
+check('the button starts as a heart', await grad.locator('.rctx-btn svg.lucide-heart').count() === 1 && (await grad.locator('.rctx-btn').getAttribute('aria-label'))?.startsWith('Like.'))
+check('a celebration offers Congrats first when held', (await grad.locator('.rctx-btn').getAttribute('aria-label'))?.endsWith('like Congrats'), await grad.locator('.rctx-btn').getAttribute('aria-label'))
+check('a loss offers hugs first when held', (await grief.locator('.rctx-btn').getAttribute('aria-label'))?.endsWith('like Sending hugs'), await grief.locator('.rctx-btn').getAttribute('aria-label'))
+check('a joke offers Haha first when held', (await fun.locator('.rctx-btn').getAttribute('aria-label'))?.endsWith('like Haha'))
 await t.page.screenshot({ path: `${SHOTS}/reactions-feed.png` }).catch(() => {})
 
 // Hold (right-click stands in for a long press) shows the strip for this post
@@ -31,11 +32,13 @@ await grief.scrollIntoViewIfNeeded(); await t.page.screenshot({ path: `${SHOTS}/
 await strip.getByRole('button', { name: 'Support' }).click(); await t.page.waitForTimeout(300)
 const rx = t.seen.inserts.filter(i => i.table === '/rest/v1/reactions')
 check('picking from the strip saves that kind for this post', rx.some(r => r.post_id === P2 && r.kind === 'support'), JSON.stringify(rx))
-check('the button then shows your reaction', (await grief.locator('.rctx-btn').getAttribute('aria-label'))?.startsWith('Your reaction: Support'))
+check('the button then shows your reaction instead of the heart', (await grief.locator('.rctx-btn').getAttribute('aria-label'))?.startsWith('Your reaction: Support') && await grief.locator('.rctx-btn svg.lucide-heart').count() === 0)
 
-// One tap reacts with the lead
+// One tap likes
 await grad.locator('.rctx-btn').click(); await t.page.waitForTimeout(300)
-check('one tap reacts with the lead for that post', t.seen.inserts.some(i => i.table === '/rest/v1/reactions' && i.post_id === P1 && i.kind === 'congrats'))
+check('one tap on the heart likes the post', t.seen.inserts.some(i => i.table === '/rest/v1/reactions' && i.post_id === P1 && i.kind === 'like'))
+check('a like shows a filled heart and no strip pops up', await grad.locator('.rctx-btn.on svg.lucide-heart').count() === 1 && await grad.getByRole('group', { name: 'Reactions for this post' }).count() === 0)
+await grad.scrollIntoViewIfNeeded(); await t.page.screenshot({ path: `${SHOTS}/reactions-liked.png` }).catch(() => {})
 check('no page errors', t.errors.length === 0, t.errors.join(' | '))
 await t.ctx.close()
 await b.close()

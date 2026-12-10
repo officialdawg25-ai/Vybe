@@ -7,7 +7,7 @@ import { useAsync } from '../lib/hooks'
 import { useChromeless } from '../lib/chrome'
 import { loadRelations } from '../lib/friends'
 import { MOTION_MAX_SECONDS, checkAvatarFile, readClip, saveAvatar, saveCover, saveMotionAvatar } from '../lib/avatar'
-import { compactNumber, getProfileDetails, profileStats } from '../lib/social'
+import { compactNumber, getProfileDetails, isVerified, profileStats } from '../lib/social'
 import { isMissingSchema } from '../lib/tickets'
 import { FriendButton } from '../components/FriendButton'
 import { FollowButton } from '../components/discover/FollowButton'
@@ -154,6 +154,7 @@ export default function ProfilePage() {
           {owner && <button className="ig-plus pf-av-plus" aria-label="Change profile picture, GIF or short clip" onClick={() => avatarIn.current?.click()}><Camera size={14} strokeWidth={2.4} /></button>}
         </div>
         <h1 className="pf-name">{name}<VerifiedBadge profile={p} size={20} /></h1>
+        {isVerified(p) && <p className="pf-paid">Blue tick: paid, identity not checked</p>}
         <p className="pf-handle">@{p.username}{s && (s.friends > 0 || (!mine && s.follows_me)) ? <span> · {s.friends > 0 ? `${compactNumber(s.friends)} ${s.friends === 1 ? 'friend' : 'friends'}` : ''}{!mine && s.follows_me ? `${s.friends > 0 ? ' · ' : ''}Follows you` : ''}</span> : null}</p>
         <ul className="pf-stats" aria-label="Profile statistics">
           <li><button className="pf-stat" onClick={() => { setTab('posts'); window.setTimeout(() => gridTop.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30) }} aria-label={`${s?.posts ?? 0} posts. Show posts`}><b>{s?.posts != null ? compactNumber(s.posts) : '–'}</b><span>Posts</span></button></li>

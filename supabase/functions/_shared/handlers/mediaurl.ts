@@ -44,9 +44,14 @@ const BLOCKED_EXT = /^(exe|msi|bat|cmd|com|scr|pif|js|jse|vbs|vbe|wsf|ps1|apk|ja
 const MIME = /^[a-z]+\/[A-Za-z0-9.+-]{1,100}$/
 /** Copies bigger than this go to R2 in 16 MB parts, read from storage piece by piece (the function never holds it all). */
 const PART = 16 * 1024 * 1024
-type Kind = 'image' | 'audio' | 'file'
-const kindOf = (k: unknown): Kind => (k === 'audio' || k === 'file' ? k : 'image')
-const keyOf = (bucket: string, path: string) => `${bucket === 'attachments' ? 'attachments' : bucket === 'brand' ? 'brand' : 'media'}/${path}`
+type Kind = 'image' | 'audio' | 'file' | 'evidence'
+/** Verification evidence (migration 86): documents and pictures, private bucket only, under 'evidence/<path>'. */
+export const EVIDENCE_TYPES: Record<string, string> = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }
+export const MAX_EVIDENCE_BYTES = 10 * 1024 * 1024
+const isPdf = (b: Uint8Array) => b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46 && b[4] === 0x2d
+const kindOf = (k: unknown): Kind => (k === 'audio' || k === 'file' || k === 'evidence' ? k : 'image')
+const keyOf = (bucket: string, path: string) => `${bucket === 'attachments' ? 'attachments' : bucket === 'evidence' ? 'evidence' : bucket === 'brand' ? 'brand' : 'media'}/${path}`
+const bucketOf = (kind: Kind) => (kind === 'file' ? 'attachments' : kind === 'evidence' ? 'evidence' : 'media')
 /** Brand files (hero, billboard and promo creatives, Discover tile covers, admin music): public, under 'brand/<path>' in R2. */
 export const BRAND_PATH = /^(hero|promo|music|discover)\/(o-[0-9a-f-]{36}\/)?[0-9a-f-]{36}\.(jpg|png|webp|mp4|webm|mp3|m4a|ogg)$/
 export const BRAND_TYPES: Record<string, string> = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', m4a: 'audio/x-m4a', ogg: 'audio/ogg' }
@@ -309,6 +314,16 @@ export async function handleMediaUrl(req: Request, deps: Deps): Promise<Response
     return u ? json({ url: `${env.SUPABASE_URL}/storage/v1${u}${name ? `&download=${encodeURIComponent(name)}` : ''}` }) : json({ error: 'Not found' }, 404)
   }
 
+  if (body.action === 'evidence') {
+    // Verification evidence: only the member whose request it is on, or VYBE staff (evidence_visible, as THEM). Private
+    // bucket, 10-minute link, never cached publicly. Once the evidence is purged there is no row, so no link.
+    const path = typeof body.path === 'string' && R2_PATH.test(body.path) ? body.path : ''
+    if (!path || !r2) return json({ error: 'Not found' }, 404)
+    const v = await asUser(deps, me.token).rpc('evidence_visible', { p: path })
+    if (!v.ok || (await v.json()) !== true) return json({ error: 'Not found' }, 404)
+    return json({ url: await r2url('GET', `evidence/${path}`, 600, { query: { 'response-cache-control': 'private, no-store' } }) })
+  }
+
   if (body.action === 'discard') {
     // The member's own direct uploads that nothing uses (a picture picked and then replaced, a draft left unsaved): removed
     // from R2 or Stream at once rather than waiting for the daily sweep. Stored files go through storage as before.
@@ -347,16 +362,19 @@ export async function handleMediaUrl(req: Request, deps: Deps): Promise<Response
     } else if (kind === 'audio') {
       ext = AUDIO_TYPES[type]; max = MAX_SOUND_BYTES
       if (!ext) return json({ error: 'Use an MP3, M4A, AAC, WAV, OGG, OPUS, FLAC or WebM sound.' }, 400)
+    } else if (kind === 'evidence') {
+      ext = EVIDENCE_TYPES[type]; max = MAX_EVIDENCE_BYTES
+      if (!ext) return json({ error: 'Use a PDF, JPG, PNG or WebP file.' }, 400)
     } else {
       ext = (String(body.name ?? '').match(/\.([A-Za-z0-9]{1,8})$/)?.[1] ?? 'bin').toLowerCase(); max = MAX_FILE_BYTES
       if (BLOCKED_EXT.test(ext)) return json({ error: 'For safety, programs and scripts cannot be sent in chat.' }, 400)
       if (!MIME.test(ctype)) ctype = 'application/octet-stream'
     }
     if (!Number.isFinite(bytes) || bytes <= 0) return json({ error: 'Choose a file first.' }, 400)
-    if (bytes > max) return json({ error: kind === 'image' ? 'Images must be 25 MB or smaller.' : kind === 'audio' ? 'Sounds must be 50 MB or smaller.' : 'Files must be 200 MB or smaller.' }, 413)
+    if (bytes > max) return json({ error: kind === 'image' ? 'Images must be 25 MB or smaller.' : kind === 'audio' ? 'Sounds must be 50 MB or smaller.' : kind === 'evidence' ? 'Evidence files must be 10 MB or smaller.' : 'Files must be 200 MB or smaller.' }, 413)
     await ensureCors()
     const path = `${me.id}/r2-${crypto.randomUUID()}.${ext}`
-    return json({ url: await r2url('PUT', keyOf(kind === 'file' ? 'attachments' : 'media', path), 900, { headers: { 'content-type': ctype } }), path, headers: { 'content-type': ctype } })
+    return json({ url: await r2url('PUT', keyOf(bucketOf(kind), path), 900, { headers: { 'content-type': ctype } }), path, headers: { 'content-type': ctype } })
   }
 
   if (body.action === 'confirm') {
@@ -366,7 +384,7 @@ export async function handleMediaUrl(req: Request, deps: Deps): Promise<Response
     if (!m || m[1] !== me.id) return json({ error: 'Not your upload.' }, 403)
     const have = await svc.rest(`/rest/v1/media_objects?select=path&path=eq.${encodeURIComponent(path)}`)
     if (have.ok && ((await have.json()) as unknown[]).length) return json({ path })
-    const bucket = kind === 'file' ? 'attachments' : 'media'
+    const bucket = bucketOf(kind)
     const key = keyOf(bucket, path)
     const head = await deps.fetch(await r2url('GET', key, 60), { headers: { range: 'bytes=0-63' } })
     if (head.status === 404) return json({ error: 'The upload did not arrive. Try again.' }, 409)
@@ -381,6 +399,12 @@ export async function handleMediaUrl(req: Request, deps: Deps): Promise<Response
       if (!found || found.kind !== 'image' || IMAGE[found.mime] !== ext) return reject('This file is not the picture type it claims to be.')
       if (!total || total > MAX_IMAGE_BYTES) return reject('Images must be 25 MB or smaller.')
       ctype = found.mime
+    } else if (kind === 'evidence') {
+      const pic = sniff(first)
+      const okType = ext === 'pdf' ? isPdf(first) : Boolean(pic && pic.kind === 'image' && EVIDENCE_TYPES[pic.mime] === ext)
+      if (!okType) return reject('This file is not the type it claims to be.')
+      if (!total || total > MAX_EVIDENCE_BYTES) return reject('Evidence files must be 10 MB or smaller.')
+      ctype = ext === 'pdf' ? 'application/pdf' : pic!.mime
     } else if (kind === 'audio') {
       const t = Object.entries(AUDIO_TYPES).find(([, e]) => e === ext)?.[0]
       const stored = head.headers.get('content-type') ?? ''

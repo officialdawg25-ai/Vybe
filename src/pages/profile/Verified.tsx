@@ -75,6 +75,7 @@ export default function VerifiedPage() {
         <h2 className="t-section" style={{ marginTop: 8 }}>{active ? <>You’re verified <VerifiedBadge profile={profile} size={20} /></> : 'Get the blue tick'}</h2>
         {active ? <p className="t-support">Your badge is active until <b>{dateOf(profile.verified_until!)}</b>. Renewing adds time on top of what you have left.</p>
           : <p className="t-support">A blue tick next to your name on your profile, posts, comments and memories.</p>}
+        <p className="t-meta" style={{ marginTop: 6 }}>Shown to everyone as “paid, identity not checked”. To have VYBE check something about you, use Verification and sharing.</p>
       </section>
 
       <section className="card" aria-labelledby="vf-what" style={{ marginTop: 12 }}>

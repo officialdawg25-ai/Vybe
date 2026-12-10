@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, BadgeCheck, Copy, Link2, Lock, Plus, ShieldCheck, UserRound } from 'lucide-react'
+import { ArrowLeft, BadgeCheck, Copy, FileText, Link2, Lock, Plus, ShieldCheck, UserRound } from 'lucide-react'
+import { EvidenceItem } from '../../components/EvidenceItem'
 import { useAsync } from '../../lib/hooks'
 import { Empty, ErrorState, Sheet, Spinner, errMsg, toast } from '../../ui'
 import { PUBLIC_ORIGIN } from '../../lib/native'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../auth/AuthProvider'
 import {
-  SCOPES, STATE_TEXT, STEP_TEXT, addEvidence, myVerification, requestVerification, scopeLabel, share, stopSharing, withdraw,
+  EVIDENCE_ACCEPT, EVIDENCE_MAX_MB, SCOPES, STATE_TEXT, STEP_TEXT, addEvidence, myVerification, requestVerification, scopeLabel, share, stopSharing, uploadEvidence, withdraw,
   type Credential, type Evidence, type Scope,
 } from '../../lib/verify'
 
@@ -80,7 +81,7 @@ export default function TrustCentre() {
                 <p>{r.claim}</p>
                 {r.state === 'more_info' && r.note && <p className="notice"><b>VYBE asked:</b> {r.note}</p>}
                 {r.state === 'rejected' && r.note && <p className="t-meta"><b>Reason:</b> {r.note}</p>}
-                {r.evidence.length > 0 && <ul className="tc-ev">{r.evidence.map((e, i) => <li key={i}>{e.kind === 'link' ? <a href={e.value} target="_blank" rel="noopener noreferrer nofollow">{e.value}</a> : e.value}</li>)}</ul>}
+                {r.evidence.length > 0 && <ul className="tc-ev">{r.evidence.map((e, i) => <EvidenceItem key={i} e={e} />)}</ul>}
                 {r.purge_after && r.evidence.length > 0 && <p className="t-meta">Evidence is deleted on {date(r.purge_after)}.</p>}
                 <ol className="tc-hist" aria-label="What happened">{r.history.map((h, i) => <li key={i}><span>{STEP_TEXT[h.step] ?? h.step}</span><time>{date(h.at)}</time></li>)}</ol>
                 {open.includes(r) && (
@@ -96,7 +97,7 @@ export default function TrustCentre() {
       </section>
 
       <section className="tc-sec t-meta" aria-label="How your information is handled">
-        <p><Lock size={14} aria-hidden /> Only you and VYBE reviewers can see your requests and evidence. Evidence is deleted 90 days after a decision, or straight away if you withdraw.</p>
+        <p><Lock size={14} aria-hidden /> Only you and VYBE reviewers can see your requests and evidence. Files are kept in private storage only. Evidence is deleted 90 days after a decision, or straight away if you withdraw.</p>
         <p>VYBE does not collect ID documents, selfies or other biometric data. Personal ID checks will only be offered once an accredited identity provider is connected.</p>
       </section>
 
@@ -108,16 +109,29 @@ export default function TrustCentre() {
 }
 
 function EvidenceRow({ e, onChange }: { e: Evidence; onChange: (e: Evidence) => void }) {
+  const { uid } = useAuth()
+  const [pct, setPct] = useState<number | null>(null)
+  const pick = async (f: File | undefined) => {
+    if (!f) return
+    if (!EVIDENCE_ACCEPT.split(',').includes(f.type)) return toast('Use a PDF, JPG, PNG or WebP file.')
+    if (f.size > EVIDENCE_MAX_MB * 1024 * 1024) return toast(`Evidence files must be ${EVIDENCE_MAX_MB} MB or smaller.`)
+    setPct(0)
+    try { onChange({ kind: 'file', value: await uploadEvidence(uid!, f), name: f.name }) } catch (x) { toast(errMsg(x)) } finally { setPct(null) }
+  }
   return (
     <div className="tc-evrow">
-      <select className="select" aria-label="Kind of evidence" value={e.kind} onChange={x => onChange({ ...e, kind: x.target.value as Evidence['kind'] })}>
-        <option value="link">Link (https)</option><option value="reference">Someone who can confirm</option><option value="note">Note</option>
+      <select className="select" aria-label="Kind of evidence" value={e.kind} onChange={x => onChange({ kind: x.target.value as Evidence['kind'], value: '' })}>
+        <option value="link">Link (https)</option><option value="file">File (PDF or picture)</option><option value="reference">Someone who can confirm</option><option value="note">Note</option>
       </select>
-      <input className="input" aria-label="Evidence" value={e.value} maxLength={500} placeholder={e.kind === 'link' ? 'https://' : e.kind === 'reference' ? 'Name and how to reach them' : 'Anything that helps'} onChange={x => onChange({ ...e, value: x.target.value })} />
+      {e.kind === 'file'
+        ? (e.value ? <span className="tc-file"><FileText size={16} aria-hidden /> {e.name ?? 'File added'}</span>
+          : <label className="btn sm tc-file-pick">{pct !== null ? 'Uploading…' : 'Choose a file'}
+              <input type="file" accept={EVIDENCE_ACCEPT} aria-label="Evidence file" disabled={pct !== null} onChange={x => void pick(x.target.files?.[0])} hidden /></label>)
+        : <input className="input" aria-label="Evidence" value={e.value} maxLength={500} placeholder={e.kind === 'link' ? 'https://' : e.kind === 'reference' ? 'Name and how to reach them' : 'Anything that helps'} onChange={x => onChange({ ...e, value: x.target.value })} />}
     </div>
   )
 }
-const evOk = (e: Evidence) => e.value.trim().length >= 3 && (e.kind !== 'link' || /^https:\/\/\S+$/i.test(e.value.trim()))
+const evOk = (e: Evidence) => e.kind === 'file' ? Boolean(e.value) : e.value.trim().length >= 3 && (e.kind !== 'link' || /^https:\/\/\S+$/i.test(e.value.trim()))
 
 function AskSheet({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const [scope, setScope] = useState<Scope>('professional')
@@ -157,7 +171,7 @@ function AskSheet({ onClose, onDone }: { onClose: () => void; onDone: () => void
                 {(orgs.data ?? []).filter(o => ['owner', 'admin'].includes(o.role)).map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
               </select></label>
           )}
-          <p className="t-meta">Evidence that shows it. For example: {s.example}. Links must start with https.</p>
+          <p className="t-meta">Evidence that shows it. For example: {s.example}. Links must start with https. Files (PDF or picture, up to {EVIDENCE_MAX_MB} MB) are kept in VYBE’s private storage, never public.</p>
           {ev.map((e, i) => <EvidenceRow key={i} e={e} onChange={n => setEv(ev.map((x, j) => (j === i ? n : x)))} />)}
           {ev.length < 10 && <button type="button" className="btn sm" onClick={() => setEv([...ev, { kind: 'link', value: '' }])}><Plus size={16} aria-hidden /> More evidence</button>}
           <p className="t-meta">Don’t add ID numbers, ID photos or bank details. We don’t need them for this.</p>
