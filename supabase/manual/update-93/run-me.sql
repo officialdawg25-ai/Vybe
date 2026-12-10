@@ -39,6 +39,7 @@ create table if not exists public.profile_sections (
 alter table public.profile_sections enable row level security;
 drop policy if exists profile_sections_own on public.profile_sections;
 create policy profile_sections_own on public.profile_sections for select to authenticated using (user_id = auth.uid());
+revoke all on public.profile_sections from anon, authenticated;
 grant select on public.profile_sections to authenticated;
 
 -- Defaults: interests, contributions, opportunities and credentials for everyone; experiences (where you have been) for friends.
@@ -158,6 +159,8 @@ drop policy if exists vcred_read on public.verification_credentials;
 create policy vcred_read on public.verification_credentials for select to authenticated using (user_id = auth.uid() or public.is_admin());
 drop policy if exists tshare_read on public.trust_shares;
 create policy tshare_read on public.trust_shares for select to authenticated using (user_id = auth.uid());
+-- Supabase grants new tables to anon and authenticated by default; take that back so only the functions below write.
+revoke all on public.verification_requests, public.verification_evidence, public.verification_events, public.verification_credentials, public.trust_shares from anon, authenticated;
 grant select on public.verification_requests, public.verification_evidence, public.verification_events, public.verification_credentials, public.trust_shares to authenticated;
 -- No insert/update/delete grants: only the functions below write these tables.
 
