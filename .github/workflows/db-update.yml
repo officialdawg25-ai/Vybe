@@ -30,7 +30,7 @@ jobs:
           if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then echo "::error::SUPABASE_ACCESS_TOKEN is empty."; exit 1; fi
           [ "$UPDATES" = "logs" ] || [ "$UPDATES" = "r2-cors" ] || [ "$UPDATES" = "bank" ] && exit 0
           for n in $UPDATES; do
-            [[ "$n" =~ ^[0-9]{2}$ ]] || { echo "::error::'$n' is not an update number"; exit 1; }
+            [[ "$n" =~ ^[0-9]{2,3}$ ]] || { echo "::error::'$n' is not an update number"; exit 1; }
             [ -f "supabase/manual/update-$n/run-me.sql" ] || { echo "::error::supabase/manual/update-$n/run-me.sql does not exist"; exit 1; }
           done
       # updates: "r2-cors" adds the app's browser upload rule to the R2 buckets when missing (existing rules are kept).
