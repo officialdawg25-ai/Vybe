@@ -754,6 +754,14 @@ end $$;`,
       ['only the post author can highlight or hide', "pg_get_functiondef('public.comment_set_flag(uuid,text,boolean)'::regprocedure) like '%post''''s author%' and not has_function_privilege('anon', 'public.comment_set_flag(uuid,text,boolean)', 'execute')"],
       ['discussion invitations reach friends only', "pg_get_functiondef('public.discussion_invite(uuid,uuid[])'::regprocedure) like '%are_friends%'"],
     ] },
+  { n: 96, file: '20270114000088_plan_checkout.sql', title: 'Checkout for plans: Studio, creator and community plans pay through the same payment path (migration 88)',
+    need: ["to_regclass('public.community_plans') is not null and to_regclass('public.studio_entitlements') is not null", 'apply updates 72 (communities) and 63 (recaps) first.'],
+    checks: [
+      ['plan orders exist, and people cannot write them directly', "to_regclass('public.plan_orders') is not null and not has_table_privilege('authenticated', 'public.plan_orders', 'insert') and not has_table_privilege('anon', 'public.plan_orders', 'select')"],
+      ['only the payment notifications can fulfil a plan order', "not has_function_privilege('authenticated', 'public.fulfill_plan_order(uuid,text,text,bigint)', 'execute') and not has_function_privilege('anon', 'public.fulfill_plan_order(uuid,text,text,bigint)', 'execute')"],
+      ['nothing was put on sale by this update', "not exists (select 1 from public.community_plans where on_sale) and not exists (select 1 from public.commission_rates where product = 'community_plan')"],
+      ['an edited community plan goes off sale', "exists (select 1 from pg_trigger where tgname = 'community_plan_off_sale' and not tgisinternal)"],
+    ] },
 ]
 
 for (const u of UPDATES) {

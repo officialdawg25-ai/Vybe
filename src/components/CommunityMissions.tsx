@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { useState, type FormEvent } from 'react'
 import { Award, Check, Gift, Plus, Target, X } from 'lucide-react'
 import { useAsync, useSubmit } from '../lib/hooks'
@@ -111,18 +112,19 @@ export function PlansPart({ c }: { c: Home }) {
     <section className="stack" style={{ gap: 12 }} aria-labelledby="cxt-pl">
       <div className="row between"><h2 id="cxt-pl" className="t-section">Membership plans</h2>
         {canEdit && <button className="btn sm" onClick={() => setEditing('new')}><Plus size={16} aria-hidden /> New plan</button>}</div>
-      <p className="t-meta">Paid membership isn’t on sale yet: no payment can be taken for these plans. {canEdit ? 'You can describe plans, send them to VYBE for review and give them to members for free.' : ''}</p>
+      <p className="t-meta">{canEdit ? 'Describe plans, send them to VYBE for review and give them to members for free. A plan is sold only after VYBE approves it and puts it on sale; you are paid your share, less VYBE’s commission.' : 'Plans are paid once per period at checkout; nothing renews by itself.'}</p>
       {q.loading && !q.data ? <Spinner /> : q.error ? <ErrorState message={needs(q.error)} onRetry={q.reload} />
         : !q.data?.items.length ? <p className="t-support">{canEdit ? 'No plans yet. A plan can unlock restricted Spaces for the members who hold it.' : 'This community has no membership plans.'}</p>
         : <ul className="stack cxt-list" style={{ gap: 10 }}>{q.data.items.map(p => (
           <li key={p.id} className="card stack" style={{ gap: 8 }}>
             <div className="row between" style={{ gap: 8, alignItems: 'start' }}>
               <div className="stack" style={{ gap: 2 }}><strong>{p.name}</strong><span className="t-name">{planPrice(p)}</span></div>
-              <span className={`cxt-state${p.status === 'approved' ? ' open' : ''}`}>{canEdit ? STATUS_TEXT[p.status] : p.mine ? 'Yours' : 'Not on sale yet'}</span>
+              <span className={`cxt-state${p.status === 'approved' ? ' open' : ''}`}>{canEdit ? (p.status === 'approved' && p.on_sale ? 'On sale' : STATUS_TEXT[p.status]) : p.mine ? 'Yours' : p.on_sale ? 'On sale' : 'Not on sale yet'}</span>
             </div>
             {p.description && <p className="t-support">{p.description}</p>}
             {(p.benefits.length > 0 || p.spaces.length > 0) && <ul className="cxt-benefits">{p.benefits.map(b => <li key={b}>{b}</li>)}{p.spaces.map(s => <li key={s.id}>Access to “{s.name}”</li>)}</ul>}
             {p.mine && <p className="t-meta"><Gift size={12} aria-hidden /> {p.mine.source === 'gift' ? 'Given to you' : 'Your plan'}{p.mine.ends_at ? ` until ${when(p.mine.ends_at)}` : ''}.</p>}
+            {!canEdit && p.status === 'approved' && p.on_sale && <Link className="btn sm primary" style={{ alignSelf: 'flex-start' }} to={`/app/checkout/plan/community/${p.id}`}>{p.mine ? 'Add time' : 'Get this plan'}</Link>}
             {canEdit && p.review_note && <p className="t-meta">VYBE: {p.review_note}</p>}
             {canEdit && <>
               {p.holders && p.holders.length > 0 && <ul className="stack cxt-list" style={{ gap: 4 }} aria-label={`${p.name} holders`}>{p.holders.map(h => (

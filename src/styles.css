@@ -3677,3 +3677,11 @@ ul.opp-rail > li { flex: none; display: flex; }
 .pf-stats.pf-stats-quiet span { font-size: 13px; font-weight: 500; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .pf-chip { background: rgba(255,255,255,.08); color: #eee; } }
 :root[data-theme="dark"] .pf-chip { background: rgba(255,255,255,.08); color: #eee; }
+
+/* Checkout (plans) */
+.co-page { max-width: 560px; margin: 0 auto; }
+.co-sum { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 8px; display: grid; gap: 6px; }
+.co-total { border-top: 1px solid var(--line); padding-top: 6px; font-size: 1.05rem; }
+.co-state { display: flex; align-items: center; gap: 8px; font-weight: 600; margin: 0; }
+.co-state.ok { color: #0a7d3b; }
+.co-state.bad { color: var(--danger, #c62828); }

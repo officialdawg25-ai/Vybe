@@ -344,12 +344,12 @@ function StudioPlan() {
                   <span className="rcp-price">{priceText(t.price_cents)}</span>
                   <p className="t-meta">{t.description}</p>
                   <dl>{rows.map(([l, f]) => <div key={l}><dt>{l}</dt><dd>{f(t) ?? '—'}</dd></div>)}</dl>
-                  <span className="rcp-tier-foot">{on ? <><Check size={14} aria-hidden /> Current</> : t.active ? 'Ask VYBE to switch you' : 'Not on sale yet'}</span>
+                  <span className="rcp-tier-foot">{on ? <><Check size={14} aria-hidden /> Current</> : t.active && (t.price_cents ?? 0) > 0 ? <Link className="btn sm primary" to={`/app/checkout/plan/studio/${t.id}`}>Get {t.name}</Link> : t.active ? 'Ask VYBE to switch you' : 'Not on sale yet'}</span>
                 </div>
               )
             })}
           </div>
-          <p className="t-meta">Prices are per 30 days in rand. Nothing is charged from this page.</p>
+          <p className="t-meta">Prices are per 30 days in rand. You pay at checkout, once per period; nothing renews by itself.</p>
         </section>
       )}
     </div>

@@ -304,6 +304,8 @@ export const savePlan = (community: string, id: string | null, patch: Partial<{ 
 export const giftPlan = (plan: string, user: string, days: number | null) => rpc<void>('community_plan_gift', { p_plan: plan, p_user: user, p_days: days })
 export const revokePlan = (plan: string, user: string) => rpc<void>('community_plan_revoke', { p_plan: plan, p_user: user })
 export const planQueue = () => rpc<(Pick<CommunityPlan, 'id' | 'name' | 'description' | 'price_cents' | 'currency' | 'period_days' | 'benefits'> & { updated_at: string; community: { id: string; name: string } })[] | null>('community_plans_review_queue')
+export const plansForSale = () => rpc<(Pick<CommunityPlan, 'id' | 'name' | 'description' | 'price_cents' | 'currency' | 'period_days' | 'benefits' | 'on_sale'> & { updated_at: string; community: { id: string; name: string } })[] | null>('community_plans_for_sale')
+export const setOnSale = (plan: string, on: boolean) => rpc<void>('community_plan_set_on_sale', { p_plan: plan, p_on: on })
 export const reviewPlan = (plan: string, approve: boolean, note: string | null) => rpc<void>('community_plan_review', { p_plan: plan, p_approve: approve, p_note: note })
 
 /** "R49 / 30 days" (amounts are whole cents; ZAR shows as R). */

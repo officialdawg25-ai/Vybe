@@ -2,7 +2,8 @@ import { asUser, clientIp, dbError, json, need, preflight, service, sha256Hex, t
 import { ozowCheckout, payfastCheckout, rands, toCents, verifyOzowHash, verifyPayfastSignature, pfEncode, type OrderRow } from '../payments.ts'
 
 /** A payment reference is a ticket order, a VYBE Verified (badge) order, a post boost (sponsor) order, a creator booking
- *  (VYBE CONNECT) order or a stage pass (VYBE STAGE) order; each lives in its own table with the same shape. */
+ *  (VYBE CONNECT) order, a stage pass (VYBE STAGE) order or a plan order (Studio, creator or community plan); each lives in
+ *  its own table with the same shape. */
 async function getOrder(deps: Deps, id: string): Promise<OrderRow | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null
   const svc = service(deps)
@@ -15,21 +16,25 @@ async function getOrder(deps: Deps, id: string): Promise<OrderRow | null> {
   const booking = (await (await svc.rest(`/rest/v1/booking_orders?id=eq.${id}&select=id,buyer,status,provider,total_cents,expires_at,booking_id`)).json().catch(() => [])) as OrderRow[]
   if (booking[0]) return { ...booking[0], event_id: null, kind: 'booking' }
   const stage = (await (await svc.rest(`/rest/v1/stage_orders?id=eq.${id}&select=id,buyer,status,provider,total_cents,expires_at,stream_id`)).json().catch(() => [])) as OrderRow[]
-  return stage[0] ? { ...stage[0], event_id: null, kind: 'stage' } : null
+  if (stage[0]) return { ...stage[0], event_id: null, kind: 'stage' }
+  const plan = (await (await svc.rest(`/rest/v1/plan_orders?id=eq.${id}&select=id,buyer,status,provider,total_cents,expires_at,plan_kind`)).json().catch(() => [])) as OrderRow[]
+  return plan[0] ? { ...plan[0], event_id: null, kind: 'plan' } : null
 }
 /** The table each kind of order lives in (used for the per-network attempt limit). */
-const tableOf = (o: OrderRow) => (o.kind === 'badge' ? 'badge_orders' : o.kind === 'sponsor' ? 'sponsor_orders' : o.kind === 'booking' ? 'booking_orders' : o.kind === 'stage' ? 'stage_orders' : 'orders')
+const tableOf = (o: OrderRow) => (o.kind === 'badge' ? 'badge_orders' : o.kind === 'sponsor' ? 'sponsor_orders' : o.kind === 'booking' ? 'booking_orders' : o.kind === 'stage' ? 'stage_orders' : o.kind === 'plan' ? 'plan_orders' : 'orders')
 const fulfil = (svc: ReturnType<typeof service>, o: OrderRow, provider: string, ref: string, method: string | null) =>
   o.kind === 'badge' ? svc.rpc('fulfill_badge_order', { p_order: o.id, p_provider: provider, p_ref: ref, p_amount_cents: o.total_cents })
     : o.kind === 'sponsor' ? svc.rpc('fulfill_sponsor_order', { p_order: o.id, p_provider: provider, p_ref: ref, p_amount_cents: o.total_cents })
     : o.kind === 'booking' ? svc.rpc('fulfill_booking_order', { p_order: o.id, p_provider: provider, p_ref: ref, p_amount_cents: o.total_cents })
     : o.kind === 'stage' ? svc.rpc('fulfill_stage_order', { p_order: o.id, p_provider: provider, p_ref: ref, p_amount_cents: o.total_cents })
+    : o.kind === 'plan' ? svc.rpc('fulfill_plan_order', { p_order: o.id, p_provider: provider, p_ref: ref, p_amount_cents: o.total_cents })
     : svc.rpc('fulfill_order', { p_order: o.id, p_provider: provider, p_ref: ref, p_amount_cents: o.total_cents, p_method: method })
 const close = (svc: ReturnType<typeof service>, o: OrderRow, status: string) =>
   o.kind === 'badge' ? svc.rpc('close_badge_order', { p_order: o.id, p_status: status })
     : o.kind === 'sponsor' ? svc.rpc('close_sponsor_order', { p_order: o.id, p_status: status })
     : o.kind === 'booking' ? svc.rpc('close_booking_order', { p_order: o.id, p_status: status })
     : o.kind === 'stage' ? svc.rpc('close_stage_order', { p_order: o.id, p_status: status })
+    : o.kind === 'plan' ? svc.rpc('close_plan_order', { p_order: o.id, p_status: status })
     : svc.rpc('close_order', { p_order: o.id, p_status: status })
 
 /**
@@ -97,7 +102,7 @@ export async function handlePayStart(req: Request, deps: Deps): Promise<Response
     const st = (await (await svc.rest(`/rest/v1/live_streams?id=eq.${order.stream_id}&select=status`)).json().catch(() => [])) as { status: string }[]
     if (st[0]?.status !== 'scheduled' && st[0]?.status !== 'live') return json({ error: 'This stage is over.' }, 409)
   }
-  const title = order.kind === 'badge' ? 'VYBE Verified' : order.kind === 'sponsor' ? 'VYBE sponsored post' : order.kind === 'booking' ? 'VYBE booking' : order.kind === 'stage' ? 'VYBE STAGE pass' : `Tickets: ${ev[0]?.title ?? 'VYBE event'}`
+  const title = order.kind === 'badge' ? 'VYBE Verified' : order.kind === 'sponsor' ? 'VYBE sponsored post' : order.kind === 'booking' ? 'VYBE booking' : order.kind === 'stage' ? 'VYBE STAGE pass' : order.kind === 'plan' ? (order.plan_kind === 'community' ? 'VYBE community plan' : order.plan_kind === 'creator' ? 'VYBE creator plan' : 'VYBE Studio plan') : `Tickets: ${ev[0]?.title ?? 'VYBE event'}`
   if (order.provider === 'payfast') {
     if (need(deps.env, 'PAYFAST_MERCHANT_ID', 'PAYFAST_MERCHANT_KEY', 'APP_ORIGIN').length) return json({ error: 'PayFast is not configured yet.' }, 503)
     return json(payfastCheckout(deps.env, order, me, title))
