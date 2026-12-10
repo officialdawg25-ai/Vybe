@@ -7505,3 +7505,56 @@ describe('migration 81: legal documents and consent records', () => {
     await expect(as(a, `select * from public.legal_consent_counts()`)).rejects.toThrow(/Admins only/)
   })
 })
+
+describe('migration 82: actionable posts, challenge entries in the feed, why am I seeing this', () => {
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n })])).rows[0].id
+  const su = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false), set_config('vybe.moderating', 'on', false)`); try { return (await db.query<any>(sql, params)).rows } finally { await db.exec(`select set_config('vybe.moderating', '', false)`) } }
+  const publish = (id: string) => su(`update public.posts set moderation_state = 'published' where id = $1`, [id])
+  it('applies twice; links only open opportunities the author may share; shows the challenge; explains the feed from real facts', async () => {
+    await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`)
+    await db.exec(migration('20270108000082_home_actions.sql'))
+    await db.exec(migration('20270108000082_home_actions.sql'))
+    const a = await mk('h82a'), b = await mk('h82b'), c = await mk('h82c')
+    await su(`insert into public.friendships (requester, addressee, status) values ($1, $2, 'accepted')`, [a, b])
+    const opp = (await su(`insert into public.opportunities (created_by, kind, title, description, compensation) values ($1, 'gig', 'Opening slot', 'Play our launch party.', 'paid') returning id`, [a]))[0].id
+    const closed = (await su(`insert into public.opportunities (created_by, kind, title, description, compensation) values ($1, 'gig', 'Old slot', 'Already filled, sorry.', 'paid') returning id`, [a]))[0].id
+    await su(`update public.opportunities set status = 'closed' where id = $1`, [closed])
+    // someone else's opportunity, or a closed one, cannot be attached
+    await expect(as(b, `insert into public.posts (author, body, opportunity_id) values (auth.uid(), 'apply!', $1)`, [opp])).rejects.toThrow(/only share opportunities/)
+    await expect(as(a, `insert into public.posts (author, body, opportunity_id) values (auth.uid(), 'apply!', $1)`, [closed])).rejects.toThrow(/not open/)
+    const p = (await as(a, `insert into public.posts (author, body, opportunity_id) values (auth.uid(), 'We are booking an opener', $1) returning id`, [opp]))[0].id
+    await expect(as(a, `update public.posts set opportunity_id = null where id = $1`, [p])).rejects.toThrow(/permission denied/)
+    await publish(p)
+    const ex = (await as(b, `select public.post_extras(array[$1::uuid]) e`, [p]))[0].e[p]
+    expect(ex.opportunity).toMatchObject({ id: opp, title: 'Opening slot', open: true, applied: false })
+    // a challenge entry says so, and counts only published entries
+    const club = (await as(a, `insert into public.communities (name, created_by) values ('Snappers', auth.uid()) returning id`))[0].id
+    const ch = (await su(`insert into public.community_challenges (community_id, created_by, title, ends_at) values ($1, $2, 'Blue hour', now() + interval '3 days') returning id`, [club, a]))[0].id
+    const entry = (await as(c, `insert into public.posts (author, body, visibility) values (auth.uid(), 'my blue hour', 'public') returning id`))[0].id
+    await publish(entry)
+    const held = (await as(b, `insert into public.posts (author, body, visibility) values (auth.uid(), 'pending entry', 'public') returning id`))[0].id
+    await su(`update public.posts set moderation_state = 'pending' where id = $1`, [held])
+    await su(`insert into public.community_challenge_entries (challenge_id, post_id, user_id) values ($1, $2, $3), ($1, $4, $5)`, [ch, entry, c, held, b])
+    const ce = (await as(a, `select public.post_extras(array[$1::uuid]) e`, [entry]))[0].e[entry]
+    expect(ce.challenge).toMatchObject({ id: ch, title: 'Blue hour', open: true, entries: 1 })
+    // why: a friend's post says friend; a stranger's says discovery; your own says yours; hidden posts are refused
+    const whyB = (await as(b, `select public.post_why($1) w`, [p]))[0].w.map((x: any) => x.kind)
+    expect(whyB).toContain('friend')
+    expect((await as(c, `select public.post_why($1) w`, [p]))[0].w.map((x: any) => x.kind)).toEqual(['discovery'])
+    expect((await as(a, `select public.post_why($1) w`, [p]))[0].w).toEqual([{ kind: 'yours' }])
+    const priv = (await as(a, `insert into public.posts (author, body, visibility) values (auth.uid(), 'friends only', 'friends') returning id`))[0].id
+    await publish(priv)
+    await expect(as(c, `select public.post_why($1)`, [priv])).rejects.toThrow(/not found/)
+    await expect(as(null, `select public.post_why($1)`, [p])).rejects.toThrow(/permission denied|Sign in/)
+  })
+})
+
+describe('updates 89-90: legal consent and home actions, packaged', () => {
+  for (const n of [89, 90]) it(`supabase/manual/update-${n}/run-me.sql runs again cleanly and every check row is true`, async () => {
+    await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`)
+    const results = await db.exec(readFileSync(new URL(`../../supabase/manual/update-${n}/run-me.sql`, import.meta.url), 'utf8'))
+    const rows = results[results.length - 1].rows as { item: string; ok: boolean; detail?: string }[]
+    expect(rows.length).toBeGreaterThan(2)
+    expect(rows.filter(r => r.ok !== true).map(r => `${r.item}: ${r.detail ?? ''}`)).toEqual([])
+  })
+})

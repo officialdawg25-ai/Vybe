@@ -708,6 +708,13 @@ end $$;`,
       ['members see only their own consent records', "(select relrowsecurity from pg_class where oid = 'public.user_consents'::regclass) and exists (select 1 from pg_policy where polname = 'user_consents_own')"],
       ['only the current version can be accepted', "position('has been updated' in pg_get_functiondef('public.accept_legal(text[], text[], text)'::regprocedure)) > 0 and not has_function_privilege('anon', 'public.accept_legal(text[], text[], text)', 'execute')"],
     ] },
+  { n: 90, file: '20270108000082_home_actions.sql', title: 'Home: posts that link to an opportunity, challenge entries in the feed, and why am I seeing this (migration 82)',
+    need: ["to_regprocedure('public.post_friend_activity(uuid)') is not null", 'apply update 86 first.'],
+    checks: [
+      ['a post links only to an open opportunity its author may share', "exists (select 1 from pg_trigger where tgname = 'post_opportunity' and not tgisinternal) and has_column_privilege('authenticated', 'public.posts', 'opportunity_id', 'insert') and not has_column_privilege('authenticated', 'public.posts', 'opportunity_id', 'update')"],
+      ['cards show the opportunity and the challenge entry', "position('opportunity' in pg_get_functiondef('public.post_extras(uuid[])'::regprocedure)) > 0 and position('community_challenge_entries' in pg_get_functiondef('public.post_extras(uuid[])'::regprocedure)) > 0"],
+      ['why am I seeing this is for signed-in readers who can see the post', "position('can_view_post' in pg_get_functiondef('public.post_why(uuid)'::regprocedure)) > 0 and not has_function_privilege('anon', 'public.post_why(uuid)', 'execute')"],
+    ] },
 ]
 
 for (const u of UPDATES) {

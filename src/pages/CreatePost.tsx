@@ -2,7 +2,7 @@ import { screenNow } from '../lib/intelligence'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { isStreamPath, uploadToStream } from '../lib/stream'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, BarChart3, Lightbulb, Target, Camera, ChevronDown, GitBranch, Globe, Hourglass, ImagePlus, ListOrdered, MapPin, Music2, Pencil, Plus, Smile, UserPlus, Users, Video, X } from 'lucide-react'
+import { ArrowLeft, BarChart3, Briefcase, Lightbulb, Target, Camera, ChevronDown, GitBranch, Globe, Hourglass, ImagePlus, ListOrdered, MapPin, Music2, Pencil, Plus, Smile, UserPlus, Users, Video, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
 import { Avatar, Sheet, errMsg, toast } from '../ui'
 import { supabase } from '../lib/supabase'
@@ -23,7 +23,7 @@ import { WriteHelp } from '../components/WriteHelp'
 import { AssistDraft } from '../components/AssistDraft'
 import { publishProblem } from '../lib/postRules'
 import type { PublicProfile } from '../lib/types'
-import { GOAL_METRICS, POLL_KINDS, goalProblem, pollProblem, pollRow, type GoalMetric, type PollKind } from '../lib/postExtras'
+import { GOAL_METRICS, POLL_KINDS, goalProblem, myOpportunities, pollProblem, pollRow, type GoalMetric, type PollKind } from '../lib/postExtras'
 
 type View = 'main' | 'feeling' | 'tag' | 'place' | 'music' | 'edit'
 /**
@@ -79,6 +79,8 @@ export default function CreatePost() {
   const [opensAt, setOpensAt] = useState<string | null>(null)
   // Migration 80: ask for ideas (they arrive as checked comments) and a goal the server counts from real records.
   const [askIdeas, setAskIdeas] = useState(false)
+  const [opp, setOpp] = useState<{ id: string; title: string } | null>(null)
+  const [myOpps, setMyOpps] = useState<{ id: string; title: string }[] | null>(null)
   const [goal, setGoal] = useState<{ metric: GoalMetric; target: number } | null>(null)
   const [linked, setLinked] = useState<{ name: string; excerpt: string } | null>(null)
   useEffect(() => {
@@ -225,7 +227,7 @@ export default function CreatePost() {
     const kept = poll ? poll.options.map((o, i) => [o.trim(), i] as const).filter(([o]) => o) : []
     const pollNow = poll ? pollRow({ kind: poll.kind, question: poll.question, options: poll.options, closes_at: new Date(Date.now() + poll.hours * 3600e3).toISOString() }) : null
     const quizAt = poll?.kind === 'quiz' ? kept.findIndex(([, i]) => i === poll.answer) : -1
-    const links = { ...(pollNow ? { poll: pollNow } : {}), ...(rippleOf ? { ripple_of: rippleOf } : {}), ...(updateOf ? { follow_up_of: updateOf } : {}), ...(opensAt ? { release_at: new Date(opensAt).toISOString() } : {}), ...(askIdeas ? { ask_ideas: true } : {}), ...(goal ? { goal } : {}) }
+    const links = { ...(pollNow ? { poll: pollNow } : {}), ...(rippleOf ? { ripple_of: rippleOf } : {}), ...(updateOf ? { follow_up_of: updateOf } : {}), ...(opensAt ? { release_at: new Date(opensAt).toISOString() } : {}), ...(askIdeas ? { ask_ideas: true } : {}), ...(goal ? { goal } : {}), ...(opp ? { opportunity_id: opp.id } : {}) }
     const jobsNow = jobs.current, sent = sentBy.current, songRef = songJob
     const firstImage = list.find(x => x.type === 'image')
     const thumb = firstImage ? URL.createObjectURL(firstImage.file) : null
@@ -364,6 +366,10 @@ export default function CreatePost() {
             {!opensAt && <button className={`cp-chip${poll ? ' on' : ''}`} aria-pressed={Boolean(poll)} onClick={() => setPoll(p => (p ? null : { kind: 'poll', question: '', options: ['', ''], hours: 24, answer: null }))}><BarChart3 size={18} aria-hidden /> Poll</button>}
             {!opensAt && <button className={`cp-chip${askIdeas ? ' on' : ''}`} aria-pressed={askIdeas} onClick={() => { setAskIdeas(v => !v); if (goal?.metric === 'ideas') setGoal(null) }}><Lightbulb size={18} aria-hidden /> Ask for ideas</button>}
             {!opensAt && <button className={`cp-chip${goal ? ' on' : ''}`} aria-pressed={Boolean(goal)} onClick={() => setGoal(g => (g ? null : { metric: askIdeas ? 'ideas' : poll ? 'votes' : 'reactions', target: 25 }))}><Target size={18} aria-hidden /> Goal</button>}
+            {uid && <button className={`cp-chip${opp ? ' on' : ''}`} aria-pressed={Boolean(opp)} onClick={async () => {
+              if (opp) { setOpp(null); return }
+              try { const list = await myOpportunities(uid); setMyOpps(list); if (!list.length) toast('You have no open opportunities. Post one in Discover › Opportunities first.'); else if (list.length === 1) setOpp(list[0]) } catch (e) { toast(errMsg(e)) }
+            }}><Briefcase size={18} aria-hidden /> Opportunity</button>}
             {!poll && !updateOf && !askIdeas && !goal && <button className={`cp-chip${opensAt ? ' on' : ''}`} aria-pressed={Boolean(opensAt)} onClick={() => setOpensAt(o => (o === null ? new Date(Date.now() + 30 * 86400e3 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : null))}><Hourglass size={18} aria-hidden /> Time capsule</button>}
           </div>
           <textarea ref={area} className="cp-text" aria-label="What's on your mind?" placeholder="What's on your mind?" value={body} maxLength={5000} onChange={e => setBody(e.target.value)} rows={3} />
@@ -398,6 +404,14 @@ export default function CreatePost() {
               <p className="t-meta">The question and answers can’t be edited once posted, and are checked with your post.</p>
             </fieldset>
           )}
+          {!opp && myOpps && myOpps.length > 1 && (
+            <label className="field"><span className="t-meta">Which opportunity should this post share?</span>
+              <select className="input" defaultValue="" onChange={e => { const o = myOpps.find(m => m.id === e.target.value); if (o) setOpp(o) }}>
+                <option value="" disabled>Choose an opportunity</option>
+                {myOpps.map(o => <option key={o.id} value={o.id}>{o.title}</option>)}
+              </select></label>
+          )}
+          {opp && <p className="t-meta cp-linked"><Briefcase size={14} aria-hidden /> People can apply to <b>{opp.title}</b> straight from this post.</p>}
           {askIdeas && <p className="t-meta cp-linked"><Lightbulb size={14} aria-hidden /> People add ideas and vote on them. Each idea is checked like a comment. You choose one, and everyone who took part is told.</p>}
           {goal && (
             <div className="cp-poll">

@@ -58,4 +58,16 @@ All of these are built on the one `posts` table and inside the safety gate (PR #
 | Collaborators: the author invites up to 5 friends; accepted collaborators are named on the post and can add photos, each of which sends the post back to its check; leaving or removal takes their photos with them | BUILT (migration 80) |
 | Friends' activity (Social Discovery): "Thandi added an idea" on posts the reader can already see; only friends, switchable in Settings › Privacy, never members under 18 | BUILT (migration 80) |
 | Something different (Unexpected Discovery): an occasional, labelled rail of published public posts from outside the reader's circle and communities, never from minors, restricted accounts or accounts with an open safety case | BUILT (migration 80) |
-| Actionable Posts, new challenges | NOT BUILT as new work. Opportunities and community challenges already exist. |
+| Actionable Posts: a post can share an open opportunity its author (or their organisation) published; the card shows Apply / Applied / Closed from the real application | BUILT (migration 82, update 90) |
+| Challenges in the feed: a post that is a community challenge entry says so, with the count of published entries and a link to join in | BUILT (migration 82) |
+| Feed intelligence: "Why am I seeing this?" on every post, worked out by the server from real relationships only (friend, following, community, collaborator, your reactions, same city, popular, or a labelled suggestion); "More like this" next to "Not interested" | BUILT (migration 82) |
+
+## Uploads, legal drafts and consent (December 2026)
+
+| Item | Status | Evidence |
+|---|---|---|
+| Why uploads failed: both R2 buckets had **no CORS configuration**, so the browser's PUT of every picture, song, voice note and chat file was refused (preflight 403). Database inserts were fine (update 88: text, photo, song and comment inserts all succeed for a real member, rolled back). | DIAGNOSED | Cloudflare API: "The CORS configuration does not exist" on both buckets; preflight from the app origin answers 403 |
+| Fix: `scripts/r2-cors.mjs` adds the app's rule (GET, PUT, HEAD from the app origin), keeping any existing rules; runs from "Apply database update" with `r2-cors` and on every functions deploy | BUILT; applying it to production needs your approval (it changes live Cloudflare storage settings) | — |
+| Password show/hide eye on sign in, sign up, reset and chat passphrases | BUILT | Browser check |
+| Terms of Service, Privacy Policy (POPIA), Music Library and Player Terms, Copyright and Takedown, Child Safety, Payments/Tickets/Refunds, Cookies | DRAFTS, awaiting South African legal review. Placeholders in [square brackets] must be completed (entity details, Information Officer, contact emails, ECTA s43 information) | `docs/legal/*.md`, shown at /legal |
+| Agree and continue: on the terms screen, inside the app for members who have not agreed, and before the music library and the VYBE music player; the server records doc, version, time and where | BUILT (migration 81, update 89) | DB tests; browser check |

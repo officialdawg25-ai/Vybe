@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Bookmark, CalendarDays, ExternalLink, GitBranch, ListOrdered, Megaphone, Globe, Heart, MapPin, MessageCircle, MoreHorizontal, Music2, Send, SmilePlus, Users, UsersRound } from 'lucide-react'
+import { Bookmark, CalendarDays, ExternalLink, GitBranch, ListOrdered, Megaphone, Globe, HelpCircle, ThumbsUp, Heart, MapPin, MessageCircle, MoreHorizontal, Music2, Send, SmilePlus, Users, UsersRound } from 'lucide-react'
 import type { Post } from '../lib/types'
 import { isMissingSchema } from '../lib/tickets'
 import { supabase } from '../lib/supabase'
@@ -23,8 +23,8 @@ import { useLiveProfiles } from '../lib/liveProfiles'
 import { setFeedClock, useFeedSong } from '../lib/feedSound'
 import { brandUrl } from '../lib/social'
 import { signedUrl, discardUploads } from '../lib/media'
-import { loadExtras, reactionOf, setExtras, useExtras, type ReactionKind } from '../lib/postExtras'
-import { CollabInvite, CollabSheet, FriendsLine, GoalBar, IdeasBox, PollBox, PostLinks, ReactionSheet, ReactionSummary, StoryRow } from './PostExtras'
+import { loadExtras, postWhy, reactionOf, setExtras, useExtras, whyText, type ReactionKind, type WhyReason } from '../lib/postExtras'
+import { ActionLinks, CollabInvite, CollabSheet, FriendsLine, GoalBar, IdeasBox, PollBox, PostLinks, ReactionSheet, ReactionSummary, StoryRow } from './PostExtras'
 
 const VIS = {
   public: { icon: Globe, label: 'Public' },
@@ -58,6 +58,7 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
   const [draft, setDraft] = useState(post.body)
   const [more, setMore] = useState(false)
   const [why, setWhy] = useState<Why | null | 'loading'>(null)
+  const [whyPost, setWhyPost] = useState<WhyReason[] | 'loading' | 'error' | null>(null)
   const [picker, setPicker] = useState(false)
   const [collabOpen, setCollabOpen] = useState(false)
   // Polls, ripples, updates, time capsule and the Reaction Spectrum (migration 78), loaded for all cards on screen at once.
@@ -199,6 +200,7 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
       {x?.poll && <PollBox postId={post.id} poll={x.poll} mine={mine} />}
       {x?.ideas && <IdeasBox postId={post.id} x={x} uid={uid} mine={mine} />}
       {x?.goal && <GoalBar goal={x.goal} />}
+      {x && !ad && <ActionLinks x={x} mine={mine} />}
 
       {ad && ad.goal !== 'engage' && <AdCta ad={ad} post={post} />}
 
@@ -258,6 +260,8 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
             {mine && <button className="btn danger" onClick={remove}>Delete post</button>}
             {post.music_url && <a className="btn" href={post.music_url} target="_blank" rel="noopener noreferrer nofollow ugc" onClick={() => setMenu(false)}><ExternalLink size={18} aria-hidden /> Listen to {post.music_title ?? 'the song'}</a>}
             {!mine && !post.org && <button className="btn" onClick={() => { setMenu(false); void follow() }} disabled={!canFollow}>{following.has(post.author) ? 'Following' : 'Follow'}</button>}
+            {!mine && !ad && uid && <button className="btn" onClick={async () => { setMenu(false); setWhyPost('loading'); try { setWhyPost(await postWhy(post.id)) } catch { setWhyPost('error') } }}><HelpCircle size={18} aria-hidden /> Why am I seeing this?</button>}
+            {!mine && !ad && uid && <button className="btn" onClick={() => { setMenu(false); learn('creator', post.author, 2); ui('home', 'more_like_this'); toast('Got it. You’ll see more like this.') }}><ThumbsUp size={18} aria-hidden /> More like this</button>}
             {!mine && !ad && onHidden && <>
               <button className="btn" onClick={() => void feedAct(async () => { await notInterested(uid!, post.id); learn('creator', post.author, -2); ui('home', 'not_interested') }, 'Got it. You’ll see fewer posts like this.', onHidden)}>Not interested</button>
               <button className="btn" onClick={() => void feedAct(async () => { await hidePost(uid!, post.id); ui('home', 'hide_post') }, 'Post hidden. You won’t see it again.', onHidden)}>Hide post</button>
@@ -266,6 +270,17 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
             {!mine && <button className="btn" onClick={() => { setMenu(false); setReport(true) }}>{ad ? 'Report ad' : 'Report post'}</button>}
             <button className="btn ghost" onClick={() => setMenu(false)}>Close</button>
           </div>
+        </Sheet>
+      )}
+      {whyPost && (
+        <Sheet title="Why you’re seeing this" onClose={() => setWhyPost(null)}>
+          {whyPost === 'loading' ? <p className="t-support">Checking…</p> : whyPost === 'error' ? <p className="t-support">We couldn’t check right now. Try again in a moment.</p> : (
+            <div className="stack" style={{ gap: 12 }}>
+              <ul className="why-list">{whyPost.map((r, i) => <li key={i}>{whyText(r)}</li>)}</ul>
+              <p className="t-meta">This is worked out from your own connections and activity. Use More like this, Not interested or Mute in the post menu to change what you see.</p>
+              <button className="btn" onClick={() => setWhyPost(null)}>Close</button>
+            </div>
+          )}
         </Sheet>
       )}
       {why && (
