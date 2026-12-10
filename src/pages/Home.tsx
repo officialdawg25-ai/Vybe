@@ -76,7 +76,7 @@ export default function Home() {
     setSuggestionPlace(real)
     return (await railsWithContent(order, uid)).slice(0, RAILS_PER_VISIT)
   }, [idle, uid, order, real?.lat, real?.lng])
-  const between = useMemo(() => (i: number) => { const k = rails.data?.[railSlot(i)]; return k ? <FeedSuggestion key={`sug-${k}`} kind={k} /> : null }, [rails.data])
+  const between = useMemo(() => (i: number) => { const k = rails.data?.[railSlot(i)]; return k ? <FeedSuggestion key={`sug-${k}`} kind={k} position={railSlot(i)} /> : null }, [rails.data])
 
   const friends = useAsync(() => friendIds(uid!), [uid])
   // The reader's own Hide / Not interested / Mute (migration 73): applied as posts are shown, so paging is unaffected.

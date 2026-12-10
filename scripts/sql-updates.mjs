@@ -821,6 +821,16 @@ end $$;`,
       ['one-to-one calls still need a callee', "exists (select 1 from pg_constraint where conname = 'calls_callee_shape')"],
       ['group calls have an off switch', "exists (select 1 from public.feature_switches where key = 'group_calls')"],
     ] },
+  { n: 104, file: '20270122000096_rec_exposures.sql', title: 'Record which recommendations were shown, and the version of the rules behind them (migration 96)',
+    need: ["to_regprocedure('public.event_ranking_settings()') is not null and to_regclass('public.feed_affinity') is not null", 'apply the event ranking update (migration 74) and the engagement update (migration 75) first.'],
+    checks: [
+      ['ranking rules are versioned', "(select count(*) from public.ranker_versions where version = 1) >= 7"],
+      ['exposures are written only through the checked function', "to_regclass('public.rec_exposures') is not null and not has_table_privilege('authenticated', 'public.rec_exposures', 'insert') and has_function_privilege('authenticated', 'public.record_exposures(jsonb)', 'execute')"],
+      ['signed-out visitors cannot record anything', "not has_function_privilege('anon', 'public.record_exposures(jsonb)', 'execute')"],
+      ['each person sees only their own rows', "exists (select 1 from pg_policies where tablename = 'rec_exposures' and policyname = 'rec_exposures_own')"],
+      ['saving event weights makes a new version', "exists (select 1 from pg_trigger where tgname = 'event_ranking_version')"],
+      ['the purge is not callable by people', "not has_function_privilege('authenticated', 'public.rec_exposures_purge()', 'execute')"],
+    ] },
 ]
 
 for (const u of UPDATES) {

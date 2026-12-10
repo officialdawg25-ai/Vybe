@@ -20,6 +20,7 @@ import { home as recapsHome, type Card as RecapCard } from '../lib/recaps'
 import { explore as exploreOpps, budgetText, CATEGORIES, label as oppLabel, type Opp } from '../lib/opportunities'
 import { RecapTile } from './discover/DiscoverRails'
 import { learn, ui } from '../lib/engagement'
+import { HOME_RAILS_VERSION, rec, useExposures } from '../lib/exposures'
 import { surprise } from '../lib/postExtras'
 
 /**
@@ -105,8 +106,10 @@ export async function railsWithContent(kinds: SuggestionKind[], uid: string): Pr
   return kinds.filter((_, i) => ok[i])
 }
 
-export function FeedSuggestion({ kind }: { kind: SuggestionKind }) {
+/** One rail on Home. `position` is which rail this is on the page (0 first), recorded with what was seen (lib/exposures). */
+export function FeedSuggestion({ kind, position = 0 }: { kind: SuggestionKind; position?: number }) {
   const [gone, setGone] = useState(false)
+  const seen = useExposures<HTMLDivElement>('home', kind)
   if (gone) return null
   const hide = () => { snooze(kind); setGone(true); learn('rail', kind, -2); ui('home', `rail_hide_${kind}`) }
   // Opening anything in a rail teaches Home that this kind is welcome (lib/engagement); counted once per rail per visit.
@@ -115,7 +118,7 @@ export function FeedSuggestion({ kind }: { kind: SuggestionKind }) {
     if (opened.current || !(e.target as HTMLElement).closest('a')) return
     opened.current = true; learn('rail', kind, 1); ui('home', `rail_open_${kind}`)
   }
-  return <div onClickCapture={onOpen} className="fsug-wrap">{rail(kind, hide)}</div>
+  return <div ref={seen} onClickCapture={onOpen} className="fsug-wrap" {...rec('rail', kind, position, 'home_rails', [], HOME_RAILS_VERSION)}>{rail(kind, hide)}</div>
 }
 
 function rail(kind: SuggestionKind, hide: () => void) {
@@ -161,10 +164,10 @@ function PeopleRail({ hide }: Hide) {
   if (rows.length < MIN_ITEMS) return null
   return (
     <Rail title="Suggested for you" seeAll="/app/people" label="People suggested for you" hide={hide}>
-      {rows.map(s => {
+      {rows.map((s, n) => {
         const name = s.display_name || s.username
         return (
-          <li key={s.id} className="fsug-person">
+          <li key={s.id} className="fsug-person" {...rec('profile', s.id, n, s.reason ? 'feed_suggestions' : 'shuffle', [s.reason?.code])}>
             <button className="fsug-x" aria-label={`Hide ${name}`} onClick={() => { setHidden(h => new Set(h).add(s.id)); notInterested('profile', s.id) }}><X size={18} /></button>
             <Link to={`/app/u/${s.username}`} className="fsug-person-link">
               <span className="fsug-face"><Avatar size="lg" path={s.avatar_path} uid={s.id} name={name} /></span>
@@ -186,7 +189,7 @@ function ReelsRail({ hide }: Hide) {
   if (rows.length < MIN_ITEMS) return null
   return (
     <Rail title="Suggested reels" seeAll="/app/reels" hide={hide}>
-      {rows.map(p => <li key={p.id} className="fsug-tall"><ReelTile post={p} /></li>)}
+      {rows.map((p, n) => <li key={p.id} className="fsug-tall" {...rec('post', p.id, n, 'recency')}><ReelTile post={p} /></li>)}
     </Rail>
   )
 }
@@ -215,7 +218,7 @@ function MemoriesRail({ hide }: Hide) {
   if (rows.length < MIN_ITEMS) return null
   return (
     <Rail title="Expiring memories" hide={hide}>
-      {rows.map(r => <li key={r.author.id} className="fsug-tall"><MemoryTile item={r} /></li>)}
+      {rows.map((r, n) => <li key={r.author.id} className="fsug-tall" {...rec('profile', r.author.id, n, 'recency')}><MemoryTile item={r} /></li>)}
     </Rail>
   )
 }
@@ -247,7 +250,7 @@ function PlansRail({ hide }: Hide) {
   if (rows.length < MIN_ITEMS) return null
   return (
     <Rail title="Plans near you" seeAll="/app/discover?mode=events" hide={hide}>
-      {rows.map(e => <li key={e.id} className="fsug-tall"><PlanTile e={e} /></li>)}
+      {rows.map((e, n) => <li key={e.id} className="fsug-tall" {...rec('event', e.id, n, e.reason ? 'feed_suggestions' : 'shuffle', [e.reason?.code])}><PlanTile e={e} /></li>)}
     </Rail>
   )
 }
@@ -276,7 +279,7 @@ function TrendingRail({ hide }: Hide) {
   if (rows.length < MIN_ITEMS) return null
   return (
     <Rail title="Trending near you" seeAll="/app/discover?f=trending" label="Events trending near you" hide={hide}>
-      {rows.map(e => <li key={e.id} className="fsug-tall"><PlanTile e={{ ...e, location: null, friends_going: e.friends, reason: undefined }} social={whyText(e.why[0])} /></li>)}
+      {rows.map((e, n) => <li key={e.id} className="fsug-tall" {...rec('event', e.id, n, 'event_ranking', e.why.map(w => w.code))}><PlanTile e={{ ...e, location: null, friends_going: e.friends, reason: undefined }} social={whyText(e.why[0])} /></li>)}
     </Rail>
   )
 }
@@ -288,7 +291,7 @@ function RecapsRail({ hide }: Hide) {
   if (rows.length < MIN_ITEMS) return null
   return (
     <Rail title="Recaps to watch" seeAll="/app/recaps" hide={hide}>
-      {rows.map(c => <li key={c.id} className="fsug-recap"><RecapTile c={c} /></li>)}
+      {rows.map((c, n) => <li key={c.id} className="fsug-recap" {...rec('recap', c.id, n, 'recency')}><RecapTile c={c} /></li>)}
     </Rail>
   )
 }
@@ -299,8 +302,8 @@ function OpportunitiesRail({ hide }: Hide) {
   if (rows.length < MIN_ITEMS) return null
   return (
     <Rail title="Opportunities" seeAll="/app/discover/opportunities" hide={hide}>
-      {rows.map(o => (
-        <li key={o.id} className="fsug-opp">
+      {rows.map((o, n) => (
+        <li key={o.id} className="fsug-opp" {...rec('opportunity', o.id, n, 'recency')}>
           <Link to={`/app/discover/opportunities/${o.id}`} className="opp-tile">
             <span className="opp-cat">{oppLabel(CATEGORIES, o.category)}</span>
             <b className="clamp-2">{o.title}</b>
@@ -320,8 +323,8 @@ function ArtistsRail({ hide }: Hide) {
   if (rows.length < MIN_ITEMS) return null
   return (
     <Rail title="Artists you might like" seeAll="/app/discover?mode=artists" label="Artists suggested for you" hide={hide}>
-      {rows.map(o => (
-        <li key={o.id} className="fsug-person">
+      {rows.map((o, n) => (
+        <li key={o.id} className="fsug-person" {...rec('org', o.id, n, o.reason ? 'feed_suggestions' : 'shuffle', [o.reason?.code])}>
           <button className="fsug-x" aria-label={`Hide ${o.name}`} onClick={() => { setHidden(h => new Set(h).add(o.id)); notInterested('org', o.id) }}><X size={18} /></button>
           <ArtistTile o={o} />
         </li>))}
@@ -350,7 +353,7 @@ function CommunitiesRail({ hide }: Hide) {
   if (rows.length < MIN_ITEMS) return null
   return (
     <Rail title="Communities for you" seeAll="/app/communities" hide={hide}>
-      {rows.map(c => <li key={c.id} className="fsug-tall"><CommunityTile c={c} /></li>)}
+      {rows.map((c, n) => <li key={c.id} className="fsug-tall" {...rec('community', c.id, n, 'shuffle')}><CommunityTile c={c} /></li>)}
     </Rail>
   )
 }
@@ -377,7 +380,7 @@ function LiveRail({ hide }: Hide) {
   if (rows.length < MIN_ITEMS) return null
   return (
     <Rail title="Coming up live" seeAll="/app/discover?mode=live" hide={hide}>
-      {rows.map(l => <li key={l.id} className="fsug-tall"><LiveTile l={l} /></li>)}
+      {rows.map((l, n) => <li key={l.id} className="fsug-tall" {...rec('live', l.id, n, 'schedule')}><LiveTile l={l} /></li>)}
     </Rail>
   )
 }
@@ -406,7 +409,7 @@ function SurpriseRail({ hide }: Hide) {
   if (rows.length < MIN_ITEMS) return null
   return (
     <Rail title="Something different" label="Something different: posts from outside your usual circle" hide={hide}>
-      {rows.map(p => <li key={p.id} className="fsug-tall"><SurpriseTile post={p} /></li>)}
+      {rows.map((p, n) => <li key={p.id} className="fsug-tall" {...rec('post', p.id, n, 'discovery_surprise')}><SurpriseTile post={p} /></li>)}
     </Rail>
   )
 }
