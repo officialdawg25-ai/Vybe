@@ -3,7 +3,7 @@
  * - Pages: network first (so a deploy reaches people at once); with no connection, or no answer within 8 s, the last app
  *   shell is served, so the app opens and shows what this device already has instead of an error page.
  * - Built files (/assets/*, content-hashed) and the app's own static files: cache first.
- * - Pictures from storage, R2 and brand media: cache first, keyed by the file's path WITHOUT the signing query, so a fresh
+ * - Pictures from storage, R2, the media edge (/m/) and brand media: cache first, keyed by the file's path WITHOUT the signing query, so a fresh
  *   signature for the same file is not downloaded again, and a saved picture still shows offline. At most MEDIA_MAX
  *   pictures (oldest dropped first); nothing over 8 MB; videos are never cached here (they stream).
  * - Never touches API calls, sign-in, uploads, live video or anything that is not a GET.
@@ -36,6 +36,7 @@ const isMediaPath = p => p.startsWith('/storage/v1/object/') || p.startsWith('/f
 function isPicture(req, url) {
   if (req.destination !== 'image') return false
   if (url.hostname.endsWith('.r2.cloudflarestorage.com')) return true
+  if (url.origin === self.location.origin && url.pathname.startsWith('/m/media/')) return true      // the media edge (worker/index.ts)
   return isMediaPath(url.pathname)
 }
 
