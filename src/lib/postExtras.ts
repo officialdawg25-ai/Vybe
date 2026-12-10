@@ -20,6 +20,9 @@ export const REACTIONS = [
   ['like', '👍', 'Like'], ['love', '❤️', 'Love'], ['laugh', '😂', 'Haha'], ['wow', '😮', 'Wow'],
   ['inspired', '💡', 'Inspired'], ['relatable', '🙋', 'Relatable'], ['respect', '🙌', 'Respect'], ['curious', '🤔', 'Curious'],
   ['support', '🤝', 'Support'], ['mind_blown', '🤯', 'Mind blown'], ['made_my_day', '☀️', 'Made my day'],
+  // migration 83: offered when they fit the post (lib/reactionContext)
+  ['fire', '🔥', 'Fire'], ['congrats', '🎉', 'Congrats'], ['beautiful', '😍', 'Beautiful'], ['hugs', '🫂', 'Sending hugs'],
+  ['vibing', '🎶', 'Vibing'], ['count_me_in', '✋', 'Count me in'],
 ] as const
 export type ReactionKind = typeof REACTIONS[number][0]
 export const reactionOf = (k: string | null | undefined) => REACTIONS.find(r => r[0] === k) ?? null
@@ -40,6 +43,9 @@ export interface Extras {
   goal?: Goal
   collaborators?: Person[]; my_collab?: 'invited' | 'accepted'
   friends?: { people: (Person & { avatar_path: string | null; did: 'reacted' | 'idea' | 'rippled' })[]; total: number }
+  // migration 82
+  opportunity?: { id: string; title: string; kind: string; org?: string; deadline?: string; open: boolean; applied: boolean }
+  challenge?: { id: string; title: string; community_id: string; ends_at: string; open: boolean; winner: boolean; entries: number }
 }
 export interface Person { id: string; username: string; display_name: string | null }
 export type GoalMetric = 'ideas' | 'votes' | 'ripples' | 'reactions'
@@ -191,4 +197,37 @@ export async function surprise(limit = 8): Promise<string[]> {
   const { data, error } = await supabase.rpc('discovery_surprise', { p_limit: limit })
   if (error) { if (isMissingSchema(error)) return []; throw error }
   return ((data ?? []) as (string | { discovery_surprise: string })[]).map(r => (typeof r === 'string' ? r : r.discovery_surprise))
+}
+
+// ---------------------------------------------------------------- why am I seeing this (migration 82)
+export type WhyReason = { kind: 'yours' | 'friend' | 'following' | 'following_org' | 'community' | 'collaborator_friend' | 'you_react' | 'near' | 'popular' | 'discovery'; name?: string; count?: number }
+/** Why a post is in the reader's feed, from real relationships only (the server checks the reader can see the post). */
+export async function postWhy(id: string): Promise<WhyReason[]> {
+  const { data, error } = await supabase.rpc('post_why', { p_post: id })
+  if (error) throw new Error(error.message)
+  return (data as WhyReason[]) ?? []
+}
+export function whyText(r: WhyReason): string {
+  switch (r.kind) {
+    case 'yours': return 'This is your post.'
+    case 'friend': return 'You and the author are friends.'
+    case 'following': return 'You follow the author.'
+    case 'following_org': return `You follow ${r.name ?? 'this page'}.`
+    case 'community': return `It was posted in ${r.name ?? 'a community'} you belong to.`
+    case 'collaborator_friend': return 'A friend of yours collaborated on it.'
+    case 'you_react': return `You have reacted to ${r.count ?? 'several'} of this person’s posts recently.`
+    case 'near': return 'The author is in the same city as you.'
+    case 'popular': return 'It is popular right now with people who can see it.'
+    default: return 'It is a suggestion from outside your circle. VYBE shows a few of these so your feed is not only people you already know.'
+  }
+}
+
+/** Open opportunities the member may attach to a post: their own, or their organisations' (the server checks again). */
+export async function myOpportunities(uid: string): Promise<{ id: string; title: string }[]> {
+  const orgs = await supabase.from('organization_members').select('organization_id').eq('user_id', uid).eq('status', 'active')
+  const ids = (orgs.data ?? []).map(r => (r as { organization_id: string }).organization_id).filter(x => /^[0-9a-f-]{36}$/.test(x))
+  const who = ids.length ? `created_by.eq.${uid},organization_id.in.(${ids.join(',')})` : `created_by.eq.${uid}`
+  const { data, error } = await supabase.from('opportunities').select('id, title').eq('status', 'open').in('visibility', ['public', 'unlisted']).or(who).order('created_at', { ascending: false }).limit(30)
+  if (error) throw new Error(error.message)
+  return (data ?? []) as { id: string; title: string }[]
 }

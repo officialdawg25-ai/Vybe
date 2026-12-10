@@ -60,7 +60,8 @@ const poll = { kind: 'choose', question: 'Which song do I cover next?', options:
   await t.page.keyboard.press('Escape'); await t.page.getByRole('dialog', { name: 'Updates to this story' }).getByRole('button', { name: /close/i }).first().click().catch(() => {})
 
   // Reaction Spectrum
-  await story.getByRole('button', { name: 'More reactions' }).click()
+  await story.locator('.rctx-btn').click({ button: 'right' })
+  await story.getByRole('button', { name: 'All reactions' }).click()
   await t.page.getByRole('button', { name: /Inspired/ }).click()
   await t.page.waitForTimeout(300)
   const rx = t.seen.inserts.find(i => i.table === '/rest/v1/reactions')

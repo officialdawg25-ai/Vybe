@@ -7,6 +7,7 @@ import { MIN_PASSPHRASE, cancelRecovery, changePassphrase, deviceHoldsKey, disab
 import { ChatKeySheet, RecoveryKeyScreen } from '../../components/ChatKeySheet'
 import { Empty, ErrorState, Field, Sheet, Spinner, errMsg, toast } from '../../ui'
 import { timeAgo } from '../../lib/format'
+import PasswordInput from '../../components/PasswordInput'
 
 const EVENT_TEXT: Record<string, string> = {
   create: 'Secure chat was turned on', rotate: 'Your chat keys were replaced (start over)', recovery_key: 'A new recovery key was issued', passphrase: 'Your chat passphrase was changed',
@@ -138,10 +139,10 @@ function PassphraseDialog({ kind, uid, noCurrent, fresh, onClose, onShow }: { ki
     <Sheet title={title} onClose={onClose}>
       <form className="stack" style={{ gap: 12 }} onSubmit={e => { e.preventDefault(); void submit() }}>
         <p className="t-support">{noCurrent ? 'This device already holds your chat key, so no old passphrase is needed.' : 'Confirm with your current chat passphrase.'}{kind === 'passphrase' && ` You will also get a recovery key${fresh ? '' : '; the old one stops working'}.`}{kind === 'recovery' && ' The old recovery key stops working.'}</p>
-        {!noCurrent && <Field id="cs-pass" label="Current chat passphrase"><input id="cs-pass" className="input" type="password" autoComplete="current-password" autoFocus value={pass} onChange={e => setPass(e.target.value)} /></Field>}
+        {!noCurrent && <Field id="cs-pass" label="Current chat passphrase"><PasswordInput id="cs-pass" className="input" autoComplete="current-password" autoFocus value={pass} onChange={e => setPass(e.target.value)} /></Field>}
         {kind === 'passphrase' && <>
-          <Field id="cs-new" label="New passphrase" hint={`At least ${MIN_PASSPHRASE} characters.`}><input id="cs-new" className="input" type="password" autoComplete="new-password" value={next} onChange={e => setNext(e.target.value)} /></Field>
-          <Field id="cs-again" label="Type it again"><input id="cs-again" className="input" type="password" autoComplete="new-password" value={again} onChange={e => setAgain(e.target.value)} /></Field>
+          <Field id="cs-new" label="New passphrase" hint={`At least ${MIN_PASSPHRASE} characters.`}><PasswordInput id="cs-new" className="input" autoComplete="new-password" value={next} onChange={e => setNext(e.target.value)} /></Field>
+          <Field id="cs-again" label="Type it again"><PasswordInput id="cs-again" className="input" autoComplete="new-password" value={again} onChange={e => setAgain(e.target.value)} /></Field>
         </>}
         {kind === 'escrow-on' && <label className="row" style={{ gap: 10, alignItems: 'flex-start' }}><input type="checkbox" checked={ok} onChange={e => setOk(e.target.checked)} style={{ marginTop: 4 }} /> <span>I understand VYBE will hold a sealed copy of my chat key and that this is not strict end-to-end encryption.</span></label>}
         {err && <p className="error" role="alert">{err}</p>}

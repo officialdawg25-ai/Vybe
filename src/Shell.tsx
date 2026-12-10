@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
+import ConsentGate from './components/ConsentGate'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Bell, Download, ChevronDown, ChevronUp, Clapperboard, SquarePlay, Wallet, Sparkles, Briefcase, Ticket, CalendarDays, CalendarCheck, Compass, Home, LogOut, MessageCircle, Radio, Search, Settings, Shield, Building2, Users, UsersRound } from 'lucide-react'
 import { useAuth } from './auth/AuthProvider'
@@ -246,7 +247,7 @@ export function Shell() {
         <main id="main" className={`main${wide ? ' wide' : ''}`} tabIndex={-1}>
           {!configured && <div className="notice err" role="alert">{configProblem()}</div>}
           <PublishBar />
-          <PortalBoundary key={pathname} area="This page" compact><Outlet /></PortalBoundary>
+          <ConsentGate source="app" title="Our terms" intro="VYBE has terms of service and a privacy policy. Please read and agree to them to keep using VYBE."><PortalBoundary key={pathname} area="This page" compact><Outlet /></PortalBoundary></ConsentGate>
         </main>
       </div>
 

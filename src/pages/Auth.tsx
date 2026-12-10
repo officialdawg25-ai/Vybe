@@ -10,6 +10,7 @@ import { Lockup } from '../brand/Logo'
 import { HeroContent, HeroMedia } from '../brand/HeroMedia'
 import { DEFAULT_HERO, usePublishedHero } from '../lib/hero'
 import { PUBLIC_ORIGIN, isNative } from '../lib/native'
+import PasswordInput from '../components/PasswordInput'
 
 type Mode = 'signin' | 'signup' | 'forgot' | 'reset'
 const TITLES: Record<Mode, string> = { signin: 'Sign in', signup: 'Join VYBE', forgot: 'Reset your password', reset: 'Choose a new password' }
@@ -147,7 +148,7 @@ export default function AuthPages({ mode }: { mode: Mode }) {
         )}
         {mode !== 'forgot' && (
           <Field id="password" label={mode === 'reset' ? 'New password' : 'Password'}>
-            <input id="password" type="password" className="input" value={password} onChange={e => setPassword(e.target.value)} autoComplete={mode === 'signin' ? 'current-password' : 'new-password'} required />
+            <PasswordInput id="password" className="input" value={password} onChange={e => setPassword(e.target.value)} autoComplete={mode === 'signin' ? 'current-password' : 'new-password'} required />
           </Field>
         )}
         {msg && <p className={`notice ${msg.kind}`} role={msg.kind === 'err' ? 'alert' : 'status'} style={{ marginBottom: 16 }}>{msg.text}</p>}

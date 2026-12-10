@@ -34,7 +34,7 @@ export default function Guidelines() {
           <section id="how"><h2 className="t-section">How we check</h2><p className="t-support">New posts and comments can be checked automatically before others see them; until then only you can see yours (it says “Checking”). An automatic check can be wrong, so anything it is unsure about goes to a person. People can report anything from its ⋯ menu; when several people report the same thing, it may be kept out of Home, Reels and Discover until someone looks.</p></section>
           <section id="what-happens"><h2 className="t-section">What can happen</h2><p className="t-support">Depending on how serious it is: a post is limited (left out of Home, Reels and Discover), removed (only you can still see it, so you can appeal), you get a warning, posting is paused for a while, or the account is suspended. Removed posts are kept for a time for appeals and, where the law requires, as evidence.</p></section>
           <section id="appeals"><h2 className="t-section">Appeals</h2><p className="t-support">If you think we got it wrong, open Settings › Account status and tap Appeal within 30 days. A different person from the one who decided will look again and tell you the outcome.</p></section>
-          <section><h2 className="t-section">More</h2><p className="t-support">See also <Link to="/privacy">Privacy &amp; safety</Link>.</p></section>
+          <section><h2 className="t-section">More</h2><p className="t-support">See also the <Link to="/terms">Terms of Service</Link>, the <Link to="/privacy">Privacy Policy</Link> and <Link to="/legal">all policies</Link>.</p></section>
         </div>
       </main>
     </div>

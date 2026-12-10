@@ -106,12 +106,12 @@ async function ctxWith({ signedIn = true, profile = me(), width = 1280, pay = 'o
   await page.addInitScript(() => { window.__osc = 0; const o = AudioContext.prototype.createOscillator; AudioContext.prototype.createOscillator = function () { window.__osc++; return o.call(this) } })
   await page.goto(BASE + '/app'); await page.waitForTimeout(600)
   await page.mouse.click(5, 5)
-  await page.getByRole('button', { name: 'Like' }).first().click(); await page.waitForTimeout(300)
+  await page.locator('.rctx-btn').first().click(); await page.waitForTimeout(300)
   check('sounds: liking a post plays a chime (oscillators created)', (await page.evaluate(() => window.__osc)) >= 2)
   await page.goto(BASE + '/app/settings'); await page.waitForTimeout(400)
   await page.getByRole('checkbox', { name: /Interface sounds/ }).uncheck()
   await page.goto(BASE + '/app'); await page.waitForTimeout(500); await page.evaluate(() => { window.__osc = 0 })
-  await page.getByRole('button', { name: 'Like' }).first().click(); await page.waitForTimeout(300)
+  await page.locator('.rctx-btn').first().click(); await page.waitForTimeout(300)
   check('sounds: switching them off in Settings silences everything', (await page.evaluate(() => window.__osc)) === 0)
   await ctx.close()
 }
@@ -249,7 +249,7 @@ async function ctxWith({ signedIn = true, profile = me(), width = 1280, pay = 'o
 {
   const { ctx, state } = await ctxWith({ live: 'ticket' }); const page = await ctx.newPage()
   await page.goto(BASE + '/app/live'); await page.waitForTimeout(800)
-  check('live: viewers see Watch, hosts see Go live', await page.getByRole('link', { name: 'Watch' }).isVisible() && await page.getByRole('link', { name: 'Go live' }).isVisible())
+  check('live: viewers see Watch, hosts see Go live', await page.getByRole('region', { name: 'Live now' }).getByRole('link', { name: 'Watch' }).isVisible() && await page.getByRole('link', { name: 'Go live' }).isVisible())
   await page.goto(BASE + '/app/live/s1'); await page.waitForTimeout(1200)
   check('live: the token function is asked (as a viewer) as soon as the page opens', state.calls.some(c => c.startsWith('fn livekit-token') && c.includes('"publish":false')))
   check('live: a ticket-gated stream explains why and links to the tickets', await page.getByText('You need a ticket for this event to watch').isVisible() && await page.getByRole('link', { name: 'Get tickets' }).isVisible())

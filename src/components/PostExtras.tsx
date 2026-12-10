@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, Clock3, GitBranch, Hourglass, ListOrdered, Bell, Lightbulb, ThumbsUp, Target, Users, ImagePlus } from 'lucide-react'
+import { Check, Clock3, GitBranch, Hourglass, ListOrdered, Bell, Lightbulb, ThumbsUp, Target, Users, ImagePlus, Briefcase, Trophy } from 'lucide-react'
 import { Avatar, Sheet, errMsg, toast } from '../ui'
 import { compactNumber } from '../lib/social'
 import { fetchPosts, friendIds } from '../lib/posts'
@@ -121,11 +121,12 @@ function ChainSheet({ postId, kind, onClose, uid }: { postId: string; kind: 'rip
 }
 
 /** The Reaction Spectrum: one reaction per person, chosen from a wider range than a like. */
-export function ReactionSheet({ current, onPick, onClose }: { current: ReactionKind | null; onPick: (k: ReactionKind | null) => void; onClose: () => void }) {
+export function ReactionSheet({ current, onPick, onClose, first = [] }: { current: ReactionKind | null; onPick: (k: ReactionKind | null) => void; onClose: () => void; first?: readonly ReactionKind[] }) {
+  const ordered = [...REACTIONS].sort((a, b) => (first.indexOf(a[0]) + 1 || 99) - (first.indexOf(b[0]) + 1 || 99))
   return (
     <Sheet title="React" onClose={onClose}>
       <div className="reactx-grid" role="group" aria-label="Reactions">
-        {REACTIONS.map(([k, emoji, label]) => (
+        {ordered.map(([k, emoji, label]) => (
           <button key={k} className={`reactx${current === k ? ' on' : ''}`} aria-pressed={current === k} onClick={() => onPick(current === k ? null : k)}>
             <span aria-hidden>{emoji}</span><small>{label}</small>
           </button>))}
@@ -294,5 +295,30 @@ export function CollabSheet({ postId, uid, mine, x, onClose }: { postId: string;
         </div>
       ) : <p className="t-meta">You’re not collaborating on this post.</p>}
     </Sheet>
+  )
+}
+
+const OPP_KIND: Record<string, string> = { gig: 'Gig', collaboration: 'Collaboration', casting: 'Casting', commission: 'Commission', job: 'Job', open_call: 'Open call' }
+
+/** What the post lets you do: apply to the opportunity it shares, or join the challenge it is an entry in (migration 82). */
+export function ActionLinks({ x, mine }: { x: Extras; mine: boolean }) {
+  const o = x.opportunity, c = x.challenge
+  if (!o && !c) return null
+  return (
+    <div className="postx-actions">
+      {o && (
+        <Link to={`/app/discover/opportunities/${o.id}`} className="postx-opp">
+          <Briefcase size={20} aria-hidden />
+          <span className="grow"><span className="t-meta">{OPP_KIND[o.kind] ?? 'Opportunity'}{o.org ? ` · ${o.org}` : ''}{o.open && o.deadline ? ` · closes ${new Date(o.deadline).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}` : ''}</span><b>{o.title}</b></span>
+          <span className={`btn sm${o.open && !o.applied && !mine ? ' primary' : ''}`}>{mine ? 'View' : o.applied ? 'Applied' : o.open ? 'Apply' : 'Closed'}</span>
+        </Link>
+      )}
+      {c && (
+        <Link to={`/app/communities/${c.community_id}?tab=together&part=challenges`} className="postx-challenge">
+          <Trophy size={16} aria-hidden />
+          <span>{c.winner ? 'Winner' : 'Entry'} in <b>{c.title}</b> · {compactNumber(c.entries)} {c.entries === 1 ? 'entry' : 'entries'}{c.open ? ' · Join in' : ' · Ended'}</span>
+        </Link>
+      )}
+    </div>
   )
 }

@@ -3,6 +3,7 @@ import { Check, Copy, Download, KeyRound, Lock, ShieldAlert, ShieldCheck } from 
 import { Field, Sheet, Spinner, errMsg, toast } from '../ui'
 import { useAuth } from '../auth/AuthProvider'
 import { MIN_PASSPHRASE, cancelRecovery, escrowAvailable, requestVybeRecovery, securityInfo, type ChatKeys, type SecurityInfo } from '../lib/chatKeys'
+import PasswordInput from './PasswordInput'
 
 /** Shows a recovery key once, makes the member confirm they saved it, and lets them copy or download it. */
 export function RecoveryKeyScreen({ recoveryKey, onDone }: { recoveryKey: string; onDone: () => void }) {
@@ -105,7 +106,7 @@ export function ChatKeySheet({ keys, onClose }: { keys: ChatKeys; onClose: () =>
               ) : (
                 <p className="e2-warn"><ShieldAlert size={18} aria-hidden /> VYBE will release your chat key after a waiting period (usually 72 hours) and your account password. We alert all your devices and you can cancel at any time.</p>
               )}
-              <Field id="e2-pw" label="Your VYBE account password"><input id="e2-pw" className="input" type="password" autoComplete="current-password" value={pw} onChange={e => setPw(e.target.value)} /></Field>
+              <Field id="e2-pw" label="Your VYBE account password"><PasswordInput id="e2-pw" className="input" autoComplete="current-password" value={pw} onChange={e => setPw(e.target.value)} /></Field>
             </div>
           )}
 
@@ -113,9 +114,9 @@ export function ChatKeySheet({ keys, onClose }: { keys: ChatKeys; onClose: () =>
             <>
               <Field id="e2-pass" label={mode === 'setup' || way !== 'passphrase' ? (mode === 'setup' ? 'Choose a chat passphrase' : 'Choose a new chat passphrase') : 'Chat passphrase'}
                 hint={mode === 'setup' || way !== 'passphrase' ? `At least ${MIN_PASSPHRASE} characters. It is separate from your sign-in password.` : undefined}>
-                <input id="e2-pass" className="input" type="password" autoComplete={mode === 'setup' || way !== 'passphrase' ? 'new-password' : 'current-password'} autoFocus={way === 'passphrase'} value={pass} onChange={e => setPass(e.target.value)} />
+                <PasswordInput id="e2-pass" className="input" autoComplete={mode === 'setup' || way !== 'passphrase' ? 'new-password' : 'current-password'} autoFocus={way === 'passphrase'} value={pass} onChange={e => setPass(e.target.value)} />
               </Field>
-              {(mode === 'setup' || way !== 'passphrase') && <Field id="e2-again" label="Type it again"><input id="e2-again" className="input" type="password" autoComplete="new-password" value={again} onChange={e => setAgain(e.target.value)} /></Field>}
+              {(mode === 'setup' || way !== 'passphrase') && <Field id="e2-again" label="Type it again"><PasswordInput id="e2-again" className="input" autoComplete="new-password" value={again} onChange={e => setAgain(e.target.value)} /></Field>}
             </>
           )}
 
