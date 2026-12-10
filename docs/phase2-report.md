@@ -22,8 +22,16 @@ Labels: **VERIFIED** (tested, queried or built here) · **PARTIALLY VERIFIED** �
 | 14 Security and cost | No secrets client-side; prefetch loads only public app code, never media or member data; tier metric is a coarse bucket; no new public caching of private content; no infrastructure or billing change. | VERIFIED (review) |
 | 15 Implement and verify | 67 test files / 1183 tests passed; production web build and Android APK built. | VERIFIED |
 
+## Round 2 (owner approved the CDN; PRs #91–#96)
+| Item | What exists now | Status |
+|---|---|---|
+| CDN for members' media | `worker/index.ts` on `/m/*`: HMAC-signed links (issued by `media-url` only after its access check, ≤ 2 h), read from `vybe-private-media` via an R2 binding, cached at the Cloudflare edge and reachable only through the signature check; byte ranges; only upload-accepted types, `nosniff` + sandbox CSP. Key installed by the *Media edge key* workflow (Worker secret → probe 204 → function secret); `off` reverts to direct R2 links. | VERIFIED (unit tests; live probe 204; live smoke test refuses unsigned and forged links) |
+| App start without landing page | The worker serves `/app*` without the prerendered landing markup and stylesheet: HTML 101.2 KB (18.0 KB gz) → 4.1 KB (1.4 KB gz), one render-blocking 7.8 KB gz stylesheet fewer. | VERIFIED (live: /app page 4 210 bytes, / 103 747 bytes) |
+| Background sync (posts, reels, memories) | Offline: waits and sends when back online. Dropped connection: retried by itself twice (3 s, 10 s). Other failures: Retry / Discard. | VERIFIED (unit tests) |
+| Production smoke test | *Smoke test* workflow, by hand and every 6 hours. | VERIFIED (first run: all checks ok) |
+| Edge hit ratio and field speed-up of the CDN | Responses carry `x-vybe-cache: hit/miss`; field `first_post` by tier will show the effect. | INFERRED until field data accumulates |
+
 ## Not done
-- **PROPOSED / BLOCKED:** CDN in front of R2 with resized AVIF/WebP variants — changes production infrastructure and billing; needs the owner's go-ahead.
-- **PROPOSED:** offline Reels (service-worker video cache with byte budget); offline queue for posts and comments.
-- **PROPOSED:** scope the landing page CSS (7.8 KB gz) to `/` only.
+- **BLOCKED:** resized AVIF variants through Cloudflare Images transformations — they only run on a custom domain (a Cloudflare zone); the app is on `workers.dev`. Phone-sized WebP display copies remain. Possible once a custom domain is added.
+- **PROPOSED:** offline Reels. Most reels play from Cloudflare Stream as HLS (many small segments on another host), so a useful offline cache needs a byte budget, segment selection and clean-up design; not built to avoid an unbounded or half-working cache.
 - **BLOCKED:** real low-end device testing and load testing against production (no device or staging in this session).
