@@ -7,7 +7,6 @@ import { ArrowLeft, Film, Gauge, Globe, ImageIcon, Music2, Scissors, Sparkles, U
 import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { publish } from '../lib/publisher'
-import { fetchPosts } from '../lib/posts'
 import { discardUploads, uploadSong, validateMedia, MAX_VIDEO_BYTES } from '../lib/media'
 import { createMemory } from '../lib/social'
 import { FILTERS, SPEEDS, filterCss, fmtMs, songUrl, useSongPlayer, type FilterKey, type ReelEdit, type StudioSong } from '../lib/studio'
@@ -129,9 +128,10 @@ export default function ReelCreate() {
         if (alsoMemory) await createMemory(me, { kind: 'video', reuse_path: r.path, text, visibility: vis, filter: fx, song: picked ? { track_id: picked.track_id, title: picked.title, artist: picked.artist, start_ms: picked.start_ms } : null }).catch(e => toast(`Reel shared; the memory was not: ${errMsg(e)}`))
         playSound('share')
       }
-      return fetchPosts({ uid: me, ids: [savedId] }).then(x => x[0] ?? null, () => null)
+      // A reel stays in Reels: nothing is handed to Home (no "posted" event), and the member goes back to Reels.
+      return null
     }, { onDiscard: () => discardUploads('media', [songPath]) })     // an unused Stream upload is swept by stream-video cleanup
-    nav('/app', { replace: true })
+    nav('/app/reels', { replace: true })
   }
 
   if (step === 'camera') return (
