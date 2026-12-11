@@ -1,6 +1,6 @@
 import { screenNow } from '../lib/intelligence'
 import { useEffect, useRef, useState } from 'react'
-import { setStreamPoster, uploadToStream } from '../lib/stream'
+import { isStreamPath, setStreamPoster, uploadToStream } from '../lib/stream'
 import { registerAsset } from '../lib/library'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { ArrowLeft, Film, Gauge, Globe, ImageIcon, Music2, Scissors, Sparkles, Users, Volume2 } from 'lucide-react'
@@ -110,7 +110,9 @@ export default function ReelCreate() {
         let r: { path: string }
         try { r = await upload } catch { upload = uploadToStream(f, { onProgress: v => report(Math.min(0.9, v / f.size)) }); r = await upload }
         // The cover the member chose becomes Stream's poster frame; Stream makes and serves the picture.
-        if (!stillPath) { stillPath = `${r.path}.jpg`; if (length > 0) await setStreamPoster(r.path, Math.min(1, at * 1000 / length)) }
+        // Only a Stream upload has a Stream poster; a video stored in R2 (Stream refused it) has none, so it gets no poster
+        // path rather than one that points at nothing.
+        if (!stillPath && isStreamPath(r.path)) { stillPath = `${r.path}.jpg`; if (length > 0) await setStreamPoster(r.path, Math.min(1, at * 1000 / length)) }
         if (picked?.file && !songPath) songPath = await uploadSong(me, picked.file)
         report(0.95)
         const base = {

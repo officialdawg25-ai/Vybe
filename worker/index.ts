@@ -13,7 +13,8 @@
  * Only the types VYBE accepts at upload (pictures, sounds, videos) are served, with nosniff and a sandbox policy, so an
  * uploaded file can never run as a page on the app's address. Byte ranges are supported (videos seek and stream).
  *
- * GET /m/_probe?e&s with key "_probe": 204 when the signing key matches (used once when the key is installed).
+ * GET /m/_probe?e&s with key "_probe": 204 when the signing key matches and the bucket answers a head() (used when the key
+ *   is installed: the media-cdn-key workflow).
  * GET /app, /app/* (the signed-in app, and what the Android and iPhone apps open): the same index.html without the
  * public landing page's prerendered markup and its stylesheet, which only "/" uses (scripts/prerender-landing.mjs).
  * That is one render-blocking stylesheet and the landing text less on every app start. Anything unexpected: unchanged.
@@ -24,7 +25,10 @@ export interface Env {
   MEDIA: R2Like
   MEDIA_CDN_KEY?: string
 }
-interface R2Like { get(key: string, o?: { range?: { offset: number; length?: number } | { suffix: number }; onlyIf?: Headers }): Promise<R2Obj | null> }
+interface R2Like {
+  head(key: string): Promise<R2Obj | null>
+  get(key: string, o?: { range?: { offset: number; length?: number } | { suffix: number }; onlyIf?: Headers }): Promise<R2Obj | null>
+}
 interface R2Obj { body?: ReadableStream; size: number; etag?: string; httpEtag?: string; httpMetadata?: { contentType?: string }; range?: { offset?: number; length?: number } }
 
 export const SERVABLE = /^(image\/(jpeg|png|webp|gif)|audio\/(mpeg|mp4|x-m4a|aac|wav|x-wav|ogg|opus|flac|webm)|video\/(mp4|quicktime|webm))$/
@@ -61,7 +65,9 @@ export async function handleMedia(req: Request, env: Env, cache: Cache | null, n
   if (!env.MEDIA_CDN_KEY) return deny(404)
   if (!Number.isInteger(e) || e * 1000 < now || e * 1000 > now + MAX_AHEAD_S * 1000 || !s) return deny(403)
   if (!same(await sign(env.MEDIA_CDN_KEY, key, e), s)) return deny(403)
-  if (key === '_probe') return new Response(null, { status: 204 })
+  // The probe also touches the bucket the way a real read does (head), so a key that matches but a binding or read that
+  // fails answers 502, not 204: the key workflow then refuses to switch media-url to the edge.
+  if (key === '_probe') { await env.MEDIA.head('media/_probe'); return new Response(null, { status: 204 }) }
   if (!KEY.test(key)) return deny(404)
 
   const browser = { ...SAFE, 'cache-control': `private, max-age=${Math.max(0, e - Math.floor(now / 1000))}`, 'accept-ranges': 'bytes' }
@@ -77,7 +83,9 @@ export async function handleMedia(req: Request, env: Env, cache: Cache | null, n
     }
   }
 
-  const head = await env.MEDIA.get(key, { range: { offset: 0, length: 0 } })
+  // The object's size and type without its body. Must be head(): R2 refuses a zero-length range
+  // ("The requested range is not satisfiable (10039)"), which made every media request a 502 (incident 2026-12-11).
+  const head = await env.MEDIA.head(key)
   if (!head) return deny(404)
   const type = head.httpMetadata?.contentType ?? ''
   if (!SERVABLE.test(type)) return deny(404)                       // never serve anything that could run as a page
@@ -125,7 +133,11 @@ export default {
     const url = new URL(req.url)
     if (url.pathname.startsWith('/m/')) {
       const cache = typeof caches !== 'undefined' ? (caches as unknown as { default: Cache }).default : null
-      try { return await handleMedia(req, env, cache) } catch { return deny(502) }
+      try { return await handleMedia(req, env, cache) } catch (err) {
+        // Logged (Workers observability) so a failure is never silent again; the key and signature are never logged.
+        console.error('media edge failed', String((err as Error)?.message ?? err).slice(0, 200))
+        return deny(502)
+      }
     }
     if (url.pathname === '/app' || url.pathname.startsWith('/app/')) {
       try { return await appPage(req, env) } catch { return env.ASSETS.fetch(req) }

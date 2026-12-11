@@ -9,8 +9,14 @@ const BYTES = new Uint8Array(Array.from({ length: 1000 }, (_, i) => i % 256))
 function env(files: Record<string, { bytes: Uint8Array; type: string }> = { [OBJ]: { bytes: BYTES, type: 'image/jpeg' } }, key: string | null = KEY) {
   const reads: string[] = []
   const MEDIA = {
+    async head(k: string) {
+      const f = files[k]; if (!f) return null
+      return { size: f.bytes.length, httpEtag: '"e1"', httpMetadata: { contentType: f.type } }
+    },
     async get(k: string, o?: { range?: { offset: number; length?: number } }) {
       const f = files[k]; if (!f) return null
+      // As real R2 does (workerd): a zero-length range throws "The requested range is not satisfiable (10039)".
+      if (o?.range && o.range.length === 0) throw new Error('get: The requested range is not satisfiable (10039)')
       reads.push(k)
       const off = o?.range?.offset ?? 0, len = o?.range?.length ?? f.bytes.length - off
       return { size: f.bytes.length, httpEtag: '"e1"', httpMetadata: { contentType: f.type }, body: new Response(f.bytes.slice(off, off + len)).body! }
@@ -71,6 +77,10 @@ describe('media edge (worker/index.ts)', () => {
   it('the probe answers 204 for the right key; everything else is the app', async () => {
     expect((await get(await link('_probe'))).status).toBe(204)
     expect((await get(await link('_probe', NOW / 1000 + 60, 'wrong'))).status).toBe(403)
+    // The probe reads the bucket too: a binding that throws must not pass as healthy (it answered 204 while every real read failed).
+    const broken = env().e; (broken.MEDIA as unknown as { head: () => Promise<never> }).head = async () => { throw new Error('binding down') }
+    const res = await worker.fetch(new Request(await link('_probe', Math.floor(Date.now() / 1000) + 60)), broken)
+    expect(res.status).toBe(502)
     expect(await (await worker.fetch(new Request('https://vybe.example/app/reels'), env().e)).text()).toBe('app')
   })
 })
