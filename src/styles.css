@@ -1515,6 +1515,7 @@ html.wizard-open .bottomnav { display: none; }
 .reel-stage { position: absolute; inset: 0; display: grid; place-items: center; cursor: pointer; touch-action: pan-y; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .reel-video { width: 100%; height: 100%; object-fit: cover; background: #111; }
 .reel-video.whole { object-fit: contain; background: #000; }
+.reels-offline-note { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 4; padding: 6px 14px; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; font-size: .85rem; white-space: nowrap; pointer-events: none; }
 .reel-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, transparent 55%, rgba(0,0,0,.7) 100%); }
 .reel-paused { position: absolute; font-size: 3.5rem; color: rgba(255,255,255,.85); text-shadow: 0 2px 16px rgba(0,0,0,.5); pointer-events: none; }
 .reel-burst { position: absolute; font-size: 5.5rem; animation: reel-burst .8s ease-out forwards; pointer-events: none; }
@@ -3000,7 +3001,7 @@ html:has(.stg) { overflow: hidden; }
 .opp-entry span { font-weight: 500; opacity: .8; font-size: .85rem; }
 
 /* ---------------------------------------------------------------- Watch: For you · Friends · VYBE STAGE in one screen */
-.reels-feed { height: 100%; }
+.reels-feed { height: 100%; position: relative; }
 .reels-feed[hidden] { display: none; }
 .reels-live-dot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: #ff3b5c; vertical-align: .18em; box-shadow: 0 0 0 3px rgba(255,59,92,.25); }
 @media (prefers-reduced-motion: no-preference) { .reels-tabs button:not(.on) .reels-live-dot { animation: live-pulse 1.6s ease-in-out infinite; } }
