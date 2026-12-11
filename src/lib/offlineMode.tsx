@@ -22,6 +22,7 @@ export function registerServiceWorker() {
 export function clearOfflineData() {
   safe(() => { localStorage.removeItem(OFFLINE_KEYS.urls); localStorage.removeItem(OFFLINE_KEYS.feed) }, undefined)
   safe(() => navigator.serviceWorker?.controller?.postMessage({ type: 'clear-media' }), undefined)
+  safe(() => { if (typeof caches !== 'undefined') void caches.delete('offline-reels-v1').catch(() => {}) }, undefined)   // lib/offlineReels
 }
 
 /** Read/write a small JSON record on the device; failures (private mode, full storage) are ignored. */

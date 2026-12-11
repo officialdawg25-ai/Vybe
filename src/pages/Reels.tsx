@@ -13,6 +13,9 @@ import { Comments, type CommentAudience } from '../components/Comments'
 import { Emoji } from '../components/Emoji'
 import { NameTick } from '../components/VerifiedBadge'
 import type { Post } from '../lib/types'
+import { signedUrl } from '../lib/media'
+import { useOnline } from '../lib/offlineMode'
+import { noteWatched, pruneSaved, savedReelUrl, savedReels, type SavedReel } from '../lib/offlineReels'
 import { usePolicy } from '../lib/dataMode'
 import { record } from '../lib/metrics'
 import { fmtMs, filterCss, readReelEdit, songUrl, type StudioSong } from '../lib/studio'
@@ -89,6 +92,7 @@ function ReelFeed({ feed, visible, videos }: { feed: 'foryou' | 'friends'; visib
   const [items, setItems] = useState<Post[]>([])
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [err, setErr] = useState('')
+  const online = useOnline()
   const [more, setMore] = useState(true)
   // Sound is on by default and stays as the viewer leaves it (one setting for every reel, kept on this device).
   const prefs = useReelPrefs()
@@ -140,6 +144,8 @@ function ReelFeed({ feed, visible, videos }: { feed: 'foryou' | 'friends'; visib
       if (opened && !first.length) toast(found ? 'That video isn’t available any more.' : `Couldn’t open that video. Showing ${videos ? 'videos' : 'reels'} instead.`)
       setItems(x => (cursor ? [...x, ...rows.filter(r => !x.some(y => y.id === r.id))] : [...first, ...rows.filter(r => !first.some(f => f.id === r.id))]))
       setMore(all.length > 0); setState('ready')
+      // Saved-for-offline reels this account can no longer see are removed (once per session, row security decides).
+      if (!videos && !cursor) void pruneSaved(uid!, ids => fetchPosts({ uid: uid!, ids }).then(r => r.map(p => p.id))).catch(() => {})
     } catch (e) {
       // A failed next page keeps what is on screen (the reel being watched must not vanish); only a failed first load shows the error.
       if (cursor) { setMore(false); toast(`Couldn’t load more ${videos ? 'videos' : 'reels'}. Pull back to the top to try again.`) } else { setErr(errMsg(e)); setState('error') }
@@ -170,6 +176,7 @@ function ReelFeed({ feed, visible, videos }: { feed: 'foryou' | 'friends'; visib
     <div id={`rf-${feed}`} role="tabpanel" aria-labelledby={`rt-${feed}`} className="reels-feed" hidden={!visible}
       onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); go(1) } else if (e.key === 'ArrowUp') { e.preventDefault(); go(-1) } }}>
       {state === 'loading' ? <div className="reels-msg"><Spinner /></div>
+        : state === 'error' && !online && !videos ? <OfflineReels uid={uid!} visible={visible} onRetry={() => { setState('loading'); void load() }} />
         : state === 'error' ? <div className="reels-msg"><ErrorState message={err} onRetry={() => { setState('loading'); void load() }} /></div>
         : !items.length ? <div className="reels-msg">{videos
           ? <Empty title={feed === 'friends' ? 'No videos from friends yet' : 'No videos yet'} action={<button className="btn primary" onClick={() => nav('/app/create')}>Post a video</button>}>Videos posted to the feed show up here.</Empty>
@@ -194,6 +201,47 @@ function ReelFeed({ feed, visible, videos }: { feed: 'foryou' | 'friends'; visib
         </div>
       )}
     </div>
+  )
+}
+
+/**
+ * No connection: the reels this member watched and kept on this phone (lib/offlineReels), newest first, played from the
+ * phone. Comments, likes and sharing need the connection and are not shown here.
+ */
+function OfflineReels({ uid, visible, onRetry }: { uid: string; visible: boolean; onRetry: () => void }) {
+  const [list, setList] = useState<SavedReel[] | null>(null)
+  const [active, setActive] = useState(0)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => { void savedReels(uid).then(setList, () => setList([])) }, [uid])
+  if (!list) return <div className="reels-msg"><Spinner /></div>
+  if (!list.length) return <div className="reels-msg"><Empty title="You're offline" action={<button className="btn primary" onClick={onRetry}>Try again</button>}>Reels you watch on Wi-Fi are kept on this phone, so you can watch them again without a connection.</Empty></div>
+  return (<>
+    <div className="reels-offline-note" role="status">You're offline · {list.length} saved {list.length === 1 ? 'reel' : 'reels'}</div>
+    <div ref={box} className="reels-list" tabIndex={0} aria-label="Saved reels: swipe up for the next one" role="feed"
+      onScroll={() => { const el = box.current; if (el) setActive(Math.round(el.scrollTop / el.clientHeight)) }}>
+      {list.map((r, i) => <OfflineReel key={r.id} uid={uid} saved={r} active={visible && i === active} near={Math.abs(i - active) <= 1} />)}
+    </div>
+  </>)
+}
+function OfflineReel({ uid, saved, active, near }: { uid: string; saved: SavedReel; active: boolean; near: boolean }) {
+  const [url, setUrl] = useState<string | null>(null)
+  const v = useRef<HTMLVideoElement>(null)
+  useEffect(() => {
+    if (!near) return
+    let u: string | null = null, live = true
+    void savedReelUrl(uid, saved.id).then(x => { if (live) { u = x; setUrl(x) } else if (x) URL.revokeObjectURL(x) })
+    return () => { live = false; if (u) URL.revokeObjectURL(u); setUrl(null) }
+  }, [uid, saved.id, near])
+  useEffect(() => { const el = v.current; if (!el) return; if (active) void el.play().catch(() => {}); else el.pause() }, [active, url])
+  const p = saved.post as Post & { profiles?: { username?: string; display_name?: string } }
+  const who = p.profiles?.display_name || p.profiles?.username || ''
+  return (
+    <article className="reel" aria-label={who ? `Reel by ${who}` : 'Reel'}>
+      {url ? <video ref={v} className="reel-video" src={url} playsInline loop preload="auto" onClick={e => { const el = e.currentTarget; if (el.paused) void el.play(); else el.pause() }} aria-label="Reel video" />
+        : <div className="reel-video" aria-hidden />}
+      <div className="reel-shade" aria-hidden />
+      <div className="reel-info">{who && <b className="reel-author">{who}</b>}{saved.post.body && <p className="reel-caption clamp-2">{saved.post.body}</p>}</div>
+    </article>
   )
 }
 
@@ -419,6 +467,8 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onBlock
             const el = e.currentTarget
             rec.mark(el.currentTime)
             if (seen.current && el.duration && el.currentTime / el.duration > 0.9) seen.current.done = true
+            // Watched at least half: kept on this phone for offline viewing when the connection and settings allow (lib/offlineReels).
+            if (active && el.duration && pick?.path) { const path = pick.path; noteWatched(uid, post, el.currentTime / el.duration, () => signedUrl(path)) }
             if (trim && el.currentTime * 1000 >= trim[1] && prefs.autoNext) { el.pause(); if (active) onEnded() }
             else if (trim && (el.currentTime * 1000 >= trim[1] || el.currentTime * 1000 < trim[0] - 300)) el.currentTime = trim[0] / 1000
             const a = trim ? trim[0] / 1000 : 0, b = trim ? trim[1] / 1000 : el.duration
