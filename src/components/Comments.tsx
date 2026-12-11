@@ -1,7 +1,7 @@
 import { screenNow } from '../lib/intelligence'
 import { Emoji } from './Emoji'
 import { useEffect, useRef, useState } from 'react'
-import { Send, X, Star, EyeOff, UserPlus, Search, ChevronDown, Share2, CalendarDays } from 'lucide-react'
+import { Send, X, Star, EyeOff, UserPlus, Search, ChevronDown, Share2, CalendarDays, Sparkles } from 'lucide-react'
 import { REACTIONS, type ReactionKey } from '../lib/social'
 import { NameTick } from './VerifiedBadge'
 import { Link } from 'react-router-dom'
@@ -22,6 +22,8 @@ import { replyStarters } from '../lib/reactionContext'
 import { friendsList, personName, type Friend } from '../lib/friends'
 import { KINDS, digest, invitable, loadDraft, saveDraft, searchComments, sortExplain, sortLabel, sortModes, sortRoots, STATE_LABEL, conversationPeople, cancelInvite, myInvite, respondInvite, type ConvoKind, type SortMode, type Person } from '../lib/conversation'
 import { sharePost } from '../lib/posts'
+import { assist, AiRefused, type Highlights } from '../lib/intelligence'
+import { WriteHelp } from './WriteHelp'
 
 interface C { id: string; author: string; parent_id: string | null; body: string; audio_path: string | null; audio_ms: number | null; video_path?: string | null; video_ms?: number | null; created_at: string; edited_at: string | null; profiles: PublicProfile
   /** Update 95: the post's author highlighted it (shown first) or hid it (seen only by them, its writer and staff). */
@@ -62,7 +64,7 @@ async function loadPage(postId: string, uid: string | null, before?: { at: strin
  * `space`: inside the Conversation Space panel, where the list scrolls in the panel and the box sits at its foot.
  * `kind`: what kind of conversation this is (lib/conversation), for the default order and the box's prompt.
  */
-export function Comments({ postId, postAuthor, dock = false, space = false, off = false, body: postBody = '', event = false, audience = 'everyone', kind = 'general', planId = null, autoFocus = false }: { postId: string; postAuthor: string; dock?: boolean; space?: boolean; off?: boolean; body?: string; event?: boolean; audience?: CommentAudience; kind?: ConvoKind; planId?: string | null; autoFocus?: boolean }) {
+export function Comments({ postId, postAuthor, dock = false, space = false, off = false, body: postBody = '', event = false, audience = 'everyone', kind = 'general', planId = null, autoFocus = false, aiOff = false }: { postId: string; postAuthor: string; dock?: boolean; space?: boolean; off?: boolean; body?: string; event?: boolean; audience?: CommentAudience; kind?: ConvoKind; planId?: string | null; autoFocus?: boolean; aiOff?: boolean }) {
   const { uid, profile } = useAuth()
   const live = useLiveProfiles()
   const box = useRef<HTMLTextAreaElement>(null)
@@ -89,6 +91,22 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
   const [editing, setEditing] = useState<string | null>(null)
   const [editBody, setEditBody] = useState('')
   const [invite, setInvite] = useState<Awaited<ReturnType<typeof myInvite>>>(null)
+  // AI highlights (VYBE Intelligence): only when asked, never on open; kept for this session per post and comment count.
+  const [hl, setHl] = useState<{ at: number; v: Highlights } | null>(null)
+  const [hlBusy, setHlBusy] = useState(false)
+  const [hlErr, setHlErr] = useState('')
+  const askHighlights = async () => {
+    const key = `vybe:hl:${postId}:${data.length}`
+    try { const kept = sessionStorage.getItem(key); if (kept) { setHl({ at: data.length, v: JSON.parse(kept) as Highlights }); return } } catch { /* not kept */ }
+    setHlBusy(true); setHlErr('')
+    try {
+      const v = await assist('conversation_highlights', postId)
+      setHl({ at: data.length, v })
+      try { sessionStorage.setItem(key, JSON.stringify(v)) } catch { /* fine */ }
+    } catch (e) {
+      setHlErr(e instanceof AiRefused ? (e.code === 'no_access' ? 'Highlights aren’t available for this conversation.' : e.message) : 'VYBE Intelligence couldn’t finish that. Try again.')
+    } finally { setHlBusy(false) }
+  }
   useEffect(() => { let on = true; if (uid && uid !== postAuthor) void myInvite(uid, postId).then(i => on && setInvite(i)); return () => { on = false } }, [uid, postId, postAuthor])
   const [body, setBodyRaw] = useState(() => loadDraft(uid, postId))
   const setBody = (v: string) => { setBodyRaw(v); saveDraft(uid, postId, v) }
@@ -155,7 +173,8 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
   const saveEdit = async (c: C) => {
     const next = editBody.trim()
     if (!next || next === c.body) { setEditing(null); return }
-    const { error } = await supabase.from('comments').update({ body: next, edited_at: new Date().toISOString() }).eq('id', c.id).eq('author', uid!)
+    // Only the text: the server stamps edited_at itself (update 112).
+    const { error } = await supabase.from('comments').update({ body: next }).eq('id', c.id).eq('author', uid!)
     if (error) return toast(errMsg(error))
     setEditing(null); reload()
   }
@@ -167,14 +186,16 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
       if (s === 'accepted') { toast('You’re in. Say hello.'); box.current?.focus() } else if (s === 'expired') toast('That invitation has expired.')
     } catch (e) { toast(isMissingSchema(e as { code?: string; message?: string }) ? 'This needs the latest VYBE update on the server.' : errMsg(e)) }
   }
-  const jump = (id: string) => {
+  /** Scroll to a comment (the first of several) and mark each one for a moment, opening the branches they sit in. */
+  const jump = (which: string | string[]) => {
+    const ids = Array.isArray(which) ? which : [which]
     setSearching(false); setQ('')
-    const parent = data.find(c => c.id === id)?.parent_id
-    if (parent) setOpen(o => new Set(o).add(parent))
+    const parents = ids.map(id => data.find(c => c.id === id)?.parent_id).filter((x): x is string => Boolean(x))
+    if (parents.length) setOpen(o => { const n = new Set(o); parents.forEach(p => n.add(p)); return n })
     requestAnimationFrame(() => requestAnimationFrame(() => {
-      const el = document.getElementById(`cmt-${id}`)
-      el?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
-      el?.classList.add('cmt-flash'); setTimeout(() => el?.classList.remove('cmt-flash'), 1600)
+      const els = ids.map(id => document.getElementById(`cmt-${id}`)).filter((x): x is HTMLElement => Boolean(x))
+      els[0]?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+      els.forEach(el => el.classList.add('cmt-flash')); setTimeout(() => els.forEach(el => el.classList.remove('cmt-flash')), 2200)
     }))
   }
   const remove = async (c: C) => {
@@ -280,6 +301,17 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
           {dg.highlighted.map(id => <button key={id} className="chip" onClick={() => jump(id)}><Star size={12} aria-hidden fill="currentColor" /> {nameOf(id)}’s comment</button>)}
           {dg.mostReacted && !dg.highlighted.includes(dg.mostReacted.id) && <button className="chip" onClick={() => jump(dg.mostReacted!.id)}>Most reactions: {nameOf(dg.mostReacted.id)} ({dg.mostReacted.count})</button>}
         </div>}
+        {uid && !aiOff && !hl && <button className="cmt-ai-btn" disabled={hlBusy} onClick={() => void askHighlights()}><Sparkles size={14} aria-hidden /> {hlBusy ? 'Reading the comments…' : 'Highlights with VYBE Intelligence'}</button>}
+        {hlErr && <p className="t-meta" role="alert">{hlErr}</p>}
+        {hl && <div className="cmt-ai" aria-label="AI highlights">
+          <p className="cmt-ai-tag"><Sparkles size={12} aria-hidden /> AI highlights{hl.at !== data.length ? ' · from an earlier moment of the conversation' : ''}. They can be wrong: open the comments each point comes from.</p>
+          {hl.v.overview && <p className="cmt-ai-o">{hl.v.overview}</p>}
+          <ul>{hl.v.points.map((p, i) => {
+            const here = p.ids.filter(id => data.some(c => c.id === id))
+            return <li key={i}><span>{p.text}</span>{here.length > 0 && <button className="link" onClick={() => jump(here)}>{here.length === 1 ? 'See the comment' : `See ${here.length} comments`}</button>}</li>
+          })}</ul>
+          <button className="link" onClick={() => setHl(null)}>Hide highlights</button>
+        </div>}
       </div>}
       {!searching && data.length > 1 && <div className="cmt-sort">
         <div className="seg" role="radiogroup" aria-label="Order comments">{modes.map(m => <button key={m} role="radio" aria-checked={mode === m} className={mode === m ? 'on' : ''} onClick={() => setMode(m)}>{sortLabel(m, kind)}</button>)}</div>
@@ -300,6 +332,7 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
             <VoiceRecorder uid={uid!} onSend={sendVoice} disabled={busy} />
             <VideoNoteButton onSend={sendVideo} disabled={busy} />
             <span className="grow" />
+            {body.trim().length > 3 && <WriteHelp value={body} onChange={setBody} context="comment" max={2000} />}
             <button className="cmt-send" aria-label="Post comment" disabled={busy || !body.trim()} onClick={send}><Send size={20} /></button>
           </div>
         </div>

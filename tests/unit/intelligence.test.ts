@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  assistMessages, cleanOutput, cleanRecap, cleanTriage, corsHeaders, expressionMessages, parseAssist, parseExpression, readJson, readModelResult, readVectors, TASKS,
+  assistMessages, cleanHighlights, cleanOutput, cleanRecap, modelCtx, cleanTriage, corsHeaders, expressionMessages, parseAssist, parseExpression, readJson, readModelResult, readVectors, TASKS,
   type AssistInput,
 } from '../../workers/intelligence/src/core'
 import worker from '../../workers/intelligence/src/index'
@@ -110,7 +110,7 @@ describe('assist tasks (phases 3–7)', () => {
     expect(parseAssist({ task: 'community_rules', id, idem: 'abcdefgh1' })).toEqual({ task: 'community_rules', id, notes: '', idem: 'abcdefgh1' })
   })
   it('every task maps to a known feature and says not to invent facts', () => {
-    const features = new Set(['recap_director', 'community_assist', 'opportunity_assist', 'artist_assist', 'report_triage'])
+    const features = new Set(['conversation_highlights', 'recap_director', 'community_assist', 'opportunity_assist', 'artist_assist', 'report_triage'])
     for (const [k, t] of Object.entries(TASKS)) {
       expect(features.has(t.feature), k).toBe(true)
       expect(k === 'report_triage' || /Never invent/.test(t.system), k).toBe(true)
@@ -302,5 +302,47 @@ describe('safety scanner', () => {
   })
   it('knows files by their bytes', () => {
     expect(sniffMedia(PNG)).toBe('png'); expect(sniffMedia(GIF)).toBe('gif'); expect(sniffMedia(new Uint8Array([1, 2, 3, 4]))).toBe(null)
+  })
+})
+
+describe('conversation highlights', () => {
+  const ids = ['aaaaaaaa-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000002', 'aaaaaaaa-0000-4000-8000-000000000003']
+  const ctx = { post: 'Best venue?', comments: [{ ref: 'c1', text: 'The warehouse' }, { ref: 'c2', text: 'Rooftop' }, { ref: 'c3', text: 'Warehouse!' }], ids }
+  it('is a context task that needs no notes and reads up to 8,500 characters', () => {
+    expect(TASKS.conversation_highlights).toMatchObject({ feature: 'conversation_highlights', ctx: 'conversation', notes: false, json: true, maxCtx: 8500 })
+    const p = parseAssist({ task: 'conversation_highlights', id: ids[0], idem: 'abcdefgh1' })
+    expect(p).toMatchObject({ task: 'conversation_highlights', id: ids[0] })
+    expect(parseAssist({ task: 'conversation_highlights', idem: 'abcdefgh1' })).toEqual({ error: 'bad_request' })   // needs the post
+  })
+  it('never shows the model the comments’ ids', () => {
+    const msg = assistMessages(parseAssist({ task: 'conversation_highlights', id: ids[0], idem: 'abcdefgh1' }) as AssistInput, ctx)
+    expect(msg[1].content).toContain('The warehouse')
+    for (const id of ids) expect(msg[1].content).not.toContain(id)
+    expect(modelCtx('recap_story', ctx)).toBe(ctx)
+  })
+  it('keeps only points that cite real comments, mapped back to their ids', () => {
+    const v = cleanHighlights({ overview: 'People favour the warehouse.', points: [
+      { text: 'Most prefer the warehouse', refs: ['c1', 'C3', 'c1'] },
+      { text: 'Made up point', refs: ['c9'] },
+      { text: 'No refs at all' },
+      { text: '', refs: ['c2'] },
+      { text: 'One likes the rooftop', refs: ['c2', 'x'] },
+    ] }, ctx)
+    expect(v).toEqual({ overview: 'People favour the warehouse.', points: [
+      { text: 'Most prefer the warehouse', ids: [ids[0], ids[2]] },
+      { text: 'One likes the rooftop', ids: [ids[1]] },
+    ] })
+  })
+  it('gives nothing when nothing can be checked', () => {
+    expect(cleanHighlights({ overview: 'Everyone loves it', points: [{ text: 'x', refs: ['c7'] }] }, ctx)).toBeNull()
+    expect(cleanHighlights(null, ctx)).toBeNull()
+    expect(cleanHighlights({ overview: 'a', points: [{ text: 'b', refs: ['c1'] }] }, { comments: [] })).toBeNull()   // no ids given
+  })
+  it('caps the number and length of points', () => {
+    const many = { overview: 'o'.repeat(400), points: Array.from({ length: 9 }, () => ({ text: 'p'.repeat(300), refs: ['c1'] })) }
+    const v = cleanHighlights(many, ctx)!
+    expect(v.points).toHaveLength(4)
+    expect(v.points[0].text.length).toBe(160)
+    expect(v.overview.length).toBe(220)
   })
 })

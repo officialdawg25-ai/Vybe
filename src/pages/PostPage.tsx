@@ -27,7 +27,7 @@ export default function PostPage() {
         : !data ? <Empty title="Post not found">It may have been deleted, or you may not have permission to see it.</Empty>
         : <>
           <PostCard post={data} onChange={setData} onDeleted={() => nav('/app', { replace: true })} onComments={() => { document.getElementById('comments')?.scrollIntoView({ behavior: 'smooth' }); document.querySelector<HTMLTextAreaElement>('#comments .cmt-input')?.focus({ preventScroll: true }) }} />
-          <div id="comments"><Comments postId={data.id} postAuthor={data.author} dock off={Boolean(data.comments_off)} body={data.body} event={Boolean(data.event_id)} audience={data.comment_audience ?? 'everyone'} kind={classify(data).kind} planId={data.event_id} /></div>
+          <div id="comments"><Comments postId={data.id} postAuthor={data.author} dock off={Boolean(data.comments_off)} body={data.body} event={Boolean(data.event_id)} audience={data.comment_audience ?? 'everyone'} kind={classify(data).kind} planId={data.event_id} aiOff={Boolean(data.ai_summary_off)} /></div>
         </>}
     </>
   )

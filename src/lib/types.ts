@@ -67,6 +67,8 @@ export interface Post {
   discussion_discoverable?: boolean
   /** Update 111: the kind of conversation the author chose for this post (null: worked out on the device). */
   conversation_kind?: 'ideas' | 'live' | 'plans' | 'community' | 'business' | 'general' | null
+  /** Update 112: the author turned off AI highlights of this post's conversation. */
+  ai_summary_off?: boolean
   /** Trust & Safety (migration 76). Only the author ever receives a post that isn't published or limited. */
   moderation_state?: 'pending' | 'published' | 'limited' | 'removed'
 }

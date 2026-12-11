@@ -63,6 +63,15 @@ export default function ConversationSpace({ post: initial, onClose, onChange }: 
     toast(k ? `Marked as ${KINDS[k].label}` : 'VYBE will work it out from the post')
   }
 
+  const setAiOff = async (off: boolean) => {
+    const before = Boolean(post.ai_summary_off)
+    setPost(p => ({ ...p, ai_summary_off: off }))
+    const { error } = await supabase.from('posts').update({ ai_summary_off: off }).eq('id', post.id).eq('author', uid!)
+    if (error) { setPost(p => ({ ...p, ai_summary_off: before })); return toast(isMissingSchema(error) ? 'This needs the latest VYBE update on the server.' : errMsg(error)) }
+    onChange?.({ ...post, ai_summary_off: off })
+    toast(off ? 'AI highlights are off for this post' : 'AI highlights are allowed on this post')
+  }
+
   const steps: { to: string; label: string; icon: typeof Users }[] = []
   if (post.event_id) steps.push({ to: `/app/plans/${post.event_id}`, label: 'Open the plan', icon: CalendarDays })
   if (post.community_id) steps.push({ to: `/app/communities/${post.community_id}`, label: 'Open the community', icon: Users })
@@ -97,6 +106,8 @@ export default function ConversationSpace({ post: initial, onClose, onChange }: 
         {choosing && <div className="cs-kinds" role="group" aria-label="What kind of conversation is this?">
           {KIND_ORDER.map(k => <button key={k} className={`chip${post.conversation_kind === k ? ' on' : ''}`} aria-pressed={post.conversation_kind === k} onClick={() => void setKind(k)}>{KINDS[k].label}</button>)}
           {post.conversation_kind && <button className="chip" onClick={() => void setKind(null)}>Let VYBE decide</button>}
+          {/* The author's control over AI highlights on their post (update 112). */}
+          <label className="cs-ai-switch"><input type="checkbox" checked={!post.ai_summary_off} onChange={e => void setAiOff(!e.target.checked)} /> Allow AI highlights of this conversation</label>
         </div>}
         {/* Wide screens: the post itself beside the conversation. */}
         <aside className="cs-post" aria-label="The post">
@@ -107,7 +118,7 @@ export default function ConversationSpace({ post: initial, onClose, onChange }: 
         <div className="cs-body">
           <Comments postId={post.id} postAuthor={post.author} space autoFocus
             off={Boolean(post.comments_off)} body={post.body} event={Boolean(post.event_id)}
-            audience={(post.comment_audience as CommentAudience | undefined) ?? 'everyone'} kind={c.kind} planId={post.event_id} />
+            audience={(post.comment_audience as CommentAudience | undefined) ?? 'everyone'} kind={c.kind} planId={post.event_id} aiOff={Boolean(post.ai_summary_off)} />
         </div>
       </div>
     </div>

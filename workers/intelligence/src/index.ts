@@ -5,7 +5,7 @@
 // reserve or settle on its own (it never has the key). Nothing the member wrote is logged here or kept by AI Gateway
 // (collectLog: false); the model is zero-data-retention.
 import {
-  assistMessages, cleanRecap, cleanTriage, corsHeaders, expressionMessages, parseAssist, parseExpression, readJson, readModelResult, readVectors, REFUSALS, TASKS,
+  assistMessages, cleanHighlights, cleanRecap, cleanTriage, corsHeaders, expressionMessages, parseAssist, parseExpression, readJson, readModelResult, readVectors, REFUSALS, TASKS,
 } from './core'
 import { scanItem, type ClaimItem, type ScanDeps, type Thresholds } from './screen'
 
@@ -203,6 +203,7 @@ export default {
         let value: unknown = c.text
         if (input.task === 'recap_story') value = cleanRecap(readJson(c.text))
         else if (input.task === 'report_triage') value = cleanTriage(readJson(c.text))
+        else if (input.task === 'conversation_highlights') value = cleanHighlights(readJson(c.text), ctx)
         return { value, tin: c.tin, tout: c.tout, estimated: c.estimated }
       })
     }
