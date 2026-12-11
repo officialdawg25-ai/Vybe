@@ -893,6 +893,14 @@ end $$;`,
       ['invite functions for signed-in people only', "has_function_privilege('authenticated', 'public.conversation_people(uuid,text,integer)', 'execute') and not has_function_privilege('anon', 'public.conversation_people(uuid,text,integer)', 'execute') and not has_function_privilege('anon', 'public.discussion_invite(uuid,uuid[])', 'execute') and has_function_privilege('authenticated', 'public.conversation_invite_respond(uuid,boolean)', 'execute') and has_function_privilege('authenticated', 'public.conversation_invite_cancel(uuid)', 'execute') and not has_function_privilege('authenticated', 'public.conversation_can_see(uuid,uuid)', 'execute')"],
       ['replies notify the person replied to', "(select prosrc from pg_proc where proname = 'trg_comment_notify') like '%comment_reply%'"],
     ] },
+  { n: 112, file: '20270130000104_conversation_highlights.sql', title: 'Conversation highlights (VYBE Intelligence); fixes: conversation kind can be saved, comment edits stamp edited_at',
+    need: ["to_regclass('public.conversation_invites') is not null", 'apply migration 111 (supabase/manual/update-111) first.'],
+    checks: [
+      ['authors can save the conversation kind and the highlights switch', "has_column_privilege('authenticated', 'public.posts', 'conversation_kind', 'update') and has_column_privilege('authenticated', 'public.posts', 'ai_summary_off', 'update')"],
+      ['comment edits are stamped by the server', "exists (select 1 from pg_trigger where tgname = 'comments_edited') and not has_column_privilege('authenticated', 'public.comments', 'edited_at', 'update')"],
+      ['highlights feature on the Intelligence budget', "exists (select 1 from public.ai_features where key = 'conversation_highlights' and enabled and pool = 'member')"],
+      ['the Worker can read a conversation only as the member', "(select prosrc from pg_proc where proname = 'ai_ctx') like '%can_view_post(pp)%'"],
+    ] },
 ]
 
 for (const u of UPDATES) {

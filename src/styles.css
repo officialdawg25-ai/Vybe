@@ -3839,7 +3839,7 @@ html.cs-open .bottomnav, html.cs-open .bottomnav-handle { display: none; }
 .cmt-invite { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin: var(--s2) 0; padding: 10px 12px; border-radius: 14px; background: var(--brand-soft); }
 .cmt-invite p { margin: 0; font-size: .875rem; }
 .cmt-invite div { display: flex; gap: 6px; }
-.cmt.cmt-flash > .cmt-main .cmt-bubble { outline: 2px solid var(--brand); outline-offset: 2px; }
+.cmt.cmt-flash > .cmt-main > .cmt-row > .cmt-bubble { outline: 2px solid var(--brand); outline-offset: 2px; }
 .inv-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: var(--s3); }
 .inv-acts .btn { display: inline-flex; align-items: center; gap: 6px; }
 .inv-list li { display: flex; align-items: center; gap: 6px; }
@@ -3864,3 +3864,14 @@ html.cs-open .bottomnav, html.cs-open .bottomnav-handle { display: none; }
   .cs-thumb { display: none; }
   .cmts.in-space .cmt-composer { margin: var(--s3) -20px 0; padding: 10px 20px 14px; }
 }
+.cmt-ai-btn { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 4px 0; border: 0; background: none; color: var(--brand-strong); font: 600 .8125rem var(--font); cursor: pointer; }
+.cmt-ai-btn:disabled { color: var(--text-3); cursor: default; }
+.cmt-ai { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.cmt-ai-tag { display: flex; align-items: flex-start; gap: 6px; margin: 0 0 6px; font-size: .75rem; color: var(--text-3); }
+.cmt-ai-tag svg { flex: none; margin-top: 2px; color: var(--brand); }
+.cmt-ai-o { margin: 0 0 6px; font-size: .9375rem; }
+.cmt-ai ul { margin: 0 0 6px; padding-left: 18px; display: grid; gap: 4px; font-size: .875rem; }
+.cmt-ai li .link { margin-left: 6px; font-size: .8125rem; }
+.cmt-tools .wh-btn { padding: 4px 8px; }
+.link { background: none; border: 0; padding: 0; color: var(--brand-strong); text-decoration: underline; cursor: pointer; font: inherit; }
+.cs-ai-switch { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 4px; font-size: .8125rem; color: var(--text-2); }

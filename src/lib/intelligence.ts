@@ -70,12 +70,14 @@ export function planUsesLeft(s: AiStatus, feature = 'expression') {
 
 // ---------------------------------------------------------------- Phases 3–7: drafting helpers
 export type AssistTask = 'recap_story' | 'community_rules' | 'community_welcome' | 'community_digest'
-  | 'opportunity_brief' | 'opportunity_cover' | 'artist_bio' | 'artist_release' | 'report_triage'
+  | 'opportunity_brief' | 'opportunity_cover' | 'artist_bio' | 'artist_release' | 'report_triage' | 'conversation_highlights'
 export const TASK_FEATURE: Record<AssistTask, string> = {
   recap_story: 'recap_director', community_rules: 'community_assist', community_welcome: 'community_assist', community_digest: 'community_assist',
   opportunity_brief: 'opportunity_assist', opportunity_cover: 'opportunity_assist', artist_bio: 'artist_assist', artist_release: 'artist_assist',
-  report_triage: 'report_triage',
+  report_triage: 'report_triage', conversation_highlights: 'conversation_highlights',
 }
+/** AI highlights of a conversation: every point cites the comments it comes from (the Worker drops any that don't). */
+export interface Highlights { overview: string; points: { text: string; ids: string[] }[] }
 export interface RecapDraft { title: string; story_note: string; chapters: string[] }
 export interface Triage { label: string; priority: 'low' | 'normal' | 'high' }
 
@@ -104,6 +106,7 @@ async function post<T>(path: string, payload: Record<string, unknown>): Promise<
 /** Draft text for a task. Nothing is saved or published: the member reviews and uses (or edits) the draft. */
 export async function assist(task: 'recap_story', id: string, notes?: string): Promise<RecapDraft>
 export async function assist(task: 'report_triage', id: string): Promise<Triage>
+export async function assist(task: 'conversation_highlights', id: string): Promise<Highlights>
 export async function assist(task: AssistTask, id?: string | null, notes?: string): Promise<string>
 export async function assist(task: AssistTask, id?: string | null, notes?: string): Promise<unknown> {
   const r = await post<{ value: unknown }>('/v1/assist', { task, id: id ?? undefined, notes: notes ?? '' })

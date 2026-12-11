@@ -18,7 +18,7 @@ Labels: **VERIFIED** (read in code or the live schema, or proven by a test), **P
 | Notifications | One system: `notify()` / `notify_many()` write to `notifications`, honour `profiles.notif_prefs`, and are deduped by key. Push goes through `push-send`. | VERIFIED |
 | Blocking | `is_blocked(a, b)` checks both directions. It was used by invitations, but not by the comment notification. | VERIFIED |
 | Post metadata available for context | event_id, community_id, space_id, organization_id, opportunity_id, ask_ideas, goal, poll, is_reel, comment_audience, comments_off | VERIFIED |
-| AI | No AI provider, model key or LLM call exists anywhere in the app or its Edge Functions (`intelligence.ts` handles moderation screening, not generation). | VERIFIED |
+| AI | **Corrected.** The first version of this report said no AI provider existed. That was wrong: I searched only for other providers' names. VYBE has its own `vybe-intelligence` Worker on Cloudflare Workers AI (`workers/intelligence`). Every request is metered in the database before the model runs (`ai_reserve`/`ai_settle`, daily allowance plus saved credit), reads context only with the member's own session (`ai_ctx`), and is not logged (AI Gateway with `collectLog: false`). It already provides writing help and safety screening. | VERIFIED (corrected) |
 | Pagination | One request of up to 200 comments, oldest first. Anything beyond was never shown. | VERIFIED limitation, fixed |
 
 ## What this change delivers
@@ -85,6 +85,22 @@ Invite to this conversation (update 111):
 - Comment search covers the loaded comments and says how many it searched. A result jumps to the comment and opens its branch.
 - Pagination now loads the newest 150 comments first, then earlier pages by cursor (created_at, id). A reply whose parent is on an unloaded page is shown with "Reply to an earlier comment" instead of disappearing.
 
+### Round 2 (update 112): AI highlights, writing help, and two fixes
+
+- **Fix: saving the conversation kind.** Updates to posts are granted column by column, and `conversation_kind` was never granted, so the author's correction failed in production. The browser check had used a mocked server and missed it. Granted now. VERIFIED (live privilege check).
+- **Fix: editing comments.** The app sent `edited_at`, which members may not write, so every edit failed. The app now sends only the text, and a trigger stamps `edited_at` with the server's time whenever the text changes. VERIFIED.
+- **AI highlights** (`conversation_highlights`, VYBE Intelligence): built.
+  - A member asks for them with a button. Nothing calls AI when a conversation opens; the browser check confirms no request is made.
+  - They use the existing budget: daily allowance, saved credit, and the reserve-before-run rule.
+  - The Worker reads the conversation through `ai_ctx('conversation')` with the member's own session. That means only a post they can see, only published and unhidden comments, never from someone either side has blocked, the latest 30 comments, and nothing if the author has turned highlights off. It also needs at least 5 comments.
+  - The model never sees names or comment ids. Each comment is a reference such as "c3".
+  - The Worker keeps only points that cite real comments, maps the references back to ids, and drops everything else. If nothing can be checked, the member gets "couldn't finish" rather than an unverifiable summary. Unit tests cover this.
+  - On screen the result is labelled "AI highlights. They can be wrong", and each point has "See N comments", which marks exactly those comments.
+  - The result is kept for the session, per post and comment count, so asking again doesn't cost twice.
+  - Creator control: "Allow AI highlights of this conversation" (`posts.ai_summary_off`). Turning it off removes the button and the server refuses the request.
+- **Writing help in the comment box**: the existing writing-help sheet (context "comment") appears once a few words are typed. It only suggests, and nothing changes until "Use this".
+- **AI classification**: deliberately not added. Deciding the kind on the device is free, instant and explainable, and the author can correct it. Spending AI budget on every post isn't justified. PROPOSED only if real use shows the device rules miss often.
+
 ### Highlights (Phase 5): built without AI
 
 - When a conversation has 5 or more visible comments, it shows a summary taken only from the comments themselves:
@@ -94,7 +110,7 @@ Invite to this conversation (update 111):
   - the author's highlighted comments;
   - the most-reacted comment (needs at least 2 reactions).
 - Every item links to the original comment. Nothing is generated.
-- **AI summaries: BLOCKED.** There is no AI provider or key in this stack. Adding one needs your decision on the provider, cost and data processing. Basic commenting will never depend on it.
+- The AI highlights from round 2 sit on top of this summary. The non-AI summary stays as the fallback and works with no AI at all.
 
 ### Opportunity actions (Phase 6): links only
 
@@ -113,7 +129,7 @@ Invite to this conversation (update 111):
 
 | Item | Label | Why |
 |---|---|---|
-| AI summaries, AI wording help, AI classification | BLOCKED | No AI provider or key exists. This needs your approval of a provider. |
+| AI classification of posts | PROPOSED | Deciding on the device is used on purpose (see round 2). |
 | GIFs | PROPOSED | Needs a GIF provider (an external API and key). |
 | @mentions in comments | PROPOSED | Needs a mention table, notification type and parser. |
 | Pinning comments | PARTIAL | "Highlight" (up to 3, shown first, author only) already covers it. |
@@ -147,3 +163,15 @@ Invite to this conversation (update 111):
   - there is no sideways scroll and no page errors.
 - Database: the new functions were compiled and run against production inside a transaction that was rolled back, so nothing changed. `conversation_people` returned real friends for a real post. Update 111 ends with a table of checks: RLS on, no direct writes, no anonymous access, and the reply notification in place.
 - Typecheck, production build and performance budget: passed.
+
+### Round 2 tests
+- Worker: `tests/unit/intelligence.test.ts`, 30 tests (5 new). They check that the task needs the post, that ids never reach the model, that only points citing real comments are kept, that a result with nothing checkable is refused, and that point count and length are capped.
+- Browser: `scripts/conversation-check.mjs`, 37 checks, all passed. New checks:
+  - no AI call when a conversation opens;
+  - exactly one highlights request, and only when asked;
+  - the result is labelled as AI that can be wrong, and each point links to its comments;
+  - only the cited comments are marked (this caught a styling bug that marked their replies too; fixed);
+  - writing help appears in the comment box;
+  - the author can turn highlights off, and the button disappears;
+  - an edit sends only the text.
+- Database: the conversation query was run read-only against production data. The busiest post there has 3 comments, so AI highlights won't be offered on any post until one reaches 5.
