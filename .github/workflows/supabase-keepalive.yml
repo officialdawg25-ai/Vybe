@@ -1,0 +1,99 @@
+# Keeps every Supabase project this repository uses from being paused for inactivity, and watches for the egress
+# restriction that took VYBE's media down (media incident 2026-12-11).
+#
+# What it does, twice a day:
+#   1. Lists EVERY project the access token can see (all organisations), so projects created later are covered with no
+#      change here. To limit it, set the repository variable SUPABASE_KEEPALIVE_PROJECTS to a comma-separated list of
+#      project refs.
+#   2. For each project that is up: runs a real database query (Supabase counts user database activity when deciding to
+#      pause a Free plan project after 7 quiet days) and a REST request with the project's public key.
+#   3. For each project that is paused (INACTIVE): asks Supabase to restore it (possible for 90 days after a pause).
+#   4. Fails the run, so GitHub emails you, when a project is restricted (HTTP 402: over the Free plan's egress or other
+#      quota), paused, or unreachable, or when the access token no longer works.
+#
+# What it cannot do: lift a quota restriction. That only ends when usage falls back under the plan's limits at the next
+# billing cycle, or the organisation moves to a paid plan (a paid project is never paused). Keeping media on Cloudflare
+# R2/Stream (docs/media-incident-2026-12-11.md) is what keeps egress under the limit.
+#
+# Needs: repository secret SUPABASE_ACCESS_TOKEN (a personal access token from supabase.com/dashboard/account/tokens).
+# Without a working token it still pings VYBE's own project with the public key, and fails so you replace the token.
+name: Supabase keep-alive
+
+on:
+  schedule:
+    - cron: '17 5 * * *'
+    - cron: '43 17 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-keepalive
+  cancel-in-progress: false
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      ONLY: ${{ vars.SUPABASE_KEEPALIVE_PROJECTS }}
+      VYBE_URL: ${{ vars.VITE_SUPABASE_URL || 'https://ukgtcungmisthtmknxni.supabase.co' }}
+      VYBE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY || secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+    steps:
+      - name: Ping, restore and check every project
+        run: |
+          set -uo pipefail
+          api=https://api.supabase.com/v1
+          problems=0
+          note() { echo "::error::$1"; problems=$((problems + 1)); echo "- ❌ $1" >> "$GITHUB_STEP_SUMMARY"; }
+          ok() { echo "$1"; echo "- ✅ $1" >> "$GITHUB_STEP_SUMMARY"; }
+          echo "## Supabase keep-alive" >> "$GITHUB_STEP_SUMMARY"
+
+          # REST request with a project's public key: proves the API answers, and spots a quota restriction (402).
+          rest_ping() {  # url key label
+            local code
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 "$1/rest/v1/" -H "apikey: $2" -H "Authorization: Bearer $2" || echo 000)
+            case "$code" in
+              402) note "$3: RESTRICTED (HTTP 402). Usage is over the plan's quota (usually egress); requests are being refused. See the Usage page." ;;
+              5*|000) note "$3: the API did not answer (HTTP $code)." ;;
+              *) ok "$3: API answered (HTTP $code)." ;;
+            esac
+          }
+
+          if [ -n "$VYBE_KEY" ]; then echo "::add-mask::$VYBE_KEY"; rest_ping "$VYBE_URL" "$VYBE_KEY" "VYBE (public key)"; fi
+
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then note "SUPABASE_ACCESS_TOKEN is not set: only VYBE's public API was pinged and paused projects cannot be restored."; exit 1; fi
+          code=$(curl -sS -o projects.json -w '%{http_code}' --max-time 30 "$api/projects" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" || echo 000)
+          if [ "$code" != 200 ]; then note "The Supabase access token was refused (HTTP $code). Create a new one at supabase.com/dashboard/account/tokens and save it as the repository secret SUPABASE_ACCESS_TOKEN."; exit 1; fi
+
+          jq -r '.[] | [(.ref // .id), .status, .name] | @tsv' projects.json > list.tsv
+          [ -s list.tsv ] || { note "The token sees no projects."; exit 1; }
+          while IFS=$'\t' read -r ref status name; do
+            if [ -n "$ONLY" ] && ! printf ',%s,' "$ONLY" | tr -d ' ' | grep -q ",$ref,"; then continue; fi
+            label="$name ($ref)"
+            case "$status" in
+              ACTIVE_HEALTHY|ACTIVE_UNHEALTHY)
+                # A real database query: this is the activity Supabase looks at before pausing a Free project.
+                jq -n '{query: "select 1 as keepalive, now() as at"}' > q.json
+                qc=$(curl -sS -o q.out -w '%{http_code}' --max-time 60 -X POST "$api/projects/$ref/database/query" \
+                  -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' --data @q.json || echo 000)
+                if [ "${qc:0:1}" = 2 ]; then ok "$label: database query ran ($status)."; else note "$label: the database query failed (HTTP $qc)."; fi
+                [ "$status" = ACTIVE_UNHEALTHY ] && note "$label: Supabase reports the project as unhealthy."
+                # And a REST request with the project's own public key (never printed).
+                key=$(curl -sS --max-time 30 "$api/projects/$ref/api-keys" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+                  | jq -r '[.[] | select(.type == "publishable" or .name == "anon")][0].api_key // empty' 2>/dev/null || true)
+                if [ -n "$key" ]; then echo "::add-mask::$key"; rest_ping "https://$ref.supabase.co" "$key" "$label"; fi
+                ;;
+              INACTIVE)
+                rc=$(curl -sS -o r.out -w '%{http_code}' --max-time 60 -X POST "$api/projects/$ref/restore" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" || echo 000)
+                if [ "${rc:0:1}" = 2 ]; then note "$label was PAUSED; a restore has been requested (it takes a few minutes)."
+                else note "$label is PAUSED and the restore was refused (HTTP $rc): $(head -c 300 r.out). Restore it from the dashboard."; fi
+                ;;
+              COMING_UP|RESTORING|RESTARTING|UPGRADING|GOING_DOWN|PAUSING|RESIZING)
+                ok "$label: $status (in progress; checked again next run)." ;;
+              *) note "$label: unexpected status $status." ;;
+            esac
+          done < list.tsv
+          [ "$problems" -eq 0 ] || exit 1

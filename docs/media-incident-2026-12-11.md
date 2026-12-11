@@ -9,6 +9,31 @@ Live playback on web and Android has not yet been checked from this session (no 
 Supabase egress clean-up: commit `71a95c5` (migration 105 / update 113 plus function changes) is on `main` and **not yet
 live**. Deploy Edge Functions first, then apply update 113.
 
+**Status update (2026-12-11, ~08:00 UTC): egress migration live (all VERIFIED).**
+- *Deploy Edge Functions* run 48738862427 failed: the repository secret `SUPABASE_ACCESS_TOKEN` is now refused by Supabase
+  ("Invalid access token"; it worked at 06:01 UTC). `media-move` was therefore deployed from `main` through the Supabase
+  connector (version 15, `verify_jwt` off as before); all 8 deployed files were read back and are byte-identical to `main`.
+  `media-url`, `stream-video`, `media-scan` and `brand-media` were not redeployed: their changes only matter for copying,
+  which `media-move` does. They pick the change up on the next successful *Deploy Edge Functions* run.
+- Update 113 applied (`media_videos_to_r2`); its three checks are true.
+- The 07:55 automatic run copied 12 files: the 9 stored videos (30.7 MB; 7 MP4 including the two 480p copies, 2 WebM; each
+  size-checked with SHA-256 recorded) and the 3 brand PNGs. Supabase Storage now holds no file in use without an R2 copy:
+  media 118/118, chat attachments 4/4, brand 31/31; copy failures 0. `media-url` serves these videos from R2 through the
+  media edge (Stream is checked first and has no copies). Only `brand-draft` (admin-only drafts, 3 of 4 not copied) remains.
+- The 42 unreferenced leftover files (122 MB: 27 MP3, 5 audio WebM, 4 video WebM, 1 MP4, 4 WebP, 1 PNG) were **deleted** at
+  the owner's request, through the Storage API: re-verified immediately before (not `media_in_use`, no R2 record, no mention
+  in any text/JSON column of `public`), removed by a single-use function limited to those 42 paths with a one-time key,
+  called once from the database; 42 removed, 0 kept; the function is retired (answers 410, requires a JWT).
+- Cloudflare Stream is **still refused**. A read-only check from the edge runtime with the token now in Supabase secrets:
+  `user/tokens/verify` → 200, status *active*; `accounts/<id>/stream` → **403, code 10002 "Authorization Failure"**. The
+  account id is right (R2 on the same id works). So the token is valid but not authorised for Stream on VYBE's account: its
+  *Account Resources* must include VYBE's account (not "All accounts" of another member, nor a different account), with
+  *Stream: Edit*; and Stream must be enabled on that account. Videos play from R2 meanwhile; the back-fill (12 videos, fetched
+  from R2, not Supabase) starts by itself on the next 5-minute run once Stream accepts the token.
+- Anti-pause: `.github/workflows/supabase-keepalive.yml` (twice daily) queries every project the access token can see (new
+  projects included), restores paused ones, and fails loudly on a 402 restriction or a refused token. It needs a working
+  `SUPABASE_ACCESS_TOKEN`. It cannot lift a quota restriction: only usage under the limit or a paid plan does.
+
 Labels: VERIFIED (seen directly), PARTIAL, INFERRED (follows from verified facts, not seen directly), NOT FOUND, BLOCKED.
 
 ## A. Executive summary
