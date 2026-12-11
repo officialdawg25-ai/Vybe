@@ -54,11 +54,12 @@ jobs:
           # REST request with a project's public key: proves the API answers, and spots a quota restriction (402).
           rest_ping() {  # url key label
             local code
-            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 "$1/rest/v1/" -H "apikey: $2" -H "Authorization: Bearer $2" || echo 000)
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 "$1/auth/v1/health" -H "apikey: $2" || echo 000)
             case "$code" in
               402) note "$3: RESTRICTED (HTTP 402). Usage is over the plan's quota (usually egress); requests are being refused. See the Usage page." ;;
               5*|000) note "$3: the API did not answer (HTTP $code)." ;;
-              *) ok "$3: API answered (HTTP $code)." ;;
+              2*) ok "$3: API answered (HTTP $code)." ;;
+              *) note "$3: the API refused the health check (HTTP $code)." ;;
             esac
           }
 
