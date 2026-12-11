@@ -908,6 +908,11 @@ end $$;`,
       ['the copy list is server-only', "not has_function_privilege('authenticated', 'public.r2_copy_pending()', 'execute') and not has_function_privilege('anon', 'public.r2_copy_pending()', 'execute')"],
       ['Stream back-fill includes videos only in R2', "(select prosrc from pg_proc where proname = 'stream_copy_pending') like '%public.media_objects%' and not has_function_privilege('authenticated', 'public.stream_copy_pending()', 'execute')"],
     ] },
+  { n: 114, file: '20270201000106_comment_notify_types.sql', title: 'Fix: replies to a comment can be saved (reply and mention notifications are accepted types)',
+    need: ["exists (select 1 from pg_trigger where tgname = 'comments_edited')", 'apply migration 112 (supabase/manual/update-112) first.'],
+    checks: [
+      ['reply and mention notifications are accepted', "(select pg_get_constraintdef(oid) from pg_constraint where conname = 'notifications_type_check') like '%comment_reply%' and (select pg_get_constraintdef(oid) from pg_constraint where conname = 'notifications_type_check') like '%comment_mention%' and (select pg_get_constraintdef(oid) from pg_constraint where conname = 'notifications_type_check') like '%verification_update%'"],
+    ] },
 ]
 
 for (const u of UPDATES) {
