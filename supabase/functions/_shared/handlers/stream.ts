@@ -19,6 +19,7 @@
 // hour, so browsers and Cloudflare can cache it.
 // Secrets (Supabase → Edge Functions → Secrets): CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_STREAM_API_TOKEN.
 import { json, need, preflight, service, asUser, whoami, type Deps } from '../http.ts'
+import { presign } from '../sigv4.ts'
 
 const SECRETS = ['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_STREAM_API_TOKEN']
 const PATH = /^[0-9a-f-]{36}\/[A-Za-z0-9._-]{1,200}$/
@@ -73,12 +74,22 @@ export function streamKit(deps: Deps, now: number) {
     svc.rest(`/rest/v1/stream_videos?media_path=eq.${encodeURIComponent(path)}`, { method: 'PATCH', body: JSON.stringify(patch) })
 
   /** Ask Stream to copy one stored video; records it. Returns the Stream uid, or an error text. */
-  const ingestOne = async (path: string, owner: string): Promise<{ uid?: string; error?: string }> => {
+  /** Where Stream fetches the original: the R2 copy when there is one (no Supabase egress), else Supabase Storage. */
+  const sourceUrl = async (path: string): Promise<string | null> => {
+    if (env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY && env.R2_BUCKET) {
+      const m = await svc.rest(`/rest/v1/media_objects?select=path&bucket=eq.media&path=eq.${encodeURIComponent(path)}`)
+      if (m.ok && ((await m.json()) as unknown[]).length)
+        return presign({ method: 'GET', host: `${env.CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com`, path: `/${env.R2_BUCKET}/media/${path}`, accessKeyId: env.R2_ACCESS_KEY_ID, secretAccessKey: env.R2_SECRET_ACCESS_KEY, expires: 3600, now: new Date(now) })
+    }
     const s = await svc.rest(`/storage/v1/object/sign/media/${path.split('/').map(encodeURIComponent).join('/')}`, { method: 'POST', body: JSON.stringify({ expiresIn: 3600 }) })
-    if (!s.ok) return { error: 'The original file is missing.' }
-    const signed = ((await s.json()) as { signedURL?: string }).signedURL
-    if (!signed) return { error: 'The original file is missing.' }
-    const c = await cf('/copy', { method: 'POST', body: JSON.stringify({ url: `${env.SUPABASE_URL}/storage/v1${signed}`, requireSignedURLs: true, creator: owner, meta: { name: path } }) })
+    const signed = s.ok ? ((await s.json()) as { signedURL?: string }).signedURL : null
+    return signed ? `${env.SUPABASE_URL}/storage/v1${signed}` : null
+  }
+
+  const ingestOne = async (path: string, owner: string): Promise<{ uid?: string; error?: string }> => {
+    const url = await sourceUrl(path)
+    if (!url) return { error: 'The original file is missing.' }
+    const c = await cf('/copy', { method: 'POST', body: JSON.stringify({ url, requireSignedURLs: true, creator: owner, meta: { name: path } }) })
     const out = (await c.json().catch(() => null)) as { success?: boolean; result?: { uid?: string }; errors?: { message?: string }[] } | null
     const uid = out?.result?.uid
     if (!c.ok || !out?.success || !uid) return { error: out?.errors?.[0]?.message?.slice(0, 300) ?? `Stream refused the copy (${c.status}).` }

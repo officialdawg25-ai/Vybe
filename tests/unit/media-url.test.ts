@@ -177,15 +177,40 @@ describe('media-url moving existing media (admins)', () => {
   it('copy-pictures: a stored file that is not a picture is set aside, not copied', async () => {
     const p = `${OTHER}/weird.jpg`
     const w = world({ admin: true, candidates: [{ path: p, owner: OTHER, content_type: 'image/jpeg' }], stored: { [p]: new Uint8Array([1, 2, 3, 4]) } })
-    expect((await w.call({ action: 'copy-pictures' })).body.pictures).toEqual({ [p]: 'not a picture or sound' })
+    expect((await w.call({ action: 'copy-pictures' })).body.pictures).toEqual({ [p]: 'not a picture, sound or video' })
     expect(w.failures).toEqual([expect.objectContaining({ path: p, target: 'r2' })])
     expect(w.r2[`media/${p}`]).toBeUndefined()
+  })
+  it('copy-pictures copies stored videos to R2 too (migration 105), only when the bytes are really a video', async () => {
+    const mp4 = `${OTHER}/clip.mp4`, webm = `${OTHER}/clip.webm`, fake = `${OTHER}/fake.mp4`
+    const MP4 = new Uint8Array([0, 0, 0, 0x20, ...[...'ftypisom'].map(c => c.charCodeAt(0)), ...new Array(48).fill(7)])
+    const WEBM = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, ...new Array(60).fill(5)])
+    const w = world({ admin: true, candidates: [
+      { bucket: 'media', path: mp4, owner: OTHER, content_type: 'video/mp4', bytes: MP4.length },
+      { bucket: 'media', path: webm, owner: OTHER, content_type: 'video/webm', bytes: WEBM.length },
+      { bucket: 'media', path: fake, owner: OTHER, content_type: 'video/mp4', bytes: 4 }],
+      stored: { [mp4]: MP4, [webm]: WEBM, [fake]: new Uint8Array([1, 2, 3, 4]) } })
+    expect((await w.call({ action: 'copy-pictures', limit: 5 })).body.pictures).toEqual({ [mp4]: 'copied', [webm]: 'copied', [fake]: 'not a picture, sound or video' })
+    expect(w.objects.map(x => [x.path, x.content_type])).toEqual([[mp4, 'video/mp4'], [webm, 'video/webm']])
+    expect(w.r2[`media/${fake}`]).toBeUndefined()
+    expect(w.calls.some(c => c.method === 'DELETE' && c.url.includes('/storage/'))).toBe(false)
   })
   it('copy-videos: every stored video in use is copied to Stream server to server', async () => {
     const v = `${OTHER}/note.webm`
     const w = world({ admin: true, videoCandidates: [{ media_path: v, owner: OTHER }] })
     expect((await w.call({ action: 'copy-videos' })).body.videos).toEqual({ [v]: 'queued' })
     expect(w.calls.find(c => c.url.endsWith('/stream/copy'))!.body).toMatchObject({ requireSignedURLs: true, creator: OTHER })
+  })
+  it('copy-videos hands Stream the R2 copy when there is one, so the video is not read out of Supabase Storage', async () => {
+    const v = `${OTHER}/clip.mp4`, old = `${OTHER}/old.mp4`
+    const MP4 = new Uint8Array([0, 0, 0, 0x20, ...[...'ftypisom'].map(c => c.charCodeAt(0)), ...new Array(48).fill(7)])
+    const w = world({ admin: true, candidates: [{ bucket: 'media', path: v, owner: OTHER, content_type: 'video/mp4', bytes: MP4.length }], stored: { [v]: MP4 },
+      videoCandidates: [{ media_path: v, owner: OTHER }, { media_path: old, owner: OTHER }] })
+    await w.call({ action: 'copy-pictures' })
+    expect((await w.call({ action: 'copy-videos' })).body.videos).toEqual({ [v]: 'queued', [old]: 'queued' })
+    const sent = w.calls.filter(c => c.url.endsWith('/stream/copy')).map(c => c.body.url as string)
+    expect(sent[0]).toMatch(new RegExp(`^https://acct\\.r2\\.cloudflarestorage\\.com/vybe/media/${v}\\?.*X-Amz-Expires=3600`))
+    expect(sent[1]).toBe(`https://p.supabase.co/storage/v1/object/sign/media/${old}?token=t`)      // not copied yet: from storage
   })
   it('cleanup removes unused direct uploads from R2 (copies of stored files are never listed)', async () => {
     const p = `${OTHER}/r2-11111111-2222-4333-8444-555555555555.png`
@@ -325,12 +350,13 @@ describe('brand media on R2', () => {
   it('copy-pictures copies brand files after members\' files, checks their bytes, records them; nothing is deleted from storage', async () => {
     const w = world({ admin: true, brand: { [hero]: PNG, [promo]: PNG } })
     const r = await w.call({ action: 'copy-pictures', limit: 5 })
-    expect(r.body.pictures).toEqual({ [hero]: 'copied', [promo]: 'not the type its name says' })
+    // A picture saved under another picture's extension (PNG bytes named .jpg) is copied under its real type.
+    expect(r.body.pictures).toEqual({ [hero]: 'copied', [promo]: 'copied' })
     expect(w.r2[`brand/${hero}`]).toEqual(PNG)
-    expect(w.r2[`brand/${promo}`]).toBeUndefined()
-    expect(w.brandRows.map(x => x.path)).toEqual([hero])
+    expect(w.r2[`brand/${promo}`]).toEqual(PNG)
+    expect(w.brandRows.map(x => [x.path, x.content_type])).toEqual([[hero, 'image/png'], [promo, 'image/png']])
     expect(w.brandRows[0].sha256).toBe(createHash('sha256').update(PNG).digest('hex'))
-    expect(w.failures.map(f => f.path)).toEqual([promo])
+    expect(w.failures).toEqual([])
     expect(w.calls.some(c => c.method === 'DELETE' && c.url.includes('/storage/'))).toBe(false)
   })
   it('serves a copied brand file from R2 (signed for the hour, same URL for everyone), anything else from the public bucket', async () => {

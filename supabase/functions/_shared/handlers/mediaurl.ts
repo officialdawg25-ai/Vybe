@@ -175,13 +175,20 @@ async function copyToR2(deps: Deps, nowMs: number, limit: number): Promise<{ out
         const first = new Uint8Array(data.slice(0, 64))
         if (bucket === 'brand') {
           const ext = f.path.split('.').pop()!
-          if (!brandBytesOk(ext, first)) { await failed(svc, f.path, 'The stored file is not the type its name says.'); out[f.path] = 'not the type its name says'; continue }
-          type = BRAND_TYPES[ext]
+          const pic = sniff(first)
+          // A brand picture saved under another picture's extension (a JPEG named .png) is still a picture: kept under
+          // its real type, so it can leave Supabase Storage too. Videos and sounds must match their name.
+          if (BRAND_TYPES[ext]?.startsWith('image/') && pic?.kind === 'image') type = pic.mime
+          else if (!brandBytesOk(ext, first)) { await failed(svc, f.path, 'The stored file is not the type its name says.'); out[f.path] = 'not the type its name says'; continue }
+          else type = BRAND_TYPES[ext]
         } else if (bucket === 'media') {
           const pic = sniff(first)
           if (pic?.kind === 'image') type = pic.mime
+          // A stored video (migration 105): only when it says it is one AND its bytes are an MP4/MOV or WebM container.
+          // Checked before sounds, because WebM and M4A share their containers with video.
+          else if (/^video\//.test(f.content_type) && pic?.kind === 'video') type = pic.mime === 'video/webm' ? 'video/webm' : f.content_type === 'video/quicktime' ? 'video/quicktime' : 'video/mp4'
           else if (sniffAudio(first) || ebml(first)) { if (!/^audio\//.test(type)) type = 'audio/mpeg' }
-          else { await failed(svc, f.path, 'The stored file is not a picture or sound VYBE can serve.'); out[f.path] = 'not a picture or sound'; continue }
+          else { await failed(svc, f.path, 'The stored file is not a picture, sound or video VYBE can serve.'); out[f.path] = 'not a picture, sound or video'; continue }
         } else if (!MIME.test(type)) type = 'application/octet-stream'
         sha = hex(await crypto.subtle.digest('SHA-256', data))
         const put = await deps.fetch(await url('PUT', key, 300, { headers: { 'content-type': type } }), { method: 'PUT', headers: { 'content-type': type }, body: data })

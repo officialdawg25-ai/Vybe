@@ -901,6 +901,13 @@ end $$;`,
       ['highlights feature on the Intelligence budget', "exists (select 1 from public.ai_features where key = 'conversation_highlights' and enabled and pool = 'member')"],
       ['the Worker can read a conversation only as the member', "(select prosrc from pg_proc where proname = 'ai_ctx') like '%can_view_post(pp)%'"],
     ] },
+  { n: 113, file: '20270131000105_media_videos_to_r2.sql', title: 'Stored videos are copied to R2 too; Stream back-fill includes R2-only videos, fetched from R2',
+    need: ["exists (select 1 from pg_trigger where tgname = 'comments_edited')", 'apply migration 112 (supabase/manual/update-112) first.'],
+    checks: [
+      ['the copy job includes stored videos', "(select prosrc from pg_proc where proname = 'r2_copy_pending') like '%video/webm%'"],
+      ['the copy list is server-only', "not has_function_privilege('authenticated', 'public.r2_copy_pending()', 'execute') and not has_function_privilege('anon', 'public.r2_copy_pending()', 'execute')"],
+      ['Stream back-fill includes videos only in R2', "(select prosrc from pg_proc where proname = 'stream_copy_pending') like '%public.media_objects%' and not has_function_privilege('authenticated', 'public.stream_copy_pending()', 'execute')"],
+    ] },
 ]
 
 for (const u of UPDATES) {
