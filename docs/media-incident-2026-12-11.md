@@ -1,7 +1,13 @@
 # Media incident, 10–11 December 2026: root cause, evidence, recovery
 
-Status at the time of writing (2026-12-11, about 07:20 UTC): **root cause verified, fix built and tested on branch
-`ccr-0a663e9e-zf5o1s`, NOT yet deployed.** Production recovery needs the owner's approval (section E).
+**Status update (2026-12-11, ~07:45 UTC):** the fixed media Worker is **deployed** (commit `4555660` on `main`, *Deploy to
+Cloudflare* run 48736207440; the live Worker code was read back and uses `MEDIA.head`). The existing `MEDIA_CDN_KEY` is
+unchanged and still matches on both sides, so the edge links the app already issues are served by the fixed code.
+Step 1 (*Media edge key* `off`) failed with Supabase HTTP 401 and changed nothing. Step 3 (`on`) was deliberately
+**not** run: it sets the Worker key before the Supabase key, so another 401 would leave the two keys out of step.
+Live playback on web and Android has not yet been checked from this session (no network access to the app).
+Supabase egress clean-up: commit `71a95c5` (migration 105 / update 113 plus function changes) is on `main` and **not yet
+live**. Deploy Edge Functions first, then apply update 113.
 
 Labels: VERIFIED (seen directly), PARTIAL, INFERRED (follows from verified facts, not seen directly), NOT FOUND, BLOCKED.
 
