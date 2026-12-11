@@ -1,5 +1,5 @@
 import type { CommentAudience } from './Comments'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as RMouseEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Bookmark, CalendarDays, ExternalLink, GitBranch, Heart, ListOrdered, Megaphone, Globe, HelpCircle, ThumbsUp, MapPin, MessageCircle, MoreHorizontal, Music2, Send, Users, UsersRound } from 'lucide-react'
 import type { Post } from '../lib/types'
@@ -44,7 +44,14 @@ const dayLabel = (iso: string) => {
  * always keeps its room: it shortens with "…" only when it truly does not fit, and nothing is drawn over it.
  * A post's song plays by itself while the post is on screen, once the feed's sound is on (lib/feedSound).
  */
-export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: { post: Post; onChange: (p: Post) => void; onDeleted: (id: string) => void; ad?: AdInfo; onHidden?: () => void; onMuted?: (author: string) => void }) {
+/** The Conversation Space loads only when a member opens a conversation (it carries the whole comments UI). */
+const ConversationSpace = lazy(() => import('./ConversationSpace'))
+
+/** `onComments`: what opening the comments does here (the post page scrolls to them); by default the Conversation Space opens. */
+export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted, onComments }: { post: Post; onChange: (p: Post) => void; onDeleted: (id: string) => void; ad?: AdInfo; onHidden?: () => void; onMuted?: (author: string) => void; onComments?: () => void }) {
+  const [talk, setTalk] = useState(false)
+  // A plain click opens the conversation in place; a modified click (new tab) still follows the link to the post page.
+  const openTalk = (e: RMouseEvent) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); if (onComments) onComments(); else setTalk(true) }
   const { uid } = useAuth()
   const live = useLiveProfiles()
   const author = live(post.profiles)
@@ -240,7 +247,7 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
             </span>
           )}
         </span>
-        <Link className="igp-act" aria-label={commentsOff ? 'Comments are turned off' : hideCounts ? 'Comments' : `Comments, ${comments}`} to={`/app/posts/${post.id}`}><MessageCircle size={26} />{comments > 0 && !hideCounts && <span>{compactNumber(comments)}</span>}</Link>
+        <Link className="igp-act" aria-label={commentsOff ? 'Comments are turned off' : hideCounts ? 'Comments' : `Comments, ${comments}`} to={`/app/posts/${post.id}`} onClick={openTalk} aria-haspopup="dialog"><MessageCircle size={26} />{comments > 0 && !hideCounts && <span>{compactNumber(comments)}</span>}</Link>
         <button className="igp-act" aria-label="Share" onClick={share}><Send size={25} /></button>
         <span className="grow" />
         <button className="igp-act" aria-pressed={saved} aria-label={saved ? 'Unsave' : 'Save'} onClick={toggleSave}><Bookmark size={26} fill={saved ? 'currentColor' : 'none'} /></button>
@@ -273,7 +280,7 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
         )}
         {x && !ad && <StoryRow postId={post.id} x={x} uid={uid} mine={mine} />}
         {commentsOff ? <p className="igp-all off">Comments are turned off</p>
-          : comments > 0 && <Link to={`/app/posts/${post.id}`} className="igp-all">{hideCounts ? 'View comments' : `View ${comments === 1 ? '1 comment' : `all ${compactNumber(comments)} comments`}`}</Link>}
+          : comments > 0 && <Link to={`/app/posts/${post.id}`} className="igp-all" onClick={openTalk} aria-haspopup="dialog">{hideCounts ? 'View comments' : `View ${comments === 1 ? '1 comment' : `all ${compactNumber(comments)} comments`}`}</Link>}
         <p className="igp-date"><Link to={`/app/posts/${post.id}`}>{dayLabel(post.created_at)}</Link>{post.edited_at ? ' · edited' : ''} · <span title={`Visible to: ${Vis.label}`}><Vis.icon size={11} aria-hidden style={{ verticalAlign: '-1px' }} /> {Vis.label}</span></p>
       </div>
 
@@ -334,6 +341,7 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted }: {
       {collabOpen && x && uid && <CollabSheet postId={post.id} uid={uid} mine={mine} x={x} onClose={() => setCollabOpen(false)} />}
       {picker && <ReactionSheet first={rctx.offer} current={myReaction ? myReaction[0] : null} onPick={k => void setReaction(k)} onClose={() => setPicker(false)} />}
       {report && <ReportSheet target={{ type: 'post', id: post.id }} onClose={() => setReport(false)} />}
+      {talk && <Suspense fallback={null}><ConversationSpace post={post} onChange={onChange} onClose={() => setTalk(false)} /></Suspense>}
     </article>
   )
 }

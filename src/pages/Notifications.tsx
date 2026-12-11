@@ -14,6 +14,7 @@ const TEXT: Record<string, string> = {
   friend_accepted: 'accepted your friend request',
   reaction: 'liked your post',
   comment: 'commented on your post',
+  comment_reply: 'replied to your comment',
   event_invite: 'invited you to a plan',
   rsvp: "is going to your plan",
   community_join: 'wants to join or joined your community',

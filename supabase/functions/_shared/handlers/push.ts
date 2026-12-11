@@ -12,7 +12,8 @@ const clip = (s: string, n: number) => { const t = s.replace(/[\u0000-\u001f\u00
 
 const TEXT: Record<string, (who: string) => string> = {
   friend_request: w => `${w} sent you a friend request`, friend_accepted: w => `${w} accepted your friend request`,
-  reaction: w => `${w} reacted to your post`, comment: w => `${w} commented on your post`, post_tag: w => `${w} tagged you in a post`,
+  reaction: w => `${w} reacted to your post`, comment: w => `${w} commented on your post`, comment_reply: w => `${w} replied to your comment`,
+  discussion_invite: w => `${w} invited you into a conversation`, post_tag: w => `${w} tagged you in a post`,
   memory_reaction: w => `${w} reacted to your memory`, memory_reply: w => `${w} replied to your memory`,
   event_invite: w => `${w} invited you to an event`, rsvp: w => `${w} is going to your event`, new_event: w => `${w} posted a new event`,
   event_update: () => 'An event you are going to was updated', event_cancelled: () => 'An event you are going to was cancelled',

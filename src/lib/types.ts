@@ -65,6 +65,8 @@ export interface Post {
   hide_counts?: boolean
   /** Migration 89: the author lets an active conversation on this public post be listed on Discover (on by default). */
   discussion_discoverable?: boolean
+  /** Update 111: the kind of conversation the author chose for this post (null: worked out on the device). */
+  conversation_kind?: 'ideas' | 'live' | 'plans' | 'community' | 'business' | 'general' | null
   /** Trust & Safety (migration 76). Only the author ever receives a post that isn't published or limited. */
   moderation_state?: 'pending' | 'published' | 'limited' | 'removed'
 }
