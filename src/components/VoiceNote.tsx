@@ -3,7 +3,7 @@ import { Mic, Pause, Play, Send, Square, Trash2 } from 'lucide-react'
 import { discardUploads, uploadToR2 } from '../lib/media'
 import { useSigned, errMsg, toast } from '../ui'
 import { playSound } from '../lib/sounds'
-import { holdMedia } from '../lib/syncAudio'
+import { foregroundMedia, holdMedia } from '../lib/syncAudio'
 import { VOICE_BITRATE, canRecord, recordingMic, startRecording, type Recording } from '../lib/voiceRec'
 
 /** Voice notes have no time limit. Recording stops by itself only when the file nears the storage upload limit. */
@@ -118,13 +118,15 @@ export function VoiceNote({ path, ms, src }: { path: string; ms: number; /** A r
   const toggle = () => { const a = el.current; if (!a) return; a.paused ? void a.play() : a.pause() }
   const seek = (v: number) => { const a = el.current; if (a) { a.currentTime = (v / 1000) * (ms / 1000); setPos(v / 1000 * ms) } }
   const cycle = () => { const n = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; setSpeed(n); if (el.current) el.current.playbackRate = n }
+  // While it plays, the video it sits under (and anything else) waits; it carries on when the note ends or is paused.
+  useEffect(() => foregroundMedia(el.current), [url])
   return (
     <div className="voice-note">
       <button className="vn-play" type="button" onClick={toggle} disabled={!url} aria-label={playing ? 'Pause voice note' : `Play voice note, ${fmt(ms)}`}>{playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}</button>
       <input className="vn-seek" type="range" min={0} max={1000} step={1} value={Math.min(1000, Math.round((pos / Math.max(ms, 1)) * 1000))} onChange={e => seek(Number(e.target.value))} aria-label="Seek voice note" disabled={!url} />
       <span className="t-meta vn-time">{fmt(playing || pos > 0 ? pos : ms)}</span>
       {ms > 15000 && <button className="vn-speed" type="button" onClick={cycle} aria-label={`Playback speed ${speed}×`}>{speed}×</button>}
-      {url && <audio ref={el} src={url} preload="metadata" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => { setPlaying(false); setPos(0) }}
+      {url && <audio ref={el} src={url} data-foreground="" preload="metadata" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => { setPlaying(false); setPos(0) }}
         onTimeUpdate={e => setPos(e.currentTarget.currentTime * 1000)} />}
     </div>
   )

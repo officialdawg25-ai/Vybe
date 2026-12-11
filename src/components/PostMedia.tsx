@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { hlsMode, isStreamPath, useHlsAttach, useStreamSource } from '../lib/stream'
-import { Play, RotateCcw, Volume2, VolumeX } from 'lucide-react'
+import { Play, RotateCcw } from 'lucide-react'
 import { useSigned, useSignedState } from '../ui'
 import { MediaViewer } from './MediaViewer'
 import { PostVideoViewer } from './PostVideoViewer'
@@ -9,7 +9,7 @@ import { problemText, useVideoRecovery } from '../lib/mediaRecovery'
 import { markCopyBroken, noteStall, pickContext, pickVideoPath, useBrokenVersion, useStalledLow, useVideoQuality } from '../lib/videoQuality'
 import { usePolicy } from '../lib/dataMode'
 import { shownPath } from '../lib/feedCache'
-import { setFeedMuted, useFeedMuted } from '../lib/feedSound'
+import { soundRefused, useFeedMuted } from '../lib/feedSound'
 
 /** Frame ratios already measured this session, so a post keeps its shape when it scrolls back into view. */
 const known = new Map<string, number>()
@@ -24,6 +24,12 @@ export interface Item { path: string; type: 'image' | 'video'; poster_path?: str
  */
 /** Only one feed video plays at a time: starting one pauses the previous (less decoding, less data, less battery). */
 let playing: HTMLVideoElement | null = null
+/** Play with sound; if the browser refuses sound before the first touch, play silently until that touch (lib/feedSound). */
+async function playWithSound(v: HTMLVideoElement) {
+  try { await v.play() } catch (e) {
+    if ((e as DOMException)?.name === 'NotAllowedError' && !v.muted) { soundRefused(); v.muted = true; await v.play().catch(() => {}) }
+  }
+}
 const claim = (v: HTMLVideoElement) => { if (playing && playing !== v && !playing.paused) playing.pause(); playing = v }
 
 /**
@@ -151,7 +157,7 @@ function Slide({ item, first, many, active, onRatio, silent, onVideo, onOpen }: 
   }, [item.type, url])                       // the box exists only once the signed address has arrived
   useEffect(() => {
     const v = vid.current; if (!v || typeof IntersectionObserver === 'undefined') return
-    const io = new IntersectionObserver(([e]) => { const vis = e.isIntersecting && e.intersectionRatio > 0.6; setOnScreen(vis); if (auto && vis && (!many || active)) { claim(v); void v.play().catch(() => {}) } else v.pause() }, { threshold: [0, 0.6] })
+    const io = new IntersectionObserver(([e]) => { const vis = e.isIntersecting && e.intersectionRatio > 0.6; setOnScreen(vis); if (auto && vis && (!many || active)) { claim(v); void playWithSound(v) } else v.pause() }, { threshold: [0, 0.6] })
     io.observe(v); return () => io.disconnect()
   }, [url, many, active, auto, near, failed, rec.attempt, vidEl])     // vidEl: the player can mount after the Stream answer
   if (!url && !direct) return <div className="igp-slide"><span className="skeleton igp-fill" aria-hidden /></div>
@@ -175,7 +181,6 @@ function Slide({ item, first, many, active, onRatio, silent, onVideo, onOpen }: 
             <span className="igp-progress" aria-hidden><span ref={bar} /></span>
             {buffering && !rec.slow && <span className="igp-buffer" role="status" aria-label="Loading video" />}
             {rec.slow && <div className="igp-slow" role="status"><span>Taking longer than usual…</span><button className="btn" {...stop} onClick={e => { e.stopPropagation(); retry() }}><RotateCcw size={16} aria-hidden /> Retry</button></div>}
-            {!silent && !item.muted && <button className="igp-vol" aria-label={isMuted ? 'Turn sound on' : 'Turn sound off'} aria-pressed={!isMuted} {...stop} onClick={e => { e.stopPropagation(); setFeedMuted(!feedMuted) }}>{isMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}</button>}
           </>
         : <div className="igp-poster" style={poster ? { backgroundImage: `url(${poster})` } : undefined}>
             {stream.processing && <div className="igp-processing" role="status">Processing video…</div>}
