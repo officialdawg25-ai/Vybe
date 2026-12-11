@@ -885,6 +885,14 @@ end $$;`,
       ['booking fraud rules exist', "(select count(*) from public.risk_rules where key like 'booking\\_%') = 4"],
       ['bookings re-check risk when their status changes', "exists (select 1 from pg_trigger where tgname = 'bookings_risk')"],
     ] },
+  { n: 111, file: '20270129000103_conversation_space.sql', title: 'Conversation Space: invitation lifecycle, people to bring in, reply notifications, conversation kind',
+    need: ["to_regclass('public.dispute_reviews') is not null", 'apply migration 110 (supabase/manual/update-110) first.'],
+    checks: [
+      ['posts.conversation_kind with its allowed values', "exists (select 1 from pg_constraint where conname = 'posts_conversation_kind_check')"],
+      ['invitations are readable only by the two people and written only by functions', "to_regclass('public.conversation_invites') is not null and (select relrowsecurity from pg_class where oid = 'public.conversation_invites'::regclass) and not has_table_privilege('authenticated', 'public.conversation_invites', 'insert') and not has_table_privilege('authenticated', 'public.conversation_invites', 'update') and not has_table_privilege('anon', 'public.conversation_invites', 'select')"],
+      ['invite functions for signed-in people only', "has_function_privilege('authenticated', 'public.conversation_people(uuid,text,integer)', 'execute') and not has_function_privilege('anon', 'public.conversation_people(uuid,text,integer)', 'execute') and not has_function_privilege('anon', 'public.discussion_invite(uuid,uuid[])', 'execute') and has_function_privilege('authenticated', 'public.conversation_invite_respond(uuid,boolean)', 'execute') and has_function_privilege('authenticated', 'public.conversation_invite_cancel(uuid)', 'execute') and not has_function_privilege('authenticated', 'public.conversation_can_see(uuid,uuid)', 'execute')"],
+      ['replies notify the person replied to', "(select prosrc from pg_proc where proname = 'trg_comment_notify') like '%comment_reply%'"],
+    ] },
 ]
 
 for (const u of UPDATES) {

@@ -7,6 +7,7 @@ import { withPostSelect } from '../lib/posts'
 import type { Post } from '../lib/types'
 import { PostCard } from '../components/PostCard'
 import { Comments } from '../components/Comments'
+import { classify } from '../lib/conversation'
 import { Empty, ErrorState, Spinner } from '../ui'
 
 export default function PostPage() {
@@ -25,8 +26,8 @@ export default function PostPage() {
       {loading ? <Spinner /> : error ? <ErrorState message={error} onRetry={reload} />
         : !data ? <Empty title="Post not found">It may have been deleted, or you may not have permission to see it.</Empty>
         : <>
-          <PostCard post={data} onChange={setData} onDeleted={() => nav('/app', { replace: true })} />
-          <Comments postId={data.id} postAuthor={data.author} dock off={Boolean(data.comments_off)} body={data.body} event={Boolean(data.event_id)} audience={data.comment_audience ?? 'everyone'} />
+          <PostCard post={data} onChange={setData} onDeleted={() => nav('/app', { replace: true })} onComments={() => { document.getElementById('comments')?.scrollIntoView({ behavior: 'smooth' }); document.querySelector<HTMLTextAreaElement>('#comments .cmt-input')?.focus({ preventScroll: true }) }} />
+          <div id="comments"><Comments postId={data.id} postAuthor={data.author} dock off={Boolean(data.comments_off)} body={data.body} event={Boolean(data.event_id)} audience={data.comment_audience ?? 'everyone'} kind={classify(data).kind} planId={data.event_id} /></div>
         </>}
     </>
   )

@@ -1,7 +1,7 @@
 import { screenNow } from '../lib/intelligence'
 import { Emoji } from './Emoji'
 import { useEffect, useRef, useState } from 'react'
-import { Send, X, Star, EyeOff, UserPlus } from 'lucide-react'
+import { Send, X, Star, EyeOff, UserPlus, Search, ChevronDown, Share2, CalendarDays } from 'lucide-react'
 import { REACTIONS, type ReactionKey } from '../lib/social'
 import { NameTick } from './VerifiedBadge'
 import { Link } from 'react-router-dom'
@@ -20,6 +20,8 @@ import type { PublicProfile } from '../lib/types'
 import { useLiveProfiles } from '../lib/liveProfiles'
 import { replyStarters } from '../lib/reactionContext'
 import { friendsList, personName, type Friend } from '../lib/friends'
+import { KINDS, digest, invitable, loadDraft, saveDraft, searchComments, sortExplain, sortLabel, sortModes, sortRoots, STATE_LABEL, conversationPeople, cancelInvite, myInvite, respondInvite, type ConvoKind, type SortMode, type Person } from '../lib/conversation'
+import { sharePost } from '../lib/posts'
 
 interface C { id: string; author: string; parent_id: string | null; body: string; audio_path: string | null; audio_ms: number | null; video_path?: string | null; video_ms?: number | null; created_at: string; edited_at: string | null; profiles: PublicProfile
   /** Update 95: the post's author highlighted it (shown first) or hid it (seen only by them, its writer and staff). */
@@ -33,26 +35,64 @@ export type CommentAudience = 'everyone' | 'followers' | 'friends'
 const AUDIENCE_NOTE: Record<CommentAudience, string> = { everyone: '', followers: 'Only people who follow the author (and their friends) can comment.', friends: 'Only the author’s friends can comment.' }
 /** Replies nest up to this depth on screen; deeper replies line up under the last level so threads stay readable on a phone. */
 const MAX_DEPTH = 2
+/** Comments loaded at a time (newest first); "Show earlier comments" loads the next page by cursor. */
+const PAGE = 150
+/** Replies shown under a comment before "View more replies". */
+const SHOW_REPLIES = 2
 
 /** `dock`: on a phone the comment box sits directly on top of the bottom navigation (the post page). */
-export function Comments({ postId, postAuthor, dock = false, off = false, body: postBody = '', event = false, audience = 'everyone' }: { postId: string; postAuthor: string; dock?: boolean; off?: boolean; body?: string; event?: boolean; audience?: CommentAudience }) {
+/** Loads one page of comments, newest first, older than `before` (created_at|id) when given. */
+async function loadPage(postId: string, uid: string | null, before?: { at: string; id: string }) {
+  const run = (cols: string, likes: 'kinds' | 'count' | false = 'kinds') => {
+    let q = supabase.from('comments').select(`*, profiles:author(${cols})${likes === 'kinds' ? ', rx:comment_reactions(user_id,reaction)' : likes === 'count' ? ', likes:comment_reactions(count), mine_like:comment_reactions(user_id)' : ''}`).eq('post_id', postId)
+    if (likes === 'count') q = q.eq('mine_like.user_id', uid!)
+    if (before) q = q.or(`created_at.lt."${before.at}",and(created_at.eq."${before.at}",id.lt.${before.id})`)
+    return q.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(PAGE)
+  }
+  let { data, error } = await run('id,username,display_name,avatar_path,verified_until')
+  if (error && isMissingSchema(error)) ({ data, error } = await run('id,username,display_name,avatar_path,verified_until', 'count'))
+  if (error && isMissingSchema(error)) ({ data, error } = await run('id,username,display_name,avatar_path,verified_until', false))
+  if (error && isMissingSchema(error)) ({ data, error } = await run('id,username,display_name,avatar_path', false))
+  if (error) throw error
+  return ((data ?? []) as unknown as C[]).reverse()
+}
+
+/**
+ * `dock`: on a phone the comment box sits directly on top of the bottom navigation (the post page).
+ * `space`: inside the Conversation Space panel, where the list scrolls in the panel and the box sits at its foot.
+ * `kind`: what kind of conversation this is (lib/conversation), for the default order and the box's prompt.
+ */
+export function Comments({ postId, postAuthor, dock = false, space = false, off = false, body: postBody = '', event = false, audience = 'everyone', kind = 'general', planId = null, autoFocus = false }: { postId: string; postAuthor: string; dock?: boolean; space?: boolean; off?: boolean; body?: string; event?: boolean; audience?: CommentAudience; kind?: ConvoKind; planId?: string | null; autoFocus?: boolean }) {
   const { uid, profile } = useAuth()
   const live = useLiveProfiles()
   const box = useRef<HTMLTextAreaElement>(null)
-  const { data, loading, reload } = useAsync(async () => {
-    const run = (cols: string, likes: 'kinds' | 'count' | false = 'kinds') => {
-      let q = supabase.from('comments').select(`*, profiles:author(${cols})${likes === 'kinds' ? ', rx:comment_reactions(user_id,reaction)' : likes === 'count' ? ', likes:comment_reactions(count), mine_like:comment_reactions(user_id)' : ''}`).eq('post_id', postId)
-      if (likes === 'count') q = q.eq('mine_like.user_id', uid!)
-      return q.order('created_at').limit(200)
-    }
-    let { data, error } = await run('id,username,display_name,avatar_path,verified_until')
-    if (error && isMissingSchema(error)) ({ data, error } = await run('id,username,display_name,avatar_path,verified_until', 'count'))
-    if (error && isMissingSchema(error)) ({ data, error } = await run('id,username,display_name,avatar_path,verified_until', false))
-    if (error && isMissingSchema(error)) ({ data, error } = await run('id,username,display_name,avatar_path', false))
-    if (error) throw error
-    return (data ?? []) as unknown as C[]
-  }, [postId])
-  const [body, setBody] = useState('')
+  const { data: page, loading, error: loadError, reload } = useAsync(() => loadPage(postId, uid), [postId])
+  // Earlier pages, loaded on request and kept across reloads of the newest page.
+  const [earlier, setEarlier] = useState<C[]>([])
+  const [more, setMore] = useState<boolean | null>(null)
+  const [loadingMore, setLoadingMore] = useState(false)
+  useEffect(() => { setEarlier([]); setMore(null) }, [postId])
+  const data = (() => { const seen = new Set<string>(); return [...earlier, ...(page ?? [])].filter(c => !seen.has(c.id) && (seen.add(c.id), true)) })()
+  const hasMore = more ?? (page?.length === PAGE)
+  const showEarlier = async () => {
+    const first = data[0]; if (!first) return
+    setLoadingMore(true)
+    try { const older = await loadPage(postId, uid, { at: first.created_at, id: first.id }); setEarlier(e => [...older, ...e]); setMore(older.length === PAGE) }
+    catch (e) { toast(errMsg(e)) }
+    finally { setLoadingMore(false) }
+  }
+  const modes = sortModes(kind)
+  const [mode, setMode] = useState<SortMode>(modes[0])
+  const [q, setQ] = useState('')
+  const [searching, setSearching] = useState(false)
+  const [open, setOpen] = useState<Set<string>>(new Set())
+  const [editing, setEditing] = useState<string | null>(null)
+  const [editBody, setEditBody] = useState('')
+  const [invite, setInvite] = useState<Awaited<ReturnType<typeof myInvite>>>(null)
+  useEffect(() => { let on = true; if (uid && uid !== postAuthor) void myInvite(uid, postId).then(i => on && setInvite(i)); return () => { on = false } }, [uid, postId, postAuthor])
+  const [body, setBodyRaw] = useState(() => loadDraft(uid, postId))
+  const setBody = (v: string) => { setBodyRaw(v); saveDraft(uid, postId, v) }
+  useEffect(() => { if (autoFocus && !off && matchMedia('(pointer: fine)').matches) box.current?.focus() }, [autoFocus, off])
   const [replyTo, setReplyTo] = useState<C | null>(null)
   const [reporting, setReporting] = useState<string | null>(null)
   const [busy, submit] = useSubmit()
@@ -61,7 +101,7 @@ export function Comments({ postId, postAuthor, dock = false, off = false, body: 
   const starters = replyStarters({ body: postBody, event })
   /** Highlight or hide a comment on my post (update 95). The server checks that I wrote the post. */
   const flag = async (c: C, kind: 'highlight' | 'hide', on: boolean) => {
-    const { error } = await supabase.rpc('comment_set_flag', { p_comment: c.id, p_kind: kind, p_on: on })
+    const { error } = await supabase.rpc('comment_set_flag', { p_comment: c.id, p_flag: kind, p_on: on })
     if (error) return toast(isMissingSchema(error) ? 'This needs the latest VYBE update on the server.' : errMsg(error))
     toast(kind === 'highlight' ? (on ? 'Highlighted: shown first to everyone' : 'No longer highlighted') : (on ? 'Hidden. Only you and its writer can see it.' : 'Shown again'))
     reload()
@@ -111,6 +151,32 @@ export function Comments({ postId, postAuthor, dock = false, off = false, body: 
     if (error) { discardUploads('media', [up.path]); throw new Error(isMissingSchema(error) ? 'Video notes need the latest database update.' : error.message.includes('rate limit') ? 'Slow down a little.' : error.message) }
     playSound('comment'); setReplyTo(null); reload()
   }
+  /** Edit my own written comment. The server re-checks it like a new one (moderation runs again). */
+  const saveEdit = async (c: C) => {
+    const next = editBody.trim()
+    if (!next || next === c.body) { setEditing(null); return }
+    const { error } = await supabase.from('comments').update({ body: next, edited_at: new Date().toISOString() }).eq('id', c.id).eq('author', uid!)
+    if (error) return toast(errMsg(error))
+    setEditing(null); reload()
+  }
+  const answerInvite = async (accept: boolean) => {
+    if (!invite) return
+    try {
+      const s = await respondInvite(invite.id, accept)
+      setInvite(null)
+      if (s === 'accepted') { toast('You’re in. Say hello.'); box.current?.focus() } else if (s === 'expired') toast('That invitation has expired.')
+    } catch (e) { toast(isMissingSchema(e as { code?: string; message?: string }) ? 'This needs the latest VYBE update on the server.' : errMsg(e)) }
+  }
+  const jump = (id: string) => {
+    setSearching(false); setQ('')
+    const parent = data.find(c => c.id === id)?.parent_id
+    if (parent) setOpen(o => new Set(o).add(parent))
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const el = document.getElementById(`cmt-${id}`)
+      el?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+      el?.classList.add('cmt-flash'); setTimeout(() => el?.classList.remove('cmt-flash'), 1600)
+    }))
+  }
   const remove = async (c: C) => {
     if (!confirm('Delete this comment?')) return
     const { error } = await supabase.from('comments').delete().eq('id', c.id)
@@ -120,9 +186,13 @@ export function Comments({ postId, postAuthor, dock = false, off = false, body: 
     reload()
   }
 
-  // Highlighted comments come first (in the order they were highlighted), then the conversation in order.
-  const roots = (data ?? []).filter(c => !c.parent_id).sort((a, b) => (a.highlighted_at ? 0 : 1) - (b.highlighted_at ? 0 : 1) || (a.highlighted_at ?? '').localeCompare(b.highlighted_at ?? ''))
-  const kids = (id: string) => (data ?? []).filter(c => c.parent_id === id)
+  // A reply whose comment is on an earlier, unloaded page is shown at the top level so it is never lost.
+  const ids = new Set(data.map(c => c.id))
+  const roots = sortRoots(data.filter(c => !c.parent_id || !ids.has(c.parent_id)), mode, kind)
+  const kids = (id: string) => data.filter(c => c.parent_id === id).sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
+  const dg = digest(data, postAuthor)
+  const found = searching ? searchComments(data, q) : []
+  const nameOf = (id: string) => { const c = data.find(x => x.id === id); return c ? (c.profiles.display_name || c.profiles.username) : '' }
   const me = profile?.display_name || profile?.username || 'you'
   const Item = ({ c: raw, depth }: { c: C; depth: number }) => {
     const c = { ...raw, profiles: live(raw.profiles) }
@@ -135,7 +205,7 @@ export function Comments({ postId, postAuthor, dock = false, off = false, body: 
     const total = [...counts.values()].reduce((a, b) => a + b, 0)
     const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3)
     return (
-    <li className={`cmt${depth ? ' reply' : ''}${c.highlighted_at ? ' cmt-is-hl' : ''}${c.hidden_at ? ' cmt-is-hid' : ''}`}>
+    <li id={`cmt-${c.id}`} className={`cmt${depth ? ' reply' : ''}${c.highlighted_at ? ' cmt-is-hl' : ''}${c.hidden_at ? ' cmt-is-hid' : ''}`}>
       <Link to={`/app/u/${c.profiles.username}`} aria-label={`${c.profiles.display_name || c.profiles.username} profile`}><Avatar size="sm" path={c.profiles.avatar_path} uid={c.author} name={c.profiles.display_name || c.profiles.username} /></Link>
       <div className="cmt-main">
         <div className="cmt-row">
@@ -143,7 +213,11 @@ export function Comments({ postId, postAuthor, dock = false, off = false, body: 
           {c.highlighted_at && <span className="cmt-hl"><Star size={12} aria-hidden fill="currentColor" /> Highlighted by the author</span>}
           {c.hidden_at && <span className="cmt-hid"><EyeOff size={12} aria-hidden /> Hidden by the author. Only {c.author === uid ? 'you and the author' : isAuthor ? 'you and its writer' : 'the author and its writer'} can see it.</span>}
           <Link to={`/app/u/${c.profiles.username}`} className="cmt-name"><NameTick name={c.profiles.display_name || c.profiles.username} profile={c.profiles} size={14} /></Link>
-          {c.body && <p className="cmt-text">{c.body}</p>}
+          {depth === 0 && c.parent_id && <span className="cmt-earlier">Reply to an earlier comment</span>}
+          {editing === c.id ? <div className="cmt-edit">
+            <textarea className="cmt-input" aria-label="Edit your comment" value={editBody} maxLength={2000} rows={2} autoFocus onChange={e => setEditBody(e.target.value)} />
+            <div className="cmt-edit-acts"><button className="btn ghost sm" onClick={() => setEditing(null)}>Cancel</button><button className="btn primary sm" disabled={!editBody.trim()} onClick={() => void saveEdit(c)}>Save</button></div>
+          </div> : c.body && <p className="cmt-text">{c.body}</p>}
           {c.audio_path && c.audio_ms && <VoiceNote path={c.audio_path} ms={c.audio_ms} />}
           {c.video_path && <VideoNotePlayer path={c.video_path} ms={c.video_ms} />}
         </div>
@@ -163,29 +237,64 @@ export function Comments({ postId, postAuthor, dock = false, off = false, body: 
           {!off && <button onClick={() => { setReplyTo(c); box.current?.focus() }}>Reply</button>}
           {isAuthor && !c.hidden_at && <button onClick={() => void flag(c, 'highlight', !c.highlighted_at)}>{c.highlighted_at ? 'Unhighlight' : 'Highlight'}</button>}
           {isAuthor && c.author !== uid && <button onClick={() => void flag(c, 'hide', !c.hidden_at)}>{c.hidden_at ? 'Unhide' : 'Hide'}</button>}
+          {c.author === uid && c.body && !c.audio_path && !c.video_path && editing !== c.id && <button onClick={() => { setEditing(c.id); setEditBody(c.body) }}>Edit</button>}
           {(c.author === uid || postAuthor === uid) && <button onClick={() => remove(c)}>Delete</button>}
           {c.author !== uid && <button onClick={() => setReporting(c.id)}>Report</button>}
           {total > 0 && <span className="cmt-rx" aria-label={`${total} ${total === 1 ? 'reaction' : 'reactions'}: ${top.map(([k, n]) => `${n} ${REACTIONS.find(r => r.key === k)!.label}`).join(', ')}`}>{top.map(([k]) => <Emoji key={k} k={k} size={14} />)}<b>{total}</b></span>}
         </div>
-        {kids(c.id).length > 0 && <ul className={`cmt-list nested${depth >= MAX_DEPTH ? ' flat' : ''}`}>{kids(c.id).map(k => <Item key={k.id} c={k} depth={Math.min(depth + 1, MAX_DEPTH)} />)}</ul>}
+        {(() => {
+          const all = kids(c.id); if (!all.length) return null
+          const expanded = open.has(c.id) || all.length <= SHOW_REPLIES + 1
+          const shown = expanded ? all : all.slice(0, SHOW_REPLIES)
+          return <>
+            <ul className={`cmt-list nested${depth >= MAX_DEPTH ? ' flat' : ''}`}>{shown.map(k => <Item key={k.id} c={k} depth={Math.min(depth + 1, MAX_DEPTH)} />)}</ul>
+            {!expanded && <button className="cmt-more" aria-expanded={false} onClick={() => setOpen(o => new Set(o).add(c.id))}><ChevronDown size={14} aria-hidden /> View {all.length - SHOW_REPLIES} more {all.length - SHOW_REPLIES === 1 ? 'reply' : 'replies'}</button>}
+            {open.has(c.id) && all.length > SHOW_REPLIES + 1 && <button className="cmt-more" aria-expanded onClick={() => setOpen(o => { const n = new Set(o); n.delete(c.id); return n })}>Hide replies</button>}
+          </>
+        })()}
       </div>
     </li>
   ) }
 
   return (
-    <section aria-label="Comments" className={`cmts${dock ? ' dock' : ''}`}>
+    <section aria-label="Comments" className={`cmts${dock ? ' dock' : ''}${space ? ' in-space' : ''}`}>
       <div className="cmts-head">
-        <h2 className="t-section">Comments{roots.length ? ` (${(data ?? []).length})` : ''}</h2>
-        {uid && !off && <button className="btn ghost sm" onClick={() => setInviting(true)}><UserPlus size={16} aria-hidden /> Invite friends</button>}
+        <h2 className="t-section">Comments{data.length ? ` (${data.length}${hasMore ? '+' : ''})` : ''}</h2>
+        <div className="cmts-tools">
+          {data.length > 3 && <button className={`icon-btn${searching ? ' on' : ''}`} aria-label="Search comments" aria-pressed={searching} onClick={() => { setSearching(s => !s); setQ('') }}><Search size={18} /></button>}
+          {uid && !off && <button className="btn ghost sm" onClick={() => setInviting(true)}><UserPlus size={16} aria-hidden /> Bring people in</button>}
+        </div>
       </div>
-      {loading ? <Spinner /> : roots.length === 0 ? <p className="t-support" style={{ padding: '12px 0' }}>No comments yet. Start the conversation.</p>
+      {invite && <div className="cmt-invite" role="status">
+        <p><b>{invite.inviter?.display_name || invite.inviter?.username || 'A friend'}</b> invited you into this conversation.</p>
+        <div><button className="btn ghost sm" onClick={() => void answerInvite(false)}>Not now</button><button className="btn primary sm" onClick={() => void answerInvite(true)}>Join in</button></div>
+      </div>}
+      {searching && <div className="cmt-search">
+        <input className="input" type="search" autoFocus aria-label="Search the comments" placeholder="Search words or names" value={q} onChange={e => setQ(e.target.value)} />
+        {q.trim() && <p className="t-meta">{found.length ? `${found.length} ${found.length === 1 ? 'match' : 'matches'}` : 'No matches'} in the {data.length} comments loaded{hasMore ? ' (load earlier comments to search them too)' : ''}</p>}
+        {found.length > 0 && <ul className="cmt-found">{found.slice(0, 30).map(c => <li key={c.id}><button onClick={() => jump(c.id)}><b>{c.profiles.display_name || c.profiles.username}</b>{c.parent_id && nameOf(c.parent_id) ? <span className="t-meta"> replying to {nameOf(c.parent_id)}</span> : null}<span className="cmt-found-t">{c.body || (c.audio_path ? 'Voice note' : 'Video note')}</span></button></li>)}</ul>}
+      </div>}
+      {!searching && dg.comments >= 5 && <div className="cmt-digest" aria-label="The conversation so far">
+        <p className="t-meta">{dg.people} {dg.people === 1 ? 'person' : 'people'} · {dg.comments} comments{dg.ideas ? ` · ${dg.ideas} ${dg.ideas === 1 ? 'idea' : 'ideas'}` : ''}{dg.authorReplies ? ` · the author replied ${dg.authorReplies} ${dg.authorReplies === 1 ? 'time' : 'times'}` : ''}</p>
+        {(dg.highlighted.length > 0 || dg.mostReacted) && <div className="cmt-digest-links">
+          {dg.highlighted.map(id => <button key={id} className="chip" onClick={() => jump(id)}><Star size={12} aria-hidden fill="currentColor" /> {nameOf(id)}’s comment</button>)}
+          {dg.mostReacted && !dg.highlighted.includes(dg.mostReacted.id) && <button className="chip" onClick={() => jump(dg.mostReacted!.id)}>Most reactions: {nameOf(dg.mostReacted.id)} ({dg.mostReacted.count})</button>}
+        </div>}
+      </div>}
+      {!searching && data.length > 1 && <div className="cmt-sort">
+        <div className="seg" role="radiogroup" aria-label="Order comments">{modes.map(m => <button key={m} role="radio" aria-checked={mode === m} className={mode === m ? 'on' : ''} onClick={() => setMode(m)}>{sortLabel(m, kind)}</button>)}</div>
+        <p className="t-meta">{sortExplain(mode, kind)}</p>
+      </div>}
+      {hasMore && !loading && <button className="cmt-more cmt-earlier-btn" disabled={loadingMore} onClick={() => void showEarlier()}>{loadingMore ? 'Loading…' : 'Show earlier comments'}</button>}
+      {loading && !page ? <Spinner /> : loadError && !page ? <p className="t-support" role="alert">Comments didn’t load. <button className="link" onClick={reload}>Try again</button></p>
+        : roots.length === 0 ? <p className="t-support" style={{ padding: '12px 0' }}>No comments yet. Start the conversation.</p>
         : <ul className="cmt-list">{roots.map(c => <Item key={c.id} c={c} depth={0} />)}</ul>}
       {off ? <p className="cmt-off" role="status">The author turned off commenting on this post.</p> : <div className="cmt-composer">
         {audience !== 'everyone' && <p className="cmt-aud t-support">{AUDIENCE_NOTE[audience]}</p>}
         {!body && !replyTo && <div className="cmt-starters" role="group" aria-label="Ways to start a reply">{starters.map(t => <button key={t} type="button" onClick={() => { setBody(t); box.current?.focus() }}>{t.trim()}</button>)}</div>}
         {replyTo && <p className="cmt-replying">Replying to <b>{replyTo.profiles.display_name || replyTo.profiles.username}</b><button onClick={() => setReplyTo(null)} aria-label="Cancel reply"><X size={16} /></button></p>}
         <div className="cmt-box">
-          <textarea ref={box} className="cmt-input" aria-label="Write a comment" rows={1} value={body} maxLength={2000} placeholder={`Comment as ${me}`}
+          <textarea ref={box} className="cmt-input" aria-label="Write a comment" rows={1} value={body} maxLength={2000} placeholder={replyTo ? `Reply to ${replyTo.profiles.display_name || replyTo.profiles.username}` : KINDS[kind].prompt || `Comment as ${me}`}
             onChange={e => { setBody(e.target.value); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(e.target.scrollHeight, 140)}px` }} />
           <div className="cmt-tools">
             <VoiceRecorder uid={uid!} onSend={sendVoice} disabled={busy} />
@@ -195,36 +304,69 @@ export function Comments({ postId, postAuthor, dock = false, off = false, body: 
           </div>
         </div>
       </div>}
-      {inviting && <InviteSheet postId={postId} onClose={() => setInviting(false)} />}
+      {inviting && <InviteSheet postId={postId} body={postBody} planId={planId} onClose={() => setInviting(false)} />}
       {reporting && <ReportSheet target={{ type: 'comment', id: reporting }} onClose={() => setReporting(null)} />}
     </section>
   )
 }
 
-/** Invite friends into the conversation (update 95): up to 20 at a time; the server only notifies friends who can see the post. */
-function InviteSheet({ postId, onClose }: { postId: string; onClose: () => void }) {
+/**
+ * Bring the right people in: three separate actions. Invite to the conversation (update 111: each friend with their real
+ * state and the true reason they are suggested; nothing is sent until "Invite" and the count shown is the server's),
+ * Invite to the plan (the plan's own invite flow), and Share (the system share sheet or a copied link).
+ * On a server without update 111 it falls back to the plain friends list (update 95).
+ */
+function InviteSheet({ postId, body, planId, onClose }: { postId: string; body: string; planId: string | null; onClose: () => void }) {
   const { uid } = useAuth()
   const [q, setQ] = useState('')
   const [picked, setPicked] = useState<Set<string>>(new Set())
-  const { data, loading, error } = useAsync(() => friendsList(uid!, { q, limit: 50 }), [q])
+  const { data, loading, error, reload } = useAsync(async (): Promise<{ rich: boolean; list: Person[] }> => {
+    const rich = await conversationPeople(postId, q)
+    if (rich) return { rich: true, list: rich }
+    const plain = await friendsList(uid!, { q, limit: 50 })
+    return { rich: false, list: plain.map((f: Friend) => ({ id: f.id, username: f.username, display_name: f.display_name, avatar_path: f.avatar_path, state: 'available' as const, invite_id: null, reason: '' })) }
+  }, [q])
   const [busy, submit] = useSubmit()
   const toggle = (id: string) => setPicked(p => { const n = new Set(p); if (n.has(id)) n.delete(id); else if (n.size < 20) n.add(id); return n })
   const send = () => submit(async () => {
     const { data: n, error } = await supabase.rpc('discussion_invite', { p_post: postId, p_users: [...picked] })
     if (error) return toast(isMissingSchema(error) ? 'This needs the latest VYBE update on the server.' : errMsg(error))
-    toast(n ? `Invited ${n} ${n === 1 ? 'friend' : 'friends'} to the conversation` : 'Those friends can’t see this post, or were already invited.')
-    onClose()
+    const sent = Number(n) || 0
+    toast(sent === picked.size ? `Invited ${sent} ${sent === 1 ? 'person' : 'people'}` : sent ? `Invited ${sent} of ${picked.size}. The others can’t be invited right now.` : 'Nobody was invited: they can’t see this post, or were already invited.')
+    setPicked(new Set())
+    if (data?.rich) reload(); else onClose()
   })
+  const cancel = (p: Person) => submit(async () => {
+    try { const s = await cancelInvite(p.invite_id!); toast(s === 'cancelled' ? `Invitation to ${personName(p)} cancelled` : `That invitation is already ${s}.`); reload() }
+    catch (e) { toast(errMsg(e)) }
+  })
+  const share = async () => { const r = await sharePost(postId, body.slice(0, 80)); if (r === 'copied') toast('Link copied') }
   return (
-    <Sheet title="Invite friends to the conversation" onClose={onClose}>
-      <p className="t-support">They get a notification that takes them to this post. Only friends who can already see the post are invited.</p>
+    <Sheet title="Bring people in" onClose={onClose}>
+      <div className="inv-acts">
+        <button className="btn sm" onClick={() => void share()}><Share2 size={16} aria-hidden /> Share</button>
+        {planId && <Link className="btn sm" to={`/app/plans/${planId}`}><CalendarDays size={16} aria-hidden /> Invite to the plan</Link>}
+      </div>
+      <h3 className="t-section">Invite to this conversation</h3>
+      <p className="t-support">Friends who can see the post get one notification that brings them here. Joining gives them no extra access.</p>
       <input className="input" type="search" aria-label="Search friends" placeholder="Search friends" value={q} onChange={e => setQ(e.target.value)} />
-      {loading ? <Spinner /> : error ? <p className="t-support">{error}</p> : !data?.length ? <p className="t-support">{q ? 'No friends match.' : 'Add friends to invite them into conversations.'}</p> : (
-        <ul className="inv-list">{data.map((f: Friend) => (
-          <li key={f.id}><label><input type="checkbox" checked={picked.has(f.id)} onChange={() => toggle(f.id)} /> <Avatar size="sm" path={f.avatar_path} uid={f.id} name={personName(f)} /> <span>{personName(f)}</span></label></li>
-        ))}</ul>
+      {loading ? <Spinner /> : error ? <p className="t-support" role="alert">{error}</p> : !data?.list.length ? <p className="t-support">{q ? 'No friends match.' : 'Add friends to invite them into conversations.'}</p> : (
+        <ul className="inv-list">{data.list.map(p => {
+          const can = invitable(p.state)
+          const label = STATE_LABEL[p.state]
+          return (
+            <li key={p.id} className={can ? '' : 'inv-off'}>
+              <label>
+                <input type="checkbox" disabled={!can} checked={picked.has(p.id)} onChange={() => toggle(p.id)} />
+                <Avatar size="sm" path={p.avatar_path} uid={p.id} name={personName(p)} />
+                <span className="inv-who"><span>{personName(p)}</span>{(label || p.reason) && <span className="t-meta">{label && p.state !== 'participating' ? label : p.reason}</span>}</span>
+              </label>
+              {p.state === 'pending' && p.invite_id && <button className="btn ghost sm" disabled={busy} onClick={() => cancel(p)}>Cancel</button>}
+            </li>
+          )
+        })}</ul>
       )}
-      <button className="btn primary block" disabled={busy || !picked.size} onClick={send}>Invite {picked.size || ''}</button>
+      <button className="btn primary block" disabled={busy || !picked.size} onClick={send}>{picked.size ? `Invite ${picked.size}` : 'Choose people to invite'}</button>
     </Sheet>
   )
 }

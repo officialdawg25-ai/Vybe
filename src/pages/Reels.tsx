@@ -1,5 +1,5 @@
 import { insights, learn, myAffinity, onScreen, personalise, ui, view } from '../lib/engagement'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { hlsMode, isStreamPath, primeStream, useHlsAttach, useStreamSource } from '../lib/stream'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Ban, BarChart3, BellOff, Bookmark, Camera, EyeOff, Flag, Heart, Link2, Maximize2, MessageCircle, MessageCircleOff, Minimize2, MoreHorizontal, Music2, Pencil, PictureInPicture2, RotateCcw, Send, ThumbsDown, Trash2, UserCheck, UserPlus, UserRound, Volume2, VolumeX, X } from 'lucide-react'
@@ -9,7 +9,6 @@ import { cursorOf, fetchPosts, friendIds, sharePost } from '../lib/posts'
 import { useChromeless } from '../lib/chrome'
 import { playSound } from '../lib/sounds'
 import { Avatar, Empty, ErrorState, Spinner, errMsg, toast, useSigned, useSignedState } from '../ui'
-import { Comments, type CommentAudience } from '../components/Comments'
 import { Emoji } from '../components/Emoji'
 import { NameTick } from '../components/VerifiedBadge'
 import type { Post } from '../lib/types'
@@ -30,6 +29,8 @@ import { StudioSheet } from '../components/studio/Overlays'
 import { PUBLIC_ORIGIN } from '../lib/native'
 import { useAsync } from '../lib/hooks'
 import { allowed, feedPrefs, hidePost, mutePerson, notInterested } from '../lib/feedPrefs'
+
+const ConversationSpace = lazy(() => import('../components/ConversationSpace'))
 
 /** A post can open here if it has a video (a reel, or a post's video tapped in the feed). */
 const videoOf = (p: Post) => p.post_media?.find(m => m.type === 'video') ?? (p.media_type === 'video' && p.media_path ? { path: p.media_path, type: 'video' as const, poster_path: null, display_path: null } : null)
@@ -194,12 +195,7 @@ function ReelFeed({ feed, visible, videos }: { feed: 'foryou' | 'friends'; visib
       {menu && <ReelMenu post={menu} onClose={() => setMenu(null)} onChange={patch}
         onComments={() => { setComments(menu); setMenu(null) }}
         onRemoved={(by = 'post') => { setItems(x => x.filter(y => (by === 'author' ? y.author !== menu.author : y.id !== menu.id))); setMenu(null) }} />}
-      {comments && (
-        <div className="reels-sheet" role="dialog" aria-modal="true" aria-label="Comments">
-          <div className="reels-sheet-head"><b>Comments</b><button className="icon-btn" aria-label="Close comments" onClick={() => setComments(null)}><X size={22} /></button></div>
-          <div className="reels-sheet-body"><Comments postId={comments.id} postAuthor={comments.author} off={Boolean((comments as { comments_off?: boolean }).comments_off)} body={comments.body} audience={(comments as { comment_audience?: CommentAudience }).comment_audience ?? 'everyone'} /></div>
-        </div>
-      )}
+      {comments && <Suspense fallback={null}><ConversationSpace post={comments} onChange={patch} onClose={() => setComments(null)} /></Suspense>}
     </div>
   )
 }
