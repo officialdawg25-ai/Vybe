@@ -6,6 +6,7 @@ import { Avatar, Empty, ErrorState, Spinner, toast, errMsg } from '../ui'
 import { timeAgo } from '../lib/format'
 import type { PublicProfile } from '../lib/types'
 import { MyPulse } from '../components/MyPulse'
+import { groupNotifications, whoDid } from '../lib/notifGroups'
 
 interface N { id: string; type: string; entity_type: string | null; entity_id: string | null; read_at: string | null; created_at: string; actor: PublicProfile | null }
 
@@ -15,6 +16,7 @@ const TEXT: Record<string, string> = {
   reaction: 'liked your post',
   comment: 'commented on your post',
   comment_reply: 'replied to your comment',
+  comment_mention: 'mentioned you in a comment',
   event_invite: 'invited you to a plan',
   rsvp: "is going to your plan",
   community_join: 'wants to join or joined your community',
@@ -107,8 +109,10 @@ export default function Notifications() {
     if (error) return toast(errMsg(error))
     reload(); notify()
   }
-  const open = async (n: N) => {
-    if (!n.read_at) { await supabase.from('notifications').update({ read_at: new Date().toISOString() }).eq('id', n.id); notify() }
+  // Opening a group marks every notification in it as read.
+  const open = async (list: N[]) => {
+    const ids = list.filter(n => !n.read_at).map(n => n.id)
+    if (ids.length) { await supabase.from('notifications').update({ read_at: new Date().toISOString() }).in('id', ids); notify() }
   }
   const unread = data?.some(n => !n.read_at)
   return (
@@ -120,8 +124,8 @@ export default function Notifications() {
       <MyPulse />
       {loading ? <Spinner /> : error ? <ErrorState message={error} onRetry={reload} /> : !data?.length ? <Empty title="You're all caught up">Likes, comments, invitations and friend requests will appear here.</Empty> : (
         <div className="list">
-          {data.map(n => (
-            <Link key={n.id} to={href(n, n.actor)} onClick={() => open(n)} className="item row link" style={{ padding: '12px 8px', background: n.read_at ? undefined : 'var(--brand-soft)' }}>
+          {groupNotifications(data).map(g => { const n = g.items[0], many = g.items.length > 1; return (
+            <Link key={g.key} to={href(n, n.actor)} onClick={() => open(g.items)} className="item row link" style={{ padding: '12px 8px', background: g.unread ? 'var(--brand-soft)' : undefined }}>
               {n.type === 'campaign' || n.type === 'sponsorship' || ['artist_booking_update', 'artist_booking_payment', 'artist_booking_dispute', 'identity_claim', 'moderation', 'account_status', 'appeal_update'].includes(n.type) || ['ticket_order', 'refund_update', 'sales_review', 'payout_update', 'event_feedback'].includes(n.type) || (n.type === 'event_update' && !n.actor) || (['booking_update', 'stage_pass', 'stage_update', 'post_milestone'].includes(n.type) && !n.actor) ? <Avatar path={null} name="VYBE" /> : <Avatar path={n.actor?.avatar_path} uid={n.actor?.id} name={n.actor?.display_name || n.actor?.username || '?'} />}
               <div className="grow">
                 {n.type === 'moderation'
@@ -154,11 +158,13 @@ export default function Notifications() {
                   ? <p><b>VYBE Trust</b> — there is news about your verification. Tap to see it.</p>
                   : n.type === 'campaign'
                   ? <p><b>VYBE</b> reviewed one of your organisation’s campaigns. Open the organisation’s Campaigns tab to see the decision.</p>
+                  : many
+                  ? <p><b>{whoDid(g.actors.map(a => a.display_name || a.username))}</b> {TEXT[n.type] ?? 'did something'}</p>
                   : <p><b>{n.actor?.display_name || n.actor?.username || 'Someone'}</b> {TEXT[n.type] ?? 'did something'}</p>}
-                <p className="t-meta">{timeAgo(n.created_at)}{!n.read_at && ' · New'}</p>
+                <p className="t-meta">{timeAgo(n.created_at)}{many ? ` · ${g.items.length} notifications` : ''}{g.unread && ' · New'}</p>
               </div>
             </Link>
-          ))}
+          ) })}
         </div>
       )}
     </>

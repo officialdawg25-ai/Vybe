@@ -112,11 +112,23 @@ export function VideoNotePlayer({ path, url: given, ms }: { path?: string | null
   const url = given ?? signed
   const v = useRef<HTMLVideoElement>(null)
   const [sound, setSound] = useState(false)
+  // Listening with sound: everything else waits (holdMedia) and the note plays once, then goes back to its silent loop
+  // and whatever was playing before carries on.
+  useEffect(() => {
+    const el = v.current
+    if (!sound || !el) return
+    document.querySelectorAll<HTMLMediaElement>('[data-foreground]').forEach(m => { if (m !== el && !m.paused && !m.muted) m.pause() })
+    const release = holdMedia()
+    el.loop = false
+    const done = () => setSound(false)
+    el.addEventListener('ended', done)
+    return () => { el.removeEventListener('ended', done); el.loop = true; el.muted = true; if (el.isConnected) void el.play().catch(() => {}); release() }
+  }, [sound])
   if (!url) return <span className="vn-bubble skeleton" aria-hidden />
   return (
     <button type="button" className={`vn-bubble${sound ? ' on' : ''}`} aria-label={sound ? 'Mute video note' : `Play video note${ms ? `, ${fmt(ms)}` : ''} with sound`}
       onClick={() => { const el = v.current; if (!el) return; const next = !sound; el.muted = !next; if (next) { el.currentTime = 0; void el.play() } setSound(next) }}>
-      <video ref={v} src={`${url}#t=0.1`} muted autoPlay loop playsInline preload="auto" />
+      <video ref={v} src={`${url}#t=0.1`} data-foreground="" muted autoPlay loop playsInline preload="auto" />
       {!sound && <span className="vnote-play" aria-hidden><Play size={22} fill="currentColor" /></span>}
       {ms ? <span className="vn-dur" aria-hidden>{fmt(ms)}</span> : null}
     </button>

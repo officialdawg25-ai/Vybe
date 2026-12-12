@@ -109,7 +109,9 @@ export function useVideoSong(video: HTMLVideoElement | null, src: string | null,
 /* ---------------------------------------------------------------- quiet while recording */
 let holds = 0
 const heldByUs = new Set<HTMLMediaElement>()
-const shush = (e: Event) => { const m = e.target as HTMLMediaElement; if (holds > 0 && m.dataset.ownRecording === undefined) { if (!m.paused) heldByUs.add(m); m.pause() } }
+/** Media that is the reason for the hold (the member's own recording, a voice or video note they are listening to). */
+const exempt = (m: HTMLMediaElement) => m.dataset.ownRecording !== undefined || m.dataset.foreground !== undefined
+const shush = (e: Event) => { const m = e.target as HTMLMediaElement; if (holds > 0 && !exempt(m)) { if (!m.paused) heldByUs.add(m); m.pause() } }
 const playing = (m: HTMLMediaElement) => !m.paused && !m.ended
 const allMedia = () => [...document.querySelectorAll<HTMLMediaElement>('video, audio'), ...extra]
 
@@ -124,7 +126,7 @@ export function holdMedia(): () => void {
   if (holds++ === 0) {
     heldByUs.clear()
     document.addEventListener('play', shush, true)
-    for (const m of allMedia()) if (playing(m) && m.dataset.ownRecording === undefined) { heldByUs.add(m); m.pause() }
+    for (const m of allMedia()) if (playing(m) && !exempt(m)) { heldByUs.add(m); m.pause() }
     extra.forEach(m => m.addEventListener('play', shush))
   }
   let done = false
@@ -141,3 +143,22 @@ export function holdMedia(): () => void {
   }
 }
 export const _mediaHeld = () => holds > 0
+
+/**
+ * Listening to a voice note or a video note: while it plays, everything else in the app is paused (a feed or reel video,
+ * a post's song, another note), and when it ends, is paused or goes away, exactly what was playing before carries on.
+ * Mark the element with data-foreground="" and pass it here (call again with null to let go).
+ */
+export function foregroundMedia(el: HTMLMediaElement | null): () => void {
+  if (!el) return () => {}
+  let release: (() => void) | null = null
+  const let_go = () => { release?.(); release = null }
+  const onPlay = () => {
+    // Only one note at a time: another note that is playing stops (its own pause handler lets its hold go).
+    document.querySelectorAll<HTMLMediaElement>('[data-foreground]').forEach(m => { if (m !== el && !m.paused && !m.muted) m.pause() })
+    if (!release) release = holdMedia()
+  }
+  el.addEventListener('play', onPlay); el.addEventListener('pause', let_go); el.addEventListener('ended', let_go)
+  if (!el.paused) onPlay()
+  return () => { el.removeEventListener('play', onPlay); el.removeEventListener('pause', let_go); el.removeEventListener('ended', let_go); let_go() }
+}

@@ -55,7 +55,7 @@ export function classify(p: ClassifyInput): Classified {
 /** The fields of a comment the ordering and summary use. */
 export interface ConvoComment {
   id: string; author: string; parent_id: string | null; body: string; created_at: string
-  highlighted_at?: string | null; hidden_at?: string | null; is_idea?: boolean | null
+  highlighted_at?: string | null; hidden_at?: string | null; is_idea?: boolean | null; answered_at?: string | null
   rx?: { user_id: string }[]; likes?: { count: number }[]
 }
 export type SortMode = 'relevant' | 'newest' | 'oldest' | 'top'
@@ -73,8 +73,8 @@ export function sortLabel(m: SortMode, kind: ConvoKind): string {
 /** One plain sentence on how the chosen order works. Reactions are counted; replies are not, so arguments never rise. */
 export function sortExplain(m: SortMode, kind: ConvoKind): string {
   if (m === 'relevant') return kind === 'ideas'
-    ? 'Highlighted by the author first, then ideas with the most reactions, then everything else in order.'
-    : 'Highlighted by the author first, then comments with the most reactions, then in the order they were written.'
+    ? 'Answers and highlights from the author first, then ideas with the most reactions, then everything else in order.'
+    : 'Answers and highlights from the author first, then comments with the most reactions, then in the order they were written.'
   return m === 'newest' ? 'Latest comments first.' : m === 'oldest' ? 'In the order they were written.' : 'Comments with the most reactions first. Replies don’t count, so arguments don’t rise.'
 }
 
@@ -86,9 +86,10 @@ export function sortRoots<T extends ConvoComment>(roots: T[], mode: SortMode, ki
   if (mode === 'newest') return list.sort((a, b) => -byTime(a, b))
   if (mode === 'oldest') return list.sort(byTime)
   if (mode === 'top') return list.sort((a, b) => reactionCount(b) - reactionCount(a) || byTime(a, b))
+  const ans = (c: T) => c.answered_at ? 0 : 1
   const hl = (c: T) => c.highlighted_at ? 0 : 1
   const idea = (c: T) => kind === 'ideas' && c.is_idea ? 0 : 1
-  return list.sort((a, b) => hl(a) - hl(b) || (a.highlighted_at ?? '').localeCompare(b.highlighted_at ?? '')
+  return list.sort((a, b) => ans(a) - ans(b) || (a.answered_at ?? '').localeCompare(b.answered_at ?? '') || hl(a) - hl(b) || (a.highlighted_at ?? '').localeCompare(b.highlighted_at ?? '')
     || idea(a) - idea(b) || Math.min(reactionCount(b), 50) - Math.min(reactionCount(a), 50) || byTime(a, b))
 }
 
@@ -162,4 +163,71 @@ export async function myInvite(uid: string, post: string): Promise<MyInvite | nu
     .eq('post_id', post).eq('invitee', uid).eq('status', 'pending').gt('expires_at', new Date().toISOString()).maybeSingle()
   if (error) return null
   return data as unknown as MyInvite | null
+}
+
+/**
+ * A comment's words as pieces: plain text, @mentions and video moments ("0:42", "1:05:10"). Pure, so it can be tested.
+ * A mention is @ followed by 2 to 30 letters, digits or _, not inside a word or an email address. A moment is m:ss or
+ * h:mm:ss standing on its own (not part of a longer number like 10:30:00pm's neighbours or a ratio such as 16:9).
+ */
+export type Piece = { t: 'text'; v: string } | { t: 'mention'; v: string; user: string } | { t: 'time'; v: string; s: number }
+const PIECES = /(^|[^A-Za-z0-9_@.])@([A-Za-z0-9_]{2,30})|(^|[^\d:])((?:\d{1,2}:)?\d{1,2}:[0-5]\d)(?![\d:])/g
+export function pieces(body: string): Piece[] {
+  const out: Piece[] = []
+  let last = 0
+  const push = (v: string) => { if (!v) return; const p = out[out.length - 1]; if (p?.t === 'text') p.v += v; else out.push({ t: 'text', v }) }
+  for (const m of body.matchAll(PIECES)) {
+    const lead = m[1] ?? m[3] ?? ''
+    const at = (m.index ?? 0) + lead.length
+    push(body.slice(last, at))
+    if (m[2]) { out.push({ t: 'mention', v: `@${m[2]}`, user: m[2] }); last = at + m[2].length + 1 }
+    else { const s = toSeconds(m[4]); if (s == null) push(m[4]); else out.push({ t: 'time', v: m[4], s }); last = at + m[4].length }
+  }
+  push(body.slice(last))
+  return out
+}
+/** "1:05" → 65, "1:02:03" → 3723; null when it isn't a time. */
+export function toSeconds(v: string): number | null {
+  const p = v.split(':').map(Number)
+  if (p.some(n => !Number.isFinite(n)) || p.length < 2 || p.length > 3) return null
+  if (p.length === 3 && p[1] > 59) return null
+  return p.reduce((a, n) => a * 60 + n, 0)
+}
+/** 65 → "1:05", 3723 → "1:02:03". */
+export function clock(sec: number): string {
+  const s = Math.max(0, Math.floor(sec)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60
+  return h ? `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}` : `${m}:${String(r).padStart(2, '0')}`
+}
+/** The usernames a comment mentions, lower-case, without repeats, at most 10 (the server's limit too). */
+export function mentionsIn(body: string): string[] {
+  return [...new Set(pieces(body).filter((p): p is Extract<Piece, { t: 'mention' }> => p.t === 'mention').map(p => p.user.toLowerCase()))].slice(0, 10)
+}
+/** The @word being typed at the caret, if any: where it starts and what has been typed after the @. */
+export function mentionAt(text: string, caret: number): { start: number; q: string } | null {
+  const m = /(^|[^A-Za-z0-9_@.])@([A-Za-z0-9_]{0,30})$/.exec(text.slice(0, caret))
+  return m ? { start: caret - m[2].length - 1, q: m[2] } : null
+}
+/** Puts "@username " in place of the @word being typed. Returns the new text and where the caret goes. */
+export function insertMention(text: string, at: { start: number; q: string }, username: string): { text: string; caret: number } {
+  const end = at.start + 1 + at.q.length
+  const ins = `@${username} `
+  return { text: text.slice(0, at.start) + ins + text.slice(end).replace(/^ /, ''), caret: at.start + ins.length }
+}
+
+/** Moments: the times people point at in a video's comments, within its length, with how many comments point there. */
+export interface Moment { s: number; ids: string[] }
+export function moments(list: { id: string; body: string; hidden_at?: string | null }[], duration: number): Moment[] {
+  const by = new Map<number, string[]>()
+  for (const c of list) {
+    if (c.hidden_at) continue
+    const seen = new Set<number>()
+    for (const p of pieces(c.body)) if (p.t === 'time' && p.s <= duration && !seen.has(p.s)) { seen.add(p.s); by.set(p.s, [...(by.get(p.s) ?? []), c.id]) }
+  }
+  return [...by.entries()].map(([s, ids]) => ({ s, ids })).sort((a, b) => a.s - b.s)
+}
+/** The comments whose moment the video is at now: from the moment to 4 seconds after it. */
+export function momentNow(ms: Moment[], t: number): Moment | null {
+  let hit: Moment | null = null
+  for (const m of ms) if (t >= m.s && t < m.s + 4) hit = m
+  return hit
 }

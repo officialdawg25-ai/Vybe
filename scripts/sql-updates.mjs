@@ -913,6 +913,16 @@ end $$;`,
     checks: [
       ['reply and mention notifications are accepted', "(select pg_get_constraintdef(oid) from pg_constraint where conname = 'notifications_type_check') like '%comment_reply%' and (select pg_get_constraintdef(oid) from pg_constraint where conname = 'notifications_type_check') like '%comment_mention%' and (select pg_get_constraintdef(oid) from pg_constraint where conname = 'notifications_type_check') like '%verification_update%'"],
     ] },
+  { n: 115, file: '20270202000107_conversation_mentions_answers_pictures.sql', title: 'Conversations: @mentions, answers, pictures and GIFs in comments, live updates; fix: reply notifications with the safety check on',
+    need: ["(select pg_get_constraintdef(oid) from pg_constraint where conname = 'notifications_type_check') like '%comment_mention%'", 'apply migration 114 (supabase/manual/update-114) first.'],
+    checks: [
+      ['comments have a picture and an answer mark that members cannot set themselves', "has_column_privilege('authenticated', 'public.comments', 'image_path', 'insert') and not has_column_privilege('authenticated', 'public.comments', 'answered_at', 'update') and (select prosrc from pg_proc where proname = 'trg_comments_allowed') like '%answered_at := null%' and (select prosrc from pg_proc where proname = 'trg_comments_keep_flags') like '%answered_at := old.answered_at%' and exists (select 1 from pg_constraint where conname = 'comments_image_valid')"],
+      ['replies and mentions are told when the check publishes a comment', "(select prosrc from pg_proc where proname = 'mod_on_publish') like '%comment_notify_people%' and (select prosrc from pg_proc where proname = 'trg_comment_notify') like '%comment_notify_people%' and not has_function_privilege('authenticated', 'public.comment_notify_people(uuid)', 'execute')"],
+      ['mentions reach only people who can see the post', "(select prosrc from pg_proc where proname = 'comment_notify_people') like '%conversation_can_see%'"],
+      ['a comment picture is checked like a post photo and readable like a voice note', "(select prosrc from pg_proc where proname = 'mod_claim') like '%c.image_path%' and (select prosrc from pg_proc where proname = 'mod_verdict') like '%c.image_path%' and (select prosrc from pg_proc where proname = 'mod_scan_paths') like '%c.image_path%' and (select prosrc from pg_proc where proname = 'media_visible_many') like '%c.image_path%'"],
+      ['authors can mark answers', "(select prosrc from pg_proc where proname = 'comment_set_flag') like '%answer%'"],
+      ['comments are in realtime', "exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'comments')"],
+    ] },
 ]
 
 for (const u of UPDATES) {

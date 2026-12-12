@@ -9082,3 +9082,63 @@ describe('artist booking: packaged updates 107-110', () => {
     })
   }
 })
+
+describe('conversations: migrations 103-107 (invitations, highlights, notify types, mentions, answers, pictures)', () => {
+  let ann = '', bob = '', cat = '', dan = '', post = '', root = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+  const notes = async (who: string, type: string) => (await server(`select * from public.notifications where user_id = $1 and type = $2`, [who, type]))
+  const publish = async (id: string) => { await server(`select set_config('vybe.moderating', 'on', false)`); await server(`update public.comments set moderation_state = 'published' where id = $1`, [id]); await server(`select set_config('vybe.moderating', '', false)`); await server(`select public.mod_on_publish('comment', $1)`, [id]) }
+
+  it('setup: apply 103 to 107', async () => {
+    await db.exec('reset role')
+    for (const f of ['20270129000103_conversation_space.sql', '20270130000104_conversation_highlights.sql', '20270131000105_media_videos_to_r2.sql', '20270201000106_comment_notify_types.sql', '20270202000107_conversation_mentions_answers_pictures.sql']) await db.exec(migration(f))
+    await db.exec(migration('20270202000107_conversation_mentions_answers_pictures.sql'))   // runs again cleanly
+  })
+  it('setup: a public post by ann; bob, cat and dan', async () => {
+    ann = await mk('cv_ann'); bob = await mk('cv_bob'); cat = await mk('cv_cat'); dan = await mk('cv_dan')
+    post = (await as(ann, `insert into public.posts (author, body, visibility) values (auth.uid(), 'What should I play next?', 'public') returning id`))[0].id
+    await server(`select set_config('vybe.moderating', 'on', false)`); await server(`update public.posts set moderation_state = 'published' where id = $1`, [post]); await server(`select set_config('vybe.moderating', '', false)`)
+  })
+  it('a reply notifies the person replied to and a mention notifies who it names, once the check publishes the comment', async () => {
+    root = (await as(bob, `insert into public.comments (post_id, author, body) values ($1, auth.uid(), 'Play the 1:05 one') returning id`, [post]))[0].id
+    await publish(root)
+    await server(`update public.safety_settings set screen_new = true`)
+    const reply = (await as(cat, `insert into public.comments (post_id, author, body, parent_id) values ($1, auth.uid(), 'Agreed @cv_dan @CV_DAN @cv_ann @nobody_here', $2) returning id`, [post, root]))[0].id
+    expect(await notes(bob, 'comment_reply')).toHaveLength(0)            // still being checked
+    await publish(reply)
+    expect(await notes(bob, 'comment_reply')).toHaveLength(1)
+    expect(await notes(dan, 'comment_mention')).toHaveLength(1)         // once, though named twice
+    expect(await notes(ann, 'comment_mention')).toHaveLength(0)         // the author already hears about every comment
+    expect(await notes(ann, 'comment')).toHaveLength(2)
+  })
+  it('a mention never reaches someone who blocked the writer', async () => {
+    await server(`insert into public.blocks (blocker, blocked) values ($1, $2)`, [dan, bob]).catch(async () => server(`insert into public.blocks (blocker_id, blocked_id) values ($1, $2)`, [dan, bob]))
+    const c = (await as(bob, `insert into public.comments (post_id, author, body) values ($1, auth.uid(), 'hey @cv_dan') returning id`, [post]))[0].id
+    await publish(c)
+    expect(await notes(dan, 'comment_mention')).toHaveLength(1)
+  })
+  it('only the post author marks answers (at most 3); writers cannot set the mark themselves', async () => {
+    await fails(bob, `select public.comment_set_flag($1, 'answer', true)`, [root])
+    await as(ann, `select public.comment_set_flag($1, 'answer', true)`, [root])
+    expect((await server(`select answered_at from public.comments where id = $1`, [root]))[0].answered_at).not.toBeNull()
+    await as(bob, `update public.comments set body = 'Play the 1:05 one!' where id = $1`, [root]).catch(() => {})
+    expect((await server(`select answered_at from public.comments where id = $1`, [root]))[0].answered_at).not.toBeNull()
+    const own = (await as(bob, `insert into public.comments (post_id, author, body, answered_at) values ($1, auth.uid(), 'x', now()) returning id`, [post]).catch(() => [{ id: null }]))[0].id
+    if (own) expect((await server(`select answered_at from public.comments where id = $1`, [own]))[0].answered_at).toBeNull()
+  })
+  it('a picture must be the writer’s own upload, and cannot be swapped later', async () => {
+    await fails(bob, `insert into public.comments (post_id, author, body, image_path) values ($1, auth.uid(), '', $2)`, [post, `${cat}/r2-x.gif`])
+    const c = (await as(bob, `insert into public.comments (post_id, author, body, image_path) values ($1, auth.uid(), '', $2) returning id`, [post, `${bob}/r2-a.gif`]))[0].id
+    await as(bob, `update public.comments set image_path = $2 where id = $1`, [c, `${bob}/r2-b.gif`]).catch(() => {})   // refused, or kept as it was
+    expect((await server(`select image_path from public.comments where id = $1`, [c]))[0].image_path).toBe(`${bob}/r2-a.gif`)
+  })
+  it('packaged updates 114 and 115 run again cleanly, and every check row is true', async () => {
+    for (const n of [114, 115]) {
+      await db.exec('reset role')
+      const results = await db.exec(readFileSync(new URL(`../../supabase/manual/update-${n}/run-me.sql`, import.meta.url), 'utf8'))
+      const rows = results[results.length - 1].rows as { item: string; ok: boolean }[]
+      expect(rows.filter(r => r.ok !== true && !/realtime/.test(r.item)).map(r => r.item)).toEqual([])
+    }
+  })
+})

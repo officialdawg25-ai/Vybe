@@ -19,10 +19,11 @@ import { disablePush, enablePush, pushState, type PushState } from '../lib/push'
 import { Avatar, Field, Spinner, ThemeChoice, errMsg, toast } from '../ui'
 import type { PublicProfile } from '../lib/types'
 import { setDataMode, useDataMode, usePolicy, type DataMode } from '../lib/dataMode'
+import { feedSoundPref, setFeedSoundPref } from '../lib/feedSound'
 
 const NOTIF_TYPES: [string, string][] = [
   ['friend_request', 'Friend requests'], ['friend_accepted', 'Accepted friend requests'], ['reaction', 'Likes on my posts'],
-  ['comment', 'Comments on my posts'], ['comment_reply', 'Replies to my comments'], ['discussion_invite', 'Invitations into conversations'], ['event_invite', 'Plan invitations'], ['rsvp', 'RSVPs to my plans'], ['community_join', 'Community join activity'],
+  ['comment', 'Comments on my posts'], ['comment_reply', 'Replies to my comments'], ['comment_mention', 'Mentions of me in comments'], ['discussion_invite', 'Invitations into conversations'], ['event_invite', 'Plan invitations'], ['rsvp', 'RSVPs to my plans'], ['community_join', 'Community join activity'],
   ['new_event', 'New events from people, pages and communities I follow'], ['event_update', 'Changes or cancellations to events I’m going to'], ['live_started', 'Event broadcasts going live'],
 ]
 
@@ -142,6 +143,7 @@ export default function Settings() {
         <label className="row" style={{ minHeight: 44, marginTop: 8 }}>
           <input type="checkbox" checked={sounds} onChange={e => { setSounds(e.target.checked); setSoundsEnabled(e.target.checked); if (e.target.checked) playSound('success') }} /> <span>Interface sounds (likes, comments, shares, notifications)</span>
         </label>
+        <FeedSoundSwitch />
         <label className="row" style={{ minHeight: 44 }}>
           <input type="checkbox" checked={active} onChange={e => { setActive(e.target.checked); setShowActive(e.target.checked) }} /> <span>Show my friends when I’m active (the green dot in Messages)</span>
         </label>
@@ -350,6 +352,16 @@ function ShareActivity({ uid, initial }: { uid: string; initial: boolean }) {
     <label className="row" style={{ minHeight: 44, marginBottom: 12 }}>
       <input type="checkbox" checked={on} onChange={e => void change(e.target.checked)} />
       <span>Show friends when I react to, ripple or add an idea to a post they can see<span className="t-meta" style={{ display: 'block' }}>Only friends, only posts they can already see. Members under 18 are never shown.</span></span>
+    </label>
+  )
+}
+
+/** Feed videos and songs play with sound unless the member turns it off here (this device only). */
+function FeedSoundSwitch() {
+  const [on, setOn] = useState(feedSoundPref)
+  return (
+    <label className="row" style={{ minHeight: 44 }}>
+      <input type="checkbox" checked={on} onChange={e => { setOn(e.target.checked); setFeedSoundPref(e.target.checked) }} /> <span>Play feed videos with sound</span>
     </label>
   )
 }

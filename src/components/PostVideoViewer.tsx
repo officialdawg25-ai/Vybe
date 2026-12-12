@@ -1,7 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronLeft, ChevronRight, RotateCcw, X } from 'lucide-react'
-import { useSigned, useSignedState } from '../ui'
+import { Bookmark, ChevronLeft, ChevronRight, Heart, MessageCircle, MessageSquarePlus, RotateCcw, Send, X } from 'lucide-react'
+import { Avatar, useSigned, useSignedState } from '../ui'
+import { supabase } from '../lib/supabase'
+import { clock, momentNow, moments, type ConvoKind } from '../lib/conversation'
+import { compactNumber } from '../lib/social'
+import type { CommentAudience } from './Comments'
 import { useBackClose } from '../lib/backClose'
 import { hlsMode, isStreamPath, useHlsAttach, useStreamSource } from '../lib/stream'
 import type { Item } from './PostMedia'
@@ -16,18 +20,40 @@ export const VIDEO_STALL_MS = 15_000
  * and Back, Escape or × close it with the feed exactly where it was (lib/backClose). Several videos in one post page with
  * the arrows, the arrow keys or a swipe.
  */
-export function PostVideoViewer({ items, start, startTime = 0, onClose }: { items: Item[]; start: number; startTime?: number; onClose: () => void }) {
+/**
+ * The post around the video, when the viewer is opened from a post: the viewer then carries the post's own controls
+ * (react, comments, share, save) under the video, the conversation in a panel beside it (or below it on a phone) while
+ * the video keeps playing, and Moments: times people write in comments ("the drop at 1:05") become marks on the video's
+ * timeline; a mark jumps there, and as the video passes a moment the comment about it shows on the video.
+ */
+export interface ViewerTalk {
+  postId: string; postAuthor: string; body: string; count: number; off: boolean; hideCounts: boolean
+  liked: boolean; likes: number; saved: boolean
+  onLike: () => void; onSave: () => void; onShare: () => void
+  kind?: ConvoKind; planId?: string | null; aiOff?: boolean; audience?: CommentAudience
+}
+
+// Memoised: the viewer re-renders as the video's time moves, and the conversation must not (a voice note playing in it
+// would be rebuilt and stop).
+const Comments = lazy(() => import('./Comments').then(m => ({ default: memo(m.Comments) })))
+const typing = (t: EventTarget | null) => t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || (t instanceof HTMLElement && t.isContentEditable)
+const inside = (t: EventTarget | null, sel: string) => t instanceof Element && Boolean(t.closest(sel))
+
+export function PostVideoViewer({ items, start, startTime = 0, onClose, talk }: { items: Item[]; start: number; startTime?: number; onClose: () => void; talk?: ViewerTalk }) {
   const [i, setI] = useState(Math.min(Math.max(0, start), items.length - 1))
   const close = useRef<HTMLButtonElement>(null)
   const dismiss = useBackClose(onClose)
+  const [panel, setPanel] = useState(false)
+  const panelRef = useRef(panel); panelRef.current = panel
   const go = (d: number) => setI(k => Math.min(items.length - 1, Math.max(0, k + d)))
   useEffect(() => {
     const back = document.activeElement as HTMLElement | null
     close.current?.focus()
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.stopPropagation(); dismiss() }
-      else if (e.key === 'ArrowRight' && !(e.target instanceof HTMLVideoElement)) go(1)
-      else if (e.key === 'ArrowLeft' && !(e.target instanceof HTMLVideoElement)) go(-1)
+      if (e.key === 'Escape') { e.stopPropagation(); if (panelRef.current && !typing(e.target)) setPanel(false); else if (!panelRef.current) dismiss() }
+      else if (typing(e.target) || e.target instanceof HTMLVideoElement) return
+      else if (e.key === 'ArrowRight') go(1)
+      else if (e.key === 'ArrowLeft') go(-1)
     }
     const overflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
@@ -35,19 +61,21 @@ export function PostVideoViewer({ items, start, startTime = 0, onClose }: { item
     return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = overflow; back?.focus?.() }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const sw = useRef<{ x: number; y: number } | null>(null)
+  const [el, setEl] = useState<HTMLVideoElement | null>(null)
   if (!items.length) return null
+  const player = <Player key={items[i].path} item={items[i]} at={i === start ? startTime : 0} onEl={setEl} />
   return createPortal(
     // Events are stopped so they never reach the post underneath (which would open the viewer again or like the post).
-    <div className="pv pvv" onPointerDown={e => { e.stopPropagation(); sw.current = { x: e.clientX, y: e.clientY } }}
+    <div className={`pv pvv${talk ? ' has-talk' : ''}${panel ? ' talk-open' : ''}`} onPointerDown={e => { e.stopPropagation(); sw.current = { x: e.clientX, y: e.clientY } }}
       onPointerUp={e => {
         e.stopPropagation()
-        const s = sw.current; sw.current = null; if (!s || e.target instanceof HTMLVideoElement) return
+        const s = sw.current; sw.current = null; if (!s || e.target instanceof HTMLVideoElement || inside(e.target, '.pvv-talk, .pvv-under')) return
         const dx = e.clientX - s.x, dy = e.clientY - s.y
         if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) go(dx < 0 ? 1 : -1)
         else if (dy > 90 && dy > Math.abs(dx)) dismiss()
       }}
       onClick={halt} role="dialog" aria-modal="true" aria-label={items.length > 1 ? `Video ${i + 1} of ${items.length}` : 'Video'}>
-      <Player key={items[i].path} item={items[i]} at={i === start ? startTime : 0} />
+      {talk ? <TalkLayout talk={talk} el={el} panel={panel} setPanel={setPanel} videoKey={items[i].path}>{player}</TalkLayout> : player}
       <button ref={close} className="pv-close" aria-label="Close" onClick={dismiss}><X size={22} /></button>
       {items.length > 1 && <>
         <span className="pv-count" aria-hidden>{i + 1}/{items.length}</span>
@@ -61,14 +89,92 @@ export function PostVideoViewer({ items, start, startTime = 0, onClose }: { item
 
 const halt = (e: React.SyntheticEvent) => e.stopPropagation()
 
-function Player({ item, at }: { item: Item; at: number }) {
+/** Seek a video and play from there. */
+function seekTo(el: HTMLVideoElement | null, s: number) {
+  if (!el) return
+  el.currentTime = Math.max(0, Math.min(s, (el.duration || Infinity) - 0.1))
+  void el.play().catch(() => {})
+}
+
+type MomentComment = { id: string; body: string; hidden_at: string | null; author: string; profiles: { username: string; display_name: string | null; avatar_path: string | null } | null }
+
+/** The viewer with a post around it: video, Moments, controls, and the conversation panel. */
+function TalkLayout({ talk, el, panel, setPanel, videoKey, children }: { talk: ViewerTalk; el: HTMLVideoElement | null; panel: boolean; setPanel: (v: boolean | ((p: boolean) => boolean)) => void; videoKey: string; children: React.ReactNode }) {
+  const [t, setT] = useState(0)
+  const [dur, setDur] = useState(0)
+  const [seed, setSeed] = useState<{ text: string; n: number } | undefined>()
+  const [list, setList] = useState<MomentComment[]>([])
+  // Only comments that name a time are needed for Moments; the policies decide which ones this member may read.
+  const loadMoments = useCallback(async () => {
+    const { data } = await supabase.from('comments').select('id, body, hidden_at, author, profiles:author(username, display_name, avatar_path)')
+      .eq('post_id', talk.postId).like('body', '%:%').order('created_at', { ascending: false }).limit(300)
+    setList((data ?? []) as unknown as MomentComment[])
+  }, [talk.postId])
+  useEffect(() => { void loadMoments() }, [loadMoments, videoKey])
+  useEffect(() => { const f = () => void loadMoments(); window.addEventListener('vybe:comment-sent', f); return () => window.removeEventListener('vybe:comment-sent', f) }, [loadMoments])
+  useEffect(() => {
+    if (!el) return
+    const tick = () => setT(el.currentTime || 0), meta = () => setDur(Number.isFinite(el.duration) ? el.duration : 0)
+    tick(); meta()
+    el.addEventListener('timeupdate', tick); el.addEventListener('seeked', tick); el.addEventListener('loadedmetadata', meta); el.addEventListener('durationchange', meta)
+    return () => { el.removeEventListener('timeupdate', tick); el.removeEventListener('seeked', tick); el.removeEventListener('loadedmetadata', meta); el.removeEventListener('durationchange', meta) }
+  }, [el])
+  const marks = useMemo(() => (dur > 0 ? moments(list, dur) : []), [list, dur])
+  const now = momentNow(marks, t)
+  const said = now ? list.find(c => c.id === now.ids[0]) : undefined
+  const commentAt = () => { el?.pause(); setSeed(s => ({ text: clock(t), n: (s?.n ?? 0) + 1 })); setPanel(true) }
+  const seek = useCallback((s: number) => seekTo(el, s), [el])
+  const talkBtn = talk.off ? 'Comments are turned off' : talk.hideCounts ? 'Comments' : `Comments, ${talk.count}`
+  return (
+    <div className="pvv-wrap">
+      <div className="pvv-main">
+        {children}
+        {said && !panel && <button className="pvv-said" key={now!.s} onClick={() => setPanel(true)} aria-label={`A comment about ${clock(now!.s)}: ${said.body}. Open the conversation`}>
+          {said.profiles && <Avatar size="sm" path={said.profiles.avatar_path} uid={said.author} name={said.profiles.display_name || said.profiles.username} />}
+          <span><b>{said.profiles ? (said.profiles.display_name || said.profiles.username) : 'Someone'}</b> at {clock(now!.s)}<span className="pvv-said-t">{said.body}</span></span>
+          {now!.ids.length > 1 && <span className="pvv-said-n">+{now!.ids.length - 1}</span>}
+        </button>}
+      </div>
+      <div className="pvv-under">
+        {marks.length > 0 && dur > 0 && <div className="pvv-moments" role="group" aria-label={`Moments: ${marks.length} ${marks.length === 1 ? 'time' : 'times'} people talk about`}>
+          <span className="pvv-track" aria-hidden><span style={{ width: `${Math.min(100, (t / dur) * 100)}%` }} /></span>
+          {marks.map(m => <button key={m.s} className={`pvv-mark${now?.s === m.s ? ' on' : ''}`} style={{ left: `${(m.s / dur) * 100}%` }}
+            aria-label={`${clock(m.s)}: ${m.ids.length} ${m.ids.length === 1 ? 'comment' : 'comments'}. Play from here`} title={`${clock(m.s)} · ${m.ids.length} ${m.ids.length === 1 ? 'comment' : 'comments'}`} onClick={() => seek(m.s)} />)}
+        </div>}
+        <div className="pvv-bar">
+          <button className={`pvv-act${talk.liked ? ' on' : ''}`} aria-pressed={talk.liked} aria-label={talk.liked ? 'Unlike' : 'Like'} onClick={talk.onLike}>
+            <Heart size={22} fill={talk.liked ? 'currentColor' : 'none'} aria-hidden />{talk.likes > 0 && !talk.hideCounts && <span>{compactNumber(talk.likes)}</span>}</button>
+          <button className={`pvv-act${panel ? ' on' : ''}`} aria-expanded={panel} aria-label={talkBtn} onClick={() => setPanel(p => !p)}>
+            <MessageCircle size={22} aria-hidden />{talk.count > 0 && !talk.hideCounts && <span>{compactNumber(talk.count)}</span>}</button>
+          {!talk.off && <button className="pvv-act pvv-at" aria-label={`Comment at ${clock(t)}`} onClick={commentAt}><MessageSquarePlus size={20} aria-hidden /><span>at {clock(t)}</span></button>}
+          <span className="grow" />
+          <button className="pvv-act" aria-label="Share" onClick={talk.onShare}><Send size={21} aria-hidden /></button>
+          <button className={`pvv-act${talk.saved ? ' on' : ''}`} aria-pressed={talk.saved} aria-label={talk.saved ? 'Unsave' : 'Save'} onClick={talk.onSave}><Bookmark size={22} fill={talk.saved ? 'currentColor' : 'none'} aria-hidden /></button>
+        </div>
+      </div>
+      {panel && <aside className="pvv-talk" aria-label="Conversation">
+        <div className="pvv-talk-h"><b>Conversation</b>{marks.length > 0 && <span className="t-meta">Tap a time to jump the video there</span>}
+          <button className="icon-btn" aria-label="Close the conversation" onClick={() => setPanel(false)}><X size={20} /></button></div>
+        <div className="pvv-talk-b">
+          <Suspense fallback={<span className="spinner" role="status" aria-label="Loading comments" />}>
+            <Comments postId={talk.postId} postAuthor={talk.postAuthor} space off={talk.off} body={talk.body} kind={talk.kind ?? 'general'} planId={talk.planId ?? null}
+              aiOff={talk.aiOff} audience={talk.audience ?? 'everyone'} onSeek={seek} seed={seed} />
+          </Suspense>
+        </div>
+      </aside>}
+    </div>
+  )
+}
+
+function Player({ item, at, onEl }: { item: Item; at: number; onEl?: (v: HTMLVideoElement | null) => void }) {
   const stream = useStreamSource(item.path, true)
   const hls = stream.hls
   const direct = isStreamPath(item.path)
   // The file itself: only when there is no HLS (a stored file, or a Stream upload whose HLS failed).
   const signed = useSignedState(!hls && !stream.pending && (!direct || !stream.processing) ? item.path : null)
   const poster = useSigned(item.poster_path ?? null)
-  const [el, setEl] = useState<HTMLVideoElement | null>(null)
+  const [el, setElRaw] = useState<HTMLVideoElement | null>(null)
+  const setEl = useCallback((v: HTMLVideoElement | null) => { setElRaw(v); onEl?.(v) }, [onEl])
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
   const [attempt, setAttempt] = useState(0)
   useHlsAttach(el, hls, false, stream.fail)

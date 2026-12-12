@@ -8,10 +8,29 @@ import { bindSong, trackAudio, type SongBinding } from './syncAudio'
  * When the post shows a video, that video is the song's clock (lib/syncAudio): the song waits for the video's first frames,
  * pauses whenever the video pauses or buffers, and follows its seeks and loops. A photo post's song simply plays.
  */
-let muted = true
+/**
+ * Feed videos and songs play WITH sound by default (there is no speaker button). The member can turn this off in Settings
+ * ("Play feed videos with sound", kept on this device). When the browser refuses sound before the first touch, the video
+ * starts silent (soundRefused) and its sound comes on with the first tap or key press anywhere.
+ */
+const PREF = 'vybe:feed-sound'
+export const feedSoundPref = () => { try { return localStorage.getItem(PREF) !== 'off' } catch { return true } }
+let muted = !feedSoundPref()
+let refused = false
 const subs = new Set<() => void>()
 const emit = () => subs.forEach(f => f())
 export const setFeedMuted = (m: boolean) => { muted = m; if (m) audio?.pause(); else void resume(); emit() }
+/** Settings: sound on or off for feed videos and songs, on this device. */
+export function setFeedSoundPref(on: boolean) {
+  try { if (on) localStorage.removeItem(PREF); else localStorage.setItem(PREF, 'off') } catch { /* kept for this visit */ }
+  refused = false; setFeedMuted(!on)
+}
+/** A feed video's play() with sound was refused (no touch yet): go silent until the first touch. */
+export function soundRefused() { if (!muted) { refused = true; setFeedMuted(true) } }
+if (typeof window !== 'undefined') {
+  const unblock = () => { if (refused && feedSoundPref()) { refused = false; setFeedMuted(false) } }
+  for (const ev of ['pointerdown', 'touchend', 'keydown']) window.addEventListener(ev, unblock, { passive: true, capture: true })
+}
 export const useFeedMuted = () => useSyncExternalStore(f => { subs.add(f); return () => { subs.delete(f) } }, () => muted)
 
 /* ---------------------------------------------------------------- one song at a time */

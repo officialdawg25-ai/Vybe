@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 
 vi.mock('../../src/lib/supabase', () => ({ supabase: {} }))
-import { classify, sortRoots, sortModes, digest, searchComments, invitable, loadDraft, saveDraft, type ConvoComment } from '../../src/lib/conversation'
+import { classify, sortRoots, sortModes, digest, searchComments, invitable, loadDraft, saveDraft, pieces, mentionsIn, mentionAt, insertMention, moments, momentNow, clock, toSeconds, type ConvoComment } from '../../src/lib/conversation'
 
 const c = (id: string, at: string, extra: Partial<ConvoComment> = {}): ConvoComment => ({ id, author: 'u' + id, parent_id: null, body: 'hello ' + id, created_at: at, ...extra })
 const rx = (n: number) => Array.from({ length: n }, (_, i) => ({ user_id: 'r' + i }))
@@ -94,5 +94,36 @@ describe('drafts', () => {
     saveDraft('u1', 'p1', '   ')
     expect(loadDraft('u1', 'p1')).toBe('')
     expect(loadDraft(null, 'p1')).toBe('')
+  })
+})
+
+describe('comment words: mentions and moments', () => {
+  it('finds mentions and times, not emails, ratios or longer numbers', () => {
+    const p = pieces('Hey @sam_1 look at 0:42 and 1:02:03, mail a@bo.com, ratio 16:9 ok @x 12:345')
+    expect(p.filter(x => x.t === 'mention').map(x => x.v)).toEqual(['@sam_1'])
+    expect(p.filter(x => x.t === 'time').map(x => x.t === 'time' && x.s)).toEqual([42, 3723])
+    expect(p.map(x => x.v).join('')).toBe('Hey @sam_1 look at 0:42 and 1:02:03, mail a@bo.com, ratio 16:9 ok @x 12:345')
+  })
+  it('a mention at the very start, repeated mentions once, at most 10', () => {
+    expect(mentionsIn('@Ana hi @ana and @Bo')).toEqual(['ana', 'bo'])
+    expect(mentionsIn(Array.from({ length: 14 }, (_, i) => `@user${i}`).join(' '))).toHaveLength(10)
+  })
+  it('the @word being typed, and putting a name in its place', () => {
+    expect(mentionAt('hi @sa', 6)).toEqual({ start: 3, q: 'sa' })
+    expect(mentionAt('mail a@b', 8)).toBeNull()
+    expect(mentionAt('hi @', 4)).toEqual({ start: 3, q: '' })
+    expect(insertMention('hi @sa there', { start: 3, q: 'sa' }, 'sam')).toEqual({ text: 'hi @sam there', caret: 8 })
+  })
+  it('clock and seconds', () => {
+    expect(clock(65)).toBe('1:05'); expect(clock(3723)).toBe('1:02:03'); expect(toSeconds('1:05')).toBe(65); expect(toSeconds('1:75:00')).toBeNull()
+  })
+  it('moments group comments by time, within the video, once per comment, ignoring hidden ones', () => {
+    const m = moments([{ id: 'a', body: '0:42 wow 0:42' }, { id: 'b', body: 'at 0:42!' }, { id: 'c', body: '9:00' }, { id: 'd', body: '0:10', hidden_at: 'x' }, { id: 'e', body: '0:05' }], 120)
+    expect(m).toEqual([{ s: 5, ids: ['e'] }, { s: 42, ids: ['a', 'b'] }])
+    expect(momentNow(m, 43)?.s).toBe(42); expect(momentNow(m, 47)).toBeNull()
+  })
+  it('the author’s answers come first in the default order', () => {
+    const list = [c('1', '2026-01-01T00:00:00Z', { rx: rx(9) }), c('2', '2026-01-02T00:00:00Z', { answered_at: '2026-01-03T00:00:00Z' }), c('3', '2026-01-02T00:00:00Z', { highlighted_at: '2026-01-03T00:00:00Z' })]
+    expect(sortRoots(list, 'relevant', 'general').map(x => x.id)).toEqual(['2', '3', '1'])
   })
 })
