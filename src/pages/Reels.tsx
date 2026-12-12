@@ -156,7 +156,14 @@ function ReelFeed({ feed, visible, videos }: { feed: 'foryou' | 'friends'; visib
   useEffect(() => { setItems([]); setActive(0); setMore(true); setState('loading'); list.current?.scrollTo({ top: 0 }); void load() }, [load])
   // Fetch the next page while two reels are still left.
   useEffect(() => { if (more && items.length && active >= items.length - 2) void load(cursorOf(items.at(-1)!)) }, [active, items, more, load])
-  const onScroll = () => { const el = list.current; if (el) setActive(Math.round(el.scrollTop / el.clientHeight)) }
+  // The viewer scrolling back up wins over "Play next": no automatic move down for a moment after they go up.
+  const lastTop = useRef(0), upAt = useRef(0)
+  const onScroll = () => {
+    const el = list.current; if (!el) return
+    if (el.scrollTop < lastTop.current - 2) upAt.current = Date.now()
+    lastTop.current = el.scrollTop
+    setActive(Math.round(el.scrollTop / el.clientHeight))
+  }
   // Which reels hold a video element: the current one, plus its neighbours once it is playing (so on a slow link they never
   // compete with it). A reel that already holds one keeps it while it stays next to the current reel, so swiping back and
   // forth does not drop and re-download it.
@@ -170,7 +177,24 @@ function ReelFeed({ feed, visible, videos }: { feed: 'foryou' | 'friends'; visib
     warm.current = ids
     return ids
   }, [items, active, playingId, policy.prefetchNextVideo])
-  const go = (d: number) => { const el = list.current; if (el) el.scrollTo({ top: (active + d) * el.clientHeight, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) }
+  // The app's own moves (Play next, the arrow keys) glide; the moment the viewer touches, scrolls or drags, that glide is
+  // stopped where it is, so their own swipe (up to the reel they just watched, say) is never overridden by it.
+  const gliding = useRef(false)
+  const go = (d: number) => {
+    const el = list.current; if (!el) return
+    const smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches
+    gliding.current = smooth
+    el.scrollTo({ top: (Math.round(el.scrollTop / el.clientHeight) + d) * el.clientHeight, behavior: smooth ? 'smooth' : 'auto' })
+  }
+  useEffect(() => {
+    const el = list.current; if (!el) return
+    const stop = () => { if (!gliding.current) return; gliding.current = false; el.scrollTo({ top: el.scrollTop, behavior: 'instant' as ScrollBehavior }) }
+    const done = () => { gliding.current = false }
+    const evs = ['wheel', 'touchstart', 'pointerdown'] as const
+    evs.forEach(e => el.addEventListener(e, stop, { passive: true, capture: true }))
+    el.addEventListener('scrollend', done)
+    return () => { evs.forEach(e => el.removeEventListener(e, stop, { capture: true })); el.removeEventListener('scrollend', done) }
+  }, [state, items.length > 0])
   const patch = (p: Post) => setItems(x => x.map(y => (y.id === p.id ? p : y)))
 
   return (
@@ -187,7 +211,7 @@ function ReelFeed({ feed, visible, videos }: { feed: 'foryou' | 'friends'; visib
             {/* Only the reel on screen holds a video element, plus the ones either side once it is playing (so on a slow link
                 they never compete with it for bandwidth; skipped on constrained devices). The rest are posters, so scrolling
                 far never piles up players or downloads. */}
-            {items.map((p, i) => <Reel key={p.id} post={p} startAt={p.id === start ? startAt : 0} active={visible && i === active} near={visible && near.has(p.id)} onStarted={() => setPlayingId(p.id)} muted={muted || blocked} setMuted={setMuted} onBlocked={() => setBlocked(true)} onChange={patch} onComments={() => setComments(p)} onMore={() => setMenu(p)} onEnded={() => { if (visible && i === active && i < items.length - 1) go(1) }} onRemoved={() => setItems(x => x.filter(y => y.id !== p.id))} />)}
+            {items.map((p, i) => <Reel key={p.id} post={p} startAt={p.id === start ? startAt : 0} active={visible && i === active} near={visible && near.has(p.id)} onStarted={() => setPlayingId(p.id)} muted={muted || blocked} setMuted={setMuted} onBlocked={() => setBlocked(true)} onChange={patch} onComments={() => setComments(p)} onMore={() => setMenu(p)} onEnded={() => { if (visible && i === active && i < items.length - 1 && Date.now() - upAt.current > 2500) go(1) }} onRemoved={() => setItems(x => x.filter(y => y.id !== p.id))} />)}
             {!more && <div className="reels-end">You’re all caught up.</div>}
           </div>
         )}
@@ -294,6 +318,18 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onBlock
     }
   }, [active, post.id, post.author, uid])
   const resumed = useRef(false)
+  // "Play next" moves on only after this reel has really played since it came on screen this time: coming back to a
+  // reel that already finished (or one reloaded near its end) must never throw the viewer straight back down.
+  const watched = useRef({ s: 0, last: -1, since: 0 })
+  const finish = () => { const w = watched.current; if (active && w.s >= 0.25 && Date.now() - w.since >= 1200) { w.s = 0; onEnded() } }
+  useEffect(() => {
+    watched.current = { s: 0, last: -1, since: Date.now() }
+    const el = v.current
+    if (!active || !el || !el.duration) return
+    // Back on a reel that was left at (or near) its end: it starts again from the beginning.
+    const a = trim ? trim[0] / 1000 : 0, b = trim ? trim[1] / 1000 : el.duration
+    if (el.ended || el.currentTime >= b - 0.4) el.currentTime = a
+  }, [active]) // eslint-disable-line react-hooks/exhaustive-deps
   const [burst, setBurst] = useState(0)
   const [pct, setPct] = useState(0)
   const lastTap = useRef(0)
@@ -447,7 +483,7 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onBlock
   return (
     <article ref={art} className="reel" aria-label={`Reel by ${author.display_name || author.username}`}>
       <div className="reel-stage" onClick={tap} onPointerDown={press} onPointerMove={move} onPointerUp={release} onPointerCancel={cancel} onContextMenu={e => e.preventDefault()}>
-        {src && !failed && !stream.pending ? <video key={`${rec.attempt}:${hls ? 'hls' : pick?.path}`} ref={setVideo} className={`reel-video${fit === 'contain' ? ' whole' : ''}`} src={hls ? (hlsMode() === 'native' ? hls : undefined) : rec.src ?? src} poster={poster ?? undefined} muted={muted || hasSong && edit.ov === 0} data-keep-muted={hasSong && edit.ov === 0 ? '1' : undefined} loop={!prefs.autoNext} onEnded={() => { if (active) onEnded() }} playsInline preload={active ? 'auto' : 'metadata'}
+        {src && !failed && !stream.pending ? <video key={`${rec.attempt}:${hls ? 'hls' : pick?.path}`} ref={setVideo} className={`reel-video${fit === 'contain' ? ' whole' : ''}`} src={hls ? (hlsMode() === 'native' ? hls : undefined) : rec.src ?? src} poster={poster ?? undefined} muted={muted || hasSong && edit.ov === 0} data-keep-muted={hasSong && edit.ov === 0 ? '1' : undefined} loop={!prefs.autoNext} onEnded={finish} playsInline preload={active ? 'auto' : 'metadata'}
           onPlaying={() => { setBuffering(false); rec.onPlaying(); onPlaying() }} onWaiting={onWaiting} onPause={() => setBuffering(false)} onCanPlay={() => setBuffering(false)}
           onError={() => { setBuffering(false); if (hls) stream.fail(); else if (pick?.small && media?.display_path) { switchFrom.current = time; markCopyBroken(media.display_path) } else rec.onError() }}
           style={edit.filter ? { filter: filterCss(edit.filter) } : undefined}
@@ -455,7 +491,7 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onBlock
             const el = e.currentTarget; setDur(el.duration || 0); setHeight(Math.min(el.videoWidth, el.videoHeight)); el.playbackRate = speed
             setDims([el.videoWidth, el.videoHeight])
             if (switchFrom.current > 0) { el.currentTime = Math.min(switchFrom.current, (el.duration || switchFrom.current) - 0.1); switchFrom.current = 0 }
-            else if (rec.resumeAt > 0) el.currentTime = Math.min(rec.resumeAt, (el.duration || rec.resumeAt) - 0.1)       // reloaded after an error
+            else if (rec.resumeAt > 0 && rec.resumeAt < (el.duration || Infinity) - 0.5) el.currentTime = rec.resumeAt       // reloaded after an error (not at its very end)
             else if (startAt > 0 && !resumed.current) { resumed.current = true; el.currentTime = Math.min(startAt, (el.duration || startAt) - 0.1) }
             else if (trim) el.currentTime = trim[0] / 1000
           }}
@@ -465,7 +501,8 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onBlock
             if (seen.current && el.duration && el.currentTime / el.duration > 0.9) seen.current.done = true
             // Watched at least half: kept on this phone for offline viewing when the connection and settings allow (lib/offlineReels).
             if (active && el.duration && pick?.path) { const path = pick.path; noteWatched(uid, post, el.currentTime / el.duration, () => signedUrl(path)) }
-            if (trim && el.currentTime * 1000 >= trim[1] && prefs.autoNext) { el.pause(); if (active) onEnded() }
+            if (active && !el.paused) { const w = watched.current, d = el.currentTime - w.last; if (w.last >= 0 && d > 0 && d < 1.5) w.s += d; w.last = el.currentTime }
+            if (trim && el.currentTime * 1000 >= trim[1] && prefs.autoNext) { el.pause(); finish() }
             else if (trim && (el.currentTime * 1000 >= trim[1] || el.currentTime * 1000 < trim[0] - 300)) el.currentTime = trim[0] / 1000
             const a = trim ? trim[0] / 1000 : 0, b = trim ? trim[1] / 1000 : el.duration
             if (b) setPct(((el.currentTime - a) / (b - a)) * 100); setTime(el.currentTime)

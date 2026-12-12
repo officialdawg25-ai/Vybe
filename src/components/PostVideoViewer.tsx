@@ -1,6 +1,6 @@
 import { Suspense, lazy, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Bookmark, ChevronLeft, ChevronRight, Heart, MessageCircle, MessageSquarePlus, RotateCcw, Send, X } from 'lucide-react'
+import { Bookmark, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Heart, MessageCircle, MessageSquarePlus, RotateCcw, Send, X } from 'lucide-react'
 import { Avatar, useSigned, useSignedState } from '../ui'
 import { supabase } from '../lib/supabase'
 import { clock, momentNow, moments, type ConvoKind } from '../lib/conversation'
@@ -10,6 +10,7 @@ import { useBackClose } from '../lib/backClose'
 import { hlsMode, isStreamPath, useHlsAttach, useStreamSource } from '../lib/stream'
 import type { Item } from './PostMedia'
 import { PulseContext, PulsePlayer, type PulseTalk } from './PulsePlayer'
+import { feedVideo, feedVideos, onFeedVideos } from '../lib/feedVideos'
 
 /** How long a video may show nothing (no first frame, no progress) before the viewer offers Retry. */
 export const VIDEO_STALL_MS = 15_000
@@ -19,7 +20,9 @@ export const VIDEO_STALL_MS = 15_000
  * Pulse (PulsePlayer) does play, pause, seek, speed, sound and full screen, with the conversation drawn into its timeline. Adaptive HLS comes from Cloudflare Stream when its
  * copy is ready, otherwise the stored file. It starts where the feed video was, pauses when the app goes to the background,
  * and Back, Escape or × close it with the feed exactly where it was (lib/backClose). Several videos in one post page with
- * the arrows, the arrow keys or a swipe.
+ * the arrows, the arrow keys or a sideways swipe. Swiping up (or down, the wheel, ↑ / ↓) moves through the other videos in
+ * the feed without leaving the viewer (lib/feedVideos); swiping down on the first one closes it, and closing leaves the
+ * feed at the post that was last watched.
  */
 /**
  * The post around the video, when the viewer is opened from a post: the viewer then carries the post's own controls
@@ -40,49 +43,99 @@ const Comments = lazy(() => import('./Comments').then(m => ({ default: memo(m.Co
 const typing = (t: EventTarget | null) => t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || (t instanceof HTMLElement && t.isContentEditable)
 const inside = (t: EventTarget | null, sel: string) => t instanceof Element && Boolean(t.closest(sel))
 
-export function PostVideoViewer({ items, start, startTime = 0, onClose, talk }: { items: Item[]; start: number; startTime?: number; onClose: () => void; talk?: ViewerTalk }) {
-  const [i, setI] = useState(Math.min(Math.max(0, start), items.length - 1))
+let hinted = false   // "swipe up for more" shows once per session
+
+export function PostVideoViewer({ items: items0, start, startTime = 0, onClose, talk: talk0 }: { items: Item[]; start: number; startTime?: number; onClose: () => void; talk?: ViewerTalk }) {
+  // Which feed post is on screen. It starts as the one tapped; swiping up or down moves to the next or previous feed video.
+  const [cur, setCur] = useState<{ id: string | null; start: number; startTime: number; dir: number }>({ id: talk0?.postId ?? null, start, startTime, dir: 0 })
+  const [, bump] = useState(0)
+  useEffect(() => onFeedVideos(() => bump(n => n + 1)), [])
+  const origin = cur.id === (talk0?.postId ?? null)
+  const other = origin ? null : feedVideo(cur.id)?.get() ?? null
+  const items = other?.items ?? items0
+  const talk = other?.talk ?? talk0
+  const [i, setI] = useState(Math.min(Math.max(0, start), items0.length - 1))
   const close = useRef<HTMLButtonElement>(null)
   const dismiss = useBackClose(onClose)
   const [panel, setPanel] = useState(false)
   const panelRef = useRef(panel); panelRef.current = panel
   const go = (d: number) => setI(k => Math.min(items.length - 1, Math.max(0, k + d)))
+  const step = (d: number) => {
+    const list = feedVideos(), k = list.findIndex(e => e.id === cur.id), next = k >= 0 ? list[k + d] : undefined
+    if (!next) return false
+    setCur({ id: next.id, start: 0, startTime: 0, dir: d }); setI(0); setPanel(false)
+    return true
+  }
+  // Closing leaves the feed at the post that was being watched.
+  // Closing goes Back, and the browser then puts the page back where it was when the viewer opened; so the move to the
+  // post comes after that.
+  const leave = () => {
+    const node = origin ? null : feedVideo(cur.id)?.node
+    if (node) {
+      let moved = false
+      const to = () => { if (moved) return; moved = true; requestAnimationFrame(() => node.scrollIntoView({ block: 'center' })) }
+      window.addEventListener('popstate', () => window.setTimeout(to, 30), { once: true }); window.setTimeout(to, 450)
+    }
+    dismiss()
+  }
+  const keys = useRef({ step, go, leave }); keys.current = { step, go, leave }
   useEffect(() => {
     const back = document.activeElement as HTMLElement | null
     close.current?.focus()
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.stopPropagation(); if (panelRef.current && !typing(e.target)) setPanel(false); else if (!panelRef.current) dismiss() }
+      if (e.key === 'Escape') { e.stopPropagation(); if (panelRef.current && !typing(e.target)) setPanel(false); else if (!panelRef.current) keys.current.leave() }
       else if (typing(e.target) || e.target instanceof HTMLVideoElement) return
-      else if (e.key === 'ArrowRight') go(1)
-      else if (e.key === 'ArrowLeft') go(-1)
+      else if (e.key === 'ArrowRight') keys.current.go(1)
+      else if (e.key === 'ArrowLeft') keys.current.go(-1)
+      else if ((e.key === 'ArrowDown' || e.key === 'PageDown') && !inside(e.target, '.pvv-talk')) { e.preventDefault(); keys.current.step(1) }
+      else if ((e.key === 'ArrowUp' || e.key === 'PageUp') && !inside(e.target, '.pvv-talk')) { e.preventDefault(); keys.current.step(-1) }
     }
     const overflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     window.addEventListener('keydown', onKey)
-    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = overflow; back?.focus?.() }
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = overflow; back?.focus?.({ preventScroll: true }) }
+  }, [])
   const sw = useRef<{ x: number; y: number } | null>(null)
+  const wheelAt = useRef(0)
   const [el, setEl] = useState<HTMLVideoElement | null>(null)
+  const list = talk ? feedVideos() : []
+  const at = list.findIndex(e => e.id === cur.id)
+  const hasNext = at >= 0 && at < list.length - 1, hasPrev = at > 0
+  const [hint, setHint] = useState(false)
+  useEffect(() => { if (!hinted && hasNext) { hinted = true; setHint(true); const k = window.setTimeout(() => setHint(false), 3200); return () => window.clearTimeout(k) } }, [hasNext])
   if (!items.length) return null
-  const player = <Player key={items[i].path} item={items[i]} at={i === start ? startTime : 0} onEl={setEl} />
+  const k = Math.min(i, items.length - 1)
+  const player = <Player key={items[k].path} item={items[k]} at={k === cur.start ? cur.startTime : 0} onEl={setEl} />
   return createPortal(
     // Events are stopped so they never reach the post underneath (which would open the viewer again or like the post).
     <div className={`pv pvv${talk ? ' has-talk' : ''}${panel ? ' talk-open' : ''}`} onPointerDown={e => { e.stopPropagation(); sw.current = { x: e.clientX, y: e.clientY } }}
       onPointerUp={e => {
         e.stopPropagation()
-        const s = sw.current; sw.current = null; if (!s || e.target instanceof HTMLVideoElement || inside(e.target, '.pvv-talk, .pvv-under, .pvl, .vn-sheet')) return
+        const s = sw.current; sw.current = null; if (!s || e.target instanceof HTMLVideoElement || inside(e.target, '.pvv-talk, .pvv-under, .pvl-dock, .vn-sheet')) return
         const dx = e.clientX - s.x, dy = e.clientY - s.y
         if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) go(dx < 0 ? 1 : -1)
-        else if (dy > 90 && dy > Math.abs(dx)) dismiss()
+        else if (dy < -70 && -dy > Math.abs(dx)) step(1)
+        else if (dy > 90 && dy > Math.abs(dx)) { if (!step(-1)) leave() }
       }}
-      onClick={halt} role="dialog" aria-modal="true" aria-label={items.length > 1 ? `Video ${i + 1} of ${items.length}` : 'Video'}>
-      {talk ? <TalkLayout talk={talk} el={el} panel={panel} setPanel={setPanel} videoKey={items[i].path}>{player}</TalkLayout> : player}
-      <button ref={close} className="pv-close" aria-label="Close" onClick={dismiss}><X size={22} /></button>
+      onWheel={e => {
+        if (inside(e.target, '.pvv-talk') || Math.abs(e.deltaY) < 30 || Date.now() - wheelAt.current < 700) return
+        wheelAt.current = Date.now(); step(e.deltaY > 0 ? 1 : -1)
+      }}
+      onClick={halt} role="dialog" aria-modal="true" aria-label={items.length > 1 ? `Video ${k + 1} of ${items.length}` : 'Video'}>
+      <div key={cur.id ?? 'one'} className={`pvv-slide${cur.dir > 0 ? ' from-below' : cur.dir < 0 ? ' from-above' : ''}`}>
+        {talk ? <TalkLayout talk={talk} el={el} panel={panel} setPanel={setPanel} videoKey={items[k].path}>{player}</TalkLayout> : player}
+      </div>
+      <button ref={close} className="pv-close" aria-label="Close" onClick={leave}><X size={22} /></button>
       {items.length > 1 && <>
-        <span className="pv-count" aria-hidden>{i + 1}/{items.length}</span>
-        {i > 0 && <button className="pv-nav prev" aria-label="Previous video" onClick={() => go(-1)}><ChevronLeft size={24} /></button>}
-        {i < items.length - 1 && <button className="pv-nav next" aria-label="Next video" onClick={() => go(1)}><ChevronRight size={24} /></button>}
+        <span className="pv-count" aria-hidden>{k + 1}/{items.length}</span>
+        {k > 0 && <button className="pv-nav prev" aria-label="Previous video" onClick={() => go(-1)}><ChevronLeft size={24} /></button>}
+        {k < items.length - 1 && <button className="pv-nav next" aria-label="Next video" onClick={() => go(1)}><ChevronRight size={24} /></button>}
       </>}
+      {(hasNext || hasPrev) && !panel && <div className="pvv-feednav" role="group" aria-label="Feed videos">
+        <button type="button" aria-label="Previous video in the feed" disabled={!hasPrev} onClick={() => step(-1)}><ChevronUp size={20} /></button>
+        <button type="button" aria-label="Next video in the feed" disabled={!hasNext} onClick={() => step(1)}><ChevronDown size={20} /></button>
+      </div>}
+      {hint && hasNext && !panel && <span className="pvv-more" role="status"><ChevronUp size={16} aria-hidden /> Swipe up for more videos</span>}
     </div>,
     document.body,
   )
@@ -204,6 +257,8 @@ function Player({ item, at, onEl }: { item: Item; at: number; onEl?: (v: HTMLVid
                 muted={Boolean(item.muted)} preload="auto" aria-label="Post video"
                 onLoadedMetadata={e => { const v = e.currentTarget, t = Math.max(at, from); if (t > 0 && t < (v.duration || Infinity)) v.currentTime = t }}
                 onPlaying={() => setState('ready')} onCanPlay={() => setState(s => (s === 'loading' ? 'ready' : s))}
+                // Reached by a swipe, a browser may refuse to start it with sound: it then plays muted (Pulse's sound button turns it on).
+                onLoadedData={e => { const v = e.currentTarget; if (v.paused && !document.hidden) void v.play().catch((err: unknown) => { if ((err as { name?: string })?.name === 'NotAllowedError' && !v.muted) { v.muted = true; void v.play().catch(() => {}) } }) }}
                 onTimeUpdate={e => { const v = e.currentTarget; if (to != null && v.currentTime >= to) { v.pause(); v.currentTime = to } }}
                 onError={() => { if (hls) stream.fail(); else setState('failed') }} />}
               {state === 'loading' && <span className="spinner pv-spin" role="status" aria-label="Loading video" />}

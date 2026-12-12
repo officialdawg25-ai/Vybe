@@ -4,6 +4,7 @@ import { Play, RotateCcw } from 'lucide-react'
 import { useSigned, useSignedState } from '../ui'
 import { MediaViewer } from './MediaViewer'
 import { PostVideoViewer, type ViewerTalk } from './PostVideoViewer'
+import { feedVideoChanged, registerFeedVideo } from '../lib/feedVideos'
 import { Emoji } from './Emoji'
 import { problemText, useVideoRecovery } from '../lib/mediaRecovery'
 import { markCopyBroken, noteStall, pickContext, pickVideoPath, useBrokenVersion, useStalledLow, useVideoQuality } from '../lib/videoQuality'
@@ -57,6 +58,18 @@ export function PostMedia({ items, onDoubleTap, liked, silent = false, onClock, 
   const shown = items[i]?.type === 'video' ? els[i] ?? null : null
   useEffect(() => { onClock?.(shown) }, [shown, onClock])
   useEffect(() => () => { onClock?.(null); window.clearTimeout(single.current) }, [onClock])
+  // This post's videos join the feed's list, so the post-video viewer can move up and down through the feed (lib/feedVideos).
+  const box = useRef<HTMLDivElement>(null)
+  const live = useRef<{ items: Item[]; talk: ViewerTalk } | null>(null)
+  const vids = items.filter(it => it.type === 'video')
+  live.current = talk && vids.length && !onOpenVideo ? { items: vids, talk } : null
+  const feedId = live.current ? talk!.postId : null
+  useEffect(() => {
+    const node = box.current
+    if (!feedId || !node) return
+    return registerFeedVideo({ id: feedId, node, get: () => live.current! })
+  }, [feedId])
+  useEffect(() => { if (feedId) feedVideoChanged() }, [feedId, talk?.liked, talk?.likes, talk?.saved, talk?.count])
   if (!items.length) return null
 
   const photos = items.filter(it => it.type === 'image')
@@ -93,7 +106,7 @@ export function PostMedia({ items, onDoubleTap, liked, silent = false, onClock, 
   const setEl = (k: number, v: HTMLVideoElement | null) => setEls(m => (m[k] === v ? m : { ...m, [k]: v }))
 
   return (
-    <div className={many ? 'igp-media many' : 'igp-media'} onPointerDown={e => { press.current = { x: e.clientX, y: e.clientY } }} onPointerUp={tap}
+    <div ref={box} className={many ? 'igp-media many' : 'igp-media'} onPointerDown={e => { press.current = { x: e.clientX, y: e.clientY } }} onPointerUp={tap}
       style={{ aspectRatio: String(clamped) }}>
       <div ref={track} className={many ? 'igp-track many' : 'igp-track'} onScroll={many ? onScroll : undefined}>
         {items.map((it, k) => <Slide key={it.path} item={it} first={k === 0} many={many} active={k === i} onRatio={r => { if (k === 0) { known.set(it.path, r); setRatio(r) } }} silent={silent}
