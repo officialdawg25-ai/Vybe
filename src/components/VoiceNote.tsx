@@ -4,6 +4,7 @@ import { discardUploads, uploadToR2 } from '../lib/media'
 import { useSigned, errMsg, toast } from '../ui'
 import { playSound } from '../lib/sounds'
 import { foregroundMedia, holdMedia } from '../lib/syncAudio'
+import { waveform } from '../lib/waveform'
 import { VOICE_BITRATE, canRecord, recordingMic, startRecording, type Recording } from '../lib/voiceRec'
 
 /** Voice notes have no time limit. Recording stops by itself only when the file nears the storage upload limit. */
@@ -112,18 +113,43 @@ export function VoiceNote({ path, ms, src }: { path: string; ms: number; /** A r
   const signed = useSigned(src === undefined ? path : null)
   const url = src === undefined ? signed : src
   const el = useRef<HTMLAudioElement>(null)
+  const track = useRef<HTMLDivElement>(null)
   const [playing, setPlaying] = useState(false)
   const [pos, setPos] = useState(0)
   const [speed, setSpeed] = useState(1)
+  const [peaks, setPeaks] = useState<number[] | null>(null)
   const toggle = () => { const a = el.current; if (!a) return; a.paused ? void a.play() : a.pause() }
-  const seek = (v: number) => { const a = el.current; if (a) { a.currentTime = (v / 1000) * (ms / 1000); setPos(v / 1000 * ms) } }
+  const seekTo = (f: number) => { const p = Math.max(0, Math.min(1, f)) * ms; const a = el.current; if (a) a.currentTime = p / 1000; setPos(p) }
   const cycle = () => { const n = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; setSpeed(n); if (el.current) el.current.playbackRate = n }
   // While it plays, the video it sits under (and anything else) waits; it carries on when the note ends or is paused.
   useEffect(() => foregroundMedia(el.current), [url])
+  // The waveform is the recording's own (decoded once, when the note comes into view); until then, or if it can't be
+  // read, the track is a plain line. Never a made-up shape.
+  useEffect(() => {
+    const node = track.current
+    if (!url || !node) return
+    let live = true
+    const io = new IntersectionObserver(es => {
+      if (!es.some(e => e.isIntersecting)) return
+      io.disconnect()
+      void waveform(path || url, url, ms).then(p => { if (live) setPeaks(p) })
+    }, { rootMargin: '200px' })
+    io.observe(node)
+    return () => { live = false; io.disconnect() }
+  }, [url, path, ms])
+  const frac = Math.min(1, pos / Math.max(ms, 1))
+  const fromPointer = (e: React.PointerEvent<HTMLDivElement>) => { const r = e.currentTarget.getBoundingClientRect(); seekTo((e.clientX - r.left) / Math.max(1, r.width)) }
   return (
-    <div className="voice-note">
-      <button className="vn-play" type="button" onClick={toggle} disabled={!url} aria-label={playing ? 'Pause voice note' : `Play voice note, ${fmt(ms)}`}>{playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}</button>
-      <input className="vn-seek" type="range" min={0} max={1000} step={1} value={Math.min(1000, Math.round((pos / Math.max(ms, 1)) * 1000))} onChange={e => seek(Number(e.target.value))} aria-label="Seek voice note" disabled={!url} />
+    <div className={`voice-note${playing ? ' playing' : ''}`} style={{ '--vp': frac } as React.CSSProperties}>
+      <button className="vn-play" type="button" onClick={toggle} disabled={!url} aria-label={playing ? 'Pause voice note' : `Play voice note, ${fmt(ms)}`}>{playing ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}</button>
+      <div ref={track} className={`vn-wave${peaks ? ' real' : ''}`} role="slider" tabIndex={url ? 0 : -1} aria-label="Seek voice note" aria-valuemin={0} aria-valuemax={Math.round(ms / 1000)} aria-valuenow={Math.round(pos / 1000)} aria-valuetext={`${fmt(pos)} of ${fmt(ms)}`} aria-disabled={!url}
+        onPointerDown={e => { if (!url) return; e.currentTarget.setPointerCapture(e.pointerId); fromPointer(e) }}
+        onPointerMove={e => { if (url && e.currentTarget.hasPointerCapture(e.pointerId)) fromPointer(e) }}
+        onKeyDown={e => { if (!url) return; const k = e.key; if (k === 'ArrowRight' || k === 'ArrowLeft') { e.preventDefault(); seekTo((pos + (k === 'ArrowRight' ? 5000 : -5000)) / ms) } else if (k === 'Home') { e.preventDefault(); seekTo(0) } else if (k === 'End') { e.preventDefault(); seekTo(1) } }}>
+        {peaks
+          ? peaks.map((h, i) => <i key={i} className={(i + 0.5) / peaks.length <= frac ? 'on' : undefined} style={{ height: `${Math.max(12, h * 100)}%` }} />)
+          : <span className="vn-line" aria-hidden><span /></span>}
+      </div>
       <span className="t-meta vn-time">{fmt(playing || pos > 0 ? pos : ms)}</span>
       {ms > 15000 && <button className="vn-speed" type="button" onClick={cycle} aria-label={`Playback speed ${speed}×`}>{speed}×</button>}
       {url && <audio ref={el} src={url} data-foreground="" preload="metadata" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => { setPlaying(false); setPos(0) }}

@@ -141,7 +141,6 @@ function Slide({ item, first, many, active, onRatio, silent, onVideo, onOpen }: 
   // The author's trim: only this part plays, and it loops inside it.
   const from = (item.trim_start_ms ?? 0) / 1000, to = item.trim_end_ms != null ? item.trim_end_ms / 1000 : null
   const vid = useRef<HTMLVideoElement | null>(null)
-  const bar = useRef<HTMLSpanElement>(null)
   const box = useRef<HTMLDivElement>(null)
   const [buffering, setBuffering] = useState(false)
   const [onScreen, setOnScreen] = useState(false)
@@ -177,9 +176,8 @@ function Slide({ item, first, many, active, onRatio, silent, onVideo, onOpen }: 
               onPlay={e => claim(e.currentTarget)}
               onWaiting={e => { setBuffering(true); if (e.currentTarget.currentTime > 0) noteStall() }} onPlaying={() => { setBuffering(false); rec.onPlaying() }} onPause={() => setBuffering(false)} onCanPlay={() => setBuffering(false)}
               onError={() => { setBuffering(false); if (hls) stream.fail(); else if (pick?.small && item.display_path) markCopyBroken(item.display_path); else rec.onError() }}
-              onTimeUpdate={e => { const v = e.currentTarget; if (to != null && v.currentTime >= to) { v.currentTime = from; if (v.paused) void v.play().catch(() => {}) } rec.mark(v.currentTime); const span = (to ?? v.duration) - from; if (bar.current && span > 0) bar.current.style.transform = `scaleX(${Math.min(1, Math.max(0, (v.currentTime - from) / span))})` }}
+              onTimeUpdate={e => { const v = e.currentTarget; if (to != null && v.currentTime >= to) { v.currentTime = from; if (v.paused) void v.play().catch(() => {}) } rec.mark(v.currentTime) }}
               onLoadedMetadata={e => { const v = e.currentTarget, r = v.videoWidth / (v.videoHeight || 1); if (first) onRatio(r); if (rec.resumeAt > 0) v.currentTime = rec.resumeAt; else if (from > 0) v.currentTime = from }} />
-            <span className="igp-progress" aria-hidden><span ref={bar} /></span>
             {buffering && !rec.slow && <span className="igp-buffer" role="status" aria-label="Loading video" />}
             {rec.slow && <div className="igp-slow" role="status"><span>Taking longer than usual…</span><button className="btn" {...stop} onClick={e => { e.stopPropagation(); retry() }}><RotateCcw size={16} aria-hidden /> Retry</button></div>}
           </>

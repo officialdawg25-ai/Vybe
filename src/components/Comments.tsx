@@ -1,6 +1,6 @@
 import { screenNow } from '../lib/intelligence'
 import { Emoji } from './Emoji'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { X, Star, EyeOff, UserPlus, Search, ChevronDown, Share2, CalendarDays, Sparkles, ImagePlus, CheckCircle2, AtSign } from 'lucide-react'
 import { REACTIONS, type ReactionKey } from '../lib/social'
 import { NameTick } from './VerifiedBadge'
@@ -112,12 +112,23 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
   }
   useEffect(() => { let on = true; if (uid && uid !== postAuthor) void myInvite(uid, postId).then(i => on && setInvite(i)); return () => { on = false } }, [uid, postId, postAuthor])
   const [body, setBodyRaw] = useState(() => loadDraft(uid, postId))
+  // The composer folds to one row when idle, so the conversation gets the room; it opens on a tap, a reply or a seed.
+  const [composing, setComposing] = useState(false)
+  // Opening asks for focus; it is given once the box is on screen with its text, the caret after the words.
+  const wantFocus = useRef(false)
+  const expand = () => { wantFocus.current = true; setComposing(true) }
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!wantFocus.current || !el) return
+    wantFocus.current = false
+    el.focus(); el.setSelectionRange(el.value.length, el.value.length)
+  })
   const setBody = (v: string) => { setBodyRaw(v); saveDraft(uid, postId, v) }
   // Something outside asks to start a comment with these words (the video viewer's "Comment at 0:42").
   useEffect(() => {
     if (!seed?.text) return
     setBodyRaw(b => { const v = b.includes(seed.text) ? b : `${seed.text} ${b}`.trimEnd() + ' '; saveDraft(uid, postId, v); return v })
-    requestAnimationFrame(() => { const el = box.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length) } })
+    expand()
   }, [seed?.n]) // eslint-disable-line react-hooks/exhaustive-deps
   // Live: while this conversation is open, new and changed comments arrive by themselves (update 115). Each member only
   // receives what their policies let them read; the list then reloads through the normal query.
@@ -159,7 +170,7 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
     if (!at) return
     const r = insertMention(body, at, username)
     setBody(r.text); setAt(null)
-    requestAnimationFrame(() => { box.current?.focus(); box.current?.setSelectionRange(r.caret, r.caret) })
+    setComposing(true); requestAnimationFrame(() => { box.current?.focus(); box.current?.setSelectionRange(r.caret, r.caret) })
   }
   // A picture or GIF from the device, sent with the words (update 115). Checked by the safety check before others see it.
   const [pic, setPic] = useState<{ file: File; url: string } | null>(null)
@@ -169,9 +180,9 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
     if (!f) return
     if (!/^image\/(jpeg|png|webp|gif)$/.test(f.type)) return toast('Choose a photo or a GIF.')
     if (f.size > 15 * 1024 * 1024) return toast('That picture is too large (15 MB at most).')
-    setPic({ file: f, url: URL.createObjectURL(f) })
+    setPic({ file: f, url: URL.createObjectURL(f) }); setComposing(true)
   }
-  useEffect(() => { if (autoFocus && !off && matchMedia('(pointer: fine)').matches) box.current?.focus() }, [autoFocus, off])
+  useEffect(() => { if (autoFocus && !off && matchMedia('(pointer: fine)').matches) expand() }, [autoFocus, off]) // eslint-disable-line react-hooks/exhaustive-deps
   const [replyTo, setReplyTo] = useState<C | null>(null)
   const [reporting, setReporting] = useState<string | null>(null)
   const [busy, submit] = useSubmit()
@@ -220,7 +231,7 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
       return toast(image_path && isMissingSchema(error) ? 'Pictures in comments need the latest VYBE update on the server.' : error.message.includes('rate limit') ? 'Slow down a little.' : errMsg(error))
     }
     screenNow(data?.id)
-    playSound('comment'); setBody(''); setPic(null); setAt(null); setReplyTo(null); reload()
+    playSound('comment'); setBody(''); setPic(null); setAt(null); setReplyTo(null); setComposing(false); reload()
     window.dispatchEvent(new Event('vybe:comment-sent'))
   })
   const sendVoice = async (a: { path: string; ms: number }) => {
@@ -252,7 +263,7 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
     try {
       const s = await respondInvite(invite.id, accept)
       setInvite(null)
-      if (s === 'accepted') { toast('You’re in. Say hello.'); box.current?.focus() } else if (s === 'expired') toast('That invitation has expired.')
+      if (s === 'accepted') { toast('You’re in. Say hello.'); expand() } else if (s === 'expired') toast('That invitation has expired.')
     } catch (e) { toast(isMissingSchema(e as { code?: string; message?: string }) ? 'This needs the latest VYBE update on the server.' : errMsg(e)) }
   }
   /** Scroll to a comment (the first of several) and mark each one for a moment, opening the branches they sit in. */
@@ -298,7 +309,7 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
       <Link to={`/app/u/${c.profiles.username}`} aria-label={`${c.profiles.display_name || c.profiles.username} profile`}><Avatar size="sm" path={c.profiles.avatar_path} uid={c.author} name={c.profiles.display_name || c.profiles.username} /></Link>
       <div className="cmt-main">
         <div className="cmt-row">
-        <div className="cmt-bubble">
+        <div className={`cmt-bubble${!c.body && !c.image_path && (c.audio_path || c.video_path) && editing !== c.id ? ' note-only' : ''}`}>
           {c.answered_at && <span className="cmt-hl cmt-ans"><CheckCircle2 size={12} aria-hidden /> Marked as an answer by the author</span>}
           {c.highlighted_at && <span className="cmt-hl"><Star size={12} aria-hidden fill="currentColor" /> Highlighted by the author</span>}
           {c.hidden_at && <span className="cmt-hid"><EyeOff size={12} aria-hidden /> Hidden by the author. Only {c.author === uid ? 'you and the author' : isAuthor ? 'you and its writer' : 'the author and its writer'} can see it.</span>}
@@ -325,7 +336,7 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
               </div>
             )}
           </span>
-          {!off && <button onClick={() => { setReplyTo(c); box.current?.focus() }}>Reply</button>}
+          {!off && <button onClick={() => { setReplyTo(c); expand() }}>Reply</button>}
           {isAuthor && asks && !c.hidden_at && c.author !== uid && <button onClick={() => void flag(c, 'answer', !c.answered_at)}>{c.answered_at ? 'Unmark answer' : 'Answer'}</button>}
           {isAuthor && !c.hidden_at && <button onClick={() => void flag(c, 'highlight', !c.highlighted_at)}>{c.highlighted_at ? 'Unhighlight' : 'Highlight'}</button>}
           {isAuthor && c.author !== uid && <button onClick={() => void flag(c, 'hide', !c.hidden_at)}>{c.hidden_at ? 'Unhide' : 'Hide'}</button>}
@@ -394,15 +405,30 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
         : <ul className="cmt-list">{roots.map(c => <Item key={c.id} c={c} depth={0} />)}</ul>}
       {off ? <p className="cmt-off" role="status">The author turned off commenting on this post.</p> : <div className="cmt-composer">
         {audience !== 'everyone' && <p className="cmt-aud t-support">{AUDIENCE_NOTE[audience]}</p>}
-        {!body && !replyTo && <div className="cmt-starters" role="group" aria-label="Ways to start a reply">{starters.map(t => <button key={t} type="button" onClick={() => { setBody(t); box.current?.focus() }}>{t.trim()}</button>)}</div>}
-        {/* One composed box: what you are doing, the words, then how to add to them (format comes second to writing). */}
-        <div className="cmt-box">
+        {composing && !body && !replyTo && <div className="cmt-starters" role="group" aria-label="Ways to start a reply">{starters.map(t => <button key={t} type="button" onClick={() => { setBody(t); expand() }}>{t.trim()}</button>)}</div>}
+        {!composing ? (
+          /* Folded: one quiet row. A tap opens the full composer; voice and video notes start straight from here. */
+          <div className="cmt-fold">
+            <button type="button" className="cmt-fold-open" onClick={expand} aria-label={body.trim() ? `Continue your draft: ${body.trim()}` : 'Write a comment'}>
+              <span className={body.trim() ? 'draft' : ''}>{body.trim() ? body.trim() : replyTo ? `Reply to ${replyTo.profiles.display_name || replyTo.profiles.username}…` : 'Join the conversation…'}</span>
+            </button>
+            <VoiceRecorder uid={uid!} onSend={sendVoice} disabled={busy} />
+            <VideoNoteButton onSend={sendVideo} disabled={busy} />
+          </div>
+        ) : (
+        /* One composed box: what you are doing, the words, then how to add to them (format comes second to writing). */
+        <div className="cmt-box" onBlur={e => {
+          // Leaving an empty composer folds it again (never while a voice note is being recorded in it).
+          const box2 = e.currentTarget
+          if (box2.contains(e.relatedTarget as Node | null) || body.trim() || pic || replyTo || box2.querySelector('.voice-rec') || document.querySelector('.vn-sheet')) return
+          window.setTimeout(() => { if (!box2.contains(document.activeElement) && !document.querySelector('.vn-sheet')) setComposing(false) }, 120)
+        }}>
           {at && found2.length > 0 && <ul className="cmt-mention" role="listbox" aria-label="People to mention">{found2.map(p => (
             <li key={p.id}><button type="button" role="option" aria-selected={false} onMouseDown={e => e.preventDefault()} onClick={() => pickMention(p.username)}>
               <Avatar size="sm" path={p.avatar_path} uid={p.id} name={p.display_name || p.username} /><span className="cmt-mention-n"><b>{p.display_name || p.username}</b><span className="t-meta">@{p.username}</span></span></button></li>))}</ul>}
           {replyTo
             ? <p className="cmt-box-h cmt-replying">Replying to <b>{replyTo.profiles.display_name || replyTo.profiles.username}</b><button type="button" onClick={() => setReplyTo(null)} aria-label="Cancel reply"><X size={14} /></button></p>
-            : <p className="cmt-box-h">Join the conversation</p>}
+            : <p className="cmt-box-h">Join the conversation<button type="button" className="cmt-fold-btn" onMouseDown={e => e.preventDefault()} onClick={() => setComposing(false)} aria-label="Fold the composer"><ChevronDown size={16} /></button></p>}
           {pic && <div className="cmt-pic-pre"><img src={pic.url} alt="Picture to send" /><button type="button" aria-label="Remove the picture" onClick={() => setPic(null)}><X size={16} /></button></div>}
           <textarea ref={box} className="cmt-input" aria-label="Write a comment" rows={1} value={body} maxLength={2000} placeholder={replyTo ? `Reply to ${replyTo.profiles.display_name || replyTo.profiles.username}…` : KINDS[kind].prompt || 'Share your perspective…'}
             onKeyDown={e => { if (at && found2.length && (e.key === 'Enter' || e.key === 'Tab')) { e.preventDefault(); pickMention(found2[0].username) } else if (at && e.key === 'Escape') { e.stopPropagation(); setAt(null) } }}
@@ -414,12 +440,13 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
             <VoiceRecorder uid={uid!} onSend={sendVoice} disabled={busy} />
             <VideoNoteButton onSend={sendVideo} disabled={busy} />
             <button type="button" className="icon-btn cmt-tool" aria-label="Mention someone" title="Mention someone" disabled={busy} onMouseDown={e => e.preventDefault()} onClick={startMention}><AtSign size={20} /></button>
+            {body.trim().length > 3 && <WriteHelp value={body} onChange={setBody} context="comment" max={2000} compact />}
             {extraTools}
             <span className="grow" />
-            {body.trim().length > 3 && <WriteHelp value={body} onChange={setBody} context="comment" max={2000} />}
             <button className="cmt-send" aria-label="Post reply" disabled={busy || (!body.trim() && !pic)} onClick={send}>{busy ? 'Sending…' : 'Reply'}</button>
           </div>
         </div>
+        )}
       </div>}
       {inviting && <InviteSheet postId={postId} body={postBody} planId={planId} onClose={() => setInviting(false)} />}
       {reporting && <ReportSheet target={{ type: 'comment', id: reporting }} onClose={() => setReporting(null)} />}

@@ -71,6 +71,8 @@ check('the panel nearly fills the screen', (await dlg.boundingBox())?.height > 8
 check('wording-only kind is labelled as a guess', await dlg.getByText(/A guess:/).count() === 1)
 check('the summary uses real counts and is not AI', await dlg.locator('.cmt-digest').innerText().then(s => s.includes('4 people · 8 comments')).catch(() => false))
 check('long reply branches are collapsed with a count', await dlg.getByRole('button', { name: 'View 2 more replies' }).count() === 1)
+// With a mouse (as here) the box opens ready to type; on a touch screen it starts folded (social-check covers that).
+if (await dlg.locator('.cmt-fold-open').count()) await dlg.locator('.cmt-fold-open').click()
 check('the box prompt fits the kind', await dlg.locator('.cmt-input').getAttribute('placeholder') === 'Add an idea, or build on one')
 check('no sideways scroll (space, phone)', await overflow(t.page) <= 0)
 await t.page.waitForTimeout(400)                       // let the opening animation finish
@@ -93,8 +95,10 @@ check('following a point marks its comments, and only those', await dlg.locator(
   && await dlg.locator('.cmt-bubble').evaluateAll(els => els.filter(e => getComputedStyle(e).outlineStyle === 'solid').length) === 2)
 await t.page.screenshot({ path: `${SHOTS}/conversation-ai.png` })
 await dlg.getByRole('button', { name: 'Hide highlights' }).click()
+if (await dlg.locator('.cmt-fold-open').count()) await dlg.locator('.cmt-fold-open').click()
 await dlg.locator('.cmt-input').fill('This is my draft comment')
-check('writing help is offered in the comment box', await dlg.getByRole('button', { name: 'Writing help' }).count() === 1)
+check('writing help is offered in the comment box, as the sparkle alone', await dlg.getByRole('button', { name: 'Writing help' }).count() === 1 && (await dlg.getByRole('button', { name: 'Writing help' }).innerText()).trim() === '')
+check('the Reply button fits on one line', await dlg.locator('.cmt-send').evaluate(e => e.getBoundingClientRect().height < 40 && e.scrollWidth <= e.clientWidth + 1))
 await dlg.locator('.cmt-input').fill('')
 await dlg.getByRole('button', { name: 'Search comments' }).click()
 await dlg.getByRole('searchbox', { name: 'Search the comments' }).fill('parking')
