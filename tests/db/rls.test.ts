@@ -9142,3 +9142,56 @@ describe('conversations: migrations 103-107 (invitations, highlights, notify typ
     }
   })
 })
+
+describe('memories and the App Centre: migrations 108-109 (video replies, problem reports)', () => {
+  let ann = '', bob = '', cat = '', mem = ''
+  const mk = async (n: string) => (await db.query<{ id: string }>(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n })])).rows[0].id
+  const server = async (sql: string, params: any[] = []) => { await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); return (await db.query<any>(sql, params)).rows }
+
+  it('setup: apply 108 and 109 (twice: they run again cleanly)', async () => {
+    await db.exec('reset role')
+    for (const f of ['20270203000108_memory_video_replies.sql', '20270204000109_app_problem_reports.sql']) { await db.exec(migration(f)); await db.exec(migration(f)) }
+    ann = await mk('mv_ann'); bob = await mk('mv_bob'); cat = await mk('mv_cat')
+    await server(`update public.profiles set dm_policy = 'everyone' where id = $1`, [ann])   // anyone may reply to ann
+    mem = (await as(ann, `insert into public.memories (author, kind, text_body, bg, visibility) values (auth.uid(), 'text', 'Sunset', 'rose', 'public') returning id`))[0].id
+  })
+  it('a memory reply can be a video note from the writer’s own folder only', async () => {
+    await as(bob, `insert into public.memory_replies (memory_id, author, body, video_path, video_ms) values ($1, auth.uid(), '', $2, 4000)`, [mem, `${bob}/note.webm`])
+    await fails(bob, `insert into public.memory_replies (memory_id, author, body, video_path, video_ms) values ($1, auth.uid(), '', $2, 4000)`, [mem, `${cat}/note.webm`])
+    await fails(bob, `insert into public.memory_replies (memory_id, author, body, video_path) values ($1, auth.uid(), '', $2)`, [mem, `${bob}/n2.webm`])   // length is required with a file
+    await fails(bob, `insert into public.memory_replies (memory_id, author, body) values ($1, auth.uid(), '  ')`, [mem])                                  // empty
+    await as(bob, `insert into public.memory_replies (memory_id, author, body) values ($1, auth.uid(), 'Lovely')`, [mem])                                // words still work
+  })
+  it('a reply’s video or voice note opens only for the memory owner and the sender', async () => {
+    await as(bob, `insert into public.memory_replies (memory_id, author, body, audio_path, audio_ms) values ($1, auth.uid(), '', $2, 3000)`, [mem, `${bob}/v.m4a`])
+    const sees = async (who: string, p: string) => (await as(who, `select x from public.media_visible_many(array[$1]) x`, [p])).length === 1
+    expect(await sees(ann, `${bob}/note.webm`)).toBe(true)
+    expect(await sees(ann, `${bob}/v.m4a`)).toBe(true)
+    expect(await sees(bob, `${bob}/note.webm`)).toBe(true)
+    expect(await sees(cat, `${bob}/note.webm`)).toBe(false)
+    expect(await sees(cat, `${bob}/v.m4a`)).toBe(false)           // before 108 anyone with the path could open this
+    expect((await server(`select public.media_in_use($1) as u`, [`${bob}/note.webm`]))[0].u).toBe(true)
+  })
+  it('problem reports: members send and read their own, staff read all, and only listed short details attach', async () => {
+    const id = (await as(bob, `insert into public.app_problem_reports (kind, body, diagnostics) values ('problem', 'The feed froze', '{"app_version":"0.2.103","last_check":"unavailable"}') returning id, author, handled_at`))[0]
+    expect(id.author).toBe(bob); expect(id.handled_at).toBeNull()
+    expect(await as(bob, `select id from public.app_problem_reports`)).toHaveLength(1)
+    expect(await as(cat, `select id from public.app_problem_reports`)).toHaveLength(0)
+    await fails(bob, `insert into public.app_problem_reports (kind, body, diagnostics) values ('problem', 'Token attached', '{"access_token":"x"}')`)
+    await fails(bob, `insert into public.app_problem_reports (kind, body, diagnostics) values ('problem', 'Nested', '{"app_version":{"a":1}}')`)
+    await fails(bob, `insert into public.app_problem_reports (author, kind, body) values ($1, 'problem', 'As someone else')`, [cat])
+    await as(bob, `update public.app_problem_reports set handled_at = now() where id = $1`, [id.id]).catch(() => {})
+    expect((await server(`select handled_at from public.app_problem_reports where id = $1`, [id.id]))[0].handled_at).toBeNull()
+    expect((await as(ids.c, `select id from public.app_problem_reports`)).length).toBeGreaterThanOrEqual(1)   // ids.c is staff
+    await as(ids.c, `update public.app_problem_reports set handled_at = now(), handled_by = auth.uid() where id = $1`, [id.id])
+    expect((await server(`select handled_at from public.app_problem_reports where id = $1`, [id.id]))[0].handled_at).not.toBeNull()
+  })
+  it('packaged updates 116 and 117 run again cleanly, and every check row is true', async () => {
+    for (const n of [116, 117]) {
+      await db.exec('reset role')
+      const results = await db.exec(readFileSync(new URL(`../../supabase/manual/update-${n}/run-me.sql`, import.meta.url), 'utf8'))
+      const rows = results[results.length - 1].rows as { item: string; ok: boolean }[]
+      expect(rows.filter(r => r.ok !== true).map(r => r.item)).toEqual([])
+    }
+  })
+})

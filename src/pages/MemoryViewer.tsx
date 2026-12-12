@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { discardUploads } from '../lib/media'
+import { discardUploads, uploadMedia } from '../lib/media'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ChevronLeft, Eye, Globe, MessageCircle, MoreHorizontal, Music2, Plus, Send, Star, Users, Volume2, VolumeX, X } from 'lucide-react'
+import { ChevronLeft, Eye, Globe, Heart, MessageCircle, MoreHorizontal, Music2, Plus, Star, Users, Volume2, VolumeX, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
 import { VoiceNote, VoiceRecorder } from '../components/VoiceNote'
+import { VideoNoteButton, VideoNotePlayer } from '../components/VideoNote'
 import { NameTick } from '../components/VerifiedBadge'
 import { MEMORY_BG, REACTIONS, authorMemories, loadRail, markSeen, replyToMemory, setReaction, type Memory, type ReactionKey } from '../lib/social'
 import { timeAgo } from '../lib/format'
@@ -45,6 +46,7 @@ export default function MemoryViewer() {
   const [menu, setMenu] = useState(false)
   const [local, setLocal] = useState<Record<string, ReactionKey | null>>({})
   const [more, setMore] = useState(false)
+  const [compose, setCompose] = useState(false)
   const [burst, setBurst] = useState<{ k: ReactionKey; n: number }>({ k: 'heart', n: 0 })
   const items = list.data ?? []
   const cur: Memory | undefined = items[Math.min(i, Math.max(items.length - 1, 0))]
@@ -53,7 +55,7 @@ export default function MemoryViewer() {
   const closeTo = highlights || mine ? `/app/u/${author.data?.username ?? ''}` : '/app'
 
   const start = params.get('m')
-  useEffect(() => { setI(0); setText(''); setMore(false) }, [authorId])
+  useEffect(() => { setI(0); setText(''); setMore(false); setCompose(false) }, [authorId])
   useEffect(() => { if (items.length) { const at = start ? items.findIndex(m => m.id === start) : items.findIndex(m => !m.seen); setI(at >= 0 ? at : 0) } }, [list.data]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (cur && !mine && uid) markSeen(cur.id, uid) }, [cur?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -78,7 +80,7 @@ export default function MemoryViewer() {
   const prev = useCallback(() => { if (i > 0) setI(i - 1); else if (prevAuthor) nav(`/app/memories/${prevAuthor}`, { replace: true }) }, [i, prevAuthor, nav])
 
   // Photos and text advance on a timer (the length of the song clip when there is one); videos advance when they end.
-  const holding = paused || detail || menu || more
+  const holding = paused || detail || menu || more || compose
   const hasSong = Boolean(cur?.music_title && (cur.music_preview_path || cur.music_path))
   const stillMs = hasSong ? CLIP_MS : STILL_MS
   // Remaining-time timer: a hold or release keeps the time already watched, so the bar and the advance never drift apart.
@@ -103,9 +105,14 @@ export default function MemoryViewer() {
   const song = useSongPlayer(songSrc, { playing: hasSong && !holding, start_ms: cur?.music_start_ms ?? 0, clip_ms: cur?.kind === 'video' && vidMs ? vidMs : CLIP_MS, muted })
   const overlays = useMemo(() => cleanOverlays(cur?.overlays), [cur?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); else if (e.key === 'ArrowRight') next(); else if (e.key === 'ArrowLeft') prev() }
+    const k = (e: KeyboardEvent) => {
+      // An open sheet (the reply composer, options, activity) or the reaction picker takes Escape and the arrows first.
+      if (compose || menu || detail) return
+      if ((e.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable="true"]')) return
+      if (e.key === 'Escape') { if (more) setMore(false); else close() } else if (e.key === 'ArrowRight') next(); else if (e.key === 'ArrowLeft') prev()
+    }
     document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k)
-  }, [close, next, prev])
+  }, [close, next, prev, compose, menu, detail, more])
 
   const url = useSigned(cur?.media_path)
   // A tall photo or video fills the screen (as people shoot memories); a wide one is shown whole.
@@ -123,9 +130,16 @@ export default function MemoryViewer() {
   const sendText = async () => {
     if (!cur || !uid || !text.trim() || busy) return
     setBusy(true)
-    try { await replyToMemory(cur.id, uid, { body: text }); setText(''); playSound('send'); toast('Reply sent') } catch (e) { toast(errMsg(e)) } finally { setBusy(false) }
+    try { await replyToMemory(cur.id, uid, { body: text }); setText(''); setCompose(false); playSound('send'); toast('Reply sent') } catch (e) { toast(errMsg(e)) } finally { setBusy(false) }
   }
-  const sendVoice = async (a: { path: string; ms: number }) => { if (!cur || !uid) return; await replyToMemory(cur.id, uid, { audio: a }); playSound('send'); toast('Voice reply sent') }
+  const sendVoice = async (a: { path: string; ms: number }) => { if (!cur || !uid) return; await replyToMemory(cur.id, uid, { audio: a }); setCompose(false); playSound('send'); toast('Voice reply sent') }
+  /** A video note: uploaded to the writer's own folder, then sent; if sending fails the upload is removed again. */
+  const sendVideo = async (clip: { blob: Blob; mime: string; ms: number }) => {
+    if (!cur || !uid) return
+    const up = await uploadMedia(uid, new File([clip.blob], `note.${clip.mime === 'video/mp4' ? 'mp4' : 'webm'}`, { type: clip.mime }))
+    try { await replyToMemory(cur.id, uid, { video: { path: up.path, ms: Math.max(500, Math.round(clip.ms)) } }) } catch (e) { discardUploads('media', [up.path]); toast(errMsg(e)); throw e }
+    setCompose(false); playSound('send'); toast('Video reply sent')
+  }
   const del = async () => {
     if (!cur || !confirm('Delete this memory?')) return
     const { error } = await supabase.from('memories').delete().eq('id', cur.id)
@@ -146,7 +160,7 @@ export default function MemoryViewer() {
   const swallow = useRef(false)
   const onDown = (e: React.PointerEvent) => {
     const t = e.target as HTMLElement
-    if (t.closest('input, textarea, [data-typing]')) return                    // typing or recording a reply is not a press
+    if (t.closest('input, textarea, [data-typing], .sheet-backdrop, .vn-sheet')) return   // typing, recording or a sheet is not a press on the memory
     const onStage = Boolean(t.closest('.mvw-stage')) && !t.closest('a, button')
     down.current = { x: e.clientX, y: e.clientY, t: Date.now() }
     setPaused(true); song.unblock()                                            // inside the gesture: lets the browser start the sound
@@ -221,16 +235,13 @@ export default function MemoryViewer() {
             <button className="mvw-own-act" onClick={() => setDetail(true)}>Activity</button>
           </div>
         ) : (
-          <div className="mvw-reply" data-typing>
-            <input className="mvw-input" aria-label="Send a reply" placeholder="Send message…" value={text} maxLength={500} onChange={e => setText(e.target.value)}
-              onFocus={() => setPaused(true)} onBlur={() => setPaused(false)} onKeyDown={e => { if (e.key === 'Enter') void sendText() }} />
-            {text.trim() ? <button className="mvw-send" aria-label="Send reply" disabled={busy} onClick={sendText}><Send size={20} /></button>
-              : <div className="mvw-voice"><VoiceRecorder uid={uid!} onSend={sendVoice} disabled={busy} /></div>}
-            <div className="mvw-react" role="group" aria-label="React" style={{ position: 'relative' }}>
-              {REACTIONS.slice(0, more ? 6 : 2).map(r => <button key={r.key} className={`mvw-emo${my === r.key ? ' on' : ''}`} aria-pressed={my === r.key} aria-label={r.label} onClick={() => react(r.key)}><Emoji k={r.key} idle={my === r.key} /></button>)}
-              <Burst k={burst.k} n={burst.n} />
-              {!more && <button className="mvw-emo plus" aria-label="More reactions" onClick={() => setMore(true)}><Plus size={18} /></button>}
-            </div>
+          <div className="mvw-reply">
+            {/* Holding the memory pauses it, so replying has its own button: it opens the composer (words, a voice note or a
+                video note), and the memory waits while it is open. */}
+            <button className="mvw-compose" aria-haspopup="dialog" onClick={() => setCompose(true)}>
+              <MessageCircle size={19} aria-hidden /><span>Reply to {firstName(a)}…</span>
+            </button>
+            <ReactButton my={my} open={more} setOpen={setMore} onReact={k => void react(k)} burst={burst} />
           </div>
         )}
       </div>
@@ -246,6 +257,22 @@ export default function MemoryViewer() {
         </Sheet>
       )}
       {detail && mine && <ActivitySheet memory={cur} onClose={() => setDetail(false)} />}
+      {compose && !mine && uid && (
+        <Sheet title={`Reply to ${firstName(a)}`} onClose={() => setCompose(false)}>
+          <p className="t-meta mvw-private">Only {firstName(a)} sees your reply. It arrives with this memory.</p>
+          <div className="cmt-box mvw-box" data-typing>
+            <textarea className="cmt-input" aria-label="Write a reply" rows={2} autoFocus value={text} maxLength={500} placeholder="Say something nice…"
+              onChange={e => { setText(e.target.value); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(e.target.scrollHeight, 140)}px` }}
+              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void sendText() } }} />
+            <div className="cmt-tools">
+              <VoiceRecorder uid={uid} onSend={sendVoice} disabled={busy} />
+              <VideoNoteButton onSend={sendVideo} disabled={busy} label="Reply with a video note" />
+              <span className="grow" />
+              <button className="cmt-send" aria-label="Send reply" disabled={busy || !text.trim()} onClick={() => void sendText()}>{busy ? 'Sending…' : 'Reply'}</button>
+            </div>
+          </div>
+        </Sheet>
+      )}
     </div>
   )
 }
@@ -258,13 +285,13 @@ function ActivitySheet({ memory, onClose }: { memory: Memory; onClose: () => voi
     const [v, r, p] = await Promise.all([
       supabase.from('memory_views').select(`viewer,viewed_at,${sel}`).eq('memory_id', memory.id).order('viewed_at', { ascending: false }).limit(200),
       supabase.from('memory_reactions').select('user_id,emoji,created_at,profiles:user_id(id,username,display_name,avatar_path)').eq('memory_id', memory.id).order('created_at', { ascending: false }).limit(200),
-      supabase.from('memory_replies').select('id,body,audio_path,audio_ms,created_at,profiles:author(id,username,display_name,avatar_path)').eq('memory_id', memory.id).order('created_at', { ascending: false }).limit(100),
+      supabase.from('memory_replies').select('*,profiles:author(id,username,display_name,avatar_path)').eq('memory_id', memory.id).order('created_at', { ascending: false }).limit(100),
     ])
     for (const x of [v, r, p]) if (x.error) throw x.error
     return {
       views: (v.data ?? []) as unknown as { viewer: string; viewed_at: string; profiles: PublicProfile }[],
       reactions: (r.data ?? []) as unknown as { user_id: string; emoji: ReactionKey; created_at: string; profiles: PublicProfile }[],
-      replies: (p.data ?? []) as unknown as { id: string; body: string; audio_path: string | null; audio_ms: number | null; created_at: string; profiles: PublicProfile }[],
+      replies: (p.data ?? []) as unknown as { id: string; body: string; audio_path: string | null; audio_ms: number | null; video_path?: string | null; video_ms?: number | null; created_at: string; profiles: PublicProfile }[],
     }
   }, [memory.id])
   const d = data.data
@@ -293,6 +320,7 @@ function ActivitySheet({ memory, onClose }: { memory: Memory; onClose: () => voi
                   <div className="act-name">{who(r.profiles)}<span>{timeAgo(r.created_at)}</span></div>
                   {r.body && <p className="act-bubble">{r.body}</p>}
                   {r.audio_path && r.audio_ms && <VoiceNote path={r.audio_path} ms={r.audio_ms} />}
+                  {r.video_path && <VideoNotePlayer path={r.video_path} ms={r.video_ms ?? null} />}
                 </div>
               </div>)))}
             {tab === 'reactions' && (d.reactions.length === 0 ? <p className="act-empty">No reactions yet.</p> : d.reactions.map(r => (
@@ -310,5 +338,39 @@ function ActivitySheet({ memory, onClose }: { memory: Memory; onClose: () => voi
         </>
       )}
     </Sheet>
+  )
+}
+
+const firstName = (p?: PublicProfile | null) => (p?.display_name || '').trim().split(/\s+/)[0] || (p?.username ? `@${p.username}` : 'them')
+
+/**
+ * The heart: a tap loves the memory (or takes your reaction away), and a press and hold opens every reaction to choose from,
+ * as on posts in other apps. A right click or the context-menu key opens them too, so a mouse or keyboard can reach them.
+ */
+function ReactButton({ my, open, setOpen, onReact, burst }: { my: ReactionKey | null; open: boolean; setOpen: (o: boolean) => void; onReact: (k: ReactionKey) => void; burst: { k: ReactionKey; n: number } }) {
+  const timer = useRef<number | null>(null)
+  const held = useRef(false)
+  const first = useRef<HTMLButtonElement>(null)
+  useEffect(() => { if (open) first.current?.focus() }, [open])
+  const clear = () => { if (timer.current) window.clearTimeout(timer.current); timer.current = null }
+  useEffect(() => clear, [])
+  const label = my ? `${REACTIONS.find(r => r.key === my)?.label ?? 'Reacted'}. Tap to take it back, hold for more reactions` : 'Love. Hold for more reactions'
+  return (
+    <div className="mvw-react">
+      {open && <>
+        <div className="mvw-react-shade" onPointerDown={e => { e.stopPropagation(); setOpen(false) }} aria-hidden />
+        <div className="mvw-picker" role="menu" aria-label="Reactions" onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false) } }}>
+          {REACTIONS.map((r, k) => <button key={r.key} ref={k === 0 ? first : undefined} role="menuitemradio" aria-checked={my === r.key} aria-label={r.label} className={`mvw-emo${my === r.key ? ' on' : ''}`} onClick={() => onReact(r.key)}><Emoji k={r.key} idle={my === r.key} /></button>)}
+        </div>
+      </>}
+      <button className={`mvw-heart${my ? ' on' : ''}`} aria-label={label} aria-haspopup="menu" aria-expanded={open}
+        onPointerDown={() => { held.current = false; clear(); timer.current = window.setTimeout(() => { held.current = true; navigator.vibrate?.(12); setOpen(true) }, 420) }}
+        onPointerUp={clear} onPointerLeave={clear} onPointerCancel={clear}
+        onContextMenu={e => { e.preventDefault(); clear(); held.current = true; setOpen(true) }}
+        onClick={() => { if (held.current) { held.current = false; return } onReact(my ?? 'heart') }}>
+        {my && my !== 'heart' ? <Emoji k={my} size="1.7rem" idle /> : <Heart size={28} fill={my ? 'currentColor' : 'none'} aria-hidden />}
+      </button>
+      <Burst k={burst.k} n={burst.n} />
+    </div>
   )
 }

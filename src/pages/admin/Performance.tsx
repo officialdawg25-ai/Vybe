@@ -40,6 +40,7 @@ export default function AdminPerformance() {
   const order = Object.keys(LABELS).filter(k => groups.has(k))
   return (
     <div className="stack">
+      <ProblemReports />
       <StreamPanel />
       <ScreenActivity />
       <Recommendations />
@@ -311,3 +312,39 @@ function StreamPanel() {
   )
 }
 
+
+interface Report { id: string; kind: 'problem' | 'question'; body: string; diagnostics: Record<string, unknown> | null; created_at: string; handled_at: string | null; profiles: { username: string; display_name: string | null } | null }
+/** From the App Centre's Report a problem / Contact support (migration 109). Only staff can read these. */
+function ProblemReports() {
+  const [all, setAll] = useState(false)
+  const list = useAsync(async () => {
+    let q = supabase.from('app_problem_reports').select('id,kind,body,diagnostics,created_at,handled_at,profiles:author(username,display_name)').order('created_at', { ascending: false }).limit(50)
+    if (!all) q = q.is('handled_at', null)
+    const { data, error } = await q
+    if (error) { if (isMissingSchema(error)) return null; throw error }
+    return (data ?? []) as unknown as Report[]
+  }, [all])
+  const done = async (id: string) => {
+    const { data: u } = await supabase.auth.getUser()
+    const { error } = await supabase.from('app_problem_reports').update({ handled_at: new Date().toISOString(), handled_by: u.user?.id ?? null }).eq('id', id)
+    if (error) return toast(errMsg(error))
+    list.reload()
+  }
+  return (
+    <section className="card">
+      <h2 className="t-section">App problem reports</h2>
+      <label className="row" style={{ gap: 8, marginBottom: 8 }}><input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} /> Include handled</label>
+      {list.loading && !list.data ? <Spinner />
+        : list.error ? <ErrorState message={list.error} onRetry={list.reload} />
+        : list.data === null ? <p className="notice" role="status">Problem reports need database update 117.</p>
+        : !list.data.length ? <p className="t-meta">No {all ? '' : 'open '}reports.</p>
+        : <div className="stack" style={{ gap: 10 }}>{list.data.map(r => (
+          <div key={r.id} className="stack" style={{ gap: 4, paddingTop: 8, borderTop: '1px solid var(--line)' }}>
+            <p className="t-meta">{r.kind === 'problem' ? 'Problem' : 'Question'} · @{r.profiles?.username ?? 'unknown'} · {new Date(r.created_at).toLocaleString()} · ref {r.id.slice(0, 8)}</p>
+            <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{r.body}</p>
+            {r.diagnostics && <p className="t-meta">{Object.entries(r.diagnostics).map(([k, v]) => `${k}: ${String(v)}`).join(' · ')}</p>}
+            {r.handled_at ? <p className="t-meta">Handled {new Date(r.handled_at).toLocaleString()}</p> : <button className="btn sm" style={{ justifySelf: 'start' }} onClick={() => void done(r.id)}>Mark handled</button>}
+          </div>))}</div>}
+    </section>
+  )
+}

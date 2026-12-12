@@ -1,0 +1,49 @@
+/**
+ * What's new in VYBE: written from the merged pull requests (title, number and merge date as GitHub records them), newest
+ * first. Add an entry with each release. `delivery` says how it reached phones: 'live' arrives by itself (the app shows
+ * the live site; at most a restart), 'app' needed a new Android app, 'server' changed only the backend.
+ */
+export interface ReleaseNote {
+  date: string                       // YYYY-MM-DD, the merge date
+  title: string
+  pr: number | null
+  delivery: 'live' | 'app' | 'server'
+  features?: string[]
+  improvements?: string[]
+  fixes?: string[]
+  security?: string[]
+}
+
+export const RELEASE_NOTES: ReleaseNote[] = [
+  {
+    date: '2026-12-12', title: 'VYBE App Centre and memory replies', pr: null, delivery: 'app',
+    features: [
+      'App Centre: checks for updates for real and says what it found, or that it couldn’t check.',
+      'A new Android app can be downloaded and installed from inside the app, checked against VYBE’s checksum and signing key.',
+      'Report a problem or ask for help from the App Centre, with app details only if you agree.',
+      'Memories: reply with words, a voice note or a video note from the new Reply button; hold the heart for every reaction.',
+    ],
+    security: ['Voice and video replies to a memory can be opened only by the person who sent them and the memory’s owner.'],
+  },
+  {
+    date: '2026-12-12', title: 'Story screen, one-box comment composer, landing page in Arial', pr: 103, delivery: 'live',
+    improvements: ['Memories show who posted, the caption and the counts over the bottom of the picture.', 'The comment composer is one box with photo, voice, video and @ buttons.'],
+  },
+  {
+    date: '2026-12-12', title: 'Conversations round 3: viewer controls, Moments, mentions, answers, pictures', pr: 102, delivery: 'app',
+    features: ['@mentions, answers marked by the author, pictures in comments and live updates.', 'Full-screen video with its conversation beside it.'],
+    improvements: ['Feed videos play with sound (needs the newer Android app).', 'Voice and video notes pause the video and resume it afterwards.'],
+  },
+  { date: '2026-12-11', title: 'Replies to a comment can be saved', pr: 101, delivery: 'server', fixes: ['Replying to a comment no longer failed with an error.'] },
+  { date: '2026-12-11', title: 'Conversation highlights with VYBE Intelligence', pr: 100, delivery: 'live', features: ['Highlights of long conversations.'], fixes: ['Saving the conversation kind and editing comments.'] },
+  { date: '2026-12-11', title: 'Conversation Space', pr: 99, delivery: 'live', features: ['Comments open as a near full-screen layer with context, ordering and invitations.'] },
+  { date: '2026-12-11', title: 'Reels offline', pr: 98, delivery: 'live', features: ['Reels watched on Wi-Fi are kept on the phone and play with no connection.'] },
+  {
+    date: '2026-12-11', title: 'Media: faster delivery and an outage fix', pr: null, delivery: 'server',
+    fixes: ['Photos and videos failed to load for a while; the media edge was fixed.'], improvements: ['Stored videos moved to VYBE’s own storage.'],
+  },
+  { date: '2026-12-10', title: 'Posts send by themselves after a dropped connection', pr: 96, delivery: 'live', improvements: ['A post that couldn’t send finishes when the connection is back.'] },
+  { date: '2026-12-10', title: 'Media served from the app’s own address', pr: 91, delivery: 'live', improvements: ['Pictures and videos load faster through an edge cache.'] },
+  { date: '2026-12-10', title: 'Performance: network tiers and adaptive video', pr: 89, delivery: 'live', improvements: ['Videos start at a quality that suits the connection.'] },
+  { date: '2026-12-10', title: 'Android: keyboard suggestions and swipe typing work again', pr: 88, delivery: 'app', fixes: ['Word suggestions, autocorrect and swipe typing in every field.'] },
+]

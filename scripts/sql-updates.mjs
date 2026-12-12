@@ -923,6 +923,18 @@ end $$;`,
       ['authors can mark answers', "(select prosrc from pg_proc where proname = 'comment_set_flag') like '%answer%'"],
       ['comments are in realtime', "exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'comments')"],
     ] },
+  { n: 116, file: '20270203000108_memory_video_replies.sql', title: 'Memories: video note replies; reply notes readable only by the sender and the memory owner',
+    need: ["exists (select 1 from pg_constraint where conname = 'comments_image_valid')", 'apply migration 115 (supabase/manual/update-115) first.'],
+    checks: [
+      ['a memory reply can be a video note (own folder only)', "has_column_privilege('authenticated', 'public.memory_replies', 'video_path', 'insert') and exists (select 1 from pg_constraint where conname = 'memory_replies_video_valid') and exists (select 1 from pg_constraint where conname = 'memory_replies_has_content')"],
+      ['reply notes are readable only by the memory owner (and the sender)', "(select prosrc from pg_proc where proname = 'media_visible_many') like '%r.video_path = x) and mm.author%' and (select prosrc from pg_proc where proname = 'media_in_use') like '%r.video_path = x%'"],
+    ] },
+  { n: 117, file: '20270204000109_app_problem_reports.sql', title: 'App Centre: Report a problem and Ask for help reach staff',
+    need: ['true', ''],
+    checks: [
+      ['members send and read only their own reports; staff read all', "exists (select 1 from pg_policies where tablename = 'app_problem_reports' and policyname = 'app_problem_reports_read') and has_column_privilege('authenticated', 'public.app_problem_reports', 'body', 'insert') and not has_column_privilege('authenticated', 'public.app_problem_reports', 'author', 'insert')"],
+      ['only short, listed app details can be attached', "public.app_diagnostics_ok('{\"app_version\": \"0.3.1\"}'::jsonb) and not public.app_diagnostics_ok('{\"token\": \"x\"}'::jsonb)"],
+    ] },
 ]
 
 for (const u of UPDATES) {

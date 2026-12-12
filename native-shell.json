@@ -1,4 +1,11 @@
 {
-  "shell": 2,
-  "about": "Version of the installed app's native layer (Android/iOS shell). The app shows the live website, so web changes reach installed apps automatically. Bump this number ONLY when native code changes (Capacitor plugins, permissions, icons, android/ or ios/ project files): the next APK is then named 0.<shell>.<build>, and apps with an older shell are asked to install the update."
+  "shell": 3,
+  "min_supported": 1,
+  "min_supported_reason": null,
+  "fingerprint": "8abb02e0da33fcdc92ee7b814ecf217e",
+  "about": "The installed app's native layer (Android/iOS shell). The app shows the live website, so web changes reach installed apps by themselves. Native changes (android/, capacitor.config.ts, Capacitor packages) need a new APK: run node scripts/native-shell.mjs --bump, which bumps shell (the APK is then 0.<shell>.<build>) and records the fingerprint; checks.yml fails if they change without a bump. Apps with an older shell are told a new app is recommended. Raise min_supported (with min_supported_reason) only for a verified security or compatibility reason: apps below it are told the update is required.",
+  "native_changes": {
+    "2": "Voice notes on the phone's own recorder, keyboard suggestions and swipe typing, feed videos with sound (added to shell 2 without a bump before this check existed).",
+    "3": "App Centre: download and install a new VYBE app from inside the app, checked against VYBE's checksum and signing key."
+  }
 }
