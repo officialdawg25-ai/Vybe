@@ -72,7 +72,7 @@ const state = page => page.evaluate(() => {
   check('releasing resumes both, and stays on the same memory and screen', s.bar === 'running' && s.audioPaused === false && s.path === `/app/memories/${OTHER}` && s.shown === '1', JSON.stringify(s))
 
   // Holding the name must NOT open the profile; a quick tap on it does.
-  const id = await t.page.locator('.mvw-id').boundingBox()
+  const id = await t.page.locator('.mvw-card-id').boundingBox()
   await t.page.mouse.move(id.x + 10, id.y + 10); await t.page.mouse.down(); await t.page.waitForTimeout(500); await t.page.mouse.up(); await t.page.waitForTimeout(300)
   s = await state(t.page)
   check('holding the author’s name does not open their profile', s.path === `/app/memories/${OTHER}`, s.path)
@@ -100,7 +100,7 @@ const state = page => page.evaluate(() => {
 // 3. Activity sheet (own memories): horizontal tabs; each tab lists only its own rows.
 {
   const t = await open(`/app/memories/${ME}`)
-  await t.page.waitForSelector('.mvw-stats'); await t.page.click('.mvw-stats'); await t.page.waitForSelector('.act-tabs')
+  await t.page.waitForSelector('.mvw-counts'); await t.page.click('.mvw-counts'); await t.page.waitForSelector('.act-tabs')
   const tabs = await t.page.locator('.act-tab').allInnerTexts()
   check('three horizontal tabs with counts', tabs.length === 3 && /Replies/.test(tabs[0]) && /Reactions/.test(tabs[1]) && /Seen by/.test(tabs[2]), tabs.join('|'))
   check('Replies tab shows only replies', await t.page.locator('.act-bubble').count() === 1 && await t.page.locator('.act-list .emo').count() === 0)

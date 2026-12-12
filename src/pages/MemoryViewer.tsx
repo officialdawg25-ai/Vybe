@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { discardUploads } from '../lib/media'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Eye, Globe, MessageCircle, MoreHorizontal, Music2, Plus, Send, Star, Users, Volume2, VolumeX, X } from 'lucide-react'
+import { ChevronLeft, Eye, Globe, MessageCircle, MoreHorizontal, Music2, Plus, Send, Star, Users, Volume2, VolumeX, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
 import { VoiceNote, VoiceRecorder } from '../components/VoiceNote'
 import { NameTick } from '../components/VerifiedBadge'
@@ -108,6 +108,10 @@ export default function MemoryViewer() {
   }, [close, next, prev])
 
   const url = useSigned(cur?.media_path)
+  // A tall photo or video fills the screen (as people shoot memories); a wide one is shown whole.
+  const [fill, setFill] = useState(false)
+  useEffect(() => setFill(false), [cur?.id])
+  const fit = (w: number, h: number) => setFill(w > 0 && h > 0 && w / h <= 0.8)
   const my = cur ? (cur.id in local ? local[cur.id] : cur.mine_reaction) : null
   const react = async (k: ReactionKey) => {
     if (!cur || !uid) return
@@ -177,31 +181,45 @@ export default function MemoryViewer() {
           {items.map((m, k) => <span key={m.id} className="mvw-bar"><i className={k < i ? 'done' : k === i ? 'run' : ''} style={k === i && m.kind !== 'video' ? { animationDuration: `${m.music_title && (m.music_preview_path || m.music_path) ? CLIP_MS : STILL_MS}ms`, animationPlayState: holding ? 'paused' : 'running' } : undefined} /></span>)}
         </div>
         <div className="mvw-who">
-          {a && <Link to={`/app/u/${a.username}`} className="mvw-id"><Avatar size="sm" path={a.avatar_path} name={a.display_name || a.username} /><b><NameTick name={a.display_name || a.username} profile={a} size={14} /></b></Link>}
-          <span className="mvw-time">{timeAgo(cur.created_at)} · {cur.visibility === 'public' ? <Globe size={12} aria-label="Public" /> : cur.visibility === 'close_friends' ? <span className="cf-badge xs" role="img" aria-label="Close Friends"><Star size={9} fill="currentColor" /></span> : <Users size={12} aria-label="Friends" />}</span>
+          <button className="mvw-btn mvw-back" aria-label="Close" onClick={close}><ChevronLeft size={26} /></button>
           <span className="grow" />
           {(hasSong || cur.kind === 'video') && <button className="mvw-btn" aria-label={muted ? 'Sound on' : 'Sound off'} aria-pressed={!muted} onClick={() => { setMuted(m => !m); song.unblock() }}>{muted ? <VolumeX size={20} /> : <Volume2 size={20} />}</button>}
           {mine && <button className="mvw-btn" aria-label="More options" onClick={() => setMenu(true)}><MoreHorizontal size={22} /></button>}
-          <button className="mvw-btn" aria-label="Close" onClick={close}><X size={24} /></button>
         </div>
         {cur.music_title && <p className="mvw-song"><Music2 size={13} aria-hidden /> <Marquee>{`${cur.music_title}${cur.music_artist ? ` · ${cur.music_artist}` : ''}`}</Marquee>{song.blocked && !muted && <button className="mvw-tapsound" onClick={song.unblock}>Tap for sound</button>}</p>}
       </div>
 
-      <div className="mvw-stage">
+      <div className={`mvw-stage${fill ? ' fill' : ''}`}>
         {cur.kind === 'text' ? <div className="mvw-text" style={{ background: MEMORY_BG[cur.bg] ?? MEMORY_BG.violet }}><p>{cur.text_body}</p></div>
           : !url ? <div className="mvw-center"><Spinner /></div>
-          : cur.kind === 'video' ? <video key={cur.id} src={url} autoPlay playsInline controls={false} muted={hasSong || muted} onEnded={next} onLoadedMetadata={e => { const d = e.currentTarget.duration; if (Number.isFinite(d)) setVidMs(Math.round(d * 1000)) }} style={{ filter: filterCss(cur.filter) }} ref={v => { if (v) { if (holding) v.pause(); else void v.play().catch(() => { v.muted = true; void v.play().catch(() => {}) }) } }} />
-          : <img key={cur.id} src={url} alt={cur.text_body || 'Memory'} draggable={false} style={{ filter: filterCss(cur.filter) }} />}
+          : cur.kind === 'video' ? <video key={cur.id} src={url} autoPlay playsInline controls={false} muted={hasSong || muted} onEnded={next} onLoadedMetadata={e => { fit(e.currentTarget.videoWidth, e.currentTarget.videoHeight); const d = e.currentTarget.duration; if (Number.isFinite(d)) setVidMs(Math.round(d * 1000)) }} style={{ filter: filterCss(cur.filter) }} ref={v => { if (v) { if (holding) v.pause(); else void v.play().catch(() => { v.muted = true; void v.play().catch(() => {}) }) } }} />
+          : <img key={cur.id} src={url} alt={cur.text_body || 'Memory'} draggable={false} onLoad={e => fit(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)} style={{ filter: filterCss(cur.filter) }} />}
         {overlays.length > 0 && <OverlayLayer items={overlays} />}
-        {cur.kind !== 'text' && cur.text_body && <p className="mvw-caption">{cur.text_body}</p>}
+        {/* Who posted it, what they said and its real counts, over the bottom of the memory (the same for owner and visitors;
+            only the owner can open the activity behind the counts). */}
+        <div className="mvw-card">
+          {a && <Link to={`/app/u/${a.username}`} className="mvw-card-id">
+            <Avatar path={a.avatar_path} uid={a.id} name={a.display_name || a.username} />
+            <span className="mvw-card-names"><b><NameTick name={a.display_name || a.username} profile={a} size={14} /></b><span>@{a.username}</span></span>
+          </Link>}
+          {cur.kind !== 'text' && cur.text_body && <p className="mvw-card-text">{cur.text_body}</p>}
+          <div className="mvw-card-meta">
+            {mine
+              ? <button className="mvw-counts" onClick={() => setDetail(true)} aria-label={`${cur.reactions ?? 0} reactions, ${cur.replies ?? 0} replies, ${cur.views ?? 0} views. See who`}>
+                  <span><Emoji k="heart" size="1rem" /> {cur.reactions ?? 0}</span><span><MessageCircle size={15} aria-hidden /> {cur.replies ?? 0}</span><span><Eye size={15} aria-hidden /> {cur.views ?? 0}</span>
+                </button>
+              : cur.reactions != null && <span className="mvw-counts"><span><Emoji k="heart" size="1rem" /> {cur.reactions}</span>{cur.replies != null && <span><MessageCircle size={15} aria-hidden /> {cur.replies}</span>}</span>}
+            <span className="mvw-time">{timeAgo(cur.created_at)} · {cur.visibility === 'public' ? <Globe size={12} aria-label="Public" /> : cur.visibility === 'close_friends' ? <span className="cf-badge xs" role="img" aria-label="Close Friends"><Star size={9} fill="currentColor" /></span> : <Users size={12} aria-label="Friends" />}</span>
+          </div>
+        </div>
       </div>
 
       <div className="mvw-bottom">
         {mine ? (
-          <button className="mvw-stats" onClick={() => setDetail(true)} aria-label="See who viewed, reacted and replied">
-            <span><Eye size={18} aria-hidden /> {cur.views ?? 0}</span><span><Emoji k="heart" size="1.1rem" /> {cur.reactions ?? 0}</span><span><MessageCircle size={18} aria-hidden /> {cur.replies ?? 0}</span>
-            <span className="grow" /><span className="mvw-more">Activity ›</span>
-          </button>
+          <div className="mvw-own">
+            <Link className="mvw-own-add" to="/app/memories/new"><Plus size={18} aria-hidden /> Add to your memories</Link>
+            <button className="mvw-own-act" onClick={() => setDetail(true)}>Activity</button>
+          </div>
         ) : (
           <div className="mvw-reply" data-typing>
             <input className="mvw-input" aria-label="Send a reply" placeholder="Send message…" value={text} maxLength={500} onChange={e => setText(e.target.value)}
