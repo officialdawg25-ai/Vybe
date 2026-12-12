@@ -120,6 +120,7 @@ export async function open(browser, url, w = {}) {
     if (w.tables && p.startsWith('/rest/v1/') && w.tables[p.slice('/rest/v1/'.length)]) { const rows = w.tables[p.slice('/rest/v1/'.length)]; return json(obj ? rows[0] ?? null : rows) }
     return json(obj ? null : [])
   })
+  if (w.routes) await w.routes(ctx)          // extra routes (e.g. the app's own /version.json) before the page loads
   const page = await ctx.newPage()
   const errors = []
   page.on('pageerror', e => errors.push(String(e)))

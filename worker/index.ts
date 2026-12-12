@@ -18,8 +18,13 @@
  * GET /app, /app/* (the signed-in app, and what the Android and iPhone apps open): the same index.html without the
  * public landing page's prerendered markup and its stylesheet, which only "/" uses (scripts/prerender-landing.mjs).
  * That is one render-blocking stylesheet and the landing text less on every app start. Anything unexpected: unchanged.
+ * GET /api/app/release: the newest Android release manifest (release.json, written and checked by android.yml), for the
+ *   App Centre. Read from VYBE's GitHub release, validated with the app's own rules (src/lib/releaseManifest.ts) and kept
+ *   at this data centre for 5 minutes, so opening the App Centre never reaches the database and rarely leaves Cloudflare.
+ *   If GitHub can't be reached, the last good copy is served marked stale; with none, 503: never a made-up answer.
  * Everything else goes to the static app (ASSETS).
  */
+import { manifestProblem, type ReleaseManifest } from '../src/lib/releaseManifest'
 export interface Env {
   ASSETS: { fetch: (r: Request) => Promise<Response> }
   MEDIA: R2Like
@@ -120,6 +125,39 @@ export function appShell(html: string): string {
   return out.includes('<div id="root"></div>') && out.includes('<script') ? out : html
 }
 
+/* ---------------------------------------------------------------- release manifest */
+export const RELEASE_SOURCE = 'https://github.com/officialdawg25-ai/Vybe/releases/download/android-latest/release.json'
+const RELEASE_KEY = 'https://release.vybe.internal/android/v1'
+const RELEASE_FRESH_MS = 5 * 60_000
+const releaseJson = (body: unknown, status: number, extra: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'x-content-type-options': 'nosniff', ...extra } })
+
+export async function handleRelease(req: Request, cache: Cache | null, get: typeof fetch = fetch, now = Date.now()): Promise<Response> {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return releaseJson({ error: 'method' }, 405, { allow: 'GET, HEAD' })
+  const kept = cache ? await cache.match(RELEASE_KEY) : undefined
+  const keptAt = Number(kept?.headers.get('x-fetched-at') ?? 0)
+  let body: { manifest: ReleaseManifest; fetched_at: string; stale: boolean } | null = null
+  if (kept && now - keptAt < RELEASE_FRESH_MS) body = { ...(await kept.clone().json()), stale: false }
+  if (!body) {
+    try {
+      const r = await get(RELEASE_SOURCE, { redirect: 'follow', signal: AbortSignal.timeout(8000), headers: { accept: 'application/octet-stream' } })
+      const text = r.ok ? await r.text() : ''
+      const m = text && text.length < 20_000 ? JSON.parse(text) as ReleaseManifest : null
+      const problem = m ? manifestProblem(m) : `upstream ${r.status}`
+      if (m && !problem) {
+        body = { manifest: m, fetched_at: new Date(now).toISOString(), stale: false }
+        if (cache) await cache.put(RELEASE_KEY, new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json', 'cache-control': 'public, s-maxage=604800', 'x-fetched-at': String(now) } }))
+      } else console.error('release manifest rejected', String(problem).slice(0, 80))
+    } catch (err) { console.error('release manifest unreachable', String((err as Error)?.message ?? err).slice(0, 120)) }
+    if (!body && kept) body = { ...(await kept.clone().json()), stale: true }
+  }
+  if (!body) return releaseJson({ error: 'unavailable' }, 503, { 'cache-control': 'no-store', 'retry-after': '60' })
+  const etag = `"${body.manifest.version}-${body.manifest.apk.sha256.slice(0, 16)}${body.stale ? '-s' : ''}"`
+  const headers = { 'cache-control': body.stale ? 'no-store' : 'public, max-age=60', etag }
+  if (req.headers.get('if-none-match') === etag) return new Response(null, { status: 304, headers })
+  return releaseJson(req.method === 'HEAD' ? null : body, 200, headers)
+}
+
 async function appPage(req: Request, env: Env): Promise<Response> {
   const res = await env.ASSETS.fetch(req)
   if (req.method !== 'GET' || res.status !== 200 || !(res.headers.get('content-type') ?? '').includes('text/html')) return res
@@ -138,6 +176,10 @@ export default {
         console.error('media edge failed', String((err as Error)?.message ?? err).slice(0, 200))
         return deny(502)
       }
+    }
+    if (url.pathname === '/api/app/release') {
+      const cache = typeof caches !== 'undefined' ? (caches as unknown as { default: Cache }).default : null
+      try { return await handleRelease(req, cache) } catch { return releaseJson({ error: 'unavailable' }, 503, { 'cache-control': 'no-store' }) }
     }
     if (url.pathname === '/app' || url.pathname.startsWith('/app/')) {
       try { return await appPage(req, env) } catch { return env.ASSETS.fetch(req) }

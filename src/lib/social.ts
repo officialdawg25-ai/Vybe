@@ -67,8 +67,12 @@ export async function setReaction(id: string, uid: string, emoji: ReactionKey | 
     : await supabase.from('memory_reactions').insert({ memory_id: id, user_id: uid, emoji })
   if (error && (error as { code?: string }).code !== '23505') throw error
 }
-export async function replyToMemory(id: string, uid: string, r: { body?: string; audio?: { path: string; ms: number } }) {
-  const { error } = await supabase.from('memory_replies').insert({ memory_id: id, author: uid, body: (r.body ?? '').trim(), audio_path: r.audio?.path ?? null, audio_ms: r.audio?.ms ?? null })
+export async function replyToMemory(id: string, uid: string, r: { body?: string; audio?: { path: string; ms: number }; video?: { path: string; ms: number } }) {
+  const row: Record<string, unknown> = { memory_id: id, author: uid, body: (r.body ?? '').trim(), audio_path: r.audio?.path ?? null, audio_ms: r.audio?.ms ?? null }
+  // Only sent when there is a video, so a written or voice reply still works before the database update that adds it.
+  if (r.video) { row.video_path = r.video.path; row.video_ms = r.video.ms }
+  const { error } = await supabase.from('memory_replies').insert(row)
+  if (error && r.video && /video_(path|ms)|schema cache|column/i.test(error.message)) throw new Error('Video replies need the latest database update.')
   if (error) throw new Error(/permission|row-level|violates/i.test(error.message) ? 'This person only receives replies from friends.' : error.message.includes('Slow down') ? 'Slow down a little.' : error.message)
 }
 export interface MemoryStudio {

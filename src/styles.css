@@ -3982,3 +3982,79 @@ html.cs-open .bottomnav, html.cs-open .bottomnav-handle { display: none; }
 .cmts.in-space .cmt-composer { padding: 10px 12px calc(10px + var(--sab)); margin-left: -16px; margin-right: -16px; }
 .cmts.in-space .cmt-starters, .cmts.in-space .cmt-aud { margin-left: 2px; }
 .mvw-stage.fill img, .mvw-stage.fill video { object-fit: cover; }
+
+/* ---------------------------------------------------------------- memories: reply button, hold-the-heart reactions */
+.mvw-reply { position: relative; gap: 10px; }
+.mvw-compose { flex: 1; min-width: 0; min-height: 46px; display: flex; align-items: center; gap: 10px; padding: 0 18px; border: 1px solid rgba(255,255,255,.32); border-radius: 999px; background: rgba(255,255,255,.08); color: rgba(255,255,255,.85); font: 400 .95rem var(--font); text-align: left; cursor: pointer; }
+.mvw-compose span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mvw-compose:active { background: rgba(255,255,255,.16); }
+.mvw-react { position: relative; }
+.mvw-heart { width: 46px; height: 46px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: #fff; cursor: pointer; flex: none; touch-action: manipulation; -webkit-user-select: none; user-select: none; transition: transform .12s; }
+.mvw-heart:active { transform: scale(.88); }
+.mvw-heart.on { color: #ff3b5c; }
+.mvw-react-shade { position: fixed; inset: 0; z-index: 6; }
+.mvw-picker { position: absolute; right: -4px; bottom: calc(100% + 10px); z-index: 7; display: flex; gap: 2px; padding: 6px; border-radius: 999px; background: #1d1b2e; box-shadow: 0 10px 30px rgba(0,0,0,.5); animation: mvw-pick .16s ease-out; transform-origin: 90% 100%; }
+.mvw-picker .mvw-emo { width: 44px; height: 44px; font-size: 1.6rem; }
+@keyframes mvw-pick { from { opacity: 0; transform: translateY(8px) scale(.9); } }
+@media (prefers-reduced-motion: reduce) { .mvw-picker { animation: none; } }
+.mvw-private { margin: -8px 0 12px; }
+.mvw-box .cmt-input { min-height: 56px; }
+
+/* ---------------------------------------------------------------- VYBE App Centre (/download) */
+.ac .dl-main { gap: var(--s5); padding-top: calc(var(--s5) + var(--sat)); }
+.ac-id { display: flex; align-items: center; gap: 14px; }
+.ac-id h1 { margin: 0; font-size: clamp(1.45rem, 5.5vw, 1.9rem); letter-spacing: -.02em; }
+.ac-tag { margin: 2px 0 0; color: var(--brand); font-weight: 600; }
+.ac .dl-lead { margin-top: calc(-1 * var(--s3)); font-size: 1rem; }
+.ac-h { margin: 0 0 var(--s3); font-size: 1.05rem; letter-spacing: -.01em; }
+.ac-status { display: grid; gap: var(--s3); padding: var(--s4); border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); }
+.ac-state { display: flex; gap: 12px; align-items: flex-start; }
+.ac-state b { display: block; font-size: 1.1rem; }
+.ac-state p { margin: 2px 0 0; color: var(--text-2); }
+.ac-state-i { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: var(--surface-2); color: var(--text-2); }
+.ac-state.up-to-date .ac-state-i { color: var(--ok); }
+.ac-state.restart .ac-state-i, .ac-state.native-recommended .ac-state-i { color: var(--brand); }
+.ac-state.native-required .ac-state-i, .ac-state.unavailable .ac-state-i { color: #f0a030; }
+.ac-rows { display: grid; margin: 0; }
+.ac-rows > div { display: flex; justify-content: space-between; gap: var(--s3); padding: 9px 0; border-top: 1px solid var(--line); }
+.ac-rows dt { color: var(--text-2); }
+.ac-rows dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ac-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.ac-actions .btn { min-height: 44px; }
+.ac-native { display: grid; gap: var(--s2); padding: var(--s3); border-radius: 12px; background: var(--surface-2); }
+.ac-native.required { box-shadow: inset 0 0 0 1px #f0a030; }
+.ac-native p { margin: 0; }
+.ac-native .btn { justify-self: start; min-height: 44px; }
+.ac-ok { display: flex; gap: 8px; align-items: center; color: var(--ok); }
+.ac-prog { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; }
+.ac-bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.ac-bar i { display: block; height: 100%; background: var(--brand); transition: width .2s; }
+.ac-bar i.indet { width: 30%; animation: ac-indet 1.2s ease-in-out infinite; }
+@keyframes ac-indet { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .ac-bar i.indet { animation: none; width: 100%; opacity: .4; } }
+.ac-how { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); }
+.ac-how li { display: flex; gap: 14px; align-items: flex-start; }
+.ac-how svg { flex: none; margin-top: 2px; color: var(--brand); }
+.ac-how p { margin: 2px 0 0; color: var(--text-2); font-size: .95rem; }
+.ac-notes { display: grid; border-top: 1px solid var(--line); }
+.ac-note { border-bottom: 1px solid var(--line); }
+.ac-note summary, .ac-more summary { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 0; cursor: pointer; list-style: none; }
+.ac-note summary::-webkit-details-marker, .ac-more summary::-webkit-details-marker { display: none; }
+.ac-note-t { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.ac-chev { flex: none; color: var(--text-3); transition: transform .15s; }
+details[open] > summary .ac-chev { transform: rotate(180deg); }
+.ac-note-g { padding: 0 0 var(--s3); }
+.ac-note-g h3 { margin: 0 0 4px; font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); }
+.ac-note-g ul { margin: 0; padding-left: 1.1em; display: grid; gap: 4px; color: var(--text-2); font-size: .95rem; }
+.ac-more { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.ac-more summary { font-weight: 600; }
+.ac-more summary .ac-chev { margin-left: auto; }
+.ac-more > .t-meta { margin: 0 0 var(--s3); }
+.ac-links { display: grid; border-top: 1px solid var(--line); }
+.ac-links > a, .ac-links > button { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--text); font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.ac-links svg { color: var(--text-2); }
+.ac-seg { display: flex; gap: 6px; }
+.ac-seg button { flex: 1; min-height: 42px; border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--text-2); font: inherit; cursor: pointer; }
+.ac-seg button[aria-checked="true"] { border-color: var(--brand); color: var(--text); background: var(--surface-2); }
+.ac-check { display: flex; gap: 10px; align-items: center; min-height: 44px; }
+.mvw .sheet { color: var(--text); }

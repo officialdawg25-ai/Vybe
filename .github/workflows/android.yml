@@ -8,7 +8,7 @@ name: Android app
 on:
   push:
     branches: ['**']
-    paths: ['src/**', 'public/**', 'index.html', 'package.json', 'package-lock.json', 'vite.config.ts', 'capacitor.config.ts', 'native-shell.json', 'android/**', '.github/workflows/android.yml']
+    paths: ['src/**', 'public/**', 'index.html', 'package.json', 'package-lock.json', 'vite.config.ts', 'capacitor.config.ts', 'native-shell.json', 'android/**', 'scripts/release-manifest.mjs', '.github/workflows/android.yml']
   workflow_dispatch:
 concurrency: { group: 'android-${{ github.ref }}', cancel-in-progress: true }
 permissions: { contents: read }
@@ -61,14 +61,40 @@ jobs:
           else ./gradlew --no-daemon assembleDebug; src=app/build/outputs/apk/debug/app-debug.apk; fi
           mkdir -p ../out && cp "$src" "../out/vybe-$VYBE_VERSION_NAME.apk"
           ls -l ../out
+      # What the App Centre trusts: the package must be VYBE's, the version code this run's, and (for a release build) the
+      # signing certificate is recorded so an update can be checked against the installed app on the phone itself.
+      - name: Verify the APK and write its release manifest
+        run: |
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          apk="out/vybe-$VYBE_VERSION_NAME.apk"
+          "$BT/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -q "package: name='com.vybe.app' versionCode='$VYBE_VERSION_CODE' versionName='$VYBE_VERSION_NAME'" "$RUNNER_TEMP/badging.txt" || { head -1 "$RUNNER_TEMP/badging.txt"; echo "APK package/version mismatch"; exit 1; }
+          CERT=""
+          if [ "$HAS_KEY" = true ]; then
+            "$BT/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/certs.txt"
+            CERT=$(grep -m1 'certificate SHA-256 digest' "$RUNNER_TEMP/certs.txt" | awk '{print $NF}')
+            [ -n "$CERT" ] || { echo "No signing certificate found"; exit 1; }
+          fi
+          node --experimental-strip-types scripts/release-manifest.mjs --apk "$apk" --version "$VYBE_VERSION_NAME" --code "$VYBE_VERSION_CODE" \
+            --tag "android-$VYBE_VERSION_NAME" --commit "$GITHUB_SHA" --signed "$HAS_KEY" --cert "$CERT" > out/release.json
+          cat out/release.json
       - uses: actions/upload-artifact@v4
-        with: { name: 'vybe-android-${{ env.VYBE_VERSION_NAME }}', path: out/*.apk, if-no-files-found: error }
-      - name: Publish as the android-latest pre-release (main only)
+        with: { name: 'vybe-android-${{ env.VYBE_VERSION_NAME }}', path: 'out/*', if-no-files-found: error }
+      # Each build is also kept under its own tag (android-0.<shell>.<build>), which never changes: the App Centre downloads
+      # from there and checks the SHA-256 in release.json, so a newer build replacing android-latest mid-download can't
+      # make a file and its checksum disagree. Only the newest 6 versioned releases are kept.
+      - name: Publish (main only)
         if: github.ref == 'refs/heads/main'
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
+          apk="out/vybe-$VYBE_VERSION_NAME.apk"
+          gh release delete "android-$VYBE_VERSION_NAME" --yes --cleanup-tag 2>/dev/null || true   # a re-run replaces its own build
+          gh release create "android-$VYBE_VERSION_NAME" "$apk" out/release.json --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "VYBE Android $VYBE_VERSION_NAME" --notes "Android build $VYBE_VERSION_NAME from main ($GITHUB_SHA). The VYBE App Centre offers it when the installed app needs it."
           gh release delete android-latest --yes --cleanup-tag 2>/dev/null || true
-          # Also as vybe.apk: the download page links to that fixed name, so it always gets the newest build.
-          cp out/*.apk "$RUNNER_TEMP/vybe.apk"
-          gh release create android-latest out/*.apk "$RUNNER_TEMP/vybe.apk" --prerelease --target "$GITHUB_SHA" --title "VYBE Android $VYBE_VERSION_NAME" \
+          # Also as vybe.apk: the download page links to that fixed name, so it always gets the newest build. release.json
+          # here is what the App Centre reads (through the app's own /api/app/release, cached at the edge).
+          cp "$apk" "$RUNNER_TEMP/vybe.apk"
+          gh release create android-latest "$apk" "$RUNNER_TEMP/vybe.apk" out/release.json --prerelease --target "$GITHUB_SHA" --title "VYBE Android $VYBE_VERSION_NAME" \
             --notes "Latest Android build from main ($GITHUB_SHA). Open this page on your phone, download the APK and allow installs from your browser. $([ "$HAS_KEY" = true ] && echo 'Release-signed.' || echo 'Debug-signed: uninstall the previous build before installing this one.')"
+          gh release list --limit 100 --json tagName --jq '.[].tagName' | grep -E '^android-0\.' | sort -V -r | tail -n +7 | while read -r t; do gh release delete "$t" --yes --cleanup-tag || true; done
