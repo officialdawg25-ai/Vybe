@@ -159,7 +159,7 @@ const b = {
   await t.page.waitForSelector('.igp-slide video', { timeout: 15000 })
   await t.page.waitForFunction(() => document.querySelector('.igp-slide video')?.currentTime > 2.5, null, { timeout: 15000 })
   const buttons = await t.page.$$eval('.igp-slide button', bs => bs.map(x => x.getAttribute('aria-label')))
-  check('feed video (no song): no expand icon, a sound button for its own audio, progress line present', !buttons.includes('Open video full screen') && buttons.some(l => /sound/.test(l)) && await t.page.locator('.igp-progress').count() === 1, buttons)
+  check('feed video (no song): no expand icon, no speaker button (sound plays by itself), progress line present', !buttons.includes('Open video full screen') && !buttons.some(l => /sound/i.test(l ?? '')) && await t.page.locator('.igp-progress').count() === 1, buttons)
   const box = await t.page.locator('.igp-slide video').boundingBox()
   const tappedAt = await t.page.evaluate(() => document.querySelector('.igp-slide video').currentTime)
   await t.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)

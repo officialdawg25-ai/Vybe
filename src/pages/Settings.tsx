@@ -23,7 +23,7 @@ import { feedSoundPref, setFeedSoundPref } from '../lib/feedSound'
 
 const NOTIF_TYPES: [string, string][] = [
   ['friend_request', 'Friend requests'], ['friend_accepted', 'Accepted friend requests'], ['reaction', 'Likes on my posts'],
-  ['comment', 'Comments on my posts'], ['comment_reply', 'Replies to my comments'], ['discussion_invite', 'Invitations into conversations'], ['event_invite', 'Plan invitations'], ['rsvp', 'RSVPs to my plans'], ['community_join', 'Community join activity'],
+  ['comment', 'Comments on my posts'], ['comment_reply', 'Replies to my comments'], ['comment_mention', 'Mentions of me in comments'], ['discussion_invite', 'Invitations into conversations'], ['event_invite', 'Plan invitations'], ['rsvp', 'RSVPs to my plans'], ['community_join', 'Community join activity'],
   ['new_event', 'New events from people, pages and communities I follow'], ['event_update', 'Changes or cancellations to events I’m going to'], ['live_started', 'Event broadcasts going live'],
 ]
 

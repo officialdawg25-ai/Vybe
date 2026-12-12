@@ -3,7 +3,7 @@ import { hlsMode, isStreamPath, useHlsAttach, useStreamSource } from '../lib/str
 import { Play, RotateCcw } from 'lucide-react'
 import { useSigned, useSignedState } from '../ui'
 import { MediaViewer } from './MediaViewer'
-import { PostVideoViewer } from './PostVideoViewer'
+import { PostVideoViewer, type ViewerTalk } from './PostVideoViewer'
 import { Emoji } from './Emoji'
 import { problemText, useVideoRecovery } from '../lib/mediaRecovery'
 import { markCopyBroken, noteStall, pickContext, pickVideoPath, useBrokenVersion, useStalledLow, useVideoQuality } from '../lib/videoQuality'
@@ -35,12 +35,13 @@ const claim = (v: HTMLVideoElement) => { if (playing && playing !== v && !playin
 /**
  * `silent`: the post has its own song, so its videos never add their sound on top.
  * `onClock`: receives the video on screen (or null for a photo) so the post's song can follow it (lib/feedSound).
+ * `talk`: the post around the video, so the post-video viewer carries its controls and conversation (PostVideoViewer).
  * `onOpenVideo`: for a reel, a single tap on its video opens it in Reels at the same moment. Without it, a post's videos open
  *   in place in the post-video viewer (components/PostVideoViewer), starting from the same moment, with no navigation.
  * A single tap on a photo opens the photo viewer; a double tap anywhere likes.
  */
-export function PostMedia({ items, onDoubleTap, liked, silent = false, onClock, onOpenVideo }: {
-  items: Item[]; onDoubleTap: () => void; liked: boolean; silent?: boolean
+export function PostMedia({ items, onDoubleTap, liked, silent = false, onClock, onOpenVideo, talk }: {
+  items: Item[]; onDoubleTap: () => void; liked: boolean; silent?: boolean; talk?: ViewerTalk
   onClock?: (v: HTMLVideoElement | null) => void; onOpenVideo?: (index: number, time: number) => void
 }) {
   const [i, setI] = useState(0)
@@ -102,7 +103,7 @@ export function PostMedia({ items, onDoubleTap, liked, silent = false, onClock, 
       {burst > 0 && <span key={burst} className="igp-burst" aria-hidden><Emoji k="heart" /></span>}
       {many && <div className="igp-dots" aria-hidden>{items.map((_, k) => <i key={k} className={k === i ? 'on' : ''} />)}</div>}
       {viewer !== null && photos.length > 0 && <MediaViewer paths={photos.map(p => p.path)} previews={photos.map(p => shownPath(p, false))} start={viewer} onClose={() => setViewer(null)} />}
-      {video !== null && videos.length > 0 && <PostVideoViewer items={videos} start={video.k} startTime={video.t} onClose={() => setVideo(null)} />}
+      {video !== null && videos.length > 0 && <PostVideoViewer items={videos} start={video.k} startTime={video.t} onClose={() => setVideo(null)} talk={talk} />}
     </div>
   )
 }

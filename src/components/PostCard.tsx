@@ -26,6 +26,7 @@ import { brandUrl } from '../lib/social'
 import { signedUrl, discardUploads } from '../lib/media'
 import { loadExtras, postWhy, reactionOf, setExtras, useExtras, whyText, type ReactionKind, type WhyReason } from '../lib/postExtras'
 import { reactionContext } from '../lib/reactionContext'
+import { classify } from '../lib/conversation'
 import { ActionLinks, CollabInvite, CollabSheet, FriendsLine, GoalBar, IdeasBox, PollBox, PostLinks, ReactionSheet, ReactionSummary, StoryRow } from './PostExtras'
 
 const VIS = {
@@ -217,7 +218,9 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted, onC
       {x?.my_collab === 'invited' && <CollabInvite postId={post.id} />}
 
       {gallery.length > 0
-        ? <PostMedia items={gallery} liked={liked} onDoubleTap={() => { if (!liked) void setReaction('like') }} silent={Boolean(song)} onClock={song ? onClock : undefined} onOpenVideo={isReel ? openReel : undefined} />
+        ? <PostMedia items={gallery} liked={liked} onDoubleTap={() => { if (!liked) void setReaction('like') }} silent={Boolean(song)} onClock={song ? onClock : undefined} onOpenVideo={isReel ? openReel : undefined}
+            talk={uid && !ad ? { postId: post.id, postAuthor: post.author, body: post.body, count: comments, off: commentsOff, hideCounts, liked, likes, saved, onLike: quickReact, onSave: () => void toggleSave(), onShare: () => void share(),
+              kind: classify(post).kind, planId: post.event_id ?? null, aiOff: Boolean(post.ai_summary_off), audience: post.comment_audience ?? 'everyone' } : undefined} />
         : hasText && !editing && <div className="igp-text" onDoubleClick={() => { if (!liked) void setReaction('like') }}><p>{post.body}</p></div>}
       {x?.poll && <PollBox postId={post.id} poll={x.poll} mine={mine} />}
       {x?.ideas && <IdeasBox postId={post.id} x={x} uid={uid} mine={mine} />}

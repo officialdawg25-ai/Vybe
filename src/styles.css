@@ -3875,3 +3875,62 @@ html.cs-open .bottomnav, html.cs-open .bottomnav-handle { display: none; }
 .cmt-tools .wh-btn { padding: 4px 8px; }
 .link { background: none; border: 0; padding: 0; color: var(--brand-strong); text-decoration: underline; cursor: pointer; font: inherit; }
 .cs-ai-switch { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 4px; font-size: .8125rem; color: var(--text-2); }
+
+/* Conversation round 3: answers, mentions, moments in words, pictures (update 115). */
+.cmt-ans { color: var(--ok); }
+.cmt-at { color: var(--brand); font-weight: 600; text-decoration: none; }
+.cmt-at:hover { text-decoration: underline; }
+.cmt-time { all: unset; cursor: pointer; color: var(--brand); font-weight: 600; font-variant-numeric: tabular-nums; border-radius: 4px; }
+.cmt-time:hover, .cmt-time:focus-visible { text-decoration: underline; outline: 2px solid transparent; }
+.cmt-pic { all: unset; display: block; cursor: zoom-in; margin-top: 6px; max-width: min(260px, 100%); border-radius: 12px; overflow: hidden; background: var(--surface-2); }
+.cmt-pic img { display: block; width: 100%; max-height: 320px; object-fit: cover; }
+.cmt-pic-ph { display: block; width: 200px; height: 140px; }
+.cmt-pic-pre { position: relative; width: 96px; margin: 0 0 6px; }
+.cmt-pic-pre img { display: block; width: 96px; height: 96px; object-fit: cover; border-radius: 10px; }
+.cmt-pic-pre button { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; border-radius: 50%; border: 0; display: grid; place-items: center; background: rgba(0,0,0,.6); color: #fff; cursor: pointer; }
+.cmt-mention { list-style: none; margin: 0 0 6px; padding: 4px 0; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); max-height: 236px; overflow-y: auto; }
+.cmt-mention button { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 12px; cursor: pointer; min-height: 44px; }
+.cmt-mention button:hover, .cmt-mention button:focus-visible { background: var(--surface-2); }
+/* Long conversations: the browser skips laying out comments far off screen. */
+.cmt-list > .cmt { content-visibility: auto; contain-intrinsic-size: auto 72px; }
+
+/* Post-video viewer with its post (PostVideoViewer TalkLayout): video, Moments, controls, conversation panel. */
+.pvv-wrap { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.pvv-main { position: relative; flex: 1; min-height: 0; }
+.pvv.has-talk .pvv-stage { padding-bottom: 0; }
+.pvv-under { flex: none; padding: 4px 8px calc(6px + var(--sab, 0px)); }
+.pvv-moments { position: relative; height: 22px; margin: 0 14px 2px; }
+.pvv-track { position: absolute; left: 0; right: 0; top: 10px; height: 2px; border-radius: 2px; background: rgba(255,255,255,.22); overflow: hidden; }
+.pvv-track > span { display: block; height: 100%; background: rgba(255,255,255,.75); }
+.pvv-mark { position: absolute; top: 0; width: 22px; height: 22px; margin-left: -11px; border: 0; padding: 0; background: none; cursor: pointer; }
+.pvv-mark::after { content: ''; position: absolute; left: 7px; top: 7px; width: 8px; height: 8px; border-radius: 50%; background: var(--brand); box-shadow: 0 0 0 2px #000; transition: transform .15s; }
+.pvv-mark.on::after, .pvv-mark:hover::after, .pvv-mark:focus-visible::after { transform: scale(1.5); }
+.pvv-mark:focus-visible { outline: 2px solid #fff; border-radius: 50%; }
+.pvv-bar { display: flex; align-items: center; gap: 2px; }
+.pvv-act { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; min-width: 44px; padding: 0 10px; border: 0; border-radius: 22px; background: none; color: #fff; font: inherit; font-size: .875rem; font-weight: 600; cursor: pointer; }
+.pvv-act:hover { background: rgba(255,255,255,.1); }
+.pvv-act.on { color: #fff; }
+.pvv-act.on svg[fill='currentColor'] { color: #ff4d6d; }
+.pvv-at { font-variant-numeric: tabular-nums; color: rgba(255,255,255,.9); }
+.pvv-act:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+.pvv-said { position: absolute; left: 12px; bottom: 12px; max-width: min(440px, calc(100% - 24px)); display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; border: 0; border-radius: 14px; background: rgba(0,0,0,.62); color: #fff; text-align: left; font: inherit; font-size: .875rem; line-height: 1.35; cursor: pointer; animation: pvv-said-in .25s ease-out; }
+.pvv-said b { font-weight: 650; }
+.pvv-said-t { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.pvv-said-n { flex: none; align-self: center; font-size: .75rem; font-weight: 700; opacity: .8; }
+@keyframes pvv-said-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.pvv-talk { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--bg); color: var(--text); border-radius: 16px 16px 0 0; }
+.pvv.talk-open .pvv-main { flex: 0 0 34dvh; }
+.pvv.talk-open .pvv-said { display: none; }
+.pvv-talk-h { display: flex; align-items: center; gap: 10px; padding: 8px 8px 4px 16px; }
+.pvv-talk-h .t-meta { flex: 1; }
+.pvv-talk-h b { flex: none; }
+.pvv-talk-b { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px; }
+@media (min-width: 900px) {
+  .pvv.talk-open .pvv-wrap { display: grid; grid-template-columns: 1fr 420px; grid-template-rows: 1fr auto; }
+  .pvv.talk-open .pvv-main { grid-column: 1; grid-row: 1; }
+  .pvv.talk-open .pvv-under { grid-column: 1; grid-row: 2; }
+  .pvv.talk-open .pvv-talk { grid-column: 2; grid-row: 1 / span 2; border-radius: 0; border-left: 1px solid var(--line); }
+  .pvv.talk-open .pv-close { right: 432px; }
+  .pvv.talk-open .pv-nav.next { right: 432px; }
+}
+@media (prefers-reduced-motion: reduce) { .pvv-said { animation: none; } .pvv-mark::after { transition: none; } }

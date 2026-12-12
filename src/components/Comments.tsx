@@ -1,26 +1,27 @@
 import { screenNow } from '../lib/intelligence'
 import { Emoji } from './Emoji'
-import { useEffect, useRef, useState } from 'react'
-import { Send, X, Star, EyeOff, UserPlus, Search, ChevronDown, Share2, CalendarDays, Sparkles } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Send, X, Star, EyeOff, UserPlus, Search, ChevronDown, Share2, CalendarDays, Sparkles, ImagePlus, CheckCircle2 } from 'lucide-react'
 import { REACTIONS, type ReactionKey } from '../lib/social'
 import { NameTick } from './VerifiedBadge'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync, useSubmit } from '../lib/hooks'
-import { Avatar, Sheet, Spinner, errMsg, toast } from '../ui'
+import { Avatar, Sheet, Spinner, errMsg, toast, useSigned } from '../ui'
+import { MediaViewer } from './MediaViewer'
 import { timeAgo } from '../lib/format'
 import { ReportSheet } from './Report'
 import { VoiceNote, VoiceRecorder } from './VoiceNote'
 import { VideoNoteButton, VideoNotePlayer } from './VideoNote'
-import { uploadMedia, discardUploads } from '../lib/media'
+import { uploadMedia, uploadToR2, discardUploads } from '../lib/media'
 import { playSound } from '../lib/sounds'
 import { isMissingSchema } from '../lib/tickets'
 import type { PublicProfile } from '../lib/types'
 import { useLiveProfiles } from '../lib/liveProfiles'
 import { replyStarters } from '../lib/reactionContext'
 import { friendsList, personName, type Friend } from '../lib/friends'
-import { KINDS, digest, invitable, loadDraft, saveDraft, searchComments, sortExplain, sortLabel, sortModes, sortRoots, STATE_LABEL, conversationPeople, cancelInvite, myInvite, respondInvite, type ConvoKind, type SortMode, type Person } from '../lib/conversation'
+import { pieces, mentionAt, insertMention, KINDS, digest, invitable, loadDraft, saveDraft, searchComments, sortExplain, sortLabel, sortModes, sortRoots, STATE_LABEL, conversationPeople, cancelInvite, myInvite, respondInvite, type ConvoKind, type SortMode, type Person } from '../lib/conversation'
 import { sharePost } from '../lib/posts'
 import { assist, AiRefused, type Highlights } from '../lib/intelligence'
 import { WriteHelp } from './WriteHelp'
@@ -28,6 +29,8 @@ import { WriteHelp } from './WriteHelp'
 interface C { id: string; author: string; parent_id: string | null; body: string; audio_path: string | null; audio_ms: number | null; video_path?: string | null; video_ms?: number | null; created_at: string; edited_at: string | null; profiles: PublicProfile
   /** Update 95: the post's author highlighted it (shown first) or hid it (seen only by them, its writer and staff). */
   highlighted_at?: string | null; hidden_at?: string | null
+  /** Update 115: a picture or GIF, and the author's answer mark. */
+  image_path?: string | null; answered_at?: string | null
   /** Reactions (update 41): who reacted and with what. */
   rx?: { user_id: string; reaction: ReactionKey }[]
   /** Likes (update 32): a count, and whether I liked it. Only on a server before update 41. */
@@ -64,7 +67,7 @@ async function loadPage(postId: string, uid: string | null, before?: { at: strin
  * `space`: inside the Conversation Space panel, where the list scrolls in the panel and the box sits at its foot.
  * `kind`: what kind of conversation this is (lib/conversation), for the default order and the box's prompt.
  */
-export function Comments({ postId, postAuthor, dock = false, space = false, off = false, body: postBody = '', event = false, audience = 'everyone', kind = 'general', planId = null, autoFocus = false, aiOff = false }: { postId: string; postAuthor: string; dock?: boolean; space?: boolean; off?: boolean; body?: string; event?: boolean; audience?: CommentAudience; kind?: ConvoKind; planId?: string | null; autoFocus?: boolean; aiOff?: boolean }) {
+export function Comments({ postId, postAuthor, dock = false, space = false, off = false, body: postBody = '', event = false, audience = 'everyone', kind = 'general', planId = null, autoFocus = false, aiOff = false, onSeek, seed, extraTools }: { onSeek?: (s: number) => void; seed?: { text: string; n: number }; extraTools?: ReactNode; postId: string; postAuthor: string; dock?: boolean; space?: boolean; off?: boolean; body?: string; event?: boolean; audience?: CommentAudience; kind?: ConvoKind; planId?: string | null; autoFocus?: boolean; aiOff?: boolean }) {
   const { uid, profile } = useAuth()
   const live = useLiveProfiles()
   const box = useRef<HTMLTextAreaElement>(null)
@@ -110,6 +113,54 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
   useEffect(() => { let on = true; if (uid && uid !== postAuthor) void myInvite(uid, postId).then(i => on && setInvite(i)); return () => { on = false } }, [uid, postId, postAuthor])
   const [body, setBodyRaw] = useState(() => loadDraft(uid, postId))
   const setBody = (v: string) => { setBodyRaw(v); saveDraft(uid, postId, v) }
+  // Something outside asks to start a comment with these words (the video viewer's "Comment at 0:42").
+  useEffect(() => {
+    if (!seed?.text) return
+    setBodyRaw(b => { const v = b.includes(seed.text) ? b : `${seed.text} ${b}`.trimEnd() + ' '; saveDraft(uid, postId, v); return v })
+    requestAnimationFrame(() => { const el = box.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length) } })
+  }, [seed?.n]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Live: while this conversation is open, new and changed comments arrive by themselves (update 115). Each member only
+  // receives what their policies let them read; the list then reloads through the normal query.
+  const reloadRef = useRef(reload); reloadRef.current = reload
+  useEffect(() => {
+    if (!uid || typeof supabase.channel !== 'function') return
+    let t: number | undefined
+    const ch = supabase.channel(`comments:${postId}`)
+      .on('postgres_changes' as never, { event: '*', schema: 'public', table: 'comments', filter: `post_id=eq.${postId}` }, () => { window.clearTimeout(t); t = window.setTimeout(() => reloadRef.current(), 700) })
+      .subscribe()
+    return () => { window.clearTimeout(t); void supabase.removeChannel(ch) }
+  }, [postId, uid])
+  // @mentions: people in this conversation first, then friends, as the name is typed.
+  const [at, setAt] = useState<{ start: number; q: string } | null>(null)
+  const [found2, setFound2] = useState<{ id: string; username: string; display_name: string | null; avatar_path: string | null }[]>([])
+  useEffect(() => {
+    if (!at || !uid) { setFound2([]); return }
+    const q = at.q.toLowerCase()
+    const here = new Map<string, { id: string; username: string; display_name: string | null; avatar_path: string | null }>()
+    for (const c of data) if (c.author !== uid && (!q || c.profiles.username.toLowerCase().startsWith(q) || (c.profiles.display_name ?? '').toLowerCase().includes(q))) here.set(c.author, { id: c.author, username: c.profiles.username, display_name: c.profiles.display_name, avatar_path: c.profiles.avatar_path })
+    setFound2([...here.values()].slice(0, 6))
+    let on = true
+    const k = window.setTimeout(() => {
+      void friendsList(uid, { q: at.q, limit: 6 }).then(fr => { if (!on) return; for (const f of fr) if (!here.has(f.id)) here.set(f.id, f); setFound2([...here.values()].slice(0, 6)) }).catch(() => {})
+    }, 180)
+    return () => { on = false; window.clearTimeout(k) }
+  }, [at?.q, at?.start, uid]) // eslint-disable-line react-hooks/exhaustive-deps
+  const pickMention = (username: string) => {
+    if (!at) return
+    const r = insertMention(body, at, username)
+    setBody(r.text); setAt(null)
+    requestAnimationFrame(() => { box.current?.focus(); box.current?.setSelectionRange(r.caret, r.caret) })
+  }
+  // A picture or GIF from the device, sent with the words (update 115). Checked by the safety check before others see it.
+  const [pic, setPic] = useState<{ file: File; url: string } | null>(null)
+  useEffect(() => () => { if (pic) URL.revokeObjectURL(pic.url) }, [pic])
+  const picInput = useRef<HTMLInputElement>(null)
+  const choosePic = (f: File | undefined) => {
+    if (!f) return
+    if (!/^image\/(jpeg|png|webp|gif)$/.test(f.type)) return toast('Choose a photo or a GIF.')
+    if (f.size > 15 * 1024 * 1024) return toast('That picture is too large (15 MB at most).')
+    setPic({ file: f, url: URL.createObjectURL(f) })
+  }
   useEffect(() => { if (autoFocus && !off && matchMedia('(pointer: fine)').matches) box.current?.focus() }, [autoFocus, off])
   const [replyTo, setReplyTo] = useState<C | null>(null)
   const [reporting, setReporting] = useState<string | null>(null)
@@ -117,11 +168,13 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
   const [inviting, setInviting] = useState(false)
   const isAuthor = Boolean(uid) && postAuthor === uid
   const starters = replyStarters({ body: postBody, event })
+  /** The post asks something, so its author can mark answers. */
+  const asks = postBody.includes('?') || kind === 'ideas'
   /** Highlight or hide a comment on my post (update 95). The server checks that I wrote the post. */
-  const flag = async (c: C, kind: 'highlight' | 'hide', on: boolean) => {
+  const flag = async (c: C, kind: 'highlight' | 'hide' | 'answer', on: boolean) => {
     const { error } = await supabase.rpc('comment_set_flag', { p_comment: c.id, p_flag: kind, p_on: on })
     if (error) return toast(isMissingSchema(error) ? 'This needs the latest VYBE update on the server.' : errMsg(error))
-    toast(kind === 'highlight' ? (on ? 'Highlighted: shown first to everyone' : 'No longer highlighted') : (on ? 'Hidden. Only you and its writer can see it.' : 'Shown again'))
+    toast(kind === 'answer' ? (on ? 'Marked as an answer: shown first' : 'No longer marked as an answer') : kind === 'highlight' ? (on ? 'Highlighted: shown first to everyone' : 'No longer highlighted') : (on ? 'Hidden. Only you and its writer can see it.' : 'Shown again'))
     reload()
   }
   // My reaction on each comment as I change it, over what the server sent (optimistic; rolled back if the write fails).
@@ -149,10 +202,16 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
   }
 
   const send = () => submit(async () => {
-    const { data, error } = await supabase.from('comments').insert({ post_id: postId, author: uid, body: body.trim(), parent_id: replyTo?.id ?? null }).select('id').single()
-    if (error) return toast(error.message.includes('rate limit') ? 'Slow down a little.' : errMsg(error))
+    let image_path: string | undefined
+    if (pic) { try { image_path = await uploadToR2(uid!, pic.file, {}, 'image') } catch (e) { return toast(errMsg(e)) } }
+    const { data, error } = await supabase.from('comments').insert({ post_id: postId, author: uid, body: body.trim(), parent_id: replyTo?.id ?? null, ...(image_path ? { image_path } : {}) }).select('id').single()
+    if (error) {
+      if (image_path) discardUploads('media', [image_path])
+      return toast(image_path && isMissingSchema(error) ? 'Pictures in comments need the latest VYBE update on the server.' : error.message.includes('rate limit') ? 'Slow down a little.' : errMsg(error))
+    }
     screenNow(data?.id)
-    playSound('comment'); setBody(''); setReplyTo(null); reload()
+    playSound('comment'); setBody(''); setPic(null); setAt(null); setReplyTo(null); reload()
+    window.dispatchEvent(new Event('vybe:comment-sent'))
   })
   const sendVoice = async (a: { path: string; ms: number }) => {
     const { data, error } = await supabase.from('comments').insert({ post_id: postId, author: uid, body: '', audio_path: a.path, audio_ms: a.ms, parent_id: replyTo?.id ?? null }).select('id').single()
@@ -202,7 +261,7 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
     if (!confirm('Delete this comment?')) return
     const { error } = await supabase.from('comments').delete().eq('id', c.id)
     if (error) return toast(errMsg(error))
-    const files = [c.audio_path, c.video_path].filter((x): x is string => Boolean(x))
+    const files = [c.audio_path, c.video_path, c.image_path].filter((x): x is string => Boolean(x))
     if (files.length && c.author === uid) discardUploads('media', files)
     reload()
   }
@@ -231,6 +290,7 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
       <div className="cmt-main">
         <div className="cmt-row">
         <div className="cmt-bubble">
+          {c.answered_at && <span className="cmt-hl cmt-ans"><CheckCircle2 size={12} aria-hidden /> Marked as an answer by the author</span>}
           {c.highlighted_at && <span className="cmt-hl"><Star size={12} aria-hidden fill="currentColor" /> Highlighted by the author</span>}
           {c.hidden_at && <span className="cmt-hid"><EyeOff size={12} aria-hidden /> Hidden by the author. Only {c.author === uid ? 'you and the author' : isAuthor ? 'you and its writer' : 'the author and its writer'} can see it.</span>}
           <Link to={`/app/u/${c.profiles.username}`} className="cmt-name"><NameTick name={c.profiles.display_name || c.profiles.username} profile={c.profiles} size={14} /></Link>
@@ -238,7 +298,8 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
           {editing === c.id ? <div className="cmt-edit">
             <textarea className="cmt-input" aria-label="Edit your comment" value={editBody} maxLength={2000} rows={2} autoFocus onChange={e => setEditBody(e.target.value)} />
             <div className="cmt-edit-acts"><button className="btn ghost sm" onClick={() => setEditing(null)}>Cancel</button><button className="btn primary sm" disabled={!editBody.trim()} onClick={() => void saveEdit(c)}>Save</button></div>
-          </div> : c.body && <p className="cmt-text">{c.body}</p>}
+          </div> : c.body && <p className="cmt-text"><Words body={c.body} onSeek={onSeek} /></p>}
+          {c.image_path && <CommentPicture path={c.image_path} />}
           {c.audio_path && c.audio_ms && <VoiceNote path={c.audio_path} ms={c.audio_ms} />}
           {c.video_path && <VideoNotePlayer path={c.video_path} ms={c.video_ms} />}
         </div>
@@ -256,6 +317,7 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
             )}
           </span>
           {!off && <button onClick={() => { setReplyTo(c); box.current?.focus() }}>Reply</button>}
+          {isAuthor && asks && !c.hidden_at && c.author !== uid && <button onClick={() => void flag(c, 'answer', !c.answered_at)}>{c.answered_at ? 'Unmark answer' : 'Answer'}</button>}
           {isAuthor && !c.hidden_at && <button onClick={() => void flag(c, 'highlight', !c.highlighted_at)}>{c.highlighted_at ? 'Unhighlight' : 'Highlight'}</button>}
           {isAuthor && c.author !== uid && <button onClick={() => void flag(c, 'hide', !c.hidden_at)}>{c.hidden_at ? 'Unhide' : 'Hide'}</button>}
           {c.author === uid && c.body && !c.audio_path && !c.video_path && editing !== c.id && <button onClick={() => { setEditing(c.id); setEditBody(c.body) }}>Edit</button>}
@@ -293,7 +355,7 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
       {searching && <div className="cmt-search">
         <input className="input" type="search" autoFocus aria-label="Search the comments" placeholder="Search words or names" value={q} onChange={e => setQ(e.target.value)} />
         {q.trim() && <p className="t-meta">{found.length ? `${found.length} ${found.length === 1 ? 'match' : 'matches'}` : 'No matches'} in the {data.length} comments loaded{hasMore ? ' (load earlier comments to search them too)' : ''}</p>}
-        {found.length > 0 && <ul className="cmt-found">{found.slice(0, 30).map(c => <li key={c.id}><button onClick={() => jump(c.id)}><b>{c.profiles.display_name || c.profiles.username}</b>{c.parent_id && nameOf(c.parent_id) ? <span className="t-meta"> replying to {nameOf(c.parent_id)}</span> : null}<span className="cmt-found-t">{c.body || (c.audio_path ? 'Voice note' : 'Video note')}</span></button></li>)}</ul>}
+        {found.length > 0 && <ul className="cmt-found">{found.slice(0, 30).map(c => <li key={c.id}><button onClick={() => jump(c.id)}><b>{c.profiles.display_name || c.profiles.username}</b>{c.parent_id && nameOf(c.parent_id) ? <span className="t-meta"> replying to {nameOf(c.parent_id)}</span> : null}<span className="cmt-found-t">{c.body || (c.audio_path ? 'Voice note' : c.image_path ? 'Picture' : 'Video note')}</span></button></li>)}</ul>}
       </div>}
       {!searching && dg.comments >= 5 && <div className="cmt-digest" aria-label="The conversation so far">
         <p className="t-meta">{dg.people} {dg.people === 1 ? 'person' : 'people'} · {dg.comments} comments{dg.ideas ? ` · ${dg.ideas} ${dg.ideas === 1 ? 'idea' : 'ideas'}` : ''}{dg.authorReplies ? ` · the author replied ${dg.authorReplies} ${dg.authorReplies === 1 ? 'time' : 'times'}` : ''}</p>
@@ -325,15 +387,24 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
         {audience !== 'everyone' && <p className="cmt-aud t-support">{AUDIENCE_NOTE[audience]}</p>}
         {!body && !replyTo && <div className="cmt-starters" role="group" aria-label="Ways to start a reply">{starters.map(t => <button key={t} type="button" onClick={() => { setBody(t); box.current?.focus() }}>{t.trim()}</button>)}</div>}
         {replyTo && <p className="cmt-replying">Replying to <b>{replyTo.profiles.display_name || replyTo.profiles.username}</b><button onClick={() => setReplyTo(null)} aria-label="Cancel reply"><X size={16} /></button></p>}
+        {at && found2.length > 0 && <ul className="cmt-mention" role="listbox" aria-label="People to mention">{found2.map(p => (
+          <li key={p.id}><button type="button" role="option" aria-selected={false} onMouseDown={e => e.preventDefault()} onClick={() => pickMention(p.username)}>
+            <Avatar size="sm" path={p.avatar_path} uid={p.id} name={p.display_name || p.username} /><span><b>{p.display_name || p.username}</b> <span className="t-meta">@{p.username}</span></span></button></li>))}</ul>}
+        {pic && <div className="cmt-pic-pre"><img src={pic.url} alt="Picture to send" /><button type="button" aria-label="Remove the picture" onClick={() => setPic(null)}><X size={16} /></button></div>}
         <div className="cmt-box">
           <textarea ref={box} className="cmt-input" aria-label="Write a comment" rows={1} value={body} maxLength={2000} placeholder={replyTo ? `Reply to ${replyTo.profiles.display_name || replyTo.profiles.username}` : KINDS[kind].prompt || `Comment as ${me}`}
-            onChange={e => { setBody(e.target.value); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(e.target.scrollHeight, 140)}px` }} />
+            onKeyDown={e => { if (at && found2.length && (e.key === 'Enter' || e.key === 'Tab')) { e.preventDefault(); pickMention(found2[0].username) } else if (at && e.key === 'Escape') { e.stopPropagation(); setAt(null) } }}
+            onBlur={() => window.setTimeout(() => setAt(null), 150)}
+            onChange={e => { setBody(e.target.value); setAt(mentionAt(e.target.value, e.target.selectionStart ?? e.target.value.length)); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(e.target.scrollHeight, 140)}px` }} />
           <div className="cmt-tools">
             <VoiceRecorder uid={uid!} onSend={sendVoice} disabled={busy} />
             <VideoNoteButton onSend={sendVideo} disabled={busy} />
+            <button type="button" className="icon-btn cmt-tool" aria-label="Add a photo or GIF" title="Add a photo or GIF" disabled={busy} onClick={() => picInput.current?.click()}><ImagePlus size={20} /></button>
+            <input ref={picInput} type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden onChange={e => { choosePic(e.target.files?.[0]); e.target.value = '' }} />
+            {extraTools}
             <span className="grow" />
             {body.trim().length > 3 && <WriteHelp value={body} onChange={setBody} context="comment" max={2000} />}
-            <button className="cmt-send" aria-label="Post comment" disabled={busy || !body.trim()} onClick={send}><Send size={20} /></button>
+            <button className="cmt-send" aria-label="Post comment" disabled={busy || (!body.trim() && !pic)} onClick={send}><Send size={20} /></button>
           </div>
         </div>
       </div>}
@@ -341,6 +412,23 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
       {reporting && <ReportSheet target={{ type: 'comment', id: reporting }} onClose={() => setReporting(null)} />}
     </section>
   )
+}
+
+/** A comment's words with @mentions as links to the person and, in a video's conversation, times that jump the video there. */
+export function Words({ body, onSeek }: { body: string; onSeek?: (s: number) => void }) {
+  return <>{pieces(body).map((p, i) => p.t === 'mention' ? <Link key={i} className="cmt-at" to={`/app/u/${p.user}`}>{p.v}</Link>
+    : p.t === 'time' && onSeek ? <button key={i} type="button" className="cmt-time" aria-label={`Play from ${p.v}`} onClick={() => onSeek(p.s)}>{p.v}</button>
+    : <span key={i}>{p.v}</span>)}</>
+}
+
+/** A comment's picture or GIF, at most a phone-screen tall; a tap opens it full screen. */
+function CommentPicture({ path }: { path: string }) {
+  const url = useSigned(path)
+  const [open, setOpen] = useState(false)
+  return <>
+    <button type="button" className="cmt-pic" aria-label="Open the picture" onClick={() => setOpen(true)}>{url ? <img src={url} alt="" loading="lazy" decoding="async" /> : <span className="cmt-pic-ph" />}</button>
+    {open && <MediaViewer paths={[path]} start={0} onClose={() => setOpen(false)} />}
+  </>
 }
 
 /**
