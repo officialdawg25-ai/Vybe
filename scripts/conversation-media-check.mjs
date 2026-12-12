@@ -104,7 +104,7 @@ check('mentions: typing @ suggests people (from the conversation and friends)', 
 await panel.locator('.cmt-input').press('Enter')
 check('mentions: Enter puts the name in', /nice @cat $/.test(await panel.locator('.cmt-input').inputValue()), await panel.locator('.cmt-input').inputValue())
 check('a photo or GIF can be added to a comment', await panel.getByRole('button', { name: 'Add a photo or GIF' }).count() === 1)
-await panel.getByRole('button', { name: 'Post comment' }).click()
+await panel.getByRole('button', { name: 'Post reply' }).click()
 await t.page.waitForTimeout(500)
 const sent = (t.seen.writes ?? []).filter(x => x.table === 'comments' && x.method === 'POST').pop()
 check('the comment is sent with the moment and the mention, as written', /^0:0[34] nice @cat$/.test(sent?.body?.body ?? ''), JSON.stringify(sent?.body))

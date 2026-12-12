@@ -1,8 +1,7 @@
 /* VYBE landing page. Loaded only with the landing chunk (and linked by the prerendered index.html).
- * Tokens: Night, Ink, Paper, Violet, Orchid (wordmark only), Mist. Display type: Bricolage Grotesque; body: Inter (the app's face).
+ * Tokens: Night, Ink, Paper, Violet, Orchid (wordmark only), Mist. Type: Arial throughout (headings and body).
  * Motion: every effect reads one number, --p (0 → 1), set by a CSS scroll timeline where supported and by motion.ts elsewhere.
  * Only transform and opacity change with scroll. html[data-motion=lite|off] and prefers-reduced-motion get static layouts. */
-@import '@fontsource-variable/bricolage-grotesque/wght.css';
 
 @property --p { syntax: '<number>'; inherits: true; initial-value: 0; }
 @keyframes lx-p { from { --p: 0; } to { --p: 1; } }
@@ -10,7 +9,8 @@
 .lx {
   --night: #0d0d12; --ink: #17161f; --ink-2: #211f2c; --paper: #f6f5fb; --violet: #8c76ff; --violet-d: #5b3ef0; --mist: #b8b7c6;
   --text-l: #15151c; --text-l2: #4c4b59; --line-d: rgba(255, 255, 255, .13); --line-l: #dddbe8;
-  --display: 'Bricolage Grotesque Variable', 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --font: Arial, 'Helvetica Neue', Helvetica, sans-serif;
+  --display: Arial, 'Helvetica Neue', Helvetica, sans-serif;
   --gut: clamp(20px, 5vw, 56px); --sec: clamp(88px, 12vw, 168px); --ease: cubic-bezier(.2, .7, .1, 1);
   background: var(--night); color: #f2f2f7; font: 400 1rem/1.6 var(--font); overflow-x: clip;
 }

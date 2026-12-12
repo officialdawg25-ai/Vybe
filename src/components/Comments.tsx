@@ -1,7 +1,7 @@
 import { screenNow } from '../lib/intelligence'
 import { Emoji } from './Emoji'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Send, X, Star, EyeOff, UserPlus, Search, ChevronDown, Share2, CalendarDays, Sparkles, ImagePlus, CheckCircle2 } from 'lucide-react'
+import { X, Star, EyeOff, UserPlus, Search, ChevronDown, Share2, CalendarDays, Sparkles, ImagePlus, CheckCircle2, AtSign } from 'lucide-react'
 import { REACTIONS, type ReactionKey } from '../lib/social'
 import { NameTick } from './VerifiedBadge'
 import { Link } from 'react-router-dom'
@@ -68,7 +68,7 @@ async function loadPage(postId: string, uid: string | null, before?: { at: strin
  * `kind`: what kind of conversation this is (lib/conversation), for the default order and the box's prompt.
  */
 export function Comments({ postId, postAuthor, dock = false, space = false, off = false, body: postBody = '', event = false, audience = 'everyone', kind = 'general', planId = null, autoFocus = false, aiOff = false, onSeek, seed, extraTools }: { onSeek?: (s: number) => void; seed?: { text: string; n: number }; extraTools?: ReactNode; postId: string; postAuthor: string; dock?: boolean; space?: boolean; off?: boolean; body?: string; event?: boolean; audience?: CommentAudience; kind?: ConvoKind; planId?: string | null; autoFocus?: boolean; aiOff?: boolean }) {
-  const { uid, profile } = useAuth()
+  const { uid } = useAuth()
   const live = useLiveProfiles()
   const box = useRef<HTMLTextAreaElement>(null)
   const { data: page, loading, error: loadError, reload } = useAsync(() => loadPage(postId, uid), [postId])
@@ -145,6 +145,16 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
     }, 180)
     return () => { on = false; window.clearTimeout(k) }
   }, [at?.q, at?.start, uid]) // eslint-disable-line react-hooks/exhaustive-deps
+  /** The @ button: puts an @ at the caret (with a space before it when needed) and opens the suggestions. */
+  const startMention = () => {
+    const el = box.current; if (!el) return
+    const at0 = el.selectionStart ?? body.length, before = body.slice(0, at0)
+    const ins = before && !/\s$/.test(before) ? ' @' : '@'
+    const next = before + ins + body.slice(el.selectionEnd ?? at0)
+    const caret = at0 + ins.length
+    setBody(next); setAt({ start: caret - 1, q: '' })
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(caret, caret) })
+  }
   const pickMention = (username: string) => {
     if (!at) return
     const r = insertMention(body, at, username)
@@ -273,7 +283,6 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
   const dg = digest(data, postAuthor)
   const found = searching ? searchComments(data, q) : []
   const nameOf = (id: string) => { const c = data.find(x => x.id === id); return c ? (c.profiles.display_name || c.profiles.username) : '' }
-  const me = profile?.display_name || profile?.username || 'you'
   const Item = ({ c: raw, depth }: { c: C; depth: number }) => {
     const c = { ...raw, profiles: live(raw.profiles) }
     const server = myServerKey(c), mine = c.id in mineKey ? mineKey[c.id] : server
@@ -386,25 +395,29 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
       {off ? <p className="cmt-off" role="status">The author turned off commenting on this post.</p> : <div className="cmt-composer">
         {audience !== 'everyone' && <p className="cmt-aud t-support">{AUDIENCE_NOTE[audience]}</p>}
         {!body && !replyTo && <div className="cmt-starters" role="group" aria-label="Ways to start a reply">{starters.map(t => <button key={t} type="button" onClick={() => { setBody(t); box.current?.focus() }}>{t.trim()}</button>)}</div>}
-        {replyTo && <p className="cmt-replying">Replying to <b>{replyTo.profiles.display_name || replyTo.profiles.username}</b><button onClick={() => setReplyTo(null)} aria-label="Cancel reply"><X size={16} /></button></p>}
-        {at && found2.length > 0 && <ul className="cmt-mention" role="listbox" aria-label="People to mention">{found2.map(p => (
-          <li key={p.id}><button type="button" role="option" aria-selected={false} onMouseDown={e => e.preventDefault()} onClick={() => pickMention(p.username)}>
-            <Avatar size="sm" path={p.avatar_path} uid={p.id} name={p.display_name || p.username} /><span><b>{p.display_name || p.username}</b> <span className="t-meta">@{p.username}</span></span></button></li>))}</ul>}
-        {pic && <div className="cmt-pic-pre"><img src={pic.url} alt="Picture to send" /><button type="button" aria-label="Remove the picture" onClick={() => setPic(null)}><X size={16} /></button></div>}
+        {/* One composed box: what you are doing, the words, then how to add to them (format comes second to writing). */}
         <div className="cmt-box">
-          <textarea ref={box} className="cmt-input" aria-label="Write a comment" rows={1} value={body} maxLength={2000} placeholder={replyTo ? `Reply to ${replyTo.profiles.display_name || replyTo.profiles.username}` : KINDS[kind].prompt || `Comment as ${me}`}
+          {at && found2.length > 0 && <ul className="cmt-mention" role="listbox" aria-label="People to mention">{found2.map(p => (
+            <li key={p.id}><button type="button" role="option" aria-selected={false} onMouseDown={e => e.preventDefault()} onClick={() => pickMention(p.username)}>
+              <Avatar size="sm" path={p.avatar_path} uid={p.id} name={p.display_name || p.username} /><span className="cmt-mention-n"><b>{p.display_name || p.username}</b><span className="t-meta">@{p.username}</span></span></button></li>))}</ul>}
+          {replyTo
+            ? <p className="cmt-box-h cmt-replying">Replying to <b>{replyTo.profiles.display_name || replyTo.profiles.username}</b><button type="button" onClick={() => setReplyTo(null)} aria-label="Cancel reply"><X size={14} /></button></p>
+            : <p className="cmt-box-h">Join the conversation</p>}
+          {pic && <div className="cmt-pic-pre"><img src={pic.url} alt="Picture to send" /><button type="button" aria-label="Remove the picture" onClick={() => setPic(null)}><X size={16} /></button></div>}
+          <textarea ref={box} className="cmt-input" aria-label="Write a comment" rows={1} value={body} maxLength={2000} placeholder={replyTo ? `Reply to ${replyTo.profiles.display_name || replyTo.profiles.username}…` : KINDS[kind].prompt || 'Share your perspective…'}
             onKeyDown={e => { if (at && found2.length && (e.key === 'Enter' || e.key === 'Tab')) { e.preventDefault(); pickMention(found2[0].username) } else if (at && e.key === 'Escape') { e.stopPropagation(); setAt(null) } }}
             onBlur={() => window.setTimeout(() => setAt(null), 150)}
             onChange={e => { setBody(e.target.value); setAt(mentionAt(e.target.value, e.target.selectionStart ?? e.target.value.length)); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(e.target.scrollHeight, 140)}px` }} />
           <div className="cmt-tools">
-            <VoiceRecorder uid={uid!} onSend={sendVoice} disabled={busy} />
-            <VideoNoteButton onSend={sendVideo} disabled={busy} />
             <button type="button" className="icon-btn cmt-tool" aria-label="Add a photo or GIF" title="Add a photo or GIF" disabled={busy} onClick={() => picInput.current?.click()}><ImagePlus size={20} /></button>
             <input ref={picInput} type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden onChange={e => { choosePic(e.target.files?.[0]); e.target.value = '' }} />
+            <VoiceRecorder uid={uid!} onSend={sendVoice} disabled={busy} />
+            <VideoNoteButton onSend={sendVideo} disabled={busy} />
+            <button type="button" className="icon-btn cmt-tool" aria-label="Mention someone" title="Mention someone" disabled={busy} onMouseDown={e => e.preventDefault()} onClick={startMention}><AtSign size={20} /></button>
             {extraTools}
             <span className="grow" />
             {body.trim().length > 3 && <WriteHelp value={body} onChange={setBody} context="comment" max={2000} />}
-            <button className="cmt-send" aria-label="Post comment" disabled={busy || (!body.trim() && !pic)} onClick={send}><Send size={20} /></button>
+            <button className="cmt-send" aria-label="Post reply" disabled={busy || (!body.trim() && !pic)} onClick={send}>{busy ? 'Sending…' : 'Reply'}</button>
           </div>
         </div>
       </div>}
