@@ -123,22 +123,40 @@ Invite to this conversation (update 111):
 - New type `comment_reply`: when someone replies to you, you are notified through the same `notify()`. It honours your settings, and is skipped if either person blocked the other or you are the post's author (who already gets "comment").
 - Settings now offers "Replies to my comments" and "Invitations into conversations".
 - Push text was added for both types. It goes live when the Edge Functions are redeployed.
-- Grouping notifications is **PROPOSED**. The list currently shows one entry per event.
+- Grouping notifications: built in round 3.
 
-## Not built in this round
+## Not built yet (after round 3)
 
 | Item | Label | Why |
 |---|---|---|
 | AI classification of posts | PROPOSED | Deciding on the device is used on purpose (see round 2). |
-| GIFs | PROPOSED | Needs a GIF provider (an external API and key). |
-| @mentions in comments | PROPOSED | Needs a mention table, notification type and parser. |
-| Pinning comments | PARTIAL | "Highlight" (up to 3, shown first, author only) already covers it. |
-| "Helpful" markers, Q&A mode | PROPOSED | |
-| Virtualised comment list | PROPOSED | Pages of 150 render fine. Needed for very long threads. |
-| Realtime updates while open | PROPOSED | Today the list refreshes after your own actions. |
-| Grouped notifications | PROPOSED | |
+| GIF search (a GIF library inside VYBE) | PROPOSED | Needs a GIF provider's API key, kept as a Worker secret so it never reaches the app. GIFs and photos from the device work (round 3). |
+| Virtualised comment list | PROPOSED | Round 3 lets the browser skip off-screen comments (`content-visibility`). Full virtualisation is only needed for very long threads. |
 | Conversation analytics | PROPOSED | Measured data only, when built. |
+| Opportunity actions that create something | PROPOSED | They must reuse the collab, plan and booking flows, with explicit confirmation. |
 | Android device render | INFERRED | Checked in Chromium at phone and desktop sizes. The Android app loads the same site, so it is expected to behave the same, but this was not run on a device. |
+
+### Round 3 (updates 114 and 115): video, mentions, answers, pictures, live updates
+
+Built:
+- **Notes take the foreground.** Playing a voice note or video note pauses the feed, reel or viewer video (and a post's song), and resumes exactly what was playing when the note ends or is paused. One note plays at a time.
+- **Feed sound.** Feed videos play with sound by themselves, and the speaker button is gone. Settings has "Play feed videos with sound" to turn it off on a device. Browsers refuse sound until the first touch, so before that the video plays silently and its sound comes on with the first tap or key press. The Android app now lets the WebView play media without a gesture, which needs a new APK.
+- **The video viewer and the conversation.** Opened from a post, the full-screen viewer has the post's controls under the video: react, comments, "Comment at 0:42", share and save.
+  - Comments opens the conversation in a panel while the video keeps playing: beside it on a desktop, below it on a phone.
+  - "Comment at" pauses the video and starts a comment with that moment.
+- **Moments** (new). Times people write in comments ("the drop at 1:05") become marks on the video's timeline, with real counts. Tapping a mark jumps there. As the video passes a moment, what was said about it shows on the video. Times inside comments are links that jump the video. All of this comes from the comments themselves; there is no AI.
+- **@mentions.** Typing @ suggests people from this conversation, then friends. Mentions link to the person. A published comment notifies the people it names (`comment_mention`, through the existing `notify()`), only if they can see the post and neither has blocked the other, at most 10 per comment.
+- **Answers.** On a post that asks something, the author can mark up to 3 comments as an answer. Answers are shown first and labelled "Marked as an answer by the author". Writers cannot mark their own.
+- **Pictures and GIFs in comments**, from the device.
+  - The file must be in the writer's own folder, and it can't be swapped afterwards.
+  - The existing automatic safety check covers it like a post photo before anyone else sees it. The check cannot read GIFs, so a GIF waits for a person, as on posts.
+- **Live updates.** While a conversation is open, new and changed comments arrive by themselves. Row-level security decides what each member is sent, and the list reloads through the normal query.
+- **Grouped notifications** in the Notifications page, on the device: the same kind on the same post within a day, for example "Ben, Cat and 1 other commented on your post · 4 notifications". Opening a group marks each notification in it as read.
+
+Fixes found while doing this:
+- **Update 114.** Update 111's reply notification type was missing from the notifications type check, so a reply would have been refused once it notified. No replies had been posted since then.
+- **Update 115.** With the safety check on, as it is in production, comments start as pending, so reply notifications never went out. Replies and mentions now also go out when the check publishes a comment.
+- **Viewer.** The viewer re-renders as the video plays. That rebuilt the comment list and stopped a voice note playing in it. Fixed; the browser check caught it.
 
 ## Tests
 
@@ -175,3 +193,25 @@ Invite to this conversation (update 111):
   - the author can turn highlights off, and the button disappears;
   - an edit sends only the text.
 - Database: the conversation query was run read-only against production data. The busiest post there has 3 comments, so AI highlights won't be offered on any post until one reaches 5.
+
+### Round 3 tests
+- Unit: 75 files, 1,322 tests passed. New tests cover how mentions and times are read from words (not emails, ratios or longer numbers), the @word being typed and filling in a name, Moments (grouped by time, within the video, once per comment, ignoring hidden comments), answers coming first, grouped notifications, and notes taking the foreground (`tests/unit/voice-hold.test.ts`).
+- Database (`tests/db/rls.test.ts`, PGlite): 740 tests passed. New tests apply migrations 103 to 107 and check that:
+  - replies and mentions are notified only once the check publishes the comment;
+  - a mention goes out once, never to the author, and never to someone who blocked the writer;
+  - only the post's author marks answers;
+  - a writer's mark is cleared;
+  - a picture must be the writer's own and can't be swapped;
+  - updates 114 and 115 run again cleanly with every check true.
+- Browser, new `scripts/conversation-media-check.mjs`: 27 checks with real media and a mocked Supabase, all passed:
+  - feed sound;
+  - the viewer's controls, Moments, the moment bubble and the panel beside the video on desktop;
+  - times jumping the video;
+  - a voice note pausing and resuming the video;
+  - "Comment at";
+  - mention suggestions;
+  - answers;
+  - grouped notifications.
+- Browser: `scripts/conversation-check.mjs`, 37 of 37 passed.
+- Browser: `scripts/media-check.mjs`, 146 of 149 passed. The 3 failures (a community cover re-sign, and two Cloudflare Stream adaptive-playback checks) fail the same way on `main` without this change, so they come from elsewhere.
+- Typecheck, production build and performance budget: passed.

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Bookmark, ChevronLeft, ChevronRight, Heart, MessageCircle, MessageSquarePlus, RotateCcw, Send, X } from 'lucide-react'
 import { Avatar, useSigned, useSignedState } from '../ui'
@@ -33,7 +33,9 @@ export interface ViewerTalk {
   kind?: ConvoKind; planId?: string | null; aiOff?: boolean; audience?: CommentAudience
 }
 
-const Comments = lazy(() => import('./Comments').then(m => ({ default: m.Comments })))
+// Memoised: the viewer re-renders as the video's time moves, and the conversation must not (a voice note playing in it
+// would be rebuilt and stop).
+const Comments = lazy(() => import('./Comments').then(m => ({ default: memo(m.Comments) })))
 const typing = (t: EventTarget | null) => t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || (t instanceof HTMLElement && t.isContentEditable)
 const inside = (t: EventTarget | null, sel: string) => t instanceof Element && Boolean(t.closest(sel))
 
