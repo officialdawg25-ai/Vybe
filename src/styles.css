@@ -3981,7 +3981,7 @@ html.cs-open .bottomnav, html.cs-open .bottomnav-handle { display: none; }
 
 /* ---------------------------------------------------------------- VYBE Pulse: the post-video player's own controls */
 .pvl { position: absolute; inset: 0; z-index: 2; color: #fff; pointer-events: none; }
-.pvl-tap { position: absolute; inset: 0 0 112px; pointer-events: auto; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.pvl-tap { position: absolute; inset: 0 0 112px; pointer-events: auto; touch-action: none; -webkit-tap-highlight-color: transparent; }
 .pvl-dock { position: absolute; left: 0; right: 0; bottom: 0; padding: 40px 14px calc(8px + var(--sab, 0px)); pointer-events: auto;
   background: linear-gradient(to top, rgba(0,0,0,.72), rgba(0,0,0,.38) 55%, transparent); transition: opacity .35s ease, transform .35s ease; }
 .pvv.has-talk .pvl-dock { padding-bottom: 6px; }
@@ -4159,3 +4159,18 @@ details[open] > summary .ac-chev { transform: rotate(180deg); }
 .pvv-main:has(.pvl.scrubbing) .pvv-said { opacity: 0; pointer-events: none; }
 .pvv.talk-open .pvl-dock { padding-top: 18px; }
 .pvv.talk-open .pvl-tap { bottom: 96px; }
+
+/* ---------------------------------------------------------------- the post-video viewer: up and down through the feed's videos */
+.pvv-slide { position: absolute; inset: 0; z-index: 0; }   /* its own layer: the close and paging buttons stay on top */
+.pvv > .pv-close, .pvv > .pv-nav, .pvv > .pv-count { z-index: 5; }
+.pvv-slide.from-below { animation: pvv-from-below .32s cubic-bezier(.2,.8,.2,1); }
+.pvv-slide.from-above { animation: pvv-from-above .32s cubic-bezier(.2,.8,.2,1); }
+@keyframes pvv-from-below { from { transform: translateY(18%); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes pvv-from-above { from { transform: translateY(-18%); opacity: 0; } to { transform: none; opacity: 1; } }
+.pvv-feednav { position: absolute; right: 12px; top: 28%; z-index: 4; display: grid; gap: 8px; }
+.pvv-feednav button { width: 38px; height: 38px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(255,255,255,.14); color: #fff; cursor: pointer; backdrop-filter: blur(6px); }
+.pvv-feednav button:disabled { opacity: .3; cursor: default; }
+@media (hover: none) { .pvv-feednav { display: none; } }   /* phones swipe; the buttons are for mouse and keyboard */
+.pvv-more { position: absolute; left: 50%; top: max(64px, calc(var(--sat, 0px) + 56px)); z-index: 4; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 999px; background: rgba(255,255,255,.16); backdrop-filter: blur(10px); color: #fff; font-size: .8125rem; font-weight: 600; white-space: nowrap; pointer-events: none; animation: pvv-more 3.2s ease forwards; }
+@keyframes pvv-more { 0% { opacity: 0; transform: translate(-50%, 8px); } 12%, 80% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .pvv-slide.from-below, .pvv-slide.from-above, .pvv-more { animation: none; } }

@@ -37,6 +37,7 @@ export function PulsePlayer({ el, lensSrc, locked }: { el: HTMLVideoElement | nu
   const lensWant = useRef<number | null>(null)
   const hide = useRef<number | undefined>(undefined)
   const tap = useRef<{ at: number; x: number; timer?: number } | null>(null)
+  const down = useRef<{ x: number; y: number } | null>(null)
 
   useEffect(() => {
     if (!el) return
@@ -85,8 +86,12 @@ export function PulsePlayer({ el, lensSrc, locked }: { el: HTMLVideoElement | nu
     <div ref={root} className={`pvl${shown ? ' shown' : ''}${scrub != null ? ' scrubbing' : ''}`} onPointerMove={e => { if (e.pointerType === 'mouse') wake() }} onFocus={() => setShown(true)}>
       {/* The video's own surface: tap to play or pause, double-tap a side to skip. */}
       <div className="pvl-tap" aria-hidden
+        onPointerDown={e => { down.current = { x: e.clientX, y: e.clientY } }}
         onPointerUp={e => {
           if (e.pointerType === 'mouse' && e.button !== 0) return
+          // A swipe (to the next feed video, or to close) is not a tap.
+          const d0 = down.current; down.current = null
+          if (d0 && Math.hypot(e.clientX - d0.x, e.clientY - d0.y) > 12) return
           const now = performance.now(), w = e.currentTarget.getBoundingClientRect(), x = (e.clientX - w.left) / w.width
           const prev = tap.current
           if (prev && now - prev.at < 280 && Math.abs(prev.x - x) < 0.2 && (x < 0.38 || x > 0.62)) {
