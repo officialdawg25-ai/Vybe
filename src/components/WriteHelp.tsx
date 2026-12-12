@@ -7,7 +7,7 @@ import { aiStatus, AiRefused, planUsesLeft, usesLeft, writeHelp, WRITE_ACTIONS, 
  * "Writing help" for a text field. It edits only what the member has written, shows the suggestion first, and
  * changes the field only when they tap "Use this". Unused daily help is saved for later days (shown in the sheet).
  */
-export function WriteHelp({ value, onChange, context, max }: { value: string; onChange: (v: string) => void; context: WriteContext; max?: number }) {
+export function WriteHelp({ value, onChange, context, max, compact }: { value: string; onChange: (v: string) => void; context: WriteContext; max?: number; compact?: boolean }) {
   const [open, setOpen] = useState(false)
   const [status, setStatus] = useState<AiStatus | null>(null)
   const [loadErr, setLoadErr] = useState('')
@@ -32,8 +32,10 @@ export function WriteHelp({ value, onChange, context, max }: { value: string; on
   const empty = !value.trim()
   return (
     <>
-      <button type="button" className="btn sm ghost wh-btn" onClick={show} disabled={empty} title={empty ? 'Write something first' : undefined}>
-        <Sparkles size={16} aria-hidden /> Writing help
+      {/* compact: the sparkle alone, for tight tool rows; its name stays for screen readers and on hover. */}
+      <button type="button" className={compact ? 'icon-btn cmt-tool wh-btn wh-compact' : 'btn sm ghost wh-btn'} onClick={show} disabled={empty}
+        aria-label={compact ? 'Writing help' : undefined} title={empty ? 'Write something first' : compact ? 'Writing help' : undefined}>
+        <Sparkles size={compact ? 19 : 16} aria-hidden />{!compact && ' Writing help'}
       </button>
       {open && (
         <Sheet title="Writing help" onClose={() => setOpen(false)}>

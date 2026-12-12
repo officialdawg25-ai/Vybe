@@ -9,13 +9,14 @@ import type { CommentAudience } from './Comments'
 import { useBackClose } from '../lib/backClose'
 import { hlsMode, isStreamPath, useHlsAttach, useStreamSource } from '../lib/stream'
 import type { Item } from './PostMedia'
+import { PulseContext, PulsePlayer, type PulseTalk } from './PulsePlayer'
 
 /** How long a video may show nothing (no first frame, no progress) before the viewer offers Retry. */
 export const VIDEO_STALL_MS = 15_000
 
 /**
- * Full-screen player for a feed post's own videos. It opens in place over the feed, with no navigation and no Reels. The
- * device's native controls do play, pause, seek, volume and full screen. Adaptive HLS comes from Cloudflare Stream when its
+ * Full-screen player for a feed post's own videos. It opens in place over the feed, with no navigation and no Reels. VYBE
+ * Pulse (PulsePlayer) does play, pause, seek, speed, sound and full screen, with the conversation drawn into its timeline. Adaptive HLS comes from Cloudflare Stream when its
  * copy is ready, otherwise the stored file. It starts where the feed video was, pauses when the app goes to the background,
  * and Back, Escape or × close it with the feed exactly where it was (lib/backClose). Several videos in one post page with
  * the arrows, the arrow keys or a swipe.
@@ -69,7 +70,7 @@ export function PostVideoViewer({ items, start, startTime = 0, onClose, talk }: 
     <div className={`pv pvv${talk ? ' has-talk' : ''}${panel ? ' talk-open' : ''}`} onPointerDown={e => { e.stopPropagation(); sw.current = { x: e.clientX, y: e.clientY } }}
       onPointerUp={e => {
         e.stopPropagation()
-        const s = sw.current; sw.current = null; if (!s || e.target instanceof HTMLVideoElement || inside(e.target, '.pvv-talk, .pvv-under')) return
+        const s = sw.current; sw.current = null; if (!s || e.target instanceof HTMLVideoElement || inside(e.target, '.pvv-talk, .pvv-under, .pvl, .vn-sheet')) return
         const dx = e.clientX - s.x, dy = e.clientY - s.y
         if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) go(dx < 0 ? 1 : -1)
         else if (dy > 90 && dy > Math.abs(dx)) dismiss()
@@ -124,11 +125,15 @@ function TalkLayout({ talk, el, panel, setPanel, videoKey, children }: { talk: V
   const said = now ? list.find(c => c.id === now.ids[0]) : undefined
   const commentAt = () => { el?.pause(); setSeed(s => ({ text: clock(t), n: (s?.n ?? 0) + 1 })); setPanel(true) }
   const seek = useCallback((s: number) => seekTo(el, s), [el])
+  const pulse = useMemo<PulseTalk>(() => ({
+    marks,
+    about: m => { const c = list.find(x => x.id === m.ids[0]); return c ? { who: c.profiles ? (c.profiles.display_name || c.profiles.username) : 'Someone', body: c.body } : null },
+  }), [marks, list])
   const talkBtn = talk.off ? 'Comments are turned off' : talk.hideCounts ? 'Comments' : `Comments, ${talk.count}`
   return (
     <div className="pvv-wrap">
       <div className="pvv-main">
-        {children}
+        <PulseContext.Provider value={pulse}>{children}</PulseContext.Provider>
         {said && !panel && <button className="pvv-said" key={now!.s} onClick={() => setPanel(true)} aria-label={`A comment about ${clock(now!.s)}: ${said.body}. Open the conversation`}>
           {said.profiles && <Avatar size="sm" path={said.profiles.avatar_path} uid={said.author} name={said.profiles.display_name || said.profiles.username} />}
           <span><b>{said.profiles ? (said.profiles.display_name || said.profiles.username) : 'Someone'}</b> at {clock(now!.s)}<span className="pvv-said-t">{said.body}</span></span>
@@ -136,11 +141,6 @@ function TalkLayout({ talk, el, panel, setPanel, videoKey, children }: { talk: V
         </button>}
       </div>
       <div className="pvv-under">
-        {marks.length > 0 && dur > 0 && <div className="pvv-moments" role="group" aria-label={`Moments: ${marks.length} ${marks.length === 1 ? 'time' : 'times'} people talk about`}>
-          <span className="pvv-track" aria-hidden><span style={{ width: `${Math.min(100, (t / dur) * 100)}%` }} /></span>
-          {marks.map(m => <button key={m.s} className={`pvv-mark${now?.s === m.s ? ' on' : ''}`} style={{ left: `${(m.s / dur) * 100}%` }}
-            aria-label={`${clock(m.s)}: ${m.ids.length} ${m.ids.length === 1 ? 'comment' : 'comments'}. Play from here`} title={`${clock(m.s)} · ${m.ids.length} ${m.ids.length === 1 ? 'comment' : 'comments'}`} onClick={() => seek(m.s)} />)}
-        </div>}
         <div className="pvv-bar">
           <button className={`pvv-act${talk.liked ? ' on' : ''}`} aria-pressed={talk.liked} aria-label={talk.liked ? 'Unlike' : 'Like'} onClick={talk.onLike}>
             <Heart size={22} fill={talk.liked ? 'currentColor' : 'none'} aria-hidden />{talk.likes > 0 && !talk.hideCounts && <span>{compactNumber(talk.likes)}</span>}</button>
@@ -200,13 +200,14 @@ function Player({ item, at, onEl }: { item: Item; at: number; onEl?: (v: HTMLVid
           ? <div className="pv-msg" role="alert"><p>This video could not be played.</p>
               <button className="btn" onPointerDown={halt} onPointerUp={halt} onClick={e => { e.stopPropagation(); retry() }}><RotateCcw size={16} aria-hidden /> Try again</button></div>
           : <>
-              {(src || hls) && <video key={`${attempt}:${hls ? 'hls' : 'file'}`} ref={setEl} src={src} poster={poster ?? undefined} controls autoPlay playsInline
+              {(src || hls) && <video key={`${attempt}:${hls ? 'hls' : 'file'}`} ref={setEl} src={src} poster={poster ?? undefined} autoPlay playsInline
                 muted={Boolean(item.muted)} preload="auto" aria-label="Post video"
                 onLoadedMetadata={e => { const v = e.currentTarget, t = Math.max(at, from); if (t > 0 && t < (v.duration || Infinity)) v.currentTime = t }}
                 onPlaying={() => setState('ready')} onCanPlay={() => setState(s => (s === 'loading' ? 'ready' : s))}
                 onTimeUpdate={e => { const v = e.currentTarget; if (to != null && v.currentTime >= to) { v.pause(); v.currentTime = to } }}
                 onError={() => { if (hls) stream.fail(); else setState('failed') }} />}
               {state === 'loading' && <span className="spinner pv-spin" role="status" aria-label="Loading video" />}
+              {el && <PulsePlayer el={el} lensSrc={src} locked={Boolean(item.muted)} />}
             </>}
     </div>
   )
