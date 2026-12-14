@@ -33,6 +33,11 @@ const mkCtx = async (owner, { cover = true, motion = false } = {}) => {
   await ctx.addInitScript(s => { try { sessionStorage.setItem('vybe:splash:v1', '1'); localStorage.setItem('sb-mock-auth-token', s) } catch {} }, JSON.stringify(session))
   const who = owner ? me : other
   const row = { ...who, cover_path: cover ? `${who.id}/cover.png` : null, avatar_path: `${who.id}/a.png`, avatar_motion_path: motion ? `${who.id}/clip.webm` : null, bio: 'Hi there', location: 'Cape Town', interests: [], dm_policy: 'everyone', follow_policy: 'everyone' }
+  for (const host of ['https://r2.mock.test/**', 'https://upload.mock.test/**']) await ctx.route(host, route => {
+    const ch = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
+    if (route.request().method() !== 'OPTIONS') seen.uploads.push(route.request().headers()['content-type'])
+    return route.fulfill({ status: route.request().method() === 'OPTIONS' ? 204 : 200, headers: ch, body: '' })
+  })
   await ctx.route('https://mock.supabase.test/**', route => {
     const r = route.request(), u = new URL(r.url()), h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'access-control-expose-headers': 'content-range' }
     if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h })
@@ -45,6 +50,18 @@ const mkCtx = async (owner, { cover = true, motion = false } = {}) => {
     if (p.startsWith('/storage/v1/object/sign/media/')) return route.fulfill({ status: 200, headers: { ...h, 'content-type': p.endsWith('.webm') ? 'video/webm' : 'image/png' }, body: p.endsWith('.webm') ? webm : png })
     if (p.startsWith('/storage/v1/object/media/') && r.method() === 'POST') { seen.uploads.push(r.headers()['content-type']); return json({ Key: 'ok', Id: 'x' }) }
     if (p.startsWith('/storage/v1/object/media') && r.method() === 'DELETE') return json([])
+    // Files go up to R2 and are signed through media-url (lib/media), as in the app since migration 51.
+    if (p === '/functions/v1/media-url') {
+      if (body?.action === 'upload-url') { const ext = body.type === 'video/webm' ? 'webm' : body.type === 'video/mp4' ? 'mp4' : body.type === 'image/jpeg' ? 'jpg' : 'png'; const path = `${ME}/r2-${crypto.randomUUID()}.${ext}`; return json({ url: `https://r2.mock.test/vybe/media/${path}?X-Amz-Signature=x`, path, headers: { 'content-type': body.type || 'application/octet-stream' } }) }
+      if (body?.action === 'confirm') return json({ path: body.path })
+      if (body?.action === 'sign') return json({ urls: Object.fromEntries((body.paths ?? []).map(x => [x, `https://mock.supabase.test/storage/v1/object/sign/media/${x}?token=t`])) })
+      return json({ ok: true })
+    }
+    if (p === '/functions/v1/stream-video') {
+      if (body?.action === 'upload-url') return json({ uploadURL: 'https://upload.mock.test/direct', path: `${ME}/stream-${crypto.randomUUID().replace(/-/g, '')}` })
+      if (body?.action === 'play') return json({ videos: {} })
+      return json({ ok: true })
+    }
     if (p === '/rest/v1/rpc/my_profile') return json(me)
     if (p === '/rest/v1/rpc/is_staff' || p === '/rest/v1/rpc/is_admin') return json(false)
     if (p === '/rest/v1/rpc/profile_stats') return json(stats)
@@ -77,7 +94,7 @@ await t.page.locator('input[type=file]').first().setInputFiles({ name: 'me.webm'
 await t.page.waitForTimeout(2500)
 check('a short clip uploads the clip and a still, then points the profile at both in one update', t.seen.uploads.length === 2 && t.seen.patches.some(b => b && 'avatar_motion_path' in b && b.avatar_motion_path && b.avatar_path), JSON.stringify({ u: t.seen.uploads, p: t.seen.patches }))
 check('a photo from a clip is a JPEG still', t.seen.uploads.includes('image/jpeg') || t.seen.uploads.some(x => /jpeg/.test(x ?? '')))
-check('tabs have icons and words', await t.page.locator('.pf-tab span').count() === 4)
+check('tabs have icons and words', await t.page.locator('.pf-tab span').count() === 5)   // World, Posts, Shots, Tagged, About
 check('no overflow, no page errors', !(await t.page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) && t.errors.length === 0, t.errors.join(' | '))
 if (process.env.SHOTS) await t.page.screenshot({ path: `${process.env.SHOTS}/profile-owner.png` })
 const v1 = await scan(t.page); check('axe: no violations (own profile)', v1.length === 0, v1.join(' | '))

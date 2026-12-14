@@ -25,6 +25,11 @@ const webm = readFileSync(vf)
 const seen = { media: [], posts: [], uploads: 0 }
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } })
 await ctx.addInitScript(s => { try { sessionStorage.setItem('vybe:splash:v1', '1'); localStorage.setItem('sb-mock-auth-token', s) } catch {} }, JSON.stringify(session))
+for (const host of ['https://r2.mock.test/**', 'https://upload.mock.test/**']) await ctx.route(host, route => {
+  const ch = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
+  if (route.request().method() !== 'OPTIONS') seen.uploads++
+  return route.fulfill({ status: route.request().method() === 'OPTIONS' ? 204 : 200, headers: ch, body: '' })
+})
 await ctx.route('https://mock.supabase.test/**', route => {
   const r = route.request(), u = new URL(r.url()), h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'access-control-expose-headers': 'content-range' }
   if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h })
@@ -34,6 +39,18 @@ await ctx.route('https://mock.supabase.test/**', route => {
   let body = null; try { body = JSON.parse(r.postData() ?? 'null') } catch {}
   if (p.startsWith('/storage/v1/object/sign/media') && r.method() === 'POST' && Array.isArray(body?.paths)) return json(body.paths.map(x => ({ path: x, signedURL: `/object/sign/media/${x}?token=t`, error: null })))
   if (p.startsWith('/storage/v1/object/media/') && r.method() === 'POST') { seen.uploads++; return json({ Key: 'ok', Id: 'x' }) }
+  // Uploads go straight to R2 (media-url) or Cloudflare Stream (stream-video), as in the app since migrations 51 and 53.
+  if (p === '/functions/v1/media-url') {
+    if (body?.action === 'upload-url') { const path = `${ME}/r2-${crypto.randomUUID()}.${body.type === 'video/webm' ? 'webm' : body.type === 'video/mp4' ? 'mp4' : 'webp'}`; return json({ url: `https://r2.mock.test/vybe/media/${path}?X-Amz-Signature=x`, path, headers: { 'content-type': body.type || 'application/octet-stream' } }) }
+    if (body?.action === 'confirm') return json({ path: body.path })
+    if (body?.action === 'sign') return json({ urls: Object.fromEntries((body.paths ?? []).map(x => [x, `https://mock.supabase.test/storage/v1/object/sign/media/${x}?token=t`])) })
+    return json({ ok: true })
+  }
+  if (p === '/functions/v1/stream-video') {
+    if (body?.action === 'upload-url') return json({ uploadURL: 'https://upload.mock.test/direct', path: `${ME}/stream-${crypto.randomUUID().replace(/-/g, '')}` })
+    if (body?.action === 'play') return json({ videos: {} })
+    return json({ ok: true })
+  }
   if (p === '/rest/v1/rpc/my_profile') return json(me)
   if (p === '/rest/v1/rpc/is_staff' || p === '/rest/v1/rpc/is_admin') return json(false)
   if (p === '/rest/v1/posts' && r.method() === 'POST') { seen.posts.push(body); return route.fulfill({ status: 201, headers: h, contentType: 'application/json', body: JSON.stringify(obj ? { id: 'p-new' } : [{ id: 'p-new' }]) }) }
@@ -116,6 +133,8 @@ await ctx2.route('https://mock.supabase.test/**', route => {
     return route.fulfill({ status: 206, headers: { ...h, 'content-type': 'video/webm', 'accept-ranges': 'bytes', 'content-range': `bytes ${a}-${b}/${total}`, 'content-length': String(b - a + 1) }, body: webm.subarray(a, b + 1) })
   }
   if (p === '/rest/v1/rpc/my_profile') return json(me)
+  if (p === '/functions/v1/media-url' && body?.action === 'sign') return json({ urls: Object.fromEntries((body.paths ?? []).map(x => [x, `https://mock.supabase.test/storage/v1/object/sign/media/${x}?token=t`])) })
+  if (p === '/functions/v1/stream-video') return json({ videos: {} })
   if (p === '/rest/v1/rpc/is_staff' || p === '/rest/v1/rpc/is_admin' || p === '/rest/v1/rpc/sponsored_feed') return json(p.endsWith('sponsored_feed') ? [] : false)
   if (p === '/rest/v1/posts') return json(obj ? post2 : [post2])
   if (p === '/rest/v1/profiles') return json(obj ? me : [me])

@@ -30,6 +30,11 @@ async function open({ url, signedIn = true, me = {}, width = 390, height = 844, 
   if (signedIn) await ctx.addInitScript(s => { try { sessionStorage.setItem('vybe:splash:v1', '1'); localStorage.setItem('sb-mock-auth-token', s) } catch {} }, JSON.stringify(session))
   else await ctx.addInitScript(() => { try { sessionStorage.setItem('vybe:splash:v1', '1') } catch {} })
   if (block) await ctx.route(block, r => r.abort())
+  for (const host of ['https://upload.mock.test/**', 'https://r2.mock.test/**']) await ctx.route(host, route => {
+    const ch = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
+    if (route.request().method() !== 'OPTIONS') seen.uploads.push(host.includes('upload.') ? '/stream/direct' : new URL(route.request().url()).pathname)
+    return route.fulfill({ status: route.request().method() === 'OPTIONS' ? 204 : 200, headers: ch, body: '' })
+  })
   const profile = { ...meBase, ...me }
   await ctx.route('https://mock.supabase.test/**', route => {
     const r = route.request(), u = new URL(r.url()), h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-expose-headers': 'content-range', 'access-control-allow-methods': '*' }
@@ -44,6 +49,11 @@ async function open({ url, signedIn = true, me = {}, width = 390, height = 844, 
       const name = u.pathname.split('/').pop(); seen.fn.push({ name, body: body() })
       if (name === 'username-signin') return body()?.password === 'right' ? json({ access_token: token, refresh_token: 'r2' }) : json({ error: 'That username and password don’t match an account.' }, 400)
       if (name === 'livekit-token') return json({ error: 'Live streaming isn’t set up in this test.' }, 503)
+      // Reels go straight to Cloudflare Stream; pictures (a poster) to R2 through media-url (migrations 51 and 53).
+      if (name === 'stream-video' && body()?.action === 'upload-url') return json({ uploadURL: 'https://upload.mock.test/direct', path: `${ME}/stream-${crypto.randomUUID().replace(/-/g, '')}` })
+      if (name === 'media-url' && body()?.action === 'upload-url') { const path = `${ME}/r2-${crypto.randomUUID()}.${body().type === 'image/jpeg' ? 'jpg' : 'webp'}`; return json({ url: `https://r2.mock.test/vybe/media/${path}?X-Amz-Signature=x`, path, headers: { 'content-type': body().type } }) }
+      if (name === 'media-url' && body()?.action === 'confirm') return json({ path: body().path })
+      if (name === 'media-url' && body()?.action === 'sign') return json({ urls: Object.fromEntries((body().paths ?? []).map(x => [x, `https://mock.supabase.test/storage/v1/object/sign/media/${x}?token=t`])) })
       return json({ status: 'ready' })
     }
     if (u.pathname.startsWith('/storage/v1/object/sign')) return json({ signedURL: '/object/sign/media/x.png?token=t' })
@@ -134,7 +144,7 @@ check('a reel is full height above the tab bar', rect && rect.height >= 844 - 60
 await t.page.getByRole('button', { name: 'Like' }).first().click(); await t.page.waitForTimeout(300)
 check('liking a reel saves a reaction', t.seen.reactions.some(x => x.post_id === 'r1' && x.user_id === ME))
 await t.page.getByRole('button', { name: /Comments/ }).first().click(); await t.page.waitForTimeout(500)
-check('comments open over the reel, with text, voice and video notes', await t.page.getByRole('dialog', { name: 'Comments' }).isVisible() && await t.page.getByLabel('Write a comment').isVisible() && await t.page.getByRole('button', { name: /Record a voice note/ }).count() > 0 && await t.page.getByRole('button', { name: 'Record a video note' }).count() > 0)
+check('comments open over the reel, with text, voice and video notes', await t.page.getByRole('dialog', { name: /^Conversation on/ }).isVisible() && await t.page.getByLabel('Write a comment').isVisible() && await t.page.getByRole('button', { name: /Record a voice note/ }).count() > 0 && await t.page.getByRole('button', { name: 'Record a video note' }).count() > 0)
 check('no page errors on Reels', t.errs.length === 0, t.errs.join(' | '))
 await t.ctx.close()
 
@@ -142,12 +152,14 @@ let clip = null
 try { const d = mkdtempSync(join(tmpdir(), 'vybe-reel-')); execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=270x480:rate=10', '-t', '2', '-c:v', 'libvpx', '-b:v', '200k', join(d, 'r.webm')]); clip = readFileSync(join(d, 'r.webm')) } catch { console.log('- reel create check skipped: ffmpeg is not available') }
 if (clip) {
   t = await open({ url: '/app/reels/new' })
-  await t.page.getByLabel('Choose a video for your reel').setInputFiles({ name: 'my-reel.webm', mimeType: 'video/webm', buffer: clip })
+  // The reel camera's gallery button picks a file (its hidden input), which opens the editor; Next leads to the caption.
+  await t.page.locator('.rc input[type=file]').setInputFiles({ name: 'my-reel.webm', mimeType: 'video/webm', buffer: clip })
   await t.page.waitForTimeout(1500)
-  check('the reel uploads as soon as it is picked, with a vertical preview', t.seen.uploads.some(x => x.endsWith('.webm')) && await t.page.getByLabel('Preview of your reel').isVisible())
+  check('the reel uploads (to Stream) as soon as it is picked, with a vertical preview', t.seen.uploads.includes('/stream/direct') && await t.page.getByLabel('Preview of your reel').isVisible())
+  await t.page.getByRole('button', { name: 'Next', exact: true }).click(); await t.page.waitForTimeout(300)
   await t.page.getByLabel('Caption').fill('Sunset session')
   await t.page.getByRole('button', { name: 'Share', exact: true }).click(); await t.page.waitForTimeout(1200)
-  check('sharing creates a reel post (video, caption) with a poster made on the device', t.seen.posts[0]?.is_reel === true && t.seen.posts[0]?.media_type === 'video' && t.seen.posts[0]?.body === 'Sunset session' && /\.webp$/.test(t.seen.post_media[0]?.poster_path ?? ''), JSON.stringify({ p: t.seen.posts[0], m: t.seen.post_media[0] }))
+  check('sharing creates a reel post (video, caption) whose poster is the chosen frame on Stream', t.seen.posts[0]?.is_reel === true && t.seen.posts[0]?.media_type === 'video' && t.seen.posts[0]?.body === 'Sunset session' && t.seen.post_media[0]?.poster_path === `${t.seen.post_media[0]?.path}.jpg` && t.seen.fn.some(f => f.name === 'stream-video' && f.body?.action === 'confirm' && typeof f.body?.thumb_pct === 'number'), JSON.stringify({ p: t.seen.posts[0], m: t.seen.post_media[0] }))
   await t.ctx.close()
 }
 

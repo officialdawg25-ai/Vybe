@@ -559,16 +559,18 @@ for (const [pid, n] of [[TALL, 1], [WIDE, 1], [GALLERY, 3]]) {
 // ---------------------------------------------------------------- 4d. covers: a picture that fails once is re-signed and shown; a loaded cover is never replaced by its placeholder
 {
   const CID = 'cccccccc-0000-4000-8000-000000000001'
-  const com = { id: CID, slug: 'jazz', name: 'Jazz Club', description: 'Live jazz', visibility: 'public', cover_path: `${AUTHOR}/landscape.jpg`, avatar_path: `${AUTHOR}/square.jpg`, created_by: AUTHOR, created_at: new Date().toISOString(), members: [{ count: 4 }], organization_id: null, category: null, city: null }
-  const t = await open(b, '/app/communities', { posts: [], files, failOnce: [`${AUTHOR}/landscape.jpg`], tables: { communities: [com] } })
-  const art = t.page.locator('.cm-art').first()
+  // Communities list their cards through communities_explore (the explore card's cover is .cx-cover).
+  const com = { id: CID, name: 'Jazz Club', description: 'Live jazz', visibility: 'public', cover_path: `${AUTHOR}/landscape.jpg`, avatar_path: `${AUTHOR}/square.jpg`, topics: [], created_at: new Date().toISOString(),
+    organization: null, members: 4, posts_14d: 3, upcoming_events: 0, my_status: null, my_role: null }
+  const t = await open(b, '/app/communities', { posts: [], files, failOnce: [`${AUTHOR}/landscape.jpg`], rpc: { communities_explore: () => [com], my_communities: () => [], community_activities: () => ({ events: [], recaps: [], invites: [] }) } })
+  const art = t.page.locator('.cx-cover').first()
   await art.waitFor({ timeout: 15000 }).catch(() => {})
   if (await art.count()) {
-    await t.page.waitForFunction(() => /url\(/.test(document.querySelector('.cm-art')?.style.backgroundImage ?? ''), null, { timeout: 12000 }).catch(() => {})
+    await t.page.waitForFunction(() => /url\(/.test(document.querySelector('.cx-cover')?.style.backgroundImage ?? ''), null, { timeout: 12000 }).catch(() => {})
     const bg = await art.evaluate(e => e.style.backgroundImage)
     const tries = t.seen.media.filter(x => x.key === `${AUTHOR}/landscape.jpg`).length
     check('covers: a cover whose first load fails is re-signed and shown', /url\(/.test(bg) && tries >= 2, { tries })
-    check('covers: the placeholder initial is gone once the picture shows', await t.page.locator('.cm-art .poster-initial').count() === 0)
+    check('covers: the placeholder initial is gone once the picture shows', await t.page.locator('.cx-cover .poster-initial').count() === 0)
   } else check('covers: a cover whose first load fails is re-signed and shown', false, 'communities list did not render in the mock')
   await t.ctx.close()
 }

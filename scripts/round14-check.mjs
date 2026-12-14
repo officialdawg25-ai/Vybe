@@ -39,6 +39,8 @@ await ctx.route('https://mock.supabase.test/**', route => {
   if (p.startsWith('/storage/v1/object/sign/media') && r.method() === 'POST' && Array.isArray(body?.paths)) return json(body.paths.map(x => ({ path: x, signedURL: `/object/sign/media/${x}?token=t`, error: null })))
   if (p.startsWith('/storage/v1/object/sign/media/') && r.method() === 'POST') return json({ signedURL: `/object/sign/media/${decodeURIComponent(p.split('/media/')[1])}?token=t` })
   if (p.startsWith('/storage/v1/object/sign/media/')) { const k = Object.keys(SHAPES).find(s => p.includes(`/${s}.png`)); return route.fulfill({ status: 200, headers: { ...h, 'content-type': 'image/png' }, body: png[k ?? 'square'] }) }
+  // Files are signed through media-url (lib/media), which answers with URLs the mock storage serves.
+  if (p === '/functions/v1/media-url') { const b = JSON.parse(r.postData() ?? '{}'); return json({ urls: Object.fromEntries((b.paths ?? []).map(x => [x, `https://mock.supabase.test/storage/v1/object/sign/media/${x}?token=t`])) }) }
   if (p === '/rest/v1/rpc/my_profile') return json(me)
   if (p === '/rest/v1/rpc/is_staff' || p === '/rest/v1/rpc/is_admin') return json(false)
   if (p === '/rest/v1/rpc/sponsored_feed') return json([])

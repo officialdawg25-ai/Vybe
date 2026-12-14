@@ -4241,3 +4241,43 @@ details[open] > summary .ac-chev { transform: rotate(180deg); }
 @media (prefers-reduced-motion: reduce) { .pox-orb-i, .pox-knob, .pox-knob::after { transition: none; } }
 /* The comment whose menu or reaction row is open sits above the comments around it. */
 .cmt.cmt-up, .cmt-list > .cmt.cmt-up { position: relative; z-index: 30; content-visibility: visible; }
+
+/* ---------------------------------------------------------------- Photo viewer (components/MediaViewer) */
+/* Ambient light: a blurred, dimmed copy of the photo itself lights the room around it. */
+.lum { overflow: hidden; }
+.lum-amb { position: absolute; inset: -12%; z-index: 0; background: center / cover no-repeat; filter: blur(56px) saturate(1.6) brightness(.42); transform: translateZ(0); pointer-events: none; }
+.lum .pvv-wrap { z-index: 1; }
+.lum .pv-stage { touch-action: none; -webkit-touch-callout: none; }   /* a long press is the loupe, not the phone’s image menu */
+.lum.has-talk .pv-stage { inset: max(56px, var(--sat)) 0 0; }
+.lum > .pv-close, .lum > .pv-nav, .lum > .pv-count, .lum > .lum-who { z-index: 5; transition: opacity .25s ease; }
+.lum-who { position: absolute; top: max(12px, var(--sat)); left: 12px; max-width: calc(100% - 140px); display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 14px 4px 4px; border: 0; border-radius: 999px; background: rgba(0,0,0,.34); color: #fff; font: inherit; font-weight: 650; font-size: .9375rem; cursor: pointer; backdrop-filter: blur(8px); }
+.lum-who-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lum-who:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.lum-under { position: relative; z-index: 2; display: grid; gap: 6px; transition: opacity .25s ease, transform .25s ease; }
+.lum-solo { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 8px calc(10px + var(--sab, 0px)); }
+.lum-cap { margin: 0; padding: 0 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: rgba(255,255,255,.92); line-height: 1.4; overflow-wrap: anywhere; white-space: pre-line; }
+.lum-cap.open { display: block; max-height: 30dvh; overflow-y: auto; }
+.lum-cap-more { margin-left: 6px; padding: 0; border: 0; background: none; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.lum-hint { font-size: .75rem; color: rgba(255,255,255,.8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* The filmstrip: every photo in the post, the current one lifted and outlined. */
+.lum-strip { display: flex; gap: 6px; padding: 2px 8px; overflow-x: auto; scrollbar-width: none; }
+.lum-strip::-webkit-scrollbar { display: none; }
+.lum-thumb { flex: none; width: 44px; height: 44px; padding: 0; border: 2px solid transparent; border-radius: 10px; background: rgba(255,255,255,.12) center / cover no-repeat; opacity: .55; cursor: pointer; transition: opacity .2s, transform .2s, border-color .2s; }
+.lum-thumb.on { opacity: 1; border-color: #fff; transform: translateY(-2px); }
+.lum-thumb:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+/* "Ask about this detail": appears while zoomed in, floating above the controls. */
+.lum-detail { position: absolute; left: 50%; bottom: 16px; z-index: 3; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 999px;
+  background: #5636f0; color: #fff; font: inherit; font-weight: 700; box-shadow: 0 8px 28px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.18) inset; cursor: pointer; animation: lum-rise .28s cubic-bezier(.2,.8,.2,1); white-space: nowrap; }
+.lum-detail:disabled { opacity: .7; cursor: progress; }
+.lum-detail:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+@keyframes lum-rise { from { opacity: 0; transform: translate(-50%, 10px); } }
+/* The loupe: the same picture, larger, in a lens just above the finger. */
+.lum-loupe { position: fixed; z-index: 6; width: 148px; height: 148px; border-radius: 50%; background-repeat: no-repeat; pointer-events: none;
+  box-shadow: 0 0 0 3px rgba(255,255,255,.92), 0 10px 34px rgba(0,0,0,.55); }
+/* Clean view: one tap leaves just the photo. */
+.lum.bare > .pv-close, .lum.bare > .pv-nav, .lum.bare > .pv-count, .lum.bare > .lum-who, .lum.bare .lum-detail { opacity: 0; pointer-events: none; }
+.lum.bare .lum-under { opacity: 0; transform: translateY(12px); pointer-events: none; }
+@media (min-width: 900px) {
+  .lum.talk-open > .lum-who { max-width: calc(100% - 560px); }
+}
+@media (prefers-reduced-motion: reduce) { .lum-detail { animation: none; } .lum-under, .lum-thumb, .lum > .pv-close, .lum > .lum-who { transition: none; } }

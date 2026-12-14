@@ -96,7 +96,7 @@ const scan = async page => { await page.evaluate(axe); const r = await page.eval
   await pp?.close()
   // menu
   await art.getByRole('button', { name: 'More options' }).click()
-  const opts = await t.page.locator('.sheet .btn').allInnerTexts()
+  const opts = await t.page.getByRole('dialog', { name: 'Post options' }).locator('button, a').allInnerTexts()
   check('ad menu: why, hide, report — and no Boost', opts.some(o => /Why am I seeing this ad/.test(o)) && opts.some(o => /Hide this ad/.test(o)) && opts.some(o => /Report ad/.test(o)) && !opts.some(o => /Boost post/.test(o)), opts.join(' | '))
   await t.page.getByRole('button', { name: /Why am I seeing this ad/ }).click()
   await t.page.getByText(/paid promotion/).waitFor({ timeout: 8000 }).catch(() => {})

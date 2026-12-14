@@ -50,11 +50,11 @@ export interface ExploreFilter { category?: string; q?: string; city?: string; w
 const must = <T,>(r: { data: T; error: { message: string } | null }): T => { if (r.error) throw new Error(r.error.message); return r.data }
 
 export const explore = async (f: ExploreFilter, before?: string | null) =>
-  must(await supabase.rpc('opportunities_explore', { p_category: f.category || null, p_q: f.q || null, p_city: f.city || null, p_work_mode: f.work_mode || null,
-    p_paid: Boolean(f.paid), p_saved: false, p_before: before ?? null, p_limit: 30 })) as Opp[]
-export const saved = async () => must(await supabase.rpc('opportunities_explore', { p_saved: true, p_limit: 50 })) as Opp[]
+  (must(await supabase.rpc('opportunities_explore', { p_category: f.category || null, p_q: f.q || null, p_city: f.city || null, p_work_mode: f.work_mode || null,
+    p_paid: Boolean(f.paid), p_saved: false, p_before: before ?? null, p_limit: 30 })) ?? []) as Opp[]
+export const saved = async () => (must(await supabase.rpc('opportunities_explore', { p_saved: true, p_limit: 50 })) ?? []) as Opp[]
 export const getOpportunity = async (id: string) => must(await supabase.rpc('opportunity_get', { p_id: id })) as Opp | null
-export const mine = async (archived = false) => must(await supabase.rpc('my_opportunities', { p_archived: archived })) as Opp[]
+export const mine = async (archived = false) => (must(await supabase.rpc('my_opportunities', { p_archived: archived })) ?? []) as Opp[]
 
 export const save = async (id: string) => must(await supabase.from('opportunity_saves').insert({ opportunity_id: id }))
 export const unsave = async (id: string, uid: string) => must(await supabase.from('opportunity_saves').delete().eq('opportunity_id', id).eq('user_id', uid))

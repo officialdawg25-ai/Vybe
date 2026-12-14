@@ -222,7 +222,8 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted, onC
       {gallery.length > 0
         ? <PostMedia items={gallery} liked={liked} onDoubleTap={() => { if (!liked) void setReaction('like') }} silent={Boolean(song)} onClock={song ? onClock : undefined} onOpenVideo={isReel ? openReel : undefined}
             talk={uid && !ad ? { postId: post.id, postAuthor: post.author, body: post.body, count: comments, off: commentsOff, hideCounts, liked, likes, saved, onLike: quickReact, onSave: () => void toggleSave(), onShare: () => void share(),
-              kind: classify(post).kind, planId: post.event_id ?? null, aiOff: Boolean(post.ai_summary_off), audience: post.comment_audience ?? 'everyone' } : undefined} />
+              kind: classify(post).kind, planId: post.event_id ?? null, aiOff: Boolean(post.ai_summary_off), audience: post.comment_audience ?? 'everyone',
+              author: { username: author.username, display_name: author.display_name, avatar_path: author.avatar_path } } : undefined} />
         : hasText && !editing && <div className="igp-text" onDoubleClick={() => { if (!liked) void setReaction('like') }}><p>{post.body}</p></div>}
       {x?.poll && <PollBox postId={post.id} poll={x.poll} mine={mine} />}
       {x?.ideas && <IdeasBox postId={post.id} x={x} uid={uid} mine={mine} />}

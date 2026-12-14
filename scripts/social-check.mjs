@@ -124,6 +124,7 @@ async function open({ width = 375, height = 780, url = '/app', rail = true, veri
       const name = u.pathname.replace('/rest/v1/rpc/', ''); seen.rpc.push({ name, body: body() })
       if (name === 'friends_list') return json([{ ...other, close: false, since: now, sort_name: 'bob' }])
       if (name === 'discussion_invite') return json(1)
+      if (name === 'conversation_people') return json([{ id: other.id, username: other.username, display_name: other.display_name, avatar_path: null, state: 'available', invite_id: null, reason: 'Your friend' }])   // update 111
       const R = {
         memory_rail: rail ? [{ author: { ...other, verified_until: new Date(Date.now() + 864e5 * 30).toISOString() }, count: 2, unseen: 1, latest_at: now, friend: true, cover: { kind: 'text', media_path: null, text_body: 'Golden hour', bg: 'rose' } }] : [],
         author_memories: [{ id: 'm1', kind: 'text', media_path: null, text_body: 'Golden hour', bg: 'rose', created_at: now, expires_at: later, visibility: 'friends', highlight: false, highlight_title: null, mine_reaction: null, seen: false, views: 3, reactions: 1, replies: 1 }, { id: 'm2', kind: 'text', media_path: null, text_body: 'Second one', bg: 'teal', created_at: now, expires_at: later, visibility: 'friends', highlight: false, highlight_title: null, mine_reaction: null, seen: false, views: 0, reactions: 0, replies: 0 }],
@@ -406,7 +407,10 @@ await t.ctx.close()
   await t.page.waitForTimeout(800)
   await t.page.getByLabel("What's on your mind?").fill('Photo from tonight')
   await t.page.getByRole('button', { name: 'Post', exact: true }).click()
-  await t.page.waitForURL(/\/app$/, { timeout: 10000 }).catch(() => {}); await t.page.waitForTimeout(2500)
+  await t.page.waitForURL(/\/app$/, { timeout: 10000 }).catch(() => {})
+  // The refused PUT reaches the page as a dropped request, so the bar first retries by itself (publisher AUTO_RETRY_MS,
+  // 3 s then 10 s) and only then hands the choice to the member.
+  await t.page.getByText(/Couldn.t share your post/).waitFor({ timeout: 30000 }).catch(() => {})
   check('if the upload is refused again, nothing is saved and the bar offers Retry and Discard', (await t.page.locator('.pub').innerText().catch(() => '')).length > 0 && t.seen.posts.length === 0 && await t.page.getByText(/Couldn.t share your post/).isVisible() && await t.page.locator('.pub').getByRole('button', { name: /Retry/ }).isVisible() && await t.page.locator('.pub').getByRole('button', { name: 'Discard' }).isVisible())
   srvF2.failUploads = 0    // the connection or storage recovers
   await t.page.locator('.pub').getByRole('button', { name: /Retry/ }).click(); await t.page.waitForTimeout(2000)
@@ -911,7 +915,7 @@ await t.page.locator('.cmt-fold-open').click()
 check('conversations: reply starters fit the post (a beach sunset)', await t.page.getByRole('group', { name: 'Ways to start a reply' }).getByRole('button', { name: 'Where is this?' }).isVisible())
 await t.page.getByRole('button', { name: 'Where is this?' }).click()
 check('conversations: a starter fills the box and sends nothing by itself', await t.page.getByLabel('Write a comment').inputValue() === 'Where is this?' && !t.seen.rpc.some(r => r.name === 'comments'))
-await t.page.getByRole('button', { name: 'Invite friends' }).click()
+await t.page.getByRole('button', { name: 'Bring people in' }).click()   // the conversation's invite sheet (was “Invite friends”)
 await t.page.getByRole('checkbox').first().check()
 await t.page.getByRole('button', { name: /^Invite 1/ }).click()
 await t.page.waitForTimeout(300)
@@ -924,7 +928,7 @@ post.author = ME; post.profiles = me
 t = await open({ url: '/app/posts/p1' })
 await t.page.waitForTimeout(400)
 // Highlight, Hide and the rest sit behind each comment's ⋯ (More actions)
-const menuOf = async i => { await t.page.getByRole('button', { name: 'More actions' }).nth(i).click(); const m = await t.page.getByRole('group', { name: 'Comment actions' }).innerText(); await t.page.keyboard.press('Escape'); return m }
+const menuOf = async i => { await t.page.getByRole('button', { name: 'More actions' }).nth(i).click(); const m = await t.page.getByRole('group', { name: 'Comment actions' }).evaluate(e => [...e.querySelectorAll('button')].map(x => x.textContent).join('\n')) /* the labels themselves: innerText is empty for a menu scrolled out of view */; await t.page.keyboard.press('Escape'); return m }
 const menus = []; for (let i = 0; i < await t.page.getByRole('button', { name: 'More actions' }).count(); i++) menus.push(await menuOf(i))
 check('conversations: on my post I can highlight and hide other people’s comments', menus.filter(m => /^Hide$/m.test(m)).length === 4 && menus.filter(m => /Unhighlight/.test(m)).length === 1, JSON.stringify(menus))
 const hi = menus.findIndex(m => /^Highlight$/m.test(m))
@@ -932,7 +936,7 @@ await t.page.getByRole('button', { name: 'More actions' }).nth(hi).click()
 await t.page.getByRole('button', { name: 'Highlight', exact: true }).first().click()
 await t.page.waitForTimeout(300)
 const fl = t.seen.rpc.find(r => r.name === 'comment_set_flag')
-check('conversations: highlighting asks the server (which checks I wrote the post)', fl?.body?.p_kind === 'highlight' && fl.body.p_on === true, JSON.stringify(fl?.body))
+check('conversations: highlighting asks the server (which checks I wrote the post)', fl?.body?.p_flag === 'highlight' && fl.body.p_on === true   /* comment_set_flag(p_comment, p_flag, p_on), migration 87 */, JSON.stringify(fl?.body))
 await t.page.getByRole('button', { name: 'More options' }).first().click()
 check('conversations: post options say who can comment', await t.page.getByRole('group', { name: 'Who can comment' }).isVisible())
 await t.page.getByRole('switch', { name: 'Conversation can appear on Discover' }).click()

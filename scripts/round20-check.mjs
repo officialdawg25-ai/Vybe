@@ -36,6 +36,8 @@ const mk = async ({ story = false, friend = false, ...opts } = {}) => {
     const json = (b, status = 200) => route.fulfill({ status, headers: h, contentType: 'application/json', body: JSON.stringify(b) })
     const obj = (r.headers().accept ?? '').includes('vnd.pgrst.object'), p = u.pathname
     let body = null; try { body = JSON.parse(r.postData() ?? 'null') } catch {}
+    // Files are signed through media-url (lib/media), which answers with URLs the mock storage serves.
+    if (p === '/functions/v1/media-url' && body?.action === 'sign') return json({ urls: Object.fromEntries((body.paths ?? []).map(x => [x, `https://mock.supabase.test/storage/v1/object/sign/media/${x}?token=t`])) })
     if (p.startsWith('/storage/v1/object/sign/media') && r.method() === 'POST' && Array.isArray(body?.paths)) return json(body.paths.map(x => ({ path: x, signedURL: `/object/sign/media/${x}?token=t`, error: null })))
     if (p.startsWith('/storage/v1/object/sign/media/') && r.method() === 'POST') return json({ signedURL: `/object/sign/media/${decodeURIComponent(p.split('/media/')[1])}?token=t` })
     if (p.startsWith('/storage/v1/object/sign/media/')) return route.fulfill({ status: 200, headers: { ...h, 'content-type': 'image/png' }, body: png })
@@ -124,7 +126,7 @@ await t.page.getByRole('button', { name: 'More options' }).click(); await t.page
 check('Block opens its own screen that says what will happen', await t.page.getByRole('dialog', { name: 'Block' }).isVisible() && await t.page.getByText(/won’t be able to find you/).isVisible() && await t.page.getByRole('button', { name: 'Block @bob' }).isVisible())
 await t.page.getByRole('button', { name: 'Cancel' }).click()
 check('Cancel leaves everything as it was', await t.page.getByRole('dialog').count() === 0)
-await t.page.getByRole('button', { name: 'Friends', exact: true }).click()
+await t.page.getByRole('button', { name: 'Friends', exact: true }).click(); await t.page.waitForTimeout(600)   // let the sheet finish fading in before axe reads its colours
 check('Unfriend opens its own screen too', await t.page.getByRole('dialog', { name: 'Unfriend' }).isVisible() && await t.page.getByRole('button', { name: 'Unfriend', exact: true }).isVisible())
 v = (await (async () => { await t.page.evaluate(axe); return (await t.page.evaluate(() => axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa', 'best-practice'] }))).violations.map(x => `${x.id} (${x.impact}) ${x.nodes[0].html.slice(0, 90)}`) })())
 check('axe: unfriend sheet', v.length === 0, v.join(' | '))
@@ -136,8 +138,9 @@ await t.page.goto(BASE + '/app/plans'); await t.page.waitForSelector('.sec', { t
 check('Plans: a gliding category row and one swipeable row per category', await t.page.locator('.crail-view, .crail-list').count() === 1 && await t.page.locator('.sec .hscroll').count() >= 2)
 const card = await t.page.locator('.poster').first().evaluate(e => ({ onArt: !!e.querySelector('.poster-art .poster-title'), date: !!e.querySelector('.poster-art .poster-date'), price: !!e.querySelector('.poster-art .poster-foot'), by: e.querySelector(':scope > .pc .pc-by')?.textContent, place: !!e.querySelector('.poster-art .poster-line') }))
 check('a plan card: date top-left, category, title, place and price on the card; only “by @host” underneath', card.onArt && card.date && card.price && card.place && card.by === 'by @bob', JSON.stringify(card))
-await t.page.goto(BASE + '/app/communities'); await t.page.waitForSelector('.sec', { timeout: 10000 }); await t.page.waitForTimeout(500)
-check('Communities: a topic row and a row per topic', await t.page.locator('.crail-view, .crail-list').count() === 1 && await t.page.locator('.sec .hscroll').count() >= 2)
+// Communities is now a hub (Explore / My communities / Activities) with searchable cards; media-check covers the cards.
+await t.page.goto(BASE + '/app/communities'); await t.page.waitForSelector('.cx-head', { timeout: 10000 }); await t.page.waitForTimeout(500)
+check('Communities: the hub has a search, topic chips and its three tabs', await t.page.getByRole('searchbox', { name: 'Search communities' }).isVisible() && await t.page.locator('.cx-topics .chip').count() > 3 && await t.page.getByRole('tab').count() === 3)
 await t.page.goto(BASE + '/app/discover'); await t.page.waitForSelector('.crail-tile', { timeout: 10000 }); await t.page.waitForTimeout(500)
 check('Discover category cards carry their title on the card', await t.page.locator('.crail-item:not([aria-hidden]) .crail-tile .crail-label').count() > 3 && await t.page.locator('.crail-ico').count() === 0)
 await t.ctx.close()

@@ -173,7 +173,7 @@ console.log(`test photo: 3120×4160 JPEG, ${(photo.length / 1024 / 1024).toFixed
 
 // 4. Profile grid: tiles use the display copy and a video's poster, not the original files.
 {
-  const t = await open({ url: '/app/u/bob' })
+  const t = await open({ url: '/app/u/bob?tab=posts' })   // a profile opens on its World; the grid is the Posts tab
   await t.page.waitForSelector('.shots img', { timeout: 15000 }); await t.page.waitForTimeout(800)
   const videos = await t.page.locator('.shots video').count()
   check('profile grid: photo tiles load the display copy, video tiles their poster (no video element)', t.seen.signed.includes(`${OTHER}/big-d.webp`) && t.seen.signed.includes(`${OTHER}/v-poster.webp`) && !t.seen.signed.includes(`${OTHER}/v.mp4`) && !t.seen.signed.includes(`${OTHER}/big.jpg`) && videos === 0, JSON.stringify({ signed: t.seen.signed, videos }))
@@ -188,7 +188,7 @@ console.log(`test photo: 3120×4160 JPEG, ${(photo.length / 1024 / 1024).toFixed
   await t.page.waitForTimeout(800)
   const samples = t.seen.metrics.flatMap(m => m.body?.samples ?? [])
   const names = new Set(samples.map(s => s.n))
-  const keysOk = samples.every(s => Object.keys(s).sort().join() === 'c,d,m,n,r,v' && typeof s.v === 'number')
+  const keysOk = samples.every(s => Object.keys(s).sort().join() === 'c,d,m,n,r,t,v' && typeof s.v === 'number' && ['excellent', 'good', 'moderate', 'poor', 'critical', 'offline', 'unknown'].includes(s.t))   // t: the measured network tier (migration 97)
   check('a sampled session sends its numbers when the page is hidden (Web Vitals and time to first post)', ['fcp', 'ttfb', 'cls', 'first_post'].every(n => names.has(n)), JSON.stringify([...names]))
   check('each sample is a number plus coarse buckets only (no ids, paths or names)', keysOk && samples.every(s => s.r === 'home' && s.d === 'phone' && s.m === 'auto') && !JSON.stringify(samples).includes('alice') && !JSON.stringify(samples).includes(ME), JSON.stringify(samples.slice(0, 3)))
   check('sent with the member\'s session (the server rate-limits per person)', t.seen.metrics.every(m => m.auth === `Bearer ${token}`))

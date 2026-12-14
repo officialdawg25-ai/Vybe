@@ -79,7 +79,7 @@ const page = await ctx.newPage(); const errors = []; page.on('pageerror', e => e
 const scan = async () => { await page.evaluate(axe); return (await page.evaluate(() => axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa', 'best-practice'] }))).violations.map(x => `${x.id} (${x.impact}) ${x.nodes[0].html.slice(0, 90)}`) }
 
 await page.goto(BASE + '/app/plans'); await page.waitForSelector('.poster', { timeout: 10000 }); await page.waitForTimeout(600)
-check('Plans uses the large page title and pill filters like Discover', await page.locator('h1.t-display-sm').textContent().then(x => x === 'Plans') && await page.locator('.dfilter').count() === 3)
+check('Plans uses the large page title and pill filters like Discover', await page.locator('h1.t-display-sm').textContent().then(x => x === 'Plans') && await page.locator('.dfilter').count() === 4)   // Discover, Your upcoming, Planning together, Your experiences
 check('every plan is a poster: date, title, place, price on the card, “by @host” under it', await page.locator('.poster').count() === 3 && await page.locator('.poster-art .poster-title').first().textContent().then(x => /Sunset session/.test(x ?? '')) && (await page.locator('.poster > .pc .pc-by').first().textContent()) === 'by @bob')
 check('prices are real: Free and the paid one', (await page.locator('.poster-foot b').allTextContents()).some(x => x === 'Free') && (await page.locator('.poster-foot b').allTextContents()).some(x => /150/.test(x)))
 check('the plan with artwork shows it on the poster', await page.locator('.poster-art').first().evaluate(e => getComputedStyle(e).backgroundImage.includes('cover.png')))
