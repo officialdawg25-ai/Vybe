@@ -52,6 +52,11 @@
 .lx-btn.light:hover { background: #ecebff; }
 .lx-cta-row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
 .lx-cta-row.center { justify-content: center; }
+/* Hero: the two buttons always sit side by side, sharing the row on a phone. */
+.lx-cta-row.pair { flex-wrap: nowrap; }
+@media (max-width: 560px) {
+  .lx-cta-row.pair > .lx-btn { flex: 1 1 0; min-width: 0; padding: 0 14px; font-size: 1rem; white-space: nowrap; }
+}
 
 /* ---------------------------------------------------------------- header */
 .lx-hdr { position: fixed; inset: 0 0 auto; z-index: var(--z-hdr, 30); padding-top: var(--sat, 0px); color: #fff; transition: background-color .3s, border-color .3s; border-bottom: 1px solid transparent; }

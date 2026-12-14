@@ -1,7 +1,7 @@
 import { screenNow } from '../lib/intelligence'
 import { Emoji } from './Emoji'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { X, Star, EyeOff, UserPlus, Search, ChevronDown, Share2, CalendarDays, Sparkles, ImagePlus, CheckCircle2, AtSign } from 'lucide-react'
+import { X, Star, EyeOff, UserPlus, Search, ChevronDown, Share2, CalendarDays, Sparkles, ImagePlus, CheckCircle2, AtSign, MoreHorizontal } from 'lucide-react'
 import { REACTIONS, type ReactionKey } from '../lib/social'
 import { NameTick } from './VerifiedBadge'
 import { Link } from 'react-router-dom'
@@ -208,6 +208,16 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
     document.addEventListener('pointerdown', close); document.addEventListener('keydown', esc)
     return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', esc) }
   }, [picking])
+  // The "more" menu of a comment: Answer, Highlight, Hide, Edit, Delete and Report, so the row under it stays on one line.
+  const [moreOf, setMoreOf] = useState<string | null>(null)
+  const [moreDown, setMoreDown] = useState(false)
+  useEffect(() => {
+    if (!moreOf) return
+    const close = (e: Event) => { if (!(e.target as HTMLElement).closest?.('.cmt-menu, .cmt-more-btn')) setMoreOf(null) }
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setMoreOf(null)
+    document.addEventListener('pointerdown', close); document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', esc) }
+  }, [moreOf])
   const myServerKey = (c: C): ReactionKey | null => c.rx ? (c.rx.find(r => r.user_id === uid)?.reaction ?? null) : c.mine_like?.length ? 'heart' : null
   /** Choose a reaction, or choose the same one again to take it back. */
   const react = async (c: C, key: ReactionKey) => {
@@ -305,7 +315,7 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
     const total = [...counts.values()].reduce((a, b) => a + b, 0)
     const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3)
     return (
-    <li id={`cmt-${c.id}`} className={`cmt${depth ? ' reply' : ''}${c.highlighted_at ? ' cmt-is-hl' : ''}${c.hidden_at ? ' cmt-is-hid' : ''}`}>
+    <li id={`cmt-${c.id}`} className={`cmt${depth ? ' reply' : ''}${c.highlighted_at ? ' cmt-is-hl' : ''}${c.hidden_at ? ' cmt-is-hid' : ''}${moreOf === c.id || picking === c.id ? ' cmt-up' : ''}`}>
       <Link to={`/app/u/${c.profiles.username}`} aria-label={`${c.profiles.display_name || c.profiles.username} profile`}><Avatar size="sm" path={c.profiles.avatar_path} uid={c.author} name={c.profiles.display_name || c.profiles.username} /></Link>
       <div className="cmt-main">
         <div className="cmt-row">
@@ -337,12 +347,17 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
             )}
           </span>
           {!off && <button onClick={() => { setReplyTo(c); expand() }}>Reply</button>}
-          {isAuthor && asks && !c.hidden_at && c.author !== uid && <button onClick={() => void flag(c, 'answer', !c.answered_at)}>{c.answered_at ? 'Unmark answer' : 'Answer'}</button>}
-          {isAuthor && !c.hidden_at && <button onClick={() => void flag(c, 'highlight', !c.highlighted_at)}>{c.highlighted_at ? 'Unhighlight' : 'Highlight'}</button>}
-          {isAuthor && c.author !== uid && <button onClick={() => void flag(c, 'hide', !c.hidden_at)}>{c.hidden_at ? 'Unhide' : 'Hide'}</button>}
-          {c.author === uid && c.body && !c.audio_path && !c.video_path && editing !== c.id && <button onClick={() => { setEditing(c.id); setEditBody(c.body) }}>Edit</button>}
-          {(c.author === uid || postAuthor === uid) && <button onClick={() => remove(c)}>Delete</button>}
-          {c.author !== uid && <button onClick={() => setReporting(c.id)}>Report</button>}
+          <span className="cmt-more-wrap">
+              <button className="cmt-more-btn" aria-label="More actions" aria-expanded={moreOf === c.id} onClick={e => { setMoreDown(e.currentTarget.getBoundingClientRect().top < 300); setMoreOf(m => (m === c.id ? null : c.id)) }}><MoreHorizontal size={16} aria-hidden /></button>
+              {moreOf === c.id && <div className={`cmt-menu${moreDown ? ' down' : ''}`} role="group" aria-label="Comment actions">
+                {isAuthor && asks && !c.hidden_at && c.author !== uid && <button onClick={() => { setMoreOf(null); void flag(c, 'answer', !c.answered_at) }}>{c.answered_at ? 'Unmark answer' : 'Answer'}</button>}
+                {isAuthor && !c.hidden_at && <button onClick={() => { setMoreOf(null); void flag(c, 'highlight', !c.highlighted_at) }}>{c.highlighted_at ? 'Unhighlight' : 'Highlight'}</button>}
+                {isAuthor && c.author !== uid && <button onClick={() => { setMoreOf(null); void flag(c, 'hide', !c.hidden_at) }}>{c.hidden_at ? 'Unhide' : 'Hide'}</button>}
+                {c.author === uid && c.body && !c.audio_path && !c.video_path && editing !== c.id && <button onClick={() => { setMoreOf(null); setEditing(c.id); setEditBody(c.body) }}>Edit</button>}
+                {(c.author === uid || postAuthor === uid) && <button className="danger" onClick={() => { setMoreOf(null); remove(c) }}>Delete</button>}
+                {c.author !== uid && <button onClick={() => { setMoreOf(null); setReporting(c.id) }}>Report</button>}
+              </div>}
+          </span>
           {total > 0 && <span className="cmt-rx" aria-label={`${total} ${total === 1 ? 'reaction' : 'reactions'}: ${top.map(([k, n]) => `${n} ${REACTIONS.find(r => r.key === k)!.label}`).join(', ')}`}>{top.map(([k]) => <Emoji key={k} k={k} size={14} />)}<b>{total}</b></span>}
         </div>
         {(() => {

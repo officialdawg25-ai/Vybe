@@ -56,3 +56,11 @@ export function prefetchScreens(loaders: Record<Screen, () => Promise<unknown>>,
   window.setTimeout(() => (idle ? idle(run, { timeout: 4000 }) : run()), 2500)     // after start-up has settled
 }
 export const _resetPrefetch = () => { done = false }
+
+/** Once the app is idle after start-up, run `fn`, under the same rules as the screen prefetch (never on data saver, a poor connection or a constrained device). */
+export function whenIdle(fn: () => unknown) {
+  if (typeof window === 'undefined') return
+  const run = () => { if (mayPrefetch(netTier(), currentPolicy())) void Promise.resolve().then(fn).catch(() => {}) }
+  const idle = (window as Window & { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback
+  window.setTimeout(() => (idle ? idle(run, { timeout: 5000 }) : run()), 3500)
+}

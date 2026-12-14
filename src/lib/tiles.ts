@@ -37,17 +37,44 @@ export function buildTiles(cats: Category[]): TileDef[] {
 export interface TileMedia { path: string; url: string; video: boolean }
 const VIDEO = /\.(mp4|webm)$/i
 const publicUrl = brandFileUrl
+/*
+ * Covers paint at once: the last list of covers is kept on the device (public file paths of the brand bucket: no member
+ * data), so Discover shows the admin's pictures on its first frame instead of colours while the list is asked for again.
+ * The fresh list then replaces it (a cover an admin changed or removed follows within that one request).
+ */
+const KEPT = 'vybe:tile-media:v1'
+const toMedia = (rows: [string, string][]) => new Map(rows.map(([id, path]) => [id, { path, url: publicUrl(path), video: VIDEO.test(path) }]))
+function kept(): Map<string, TileMedia> | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEPT) ?? 'null') as unknown
+    return Array.isArray(v) ? toMedia(v.filter((r): r is [string, string] => Array.isArray(r) && typeof r[0] === 'string' && typeof r[1] === 'string')) : null
+  } catch { return null }
+}
+let last: Map<string, TileMedia> | null = null
+/** The covers known right now, without waiting: this session's answer, else the device's copy, else none. */
+export const peekTileMedia = () => (last ??= kept()) ?? new Map<string, TileMedia>()
 let cache: Promise<Map<string, TileMedia>> | null = null
 export const loadTileMedia = () => (cache ??= (async () => {
   const { data, error } = await supabase.from('discover_tiles').select('id,media_path')
-  if (error) { cache = null; return new Map<string, TileMedia>() }   // not upgraded yet, or offline: tiles fall back to event art
-  return new Map(((data ?? []) as { id: string; media_path: string | null }[]).filter(r => r.media_path).map(r => [r.id, { path: r.media_path!, url: publicUrl(r.media_path!), video: VIDEO.test(r.media_path!) }]))
+  if (error) { cache = null; return peekTileMedia() }   // offline or not upgraded yet: keep what the device has (else tiles fall back to event art)
+  const rows = ((data ?? []) as { id: string; media_path: string | null }[]).filter(r => r.media_path).map(r => [r.id, r.media_path!] as [string, string])
+  try { localStorage.setItem(KEPT, JSON.stringify(rows)) } catch { /* storage full or blocked */ }
+  return (last = toMedia(rows))
 })())
 export const resetTileMedia = () => { cache = null }
+const same = (a: Map<string, TileMedia>, b: Map<string, TileMedia>) => a.size === b.size && [...a].every(([k, v]) => b.get(k)?.path === v.path)
 export function useTileMedia() {
-  const [m, setM] = useState<Map<string, TileMedia>>(new Map())
-  useEffect(() => { let live = true; loadTileMedia().then(x => live && setM(x)); return () => { live = false } }, [])
+  const [m, setM] = useState<Map<string, TileMedia>>(peekTileMedia)
+  useEffect(() => { let live = true; loadTileMedia().then(x => { if (live) setM(cur => (same(cur, x) ? cur : x)) }); return () => { live = false } }, [])
   return m
+}
+/**
+ * Once the app is idle after start-up: the cover list is refreshed and every cover picture fetched and decoded, so the
+ * first visit to Discover (and each category page) paints them at once. Pictures only; tile videos load when shown.
+ */
+export async function warmTileMedia(preload: (url: string) => Promise<boolean>) {
+  const m = await loadTileMedia()
+  for (const t of m.values()) if (!t.video) await preload(t.url)       // one at a time, never competing with the screen
 }
 
 const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4', 'video/webm': 'webm' }

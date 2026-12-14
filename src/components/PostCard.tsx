@@ -1,7 +1,7 @@
 import type { CommentAudience } from './Comments'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as RMouseEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Bookmark, CalendarDays, ExternalLink, GitBranch, Heart, ListOrdered, Megaphone, Globe, HelpCircle, ThumbsUp, MapPin, MessageCircle, MoreHorizontal, Music2, Send, Users, UsersRound } from 'lucide-react'
+import { Bookmark, CalendarDays, Compass, ExternalLink, EyeOff, Flag, GitBranch, Heart, Link2, ListOrdered, Maximize2, Megaphone, Globe, HelpCircle, Pencil, ThumbsDown, ThumbsUp, Trash2, MapPin, MessageCircle, MoreHorizontal, Music2, Send, UserPlus, Users, UsersRound, VolumeX, type LucideIcon } from 'lucide-react'
 import type { Post } from '../lib/types'
 import { isMissingSchema } from '../lib/tickets'
 import { supabase } from '../lib/supabase'
@@ -27,6 +27,8 @@ import { signedUrl, discardUploads } from '../lib/media'
 import { loadExtras, postWhy, reactionOf, setExtras, useExtras, whyText, type ReactionKind, type WhyReason } from '../lib/postExtras'
 import { reactionContext } from '../lib/reactionContext'
 import { classify } from '../lib/conversation'
+import { PUBLIC_ORIGIN } from '../lib/native'
+import { dockUse, noteUse, orderDock, postFacts, type DockId } from '../lib/postOptions'
 import { ActionLinks, CollabInvite, CollabSheet, FriendsLine, GoalBar, IdeasBox, PollBox, PostLinks, ReactionSheet, ReactionSummary, StoryRow } from './PostExtras'
 
 const VIS = {
@@ -287,36 +289,95 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted, onC
         <p className="igp-date"><Link to={`/app/posts/${post.id}`}>{dayLabel(post.created_at)}</Link>{post.edited_at ? ' · edited' : ''} · <span title={`Visible to: ${Vis.label}`}><Vis.icon size={11} aria-hidden style={{ verticalAlign: '-1px' }} /> {Vis.label}</span></p>
       </div>
 
-      {menu && (
+      {menu && (() => {
+        // The sheet is organised by intent: what this post is, quick actions (most used first on this device), shaping
+        // the feed, the author's own tools and conversation controls, then the quieter actions (follow, report, delete).
+        const live = (post.moderation_state ?? 'published') === 'published'
+        const canRipple = !mine && !ad && Boolean(x?.allow_ripples) && !x?.release_at && live
+        const dock = orderDock<{ id: DockId; icon: LucideIcon; label: string; on?: boolean; run: () => void }>([
+          ...(uid ? [{ id: 'save' as DockId, icon: Bookmark, label: saved ? 'Saved' : 'Save', on: saved, run: () => void toggleSave() }] : []),
+          { id: 'share' as DockId, icon: Send, label: 'Share', run: () => void share() },
+          { id: 'copy' as DockId, icon: Link2, label: 'Copy link', run: () => { void navigator.clipboard?.writeText(`${PUBLIC_ORIGIN}/app/posts/${post.id}`).then(() => toast('Link copied'), () => toast('Couldn’t copy the link')) } },
+          ...(!commentsOff ? [{ id: 'comments' as DockId, icon: MessageCircle, label: 'Comments', run: () => { if (onComments) onComments(); else setTalk(true) } }] : []),
+          ...(post.event && post.event.status === 'active' ? [{ id: 'plan' as DockId, icon: CalendarDays, label: 'View plan', run: () => navigate(`/app/plans/${post.event!.id}`) }] : []),
+          ...(canRipple ? [{ id: 'ripple' as DockId, icon: GitBranch, label: 'Ripple', run: () => navigate(`/app/create?ripple=${post.id}`) }] : []),
+          { id: 'open' as DockId, icon: Maximize2, label: 'Open post', run: () => navigate(`/app/posts/${post.id}`) },
+        ], dockUse())
+        const facts = postFacts({ media: gallery.length, video: gallery.some(g => g.type === 'video'), song: post.music_title, plan: post.event?.title, poll: Boolean(x?.poll), place: post.music_title ? null : post.place_name, reel: isReel })
+        const tune = !mine && !ad && uid
+        return (
         <Sheet title="Post options" onClose={() => setMenu(false)}>
-          <div className="stack" style={{ gap: 8 }}>
-            {ad && <button className="btn" onClick={async () => { setMenu(false); setWhy('loading'); setWhy(await whyAd(ad.id).catch(() => null)) }}><Megaphone size={18} aria-hidden /> Why am I seeing this ad?</button>}
-            {ad && <button className="btn" onClick={async () => { setMenu(false); try { await hideAd(ad.id); toast('Ad hidden. You won’t see this one again.'); onHidden?.() } catch (e) { toast(errMsg(e)) } }}>Hide this ad</button>}
-            {x && uid && !ad && !isReel && !(post as { space_id?: string | null }).space_id && (mine ? (post.moderation_state ?? 'published') !== 'removed' : x.my_collab === 'accepted') && <button className="btn" onClick={() => { setMenu(false); setCollabOpen(true) }}><Users size={18} aria-hidden /> {mine ? 'Collaborators' : 'Collaboration'}</button>}
-            {mine && post.visibility === 'public' && !post.community_id && <Link className="btn" to={`/app/boost/${post.id}`} onClick={() => setMenu(false)}><Megaphone size={18} aria-hidden /> Boost post</Link>}
-            {mine && <button className="btn" onClick={() => { setMenu(false); setEditing(true) }}>Edit caption</button>}
-            {mine && x && !x.follow_up_of && post.moderation_state !== 'removed' && <Link className="btn" to={`/app/create?update=${post.id}`} onClick={() => setMenu(false)}><ListOrdered size={18} aria-hidden /> Post an update to this</Link>}
-            {mine && x && !x.follow_up_of && <button className="btn" onClick={() => { setMenu(false); void setControl({ allow_ripples: !x.allow_ripples }).then(() => loadExtras(post.id, true)) }}>{x.allow_ripples ? 'Turn off ripples' : 'Allow ripples'}</button>}
-            {!mine && !ad && x?.allow_ripples && !x.release_at && (post.moderation_state ?? 'published') === 'published' && <Link className="btn" to={`/app/create?ripple=${post.id}`} onClick={() => setMenu(false)}><GitBranch size={18} aria-hidden /> Ripple: post something inspired by this</Link>}
-            {mine && <button className="btn" onClick={() => { setMenu(false); void setControl({ comments_off: !commentsOff }) }}>{commentsOff ? 'Turn on commenting' : 'Turn off commenting'}</button>}
-            {mine && !commentsOff && <div className="who-cmt" role="group" aria-label="Who can comment"><span>Who can comment</span>{(['everyone', 'followers', 'friends'] as const).map(a => <button key={a} className={`chip${(post.comment_audience ?? 'everyone') === a ? ' on' : ''}`} aria-pressed={(post.comment_audience ?? 'everyone') === a} onClick={() => void setControl({ comment_audience: a })}>{a === 'everyone' ? 'Everyone' : a === 'followers' ? 'Followers' : 'Friends'}</button>)}</div>}
-            {mine && post.visibility === 'public' && !commentsOff && <button className="btn" onClick={() => { setMenu(false); void setControl({ discussion_discoverable: post.discussion_discoverable === false }).then(ok => ok && toast(post.discussion_discoverable === false ? 'Its conversation can appear on Discover when people are talking' : 'This conversation won’t be listed on Discover')) }}>{post.discussion_discoverable === false ? 'Let the conversation appear on Discover' : 'Keep the conversation off Discover'}</button>}
-            {mine && <button className="btn" onClick={() => { setMenu(false); void setControl({ hide_counts: !post.hide_counts }) }}>{post.hide_counts ? 'Show like and comment counts' : 'Hide like and comment counts'}</button>}
-            {mine && <button className="btn danger" onClick={remove}>Delete post</button>}
-            {post.music_url && <a className="btn" href={post.music_url} target="_blank" rel="noopener noreferrer nofollow ugc" onClick={() => setMenu(false)}><ExternalLink size={18} aria-hidden /> Listen to {post.music_title ?? 'the song'}</a>}
-            {!mine && !post.org && <button className="btn" onClick={() => { setMenu(false); void follow() }} disabled={!canFollow}>{following.has(post.author) ? 'Following' : 'Follow'}</button>}
-            {!mine && !ad && uid && <button className="btn" onClick={async () => { setMenu(false); setWhyPost('loading'); try { setWhyPost(await postWhy(post.id)) } catch { setWhyPost('error') } }}><HelpCircle size={18} aria-hidden /> Why am I seeing this?</button>}
-            {!mine && !ad && uid && <button className="btn" onClick={() => { setMenu(false); learn('creator', post.author, 2); ui('home', 'more_like_this'); toast('Got it. You’ll see more like this.') }}><ThumbsUp size={18} aria-hidden /> More like this</button>}
-            {!mine && !ad && onHidden && <>
-              <button className="btn" onClick={() => void feedAct(async () => { await notInterested(uid!, post.id); learn('creator', post.author, -2); ui('home', 'not_interested') }, 'Got it. You’ll see fewer posts like this.', onHidden)}>Not interested</button>
-              <button className="btn" onClick={() => void feedAct(async () => { await hidePost(uid!, post.id); ui('home', 'hide_post') }, 'Post hidden. You won’t see it again.', onHidden)}>Hide post</button>
-              {onMuted && !post.org && <button className="btn" onClick={() => void feedAct(async () => { await mutePerson(uid!, post.author); ui('home', 'mute') }, `Muted @${author.username}. They aren’t told.`, () => onMuted(post.author))}>Mute @{author.username}</button>}
-            </>}
-            {!mine && <button className="btn" onClick={() => { setMenu(false); setReport(true) }}>{ad ? 'Report ad' : 'Report post'}</button>}
-            <button className="btn ghost" onClick={() => setMenu(false)}>Close</button>
+          <div className="pox">
+            <div className="pox-capsule">
+              <Avatar size="sm" path={author.avatar_path} uid={author.id} name={name} />
+              <div className="pox-cap-t">
+                <b className="clamp-1">{mine ? 'Your post' : name}</b>
+                <span className="clamp-1">{post.body.trim() ? post.body.trim().split('\n')[0] : facts[0] ?? 'Post'}</span>
+              </div>
+              <span className="pox-vis" title={`Visible to: ${Vis.label}`}><Vis.icon size={13} aria-hidden /> {Vis.label}</span>
+            </div>
+            {facts.length > 0 && <div className="pox-facts" aria-label="About this post">{facts.map(f => <span key={f}>{f}</span>)}</div>}
+
+            <div className="pox-dock" role="group" aria-label="Quick actions">
+              {dock.map(d => <button key={d.id} className={`pox-orb${d.on ? ' on' : ''}`} aria-pressed={d.on} onClick={() => { noteUse(d.id); setMenu(false); d.run() }}>
+                <span className="pox-orb-i"><d.icon size={20} aria-hidden fill={d.on ? 'currentColor' : 'none'} /></span><span className="pox-orb-l">{d.label}</span></button>)}
+            </div>
+
+            {post.music_url && <a className="pox-row" href={post.music_url} target="_blank" rel="noopener noreferrer nofollow ugc" onClick={() => setMenu(false)}><Music2 size={18} aria-hidden /><span>Listen to {post.music_title ?? 'the song'}</span><ExternalLink size={15} aria-hidden className="pox-row-end" /></a>}
+
+            {ad && <section className="pox-sec" aria-label="Sponsored">
+              <button className="pox-row" onClick={async () => { setMenu(false); setWhy('loading'); setWhy(await whyAd(ad.id).catch(() => null)) }}><Megaphone size={18} aria-hidden /><span>Why am I seeing this ad?</span></button>
+              <button className="pox-row" onClick={async () => { setMenu(false); try { await hideAd(ad.id); toast('Ad hidden. You won’t see this one again.'); onHidden?.() } catch (e) { toast(errMsg(e)) } }}><EyeOff size={18} aria-hidden /><span>Hide this ad</span></button>
+            </section>}
+
+            {tune && <section className="pox-sec" aria-label="Shape your feed">
+              <h3 className="pox-h">Shape your feed</h3>
+              <div className="pox-tuner">
+                {onHidden
+                  ? <button className="pox-tune less" onClick={() => void feedAct(async () => { await notInterested(uid!, post.id); learn('creator', post.author, -2); ui('home', 'not_interested') }, 'Got it. You’ll see fewer posts like this.', onHidden)}><ThumbsDown size={18} aria-hidden /><span>Not interested</span></button>
+                  : <span className="pox-tune less off" aria-hidden><ThumbsDown size={18} /><span>Less</span></span>}
+                <span className="pox-tune-mid" aria-hidden />
+                <button className="pox-tune more" onClick={() => { setMenu(false); learn('creator', post.author, 2); ui('home', 'more_like_this'); toast('Got it. You’ll see more like this.') }}><ThumbsUp size={18} aria-hidden /><span>More like this</span></button>
+              </div>
+              <div className="pox-chips">
+                <button className="pox-chip" onClick={async () => { setMenu(false); setWhyPost('loading'); try { setWhyPost(await postWhy(post.id)) } catch { setWhyPost('error') } }}><HelpCircle size={15} aria-hidden /> Why am I seeing this?</button>
+                {onHidden && <button className="pox-chip" onClick={() => void feedAct(async () => { await hidePost(uid!, post.id); ui('home', 'hide_post') }, 'Post hidden. You won’t see it again.', onHidden)}><EyeOff size={15} aria-hidden /> Hide post</button>}
+                {onHidden && onMuted && !post.org && <button className="pox-chip" onClick={() => void feedAct(async () => { await mutePerson(uid!, post.author); ui('home', 'mute') }, `Muted @${author.username}. They aren’t told.`, () => onMuted(post.author))}><VolumeX size={15} aria-hidden /> Mute @{author.username}</button>}
+              </div>
+            </section>}
+
+            {mine && <section className="pox-sec" aria-label="Your post">
+              <h3 className="pox-h">Your post</h3>
+              <div className="pox-grid">
+                <button className="pox-tile" onClick={() => { setMenu(false); setEditing(true) }}><Pencil size={18} aria-hidden /><span>Edit caption</span></button>
+                {x && !x.follow_up_of && post.moderation_state !== 'removed' && <Link className="pox-tile" to={`/app/create?update=${post.id}`} onClick={() => setMenu(false)}><ListOrdered size={18} aria-hidden /><span>Post an update to this</span></Link>}
+                {x && uid && !ad && !isReel && !(post as { space_id?: string | null }).space_id && post.moderation_state !== 'removed' && <button className="pox-tile" onClick={() => { setMenu(false); setCollabOpen(true) }}><Users size={18} aria-hidden /><span>Collaborators</span></button>}
+                {post.visibility === 'public' && !post.community_id && <Link className="pox-tile" to={`/app/boost/${post.id}`} onClick={() => setMenu(false)}><Megaphone size={18} aria-hidden /><span>Boost post</span></Link>}
+              </div>
+            </section>}
+            {!mine && x && uid && !ad && !isReel && !(post as { space_id?: string | null }).space_id && x.my_collab === 'accepted' && <button className="pox-row" onClick={() => { setMenu(false); setCollabOpen(true) }}><Users size={18} aria-hidden /><span>Collaboration</span></button>}
+
+            {mine && <section className="pox-sec" aria-label="Conversation and reach">
+              <h3 className="pox-h">Conversation &amp; reach</h3>
+              <div className="pox-switches">
+                <button className="pox-sw" role="switch" aria-checked={!commentsOff} onClick={() => { setMenu(false); void setControl({ comments_off: !commentsOff }) }}><MessageCircle size={17} aria-hidden /><span>Commenting</span><i className="pox-knob" aria-hidden /></button>
+                {!commentsOff && <div className="who-cmt" role="group" aria-label="Who can comment"><span>Who can comment</span>{(['everyone', 'followers', 'friends'] as const).map(a => <button key={a} className={`chip${(post.comment_audience ?? 'everyone') === a ? ' on' : ''}`} aria-pressed={(post.comment_audience ?? 'everyone') === a} onClick={() => void setControl({ comment_audience: a })}>{a === 'everyone' ? 'Everyone' : a === 'followers' ? 'Followers' : 'Friends'}</button>)}</div>}
+                {post.visibility === 'public' && !commentsOff && <button className="pox-sw" role="switch" aria-checked={post.discussion_discoverable !== false} onClick={() => { setMenu(false); void setControl({ discussion_discoverable: post.discussion_discoverable === false }).then(ok => ok && toast(post.discussion_discoverable === false ? 'Its conversation can appear on Discover when people are talking' : 'This conversation won’t be listed on Discover')) }}><Compass size={17} aria-hidden /><span>Conversation can appear on Discover</span><i className="pox-knob" aria-hidden /></button>}
+                {x && !x.follow_up_of && <button className="pox-sw" role="switch" aria-checked={Boolean(x.allow_ripples)} onClick={() => { setMenu(false); void setControl({ allow_ripples: !x.allow_ripples }).then(() => loadExtras(post.id, true)) }}><GitBranch size={17} aria-hidden /><span>Ripples (others post inspired by this)</span><i className="pox-knob" aria-hidden /></button>}
+                <button className="pox-sw" role="switch" aria-checked={!post.hide_counts} onClick={() => { setMenu(false); void setControl({ hide_counts: !post.hide_counts }) }}><Heart size={17} aria-hidden /><span>Show like and comment counts</span><i className="pox-knob" aria-hidden /></button>
+              </div>
+            </section>}
+
+            <div className="pox-foot">
+              {!mine && !post.org && <button className="pox-chip" onClick={() => { setMenu(false); void follow() }} disabled={!canFollow}><UserPlus size={15} aria-hidden /> {following.has(post.author) ? 'Following' : 'Follow'}</button>}
+              {!mine && <button className="pox-chip warn" onClick={() => { setMenu(false); setReport(true) }}><Flag size={15} aria-hidden /> {ad ? 'Report ad' : 'Report post'}</button>}
+              {mine && <button className="pox-chip danger" onClick={remove}><Trash2 size={15} aria-hidden /> Delete post</button>}
+              <button className="pox-chip ghost" onClick={() => setMenu(false)}>Close</button>
+            </div>
           </div>
         </Sheet>
-      )}
+        )
+      })()}
       {whyPost && (
         <Sheet title="Why you’re seeing this" onClose={() => setWhyPost(null)}>
           {whyPost === 'loading' ? <p className="t-support">Checking…</p> : whyPost === 'error' ? <p className="t-support">We couldn’t check right now. Try again in a moment.</p> : (
