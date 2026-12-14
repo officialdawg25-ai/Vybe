@@ -41,6 +41,11 @@ async function open({ url = '/app', width = 390, height = 844, posts = () => [mk
     const obj = (r.headers().accept ?? '').includes('vnd.pgrst.object')
     const p = u.pathname
 
+    // media-url signs every file now (lib/media): the replaced avatar is reported missing, as the function does for a deleted file.
+    if (p === '/functions/v1/media-url' && m === 'POST') {
+      const paths = (JSON.parse(r.postData() ?? '{}').paths ?? []); srv.signed.push(...paths)
+      return json({ urls: Object.fromEntries(paths.filter(x => x !== OLD_AV).map(x => [x, `https://mock.supabase.test/storage/v1/object/sign/media/${x}?token=t`])), missing: paths.filter(x => x === OLD_AV) })
+    }
     // Storage: the replaced avatar no longer exists, so it cannot be signed (as in production after saveAvatar deletes it).
     if (p === '/storage/v1/object/sign/media' && m === 'POST') {
       const paths = body()?.paths ?? []
@@ -93,7 +98,8 @@ async function open({ url = '/app', width = 390, height = 844, posts = () => [mk
     if (m === 'PATCH') return route.fulfill({ status: 204, headers: h, body: '' })
 
     if (t === 'posts') {
-      srv.postsGets++
+      // The Home feed (is_reel=false); Home also asks for reels separately, which is not the feed.
+      if (u.searchParams.get('is_reel') !== 'eq.true') srv.postsGets++
       const idf = u.searchParams.get('id') ?? ''
       let list = posts(srv.postsGets)
       if (srv.created) list = [srv.created, ...list]
@@ -127,20 +133,13 @@ async function open({ url = '/app', width = 390, height = 844, posts = () => [mk
 /* ------------------------------------------------------------------------------------------------ secure chat set-up */
 try {
   const { page, ctx, srv, errs } = await open({ url: '/app/messages/cv1' })
-  check('a one-to-one chat asks to turn on secure chat before sending', await page.getByRole('button', { name: 'Turn on' }).isVisible())
-  await page.getByRole('button', { name: 'Turn on' }).click()
-  await page.getByLabel('Choose a chat passphrase').fill('correct horse battery staple')
-  await page.getByLabel('Type it again').fill('correct horse battery staple')
-  await page.getByRole('button', { name: 'Turn on secure chat' }).click()
-  // Set-up ends by showing the one-time recovery key, which must be acknowledged before the chat opens.
-  const rec = page.getByRole('dialog', { name: 'Save your recovery key' })
-  await rec.waitFor({ timeout: 15000 }).catch(() => {})
-  if (await rec.isVisible()) { await page.getByLabel(/I have saved my recovery key/).check(); await rec.getByRole('button', { name: 'Done' }).click() }
-  await page.waitForFunction(() => !document.querySelector('.sheet'), null, { timeout: 15000 }).catch(() => {})
-  const alert = await page.locator('.sheet [role=alert]').textContent().catch(() => null)
-  check('turning on secure chat succeeds against a table that refuses upserts', !alert && Boolean(srv.keys[ME]), alert ?? '')
+  // Since automatic secure chat, the first chat creates and publishes the key itself: nothing to type.
+  await page.getByRole('textbox', { name: 'Message' }).waitFor({ timeout: 15000 }).catch(() => {})
+  await page.waitForTimeout(800)
+  check('a one-to-one chat turns secure chat on by itself (no passphrase asked)', await page.getByRole('button', { name: 'Turn on' }).count() === 0 && await page.getByLabel('Choose a chat passphrase').count() === 0)
+  check('turning on secure chat succeeds against a table that refuses upserts', Boolean(srv.keys[ME]))
   check('the public key is published without an upsert (update, then insert)', srv.keyWrites.filter(w => w.t === 'chat_keys' && w.upsert).length === 0 && srv.keyWrites.some(w => w.t === 'chat_keys' && w.patch), JSON.stringify(srv.keyWrites))
-  check('the passphrase-encrypted backup is stored, and never the passphrase itself', Boolean(srv.backups[ME]?.ct) && !JSON.stringify(srv.backups).includes('horse'))
+  check('the sealed backup is stored, marked automatic (its secret is thrown away, never sent)', Boolean(srv.backups[ME]?.ct) && srv.backups[ME]?.auto === true, JSON.stringify(srv.backups[ME] ?? null).slice(0, 120))
   await page.waitForTimeout(600)
   check('the composer appears and the thread says secure chat is on', await page.getByRole('textbox', { name: 'Message' }).isVisible() && await page.getByText('Secure chat · encrypted on your devices').isVisible())
   await page.getByRole('textbox', { name: 'Message' }).fill('See you at 7', { timeout: 3000 })
@@ -185,7 +184,7 @@ try {
   await page.waitForTimeout(400)
   check('a double tap on Post creates exactly one post', srv.postWrites.length === 1, String(srv.postWrites.length))
   check('a successful post returns to Home', new URL(page.url()).pathname === '/app')
-  check('…with a short “Post shared” confirmation', await page.getByRole('status').filter({ hasText: 'Post shared' }).count() === 1)
+  check('…with a short “Your post is shared” confirmation', await page.getByRole('status').filter({ hasText: 'Your post is shared' }).first().waitFor({ timeout: 5000 }).then(() => true, () => false))
   check('…and the new post is on Home straight away', await page.getByText('Golden hour with the crew').isVisible())
   const state = await page.evaluate(() => window.history.state?.usr ?? null)
   check('the confirmed post is cleared from history, so a reload never replays it', state === null, JSON.stringify(state))

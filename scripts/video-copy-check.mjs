@@ -1,13 +1,15 @@
 // Runs the real src/lib/videoCopy.ts in Chromium on a heavy video and checks the smaller copy it makes: the size it
 // promised, the same duration, seekable, much smaller, with sound. Saves the copy as <MEDIA_DIR>/tall-hd-480.webm for
 // scripts/media-check.mjs. Usage: MEDIA_DIR=<fixtures> CHROMIUM_PATH=... node scripts/video-copy-check.mjs
-// (fixture: tall-hd.webm, 1080x1920, 8 s, ~5.5 MB, VP9 + Opus).
+// (fixture: tall-hd.webm from media-fixtures.sh, 1080x1920, 6 s, VP9 + Opus).
 import { build } from 'esbuild'
 import { chromium } from 'playwright'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 
 const MEDIA = process.env.MEDIA_DIR
+// The original's own length, read from the fixture, so the check follows media-fixtures.sh.
+const SOURCE_S = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', `${MEDIA}/tall-hd.webm`]).toString().trim())
 const bundle = await build({ entryPoints: [new URL('../src/lib/videoCopy.ts', import.meta.url).pathname], bundle: true, write: false, format: 'iife', globalName: 'VC', target: 'es2022' })
 const js = bundle.outputFiles[0].text
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
@@ -43,7 +45,7 @@ if (out) {
   const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration,size:stream=codec_type,codec_name,width,height', '-of', 'json', path]).toString())
   const v = probe.streams.find(s => s.codec_type === 'video'), a = probe.streams.find(s => s.codec_type === 'audio')
   check('the copy is 480x854 (short side 480, same shape)', v?.width === 480 && v?.height === 854, { width: v?.width, height: v?.height })
-  check('the copy has the original\'s duration in its header (written in for WebM)', Math.abs(Number(probe.format.duration) - 8.0) < 1, { duration: probe.format.duration })
+  check('the copy has the original\'s duration in its header (written in for WebM)', Math.abs(Number(probe.format.duration) - SOURCE_S) < 0.5, { duration: probe.format.duration, original: SOURCE_S })
   check('the copy keeps the sound', Boolean(a), { audio: a?.codec_name })
   check('the copy is much smaller than the original (≤ 35%)', out.size <= out.original * 0.35, { copyKB: Math.round(out.size / 1024), originalKB: Math.round(out.original / 1024), percent: Math.round(100 * out.size / out.original) })
   const seek = await page.evaluate(async name => {

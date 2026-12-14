@@ -216,7 +216,10 @@ export interface TicketDetails {
 export async function myTicketDetails(ticketId: string): Promise<TicketDetails | null> {
   const { data, error } = await supabase.rpc('my_ticket_details', { p_ticket: ticketId })
   if (error) return null
-  return (data ?? null) as TicketDetails | null
+  // Only an answer shaped like details is used (an older server, or an unexpected answer, shows the pass without them).
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null
+  const d = data as Partial<TicketDetails>
+  return { ...d, zones: Array.isArray(d.zones) ? d.zones : [], gates: Array.isArray(d.gates) ? d.gates : [], sessions: Array.isArray(d.sessions) ? d.sessions : [] } as TicketDetails
 }
 /** A used ticket can still admit when it allows re-entry or has sessions left. */
 export const stillAdmits = (status: string, d: TicketDetails | null) =>

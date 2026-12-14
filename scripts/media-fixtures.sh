@@ -17,4 +17,8 @@ ff -f lavfi -i "testsrc2=size=1080x1350:duration=1" -frames:v 1 "$d/portrait.jpg
 ff -f lavfi -i "testsrc2=size=1080x608:duration=1" -frames:v 1 "$d/landscape.jpg"
 ff -f lavfi -i "testsrc2=size=1080x1080:duration=1" -frames:v 1 "$d/square.jpg"
 ff -f lavfi -i "testsrc2=size=1080x1920:duration=1" -frames:v 1 "$d/tall.jpg"
+# an adaptive (HLS) copy like Cloudflare Stream serves: VP9 in fragmented MP4 segments, played through hls.js (media-check 4e/4f)
+mkdir -p "$d/hls"
+ff -f lavfi -i "testsrc2=size=540x960:rate=25:duration=6" -c:v libvpx-vp9 -b:v 500k -an -f hls -hls_time 2 -hls_playlist_type vod \
+  -hls_segment_type fmp4 -hls_fmp4_init_filename init.mp4 -hls_segment_filename "$d/hls/seg%d.m4s" "$d/hls/video.m3u8"
 echo "fixtures in $d"

@@ -38,6 +38,10 @@ async function open(url, w = {}, viewport = { width: 390, height: 844 }) {
       if (fn === 'org_role') return json('owner')
       if (fn === 'industry_directory') return json(w.dir ?? [])
       if (fn === 'opportunity_apply') return json('app-1')
+      // Discover → Opportunities (migration 58), where Industry's Opportunities and Applications now live
+      if (fn === 'opportunities_explore') return json(w.hub ?? [])
+      if (fn === 'opportunity_get') return json((w.hub ?? []).find(o => o.id === body()?.p_id) ?? null)
+      if (fn === 'my_opportunities') return json([])
       return json(null)
     }
     if (p === '/rest/v1/creator_disciplines') return json(DISC)
@@ -197,23 +201,27 @@ const creator = { user_id: ME, headline: 'Singer and photographer', about: 'Durb
   const opps = [{ id: OPP, organization_id: ORG, kind: 'gig', title: 'Opening slot', description: 'Play our launch party.', disciplines: ['dj'], city: 'Durban', remote: false, compensation: 'paid', compensation_note: 'Fee agreed per set', deadline: later, status: 'open', created_at: now, organizations: { name: 'Studio 45', slug: 'studio-45', avatar_path: null } }]
   const items = [{ id: 'p1', user_id: ME, kind: 'link', media_path: null, post_id: null, url: 'https://music.example/maya', title: 'EP', description: '', discipline: null, sort: 0, visibility: 'followers', created_at: now },
     { id: 'p2', user_id: ME, kind: 'link', media_path: null, post_id: null, url: 'https://drafts.example', title: 'Draft', description: '', discipline: null, sort: 1, visibility: 'private', created_at: now }]
-  const t = await open('/app/industry', { creator, dir, opps, items, apps: [{ id: 'a1', opportunity_id: OPP, applicant: ME, message: 'Hi there, I DJ.', portfolio_items: [], status: 'shortlisted', created_at: now, updated_at: now }] })
+  const hub = [{ ...opps[0], category: 'performance', subcategory: '', requirements: '', country_code: 'ZA', work_mode: 'onsite', budget_min_cents: null, budget_max_cents: null, currency: 'ZAR', openings: 1, starts_at: null,
+    visibility: 'public', published_at: now, updated_at: now, created_by: 'x', organization: { id: ORG, name: 'Studio 45', slug: 'studio-45', avatar_path: null, verified: false }, publisher: null, saved: false, my_application: null, can_manage: false, application_counts: null }]
+  const t = await open('/app/industry', { creator, dir, opps, hub, items, apps: [{ id: 'a1', opportunity_id: OPP, applicant: ME, message: 'Hi there, I DJ.', portfolio_items: [], status: 'shortlisted', created_at: now, updated_at: now }] })
   await t.page.waitForSelector('#ind-q', { timeout: 15000 }); await t.page.waitForTimeout(400)
   check('directory lists creators with discipline and open-to', /Thabo/.test(await t.page.locator('main').innerText()) && /Open to collaborations/.test(await t.page.locator('main').innerText()))
   await t.page.selectOption('#ind-d', 'dj'); await t.page.fill('#ind-c', 'Durban'); await t.page.getByRole('button', { name: 'Search' }).click(); await t.page.waitForTimeout(400)
   const last = t.seen.rpc.filter(x => x.fn === 'industry_directory').at(-1)?.args
   check('directory filters go to the server', last?.p_discipline === 'dj' && last?.p_city === 'Durban' && last?.p_open_to === null, JSON.stringify(last))
   check('no horizontal scroll on a phone (directory)', await noOverflow(t.page)); await shot(t.page, '09-industry-directory')
-  await t.page.getByRole('tab', { name: 'Opportunities' }).click()
-  await t.page.getByRole('button', { name: /Opening slot/ }).click()
-  check('opportunity says VYBE does not handle its payment', await t.page.getByText(/VYBE doesn’t handle payment for opportunities/).isVisible())
-  await t.page.getByRole('button', { name: 'EP' }).waitFor({ timeout: 5000 }).catch(() => {})
-  check('private portfolio items cannot be attached', (await t.page.getByRole('button', { name: 'Draft' }).count()) === 0 && (await t.page.getByRole('button', { name: 'EP' }).count()) === 1)
-  await t.page.getByRole('button', { name: 'EP' }).click(); await t.page.fill('#ap-msg', 'I play Afro-house every weekend.'); await shot(t.page, '10-industry-apply')
+  // Industry's Opportunities and Applications tabs now open Discover → Opportunities
+  await t.page.getByRole('tab', { name: 'Explore' }).click()
+  await t.page.locator('.opp-card', { hasText: 'Opening slot' }).first().click()
+  await t.page.waitForSelector('.opp-hero', { timeout: 10000 })
+  check('opportunity warns never to pay a fee to apply', (await t.page.locator('article').innerText()).includes('never pay a fee to apply'))
+  await t.page.locator('.hq-fieldset').getByRole('button', { name: 'EP', exact: true }).waitFor({ timeout: 5000 }).catch(() => {})
+  check('private portfolio items cannot be attached', (await t.page.locator('.hq-fieldset').getByRole('button', { name: 'Draft', exact: true }).count()) === 0 && (await t.page.locator('.hq-fieldset').getByRole('button', { name: 'EP', exact: true }).count()) === 1)
+  await t.page.locator('.hq-fieldset').getByRole('button', { name: 'EP', exact: true }).click(); await t.page.fill('#ap-msg', 'I play Afro-house every weekend.'); await shot(t.page, '10-industry-apply')
   await t.page.getByRole('button', { name: 'Send application' }).click(); await t.page.waitForTimeout(400)
-  check('application goes through opportunity_apply with the chosen item', JSON.stringify(t.seen.rpc.find(x => x.fn === 'opportunity_apply')?.args) === JSON.stringify({ p_opportunity: OPP, p_message: 'I play Afro-house every weekend.', p_items: ['p1'] }))
-  await t.page.getByRole('tab', { name: 'My applications' }).click()
-  check('my applications show status', await t.page.getByText(/Studio 45 · Shortlisted/).waitFor({ timeout: 5000 }).then(() => true, () => false))
+  check('application goes through opportunity_apply with the chosen item', JSON.stringify(t.seen.rpc.find(x => x.fn === 'opportunity_apply')?.args) === JSON.stringify({ p_opportunity: OPP, p_message: 'I play Afro-house every weekend.', p_items: ['p1'] }), JSON.stringify(t.seen.rpc.find(x => x.fn === 'opportunity_apply')?.args))
+  await t.page.goto(BASE + '/app/discover/opportunities?tab=applications')
+  check('my applications show status', await t.page.getByText('Shortlisted').first().waitFor({ timeout: 5000 }).then(() => true, () => false))
   check('no page errors (industry)', t.errors.length === 0, t.errors.join(' | '))
   await t.ctx.close()
 }

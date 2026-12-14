@@ -23,6 +23,15 @@ const jwt = claims => { const h = b64({ alg: 'HS256', typ: 'JWT' }), p = b64(cla
 // Without camera permission Chromium hides local addresses behind mDNS names, which a loopback test server cannot use; a real
 // deployment (public LiveKit address) is unaffected. Turned off here only so the permission test can reach the local server.
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--disable-features=WebRtcHideLocalIpsWithMdns'] })
+// A real 1.5-second WebM, made in the browser: feed videos are real players now and show "couldn't be played" for anything else.
+const gen = await browser.newPage()
+const WEBM = Buffer.from(await gen.evaluate(async () => {
+  const c = document.createElement('canvas'); c.width = 320; c.height = 240; const g = c.getContext('2d'); const stream = c.captureStream(15); const rec = new MediaRecorder(stream, { mimeType: 'video/webm' }); const chunks = []
+  rec.ondataavailable = e => chunks.push(e.data); rec.start(); let n = 0
+  await new Promise(r => { const t = setInterval(() => { g.fillStyle = `hsl(${n * 20},80%,50%)`; g.fillRect(0, 0, 320, 240); if (++n > 20) { clearInterval(t); rec.onstop = r; rec.stop() } }, 66) })
+  const buf = await new Blob(chunks, { type: 'video/webm' }).arrayBuffer(); let s = ''; new Uint8Array(buf).forEach(b => (s += String.fromCharCode(b))); return btoa(s)
+}), 'base64')
+await gen.close()
 let failures = 0
 const check = (name, ok, extra = '') => { if (!ok) failures++; console.log(`${ok ? '✓' : '✗'} ${name}${extra ? ' — ' + extra : ''}`) }
 
@@ -35,9 +44,12 @@ async function open({ url = '/app', width = 390, height = 844, mode, admin = fal
     if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h })
     const json = (b, status = 200) => route.fulfill({ status, headers: h, contentType: 'application/json', body: JSON.stringify(b) })
     const one = (r.headers().accept ?? '').includes('vnd.pgrst.object')
+    // Files are signed through media-url (lib/media), which answers with URLs the mock storage serves.
+    if (u.pathname === '/functions/v1/media-url') { const b = JSON.parse(r.postData() ?? '{}'); if (b.action === 'sign') return json({ urls: Object.fromEntries((b.paths ?? []).map(x => [x, `https://mock.supabase.test/storage/v1/object/sign/media/${x}?token=t`])) }) }
+    if (u.pathname === '/functions/v1/stream-video') return json({ videos: {} })
     if (u.pathname === '/storage/v1/object/sign/media' && r.method() === 'POST') return json(JSON.parse(r.postData() ?? '{}').paths.map(p => ({ path: p, signedURL: `/object/sign/media/${p}?token=t`, error: null })))
-    if (u.pathname.startsWith('/storage/v1/object/sign')) return json({ signedURL: `${u.pathname.replace('/storage/v1', '')}?token=t` })
-    if (u.pathname.startsWith('/storage/v1/')) return route.fulfill({ status: 200, headers: { ...h, 'content-type': 'image/png' }, body: PNG })
+    if (u.pathname.startsWith('/storage/v1/object/sign') && r.method() === 'POST') return json({ signedURL: `${u.pathname.replace('/storage/v1', '')}?token=t` })
+    if (u.pathname.startsWith('/storage/v1/')) return route.fulfill({ status: 200, headers: { ...h, 'content-type': u.pathname.endsWith('.webm') ? 'video/webm' : 'image/png' }, body: u.pathname.endsWith('.webm') ? WEBM : PNG })
     if (u.pathname === '/functions/v1/livekit-token') { const b = JSON.parse(r.postData() ?? '{}'); return json({ token: jwt({ iss: 'devkey', sub: ME, nbf: Math.floor(Date.now() / 1000) - 10, exp: Math.floor(Date.now() / 1000) + 600, video: { room: `r5-${Date.now()}`, roomJoin: true, canPublish: Boolean(b.publish), canSubscribe: true, canPublishData: true } }), url: LK_URL, room: 'x', role: 'host', name: 'Alice', title: 'Test' }) }
     if (u.pathname === '/rest/v1/rpc/my_profile') { seen.profileAt ??= Date.now(); await new Promise(res => setTimeout(res, 400)); return json(me) }
     if (u.pathname === '/rest/v1/rpc/is_admin' || u.pathname === '/rest/v1/rpc/is_staff') return json(admin)
@@ -46,7 +58,7 @@ async function open({ url = '/app', width = 390, height = 844, mode, admin = fal
     if (u.pathname === '/rest/v1/promo_slides') { seen.promo.push(u.search); return json(slides) }
     if (u.pathname === '/rest/v1/posts') {
       seen.posts.push(u.search); seen.firstPostsAt ??= Date.now()
-      if (u.searchParams.get('is_reel')) return u.searchParams.has('or') ? (failNext ? json({ message: 'boom' }, 500) : json([])) : json(reels)
+      if (u.searchParams.get('is_reel') === 'eq.true') return u.searchParams.has('or') ? (failNext ? json({ message: 'boom' }, 500) : json([])) : json(reels)
       if (u.searchParams.has('id')) return json([])
       return json(u.searchParams.has('or') ? page2 : page1)
     }
@@ -62,9 +74,9 @@ async function open({ url = '/app', width = 390, height = 844, mode, admin = fal
 /* Feed: first page requested with the app, before the profile check answers; compound cursor for page 2. */
 let t = await open({ page1: Array.from({ length: 15 }, (_, i) => post(100 - i)), page2: [post(50)] })
 check('opening on Home asks for the first feed page while the profile check is still answering', t.seen.firstPostsAt != null && t.seen.profileAt != null && t.seen.firstPostsAt < t.seen.profileAt + 400, `posts at +${t.seen.firstPostsAt - t.t0} ms, profile answered at +${t.seen.profileAt + 400 - t.t0} ms`)
-check('the first page is requested once (the early request is reused, not repeated)', t.seen.posts.filter(q => !q.includes('or=') && !/[?&]id=/.test(q)).length === 1, t.seen.posts.map(q => q.slice(0, 40)).join(' | '))
+check('the first page is requested once (the early request is reused, not repeated)', t.seen.posts.filter(q => !q.includes('or=') && !/[?&]id=/.test(q) && !q.includes('is_reel=eq.true')).length === 1, t.seen.posts.map(q => q.slice(0, 40)).join(' | '))
 await t.page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); await t.page.waitForTimeout(1200)
-const next = t.seen.posts.find(q => q.includes('or='))
+const next = t.seen.posts.find(q => q.includes('or=') && !q.includes('is_reel=eq.true'))
 const dec = next ? decodeURIComponent(next) : ''
 check('page 2 continues after the last post by time AND id (posts sharing a timestamp are not skipped)', dec.includes(`or=(created_at.lt."${T}",and(created_at.eq."${T}",id.lt.${uid(86)}))`) && dec.includes('order=created_at.desc,id.desc'), dec.slice(dec.indexOf('or='), dec.indexOf('or=') + 140))
 check('page 2 is shown below page 1', await t.page.getByText('Post 50', { exact: true }).count() === 1)

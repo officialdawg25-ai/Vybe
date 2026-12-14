@@ -58,14 +58,17 @@ async function session_({ admin = true, failCopy = false, failPublish = false } 
   return { page, ctx, calls, state }
 }
 const brandTab = page => page.getByRole('link', { name: /Brand & Experience/ })
+// Admin pages sit in folded groups (Safety, Money, Content, Platform): Brand & Experience is under Content.
+const openContent = async page => { const g = page.getByRole('button', { name: 'Content', exact: true }); if (await g.count() && (await g.getAttribute('aria-expanded')) !== 'true') await g.click() }
 
 let s = await session_({ admin: false })
-check('non-admin staff: no Brand & Experience tab', await brandTab(s.page).count() === 0)
+check('non-admin staff: no Brand & Experience tab', await s.page.getByRole('button', { name: 'Content', exact: true }).count() === 0 && await brandTab(s.page).count() === 0)
 await s.ctx.close()
 
 s = await session_()
+await openContent(s.page)
 check('admin: Brand & Experience tab visible', await brandTab(s.page).isVisible())
-await brandTab(s.page).click(); await s.page.waitForTimeout(300)
+await openContent(s.page); await brandTab(s.page).click(); await s.page.waitForTimeout(300)
 check('editor shows default status when nothing is published', await s.page.getByText('Using the VYBE default').isVisible())
 
 // invalid file rejected client-side, before any upload
@@ -100,14 +103,14 @@ check('unpublish calls the RPC and removes the public copy', s.calls.includes('r
 await s.ctx.close()
 
 s = await session_({ failCopy: true })
-await brandTab(s.page).click(); await s.page.waitForTimeout(300)
+await openContent(s.page); await brandTab(s.page).click(); await s.page.waitForTimeout(300)
 await s.page.setInputFiles('#hero-file', { name: 'hero.png', mimeType: 'image/png', buffer: PNG }); await s.page.waitForTimeout(400)
 await s.page.getByRole('button', { name: 'Publish' }).click(); await s.page.waitForTimeout(500)
 check('copy failure: publish RPC is never called; previous hero stays live', !s.calls.includes('rpc publish_auth_hero') && await s.page.getByText(/previous hero is still live/).isVisible())
 await s.ctx.close()
 
 s = await session_({ failPublish: true })
-await brandTab(s.page).click(); await s.page.waitForTimeout(300)
+await openContent(s.page); await brandTab(s.page).click(); await s.page.waitForTimeout(300)
 await s.page.fill('#hero-head', 'Only text'); await s.page.getByRole('button', { name: 'Publish' }).click(); await s.page.waitForTimeout(500)
 check('server refusal is shown to the admin and nothing is published', await s.page.getByRole('alert').filter({ hasText: 'media not copied' }).isVisible() && s.state.row.published == null)
 await s.ctx.close()

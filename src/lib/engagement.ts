@@ -70,7 +70,13 @@ let mine: { at: number; p: Promise<Affinity | null> } | null = null
 /** What VYBE learned about me (cached a few minutes). Null when the server does not have it yet. */
 export function myAffinity(fresh = false): Promise<Affinity | null> {
   if (!fresh && mine && Date.now() - mine.at < 5 * 60_000) return mine.p
-  const p = (async () => { const { data, error } = await supabase.rpc('my_feed_affinity'); return error ? null : (data as Affinity | null) })()
+  const p = (async () => {
+    const { data, error } = await supabase.rpc('my_feed_affinity')
+    // Only an answer shaped like an affinity is used: anything else reads as "not learned yet".
+    if (error || !data || typeof data !== 'object' || Array.isArray(data)) return null
+    const d = data as Partial<Affinity>
+    return { off: Boolean(d.off), rails: d.rails && typeof d.rails === 'object' && !Array.isArray(d.rails) ? d.rails : {}, creators: Array.isArray(d.creators) ? d.creators : [] }
+  })()
   mine = { at: Date.now(), p }
   return p
 }

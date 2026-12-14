@@ -19,7 +19,7 @@ page.on('pageerror', e => problems.push(e.message))
 await page.goto(BASE + '/')
 await page.waitForSelector('[data-testid=splash]')
 for (const [name, ms] of STAGES) {
-  await page.evaluate(t => document.getAnimations().forEach(a => { a.pause(); a.currentTime = t }), ms)
+  await page.evaluate(t => document.getAnimations().filter(a => a.timeline instanceof DocumentTimeline).forEach(a => { a.pause(); a.currentTime = t }), ms)
   await page.waitForTimeout(60)
   await page.screenshot({ path: `${OUT}/${name}.png` })
   const st = await page.evaluate(() => {

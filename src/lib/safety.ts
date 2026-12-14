@@ -95,7 +95,12 @@ export interface MySafety {
   items: MyItem[]
   pending: number
 }
-export const mySafety = () => rpc<MySafety>('my_safety')
+/** Null when the server does not answer with a status (so the section shows nothing rather than breaking Settings). */
+export const mySafety = async (): Promise<MySafety | null> => {
+  const d = await rpc<Partial<MySafety> | null>('my_safety')
+  if (!d || typeof d !== 'object' || Array.isArray(d)) return null
+  return { restriction: d.restriction ?? null, restrictions: Array.isArray(d.restrictions) ? d.restrictions : [], items: Array.isArray(d.items) ? d.items : [], pending: typeof d.pending === 'number' ? d.pending : 0 }
+}
 export const appeal = (decision: string, body: string) => rpc<string>('mod_appeal', { p_decision: decision, p_body: body })
 
 /** What the author sees on their own post or comment while it isn't fully public. */

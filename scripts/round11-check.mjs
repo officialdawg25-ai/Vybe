@@ -149,12 +149,15 @@ const OTHER = 'bbbbbbbb-0000-4000-8000-000000000002'
 // 3. Payment success: branded hero, tickets with a branded QR that decodes, actions.
 {
   const t = await open(`/app/orders/${ORDER}`, { orderStatus: 'paid' })
-  await t.page.waitForSelector('.pay-hero.ok', { timeout: 15000 }); await t.page.waitForSelector('img.bqr', { timeout: 8000 }); await t.page.waitForTimeout(900); await shot(t.page, '24-success')
+  await t.page.waitForSelector('.pay-hero.ok', { timeout: 15000 }); await t.page.waitForSelector('svg.bqr', { timeout: 8000 }); await t.page.waitForTimeout(900); await shot(t.page, '24-success')
   const hero = await t.page.locator('.pay-hero').innerText()
   check('success hero says payment successful and names the event', /Payment successful/i.test(hero) && /You’re going to\s*Graduation party/.test(hero), hero.replace(/\n/g, ' | '))
   await t.page.addScriptTag({ content: jsqrSrc })
   const decoded = await t.page.evaluate(async () => {
-    const img = document.querySelector('img.bqr'); const cv = document.createElement('canvas'); cv.width = cv.height = 280
+    // The branded QR is drawn as SVG: render it to a picture first, as a phone camera would see it.
+    const svg = document.querySelector('svg.bqr'), img = new Image()
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg)); await img.decode()
+    const cv = document.createElement('canvas'); cv.width = cv.height = 280
     const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 280, 280); g.drawImage(img, 24, 24, 232, 232)
     const d = g.getImageData(0, 0, 280, 280); return window.jsQR(d.data, d.width, d.height)?.data ?? null
   })
@@ -174,8 +177,8 @@ const OTHER = 'bbbbbbbb-0000-4000-8000-000000000002'
 {
   const t = await open('/app/tickets', {})
   await t.page.waitForSelector('.pass', { timeout: 15000 })
-  await t.page.getByRole('button', { name: /Show entry QR/ }).first().click(); await t.page.waitForSelector('img.bqr'); await t.page.waitForTimeout(400); await shot(t.page, '26-my-tickets')
-  check('valid ticket opens its branded QR; used ticket has none', await t.page.locator('img.bqr').count() === 1 && await t.page.locator('.pass.spent').count() === 1)
+  await t.page.getByRole('button', { name: /Show entry QR/ }).first().click(); await t.page.waitForSelector('svg.bqr'); await t.page.waitForTimeout(400); await shot(t.page, '26-my-tickets')
+  check('valid ticket opens its branded QR; used ticket has none', await t.page.locator('svg.bqr').count() === 1 && await t.page.locator('.pass.spent').count() === 1)
   check('no page errors (my tickets)', t.errors.length === 0, t.errors.join(' | '))
   await t.ctx.close()
 }
