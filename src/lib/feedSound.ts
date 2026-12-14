@@ -46,17 +46,49 @@ let binding: SongBinding | null = null
 const setPlaying = (p: boolean) => { if (playing !== p) { playing = p; emit(); session() } }
 export const useFeedSongOwner = () => useSyncExternalStore(f => { subs.add(f); return () => { subs.delete(f) } }, () => `${owner ?? ''}|${playing ? 1 : 0}`)
 
-function el() {
-  if (audio) return audio
-  audio = new Audio(); audio.preload = 'auto'; trackAudio(audio)
-  audio.addEventListener('timeupdate', () => {
-    const s = owner ? songs.get(owner) : null; if (!s || !audio || binding) return   // a bound song loops with its video
-    if (audio.currentTime >= s.start + s.clip || (audio.duration && audio.currentTime >= audio.duration - 0.05)) audio.currentTime = s.start
+const untracks = new WeakMap<HTMLAudioElement, () => void>()
+/** A song player. Several exist at once (the one playing, and a few loaded ahead), but only `audio` is ever heard. */
+function make() {
+  const a = new Audio(); a.preload = 'auto'; untracks.set(a, trackAudio(a))
+  a.addEventListener('timeupdate', () => {
+    if (a !== audio) return
+    const s = owner ? songs.get(owner) : null; if (!s || binding) return   // a bound song loops with its video
+    if (a.currentTime >= s.start + s.clip || (a.duration && a.currentTime >= a.duration - 0.05)) a.currentTime = s.start
   })
-  audio.addEventListener('playing', () => setPlaying(true))
-  audio.addEventListener('pause', () => setPlaying(false))
-  return audio
+  a.addEventListener('playing', () => { if (a === audio) setPlaying(true) })
+  a.addEventListener('pause', () => { if (a === audio) setPlaying(false) })
+  return a
 }
+function discard(a: HTMLAudioElement) { a.pause(); untracks.get(a)?.(); a.removeAttribute('src'); a.load() }
+function el() { return (audio ??= make()) }
+
+/* ---------------------------------------------------------------- loaded ahead, so a song starts the moment its post does */
+// Songs of the posts coming up (and the one just scrolled past) are fetched and buffered before they are needed: when a
+// post becomes the one on screen its song is already there, instead of being signed and downloaded only then (which made
+// it start late, after the video, or not until the post had been scrolled past and back).
+const WARM_MAX = 4
+const warm = new Map<string, { url: string; a: HTMLAudioElement }>()
+const warming = new Set<string>()
+const thrifty = () => { const c = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection; return Boolean(c?.saveData) }
+function keepWarm(id: string, url: string, a: HTMLAudioElement) {
+  const old = warm.get(id); if (old && old.a !== a) discard(old.a)
+  warm.delete(id); warm.set(id, { url, a })
+  while (warm.size > WARM_MAX) { const [k, v] = warm.entries().next().value as [string, { url: string; a: HTMLAudioElement }]; warm.delete(k); discard(v.a) }
+}
+async function prewarm(id: string) {
+  if (warm.has(id) || warming.has(id) || ready?.id === id || thrifty()) return
+  const s = songs.get(id); if (!s) return
+  warming.add(id)
+  try {
+    const url = await s.src()
+    if (!url || !songs.has(id) || ready?.id === id || warm.has(id)) return
+    const a = make(); a.src = url
+    a.addEventListener('loadedmetadata', () => { try { if (a !== audio) a.currentTime = s.start } catch { /* not seekable yet */ } }, { once: true })
+    a.load()
+    keepWarm(id, url, a)
+  } catch { /* it loads when needed instead */ } finally { warming.delete(id) }
+}
+function dropWarm(id: string) { const w = warm.get(id); if (w) { warm.delete(id); discard(w.a) } }
 /** Ties the song to the owner's video, if it shows one; otherwise nothing is bound and the song plays freely. */
 function rebind() {
   binding?.detach(); binding = null
@@ -68,13 +100,24 @@ function rebind() {
 async function resume() {
   const id = owner, s = id ? songs.get(id) : null
   if (!id || !s || held) return
-  const a = el()
-  applyLevel()
   if (ready?.id !== id) {
-    const url = await s.src(); if (!url || owner !== id) return
-    ready = { id, url }; a.src = url; a.currentTime = s.start
+    const w = warm.get(id)
+    if (w) {
+      // Already loaded ahead: switch to it at once, no network wait.
+      warm.delete(id)
+      if (audio && audio !== w.a) audio.pause()
+      audio = w.a; ready = { id, url: w.url }
+      if (Math.abs(audio.currentTime - s.start) > 0.25 && audio.readyState >= 1) { try { audio.currentTime = s.start } catch { /* not seekable yet */ } }
+    } else {
+      const a = el()
+      const url = await s.src(); if (!url || owner !== id) return
+      ready = { id, url }; a.src = url; a.currentTime = s.start
+    }
+    applyLevel()
     rebind()
   }
+  applyLevel()
+  const a = el()
   if (!binding) rebind()                                      // after a deliberate pause the binding was released
   if (binding) { binding.refresh(); return }                  // plays only once (and while) the video really plays
   try { await a.play() } catch { /* the browser wants a tap first: the next tap anywhere starts it (wake below) */ }
@@ -164,11 +207,30 @@ if (typeof window !== 'undefined') {
   on('play', () => hold(false)); on('pause', () => hold(true)); on('stop', () => hold(true))
   on('nexttrack', () => step(1)); on('previoustrack', () => step(-1))
 }
-/** The most-visible post with a song (at least 60% on screen) owns the sound. */
+/**
+ * How much of a post's "viewpoint" is on screen, 0..1: its photo or video when it has one (the same rule that starts the
+ * video, so song and video start together), otherwise the post itself. A viewpoint taller than the screen counts as fully
+ * in view once it fills the screen, so long posts (polls, quizzes, vibe choices, long captions) still get their song.
+ */
+export function coverage(visible: number, height: number, screen: number): number {
+  if (!(visible > 0) || !(height > 0) || !(screen > 0)) return 0
+  return Math.min(1, visible / Math.min(height, screen))
+}
+export const SONG_ON = 0.6          // the post on screen: the same 60% that starts a feed video
+export const SONG_KEEP = 0.45       // the playing song keeps going until its post is clearly leaving (no flicker at the edge)
+/** Which post's song plays: the most-covered at SONG_ON or more; the current one keeps it down to SONG_KEEP. Pure. */
+export function pickOwner(cover: Map<string, number>, current: string | null): string | null {
+  let best: string | null = null, r = SONG_ON
+  for (const [id, v] of cover) if (v >= r) { best = id; r = v }
+  if (!best && current && (cover.get(current) ?? 0) >= SONG_KEEP) return current
+  return best
+}
+/** The post with a song most in view owns the sound. */
 function choose() {
-  let best: string | null = null, r = 0.6
-  for (const [id, v] of ratios) if (v >= r) { best = id; r = v }
+  const best = pickOwner(ratios, owner)
   if (best === owner) return
+  // The song being left stays loaded (paused where it is) for a quick scroll back.
+  if (audio && ready) { binding?.detach(); binding = null; audio.pause(); keepWarm(ready.id, ready.url, audio); audio = null }
   owner = best; ready = null; held = false
   binding?.detach(); binding = null
   audio?.pause()
@@ -186,10 +248,19 @@ export function useFeedSong(id: string, song: Song | null) {
     const node = ref.current
     if (!song || !node || typeof IntersectionObserver === 'undefined') return
     songs.set(id, song)
-    const io = new IntersectionObserver(([e]) => { ratios.set(id, e.isIntersecting ? e.intersectionRatio : 0); choose() }, { threshold: [0, 0.3, 0.6, 0.8, 1] })
-    io.observe(node)
+    // Measured on the post's photo or video (where the eye is), otherwise on the post; fine steps so it is never stale.
+    const target = node.querySelector<HTMLElement>('.igp-media') ?? node
+    const steps = Array.from({ length: 21 }, (_, i) => i / 20)
+    const io = new IntersectionObserver(([e]) => {
+      ratios.set(id, e.isIntersecting ? coverage(e.intersectionRect.height, e.boundingClientRect.height, e.rootBounds?.height ?? window.innerHeight) : 0)
+      choose()
+    }, { threshold: steps })
+    io.observe(target)
+    // Coming up within about a screen: load the song now so it is ready when the post arrives.
+    const near = new IntersectionObserver(([e]) => { if (e.isIntersecting) void prewarm(id) }, { rootMargin: '120% 0px' })
+    near.observe(node)
     force(n => n + 1)
-    return () => { io.disconnect(); ratios.delete(id); songs.delete(id); clocks.delete(id); if (owner === id) { owner = null; ready = null; binding?.detach(); binding = null; audio?.pause(); emit() } }
+    return () => { io.disconnect(); near.disconnect(); ratios.delete(id); songs.delete(id); clocks.delete(id); dropWarm(id); if (owner === id) { owner = null; ready = null; binding?.detach(); binding = null; audio?.pause(); emit() } }
   }, [id, Boolean(song)]) // eslint-disable-line react-hooks/exhaustive-deps
   const [who, on] = key.split('|')
   const active = who === id

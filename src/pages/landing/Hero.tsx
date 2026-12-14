@@ -84,9 +84,9 @@ export function Hero({ hero }: { hero: AuthHero | null }) {
           <p className="lx-hero-sub" style={{ '--i': 4 } as React.CSSProperties}>
             VYBE is where discovery becomes experience: find something, bring your people, get the tickets and keep the memory, all in one place.
           </p>
-          <div className="lx-cta-row" style={{ '--i': 5 } as React.CSSProperties}>
+          <div className="lx-cta-row pair" style={{ '--i': 5 } as React.CSSProperties}>
             <Link className="lx-btn lg" to="/signup" data-cta="hero-join">Join VYBE</Link>
-            <a className="lx-btn lg ghost" href="#why" data-cta="hero-explore">Explore the VYBE experience</a>
+            <a className="lx-btn lg ghost" href="#why" data-cta="hero-explore">VYBE Experience</a>
           </div>
         </div>
       </section>

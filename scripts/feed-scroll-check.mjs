@@ -99,6 +99,55 @@ const b = await launch()
   await t.ctx.close()
 }
 
+// ---- 3. A post's song starts with its viewpoint (photo or video), not when most of a long post is on screen
+{
+  const long = 'A long caption, the kind a poll, a quiz or a vibe choice makes. '.repeat(60)
+  const songPosts = [
+    { ...post(id(21), { body: 'First', media: [{ path: `${AUTHOR}/square.jpg`, type: 'image' }], created_at: at(1) }), comments: [{ count: 0 }] },
+    { ...post(id(22), { body: long, song: true, media: [{ path: `${AUTHOR}/square.jpg`, type: 'image' }], created_at: at(2) }), comments: [{ count: 0 }] },
+    { ...post(id(23), { body: 'With a video and a song', song: true, media: [{ path: `${AUTHOR}/clip.webm`, type: 'video' }], created_at: at(3) }), comments: [{ count: 0 }] },
+  ]
+  const spy = () => {
+    window.__aud = new Set(); window.__ev = []
+    const o = HTMLMediaElement.prototype.play
+    // Song players are not in the page, so their events are watched on each one.
+    const watch = a => { if (window.__aud.has(a)) return; window.__aud.add(a); a.addEventListener('playing', () => window.__ev.push(['AUDIO', performance.now()])) }
+    HTMLMediaElement.prototype.play = function () { if (this instanceof HTMLAudioElement) watch(this); return o.apply(this, arguments) }
+    const load = HTMLMediaElement.prototype.load
+    HTMLMediaElement.prototype.load = function () { if (this instanceof HTMLAudioElement) watch(this); return load.apply(this, arguments) }
+    document.addEventListener('playing', e => { if (e.target.tagName === 'VIDEO') window.__ev.push(['VIDEO', performance.now()]) }, true)
+  }
+  const t = await open(b, '/app', { posts: songPosts, tables: { comments: [] }, init: spy })
+  const errors = []; t.page.on('pageerror', e => errors.push(String(e)))
+  await t.page.waitForSelector('[data-song-post]', { timeout: 15000 })
+  await t.page.keyboard.press('Shift')
+  const songOn = () => t.page.evaluate(() => [...window.__aud].some(a => !a.paused && /song/.test(a.currentSrc || a.src)))
+  await t.page.evaluate(() => document.querySelector('.igp')?.scrollIntoView({ block: 'start' })); await t.page.waitForTimeout(1200)
+  check('the next post’s song is loaded ahead, before it reaches the screen', await t.page.evaluate(() => [...window.__aud].some(a => /song/.test(a.currentSrc || a.src) && a.paused)) && !(await songOn()))
+  // Bring the tall post's photo fully into view: far less than 60% of the whole post is on screen.
+  const share = await t.page.evaluate(i => {
+    const card = [...document.querySelectorAll('[data-song-post]')].find(c => c.dataset.songPost === i)
+    // A poll, quiz or vibe choice makes a post taller than the screen: stand one in under the photo.
+    const tall = document.createElement('div'); tall.style.height = '1400px'; tall.className = 'stand-in-poll'
+    card.querySelector('.igp-media').after(tall)
+    card.querySelector('.igp-media').scrollIntoView({ block: 'center' })
+    const r = card.getBoundingClientRect(), vis = Math.max(0, Math.min(innerHeight, r.bottom) - Math.max(0, r.top))
+    return vis / r.height
+  }, id(22))
+  await t.page.waitForFunction(() => [...window.__aud].some(a => !a.paused && /song/.test(a.currentSrc || a.src)), null, { timeout: 2000 }).catch(() => {})
+  check('a long post (poll, quiz, long caption) plays its song as soon as its photo is in view', share < 0.6 && await songOn(), { postOnScreen: share })
+  // A video post: song and video start together.
+  await t.page.evaluate(() => { window.__ev = [] })
+  await t.page.evaluate(i => [...document.querySelectorAll('[data-song-post]')].find(c => c.dataset.songPost === i).querySelector('.igp-media').scrollIntoView({ block: 'center' }), id(23))
+  await t.page.waitForTimeout(2500)
+  const ev = await t.page.evaluate(() => window.__ev)
+  const vT = ev.find(e => e[0] === 'VIDEO')?.[1], aT = ev.find(e => e[0] === 'AUDIO')?.[1]
+  check('a video post’s song starts with its video (within half a second)', vT != null && aT != null && Math.abs(aT - vT) < 500, ev)
+  check('only one song plays at a time', await t.page.evaluate(() => [...window.__aud].filter(a => !a.paused).length) === 1)
+  check('no page errors (songs)', errors.length === 0, errors)
+  await t.ctx.close()
+}
+
 await b.close()
 console.log(failed ? `${failed} failed` : 'all passed')
 process.exit(failed ? 1 : 0)

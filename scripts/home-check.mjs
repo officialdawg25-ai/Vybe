@@ -70,7 +70,7 @@ const poll = { kind: 'choose', question: 'Which song do I cover next?', options:
 
   // The menu offers a ripple on someone else's published post
   await story.getByRole('button', { name: 'More options' }).click()
-  check('you can ripple someone else’s post', await t.page.getByRole('link', { name: /Ripple/ }).count() === 1)
+  check('you can ripple someone else’s post', await t.page.getByRole('group', { name: 'Quick actions' }).getByRole('button', { name: /Ripple/ }).count() === 1)
   await shot(t.page, 'home-ripple-menu')
   check('no page errors (home)', t.errors.length === 0, t.errors.join(' | '))
   await t.ctx.close()

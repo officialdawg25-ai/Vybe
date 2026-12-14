@@ -59,15 +59,23 @@ export async function eventSocial(id: string): Promise<Social | null> {
 
 /** Categories are admin-configured data. One shared copy per page load. */
 let catCache: Promise<Category[]> | null = null
+// The category list (public: names and order) is kept on the device too, so Discover's rail has every tile on its first frame.
+const CATS_KEPT = 'vybe:categories:v1'
+let catsNow: Category[] | null = null
+const keptCats = (): Category[] | null => { try { const v = JSON.parse(localStorage.getItem(CATS_KEPT) ?? 'null'); return Array.isArray(v) ? v as Category[] : null } catch { return null } }
+/** The categories known right now, without waiting (this session's answer, else the device's copy). */
+export const peekCategories = () => (catsNow ??= keptCats()) ?? []
 export const loadCategories = () => (catCache ??= (async () => {
   const { data, error } = await supabase.from('event_categories').select('slug,label,group_key,sort,active').order('sort')
-  if (error) { catCache = null; return [] }
-  return (data ?? []) as Category[]
+  if (error) { catCache = null; return peekCategories() }
+  const rows = (data ?? []) as Category[]
+  try { localStorage.setItem(CATS_KEPT, JSON.stringify(rows)) } catch { /* storage full or blocked */ }
+  return (catsNow = rows)
 })())
 export const resetCategories = () => { catCache = null }
 export function useCategories() {
-  const [cats, setCats] = useState<Category[]>([])
-  useEffect(() => { let live = true; loadCategories().then(c => live && setCats(c)); return () => { live = false } }, [])
+  const [cats, setCats] = useState<Category[]>(peekCategories)
+  useEffect(() => { let live = true; loadCategories().then(c => live && setCats(cur => (JSON.stringify(cur) === JSON.stringify(c) ? cur : c))); return () => { live = false } }, [])
   return cats.filter(c => c.active)
 }
 
