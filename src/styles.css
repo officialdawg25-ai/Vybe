@@ -4251,7 +4251,7 @@ details[open] > summary .ac-chev { transform: rotate(180deg); }
 .lum.has-talk .pv-stage { inset: max(56px, var(--sat)) 0 0; }
 .lum > .pv-close, .lum > .pv-nav, .lum > .pv-count, .lum > .lum-who { z-index: 5; transition: opacity .25s ease; }
 .lum-who { position: absolute; top: max(12px, var(--sat)); left: 12px; max-width: calc(100% - 140px); display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 14px 4px 4px; border: 0; border-radius: 999px; background: rgba(0,0,0,.34); color: #fff; font: inherit; font-weight: 650; font-size: .9375rem; cursor: pointer; backdrop-filter: blur(8px); }
-.lum-who span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lum-who-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lum-who:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 .lum-under { position: relative; z-index: 2; display: grid; gap: 6px; transition: opacity .25s ease, transform .25s ease; }
 .lum-solo { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 8px calc(10px + var(--sab, 0px)); }

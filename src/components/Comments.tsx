@@ -426,7 +426,7 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
         {!composing ? (
           /* Folded: one quiet row. A tap opens the full composer; voice and video notes start straight from here. */
           <div className="cmt-fold">
-            <button type="button" className="cmt-fold-open" onClick={expand} aria-label={body.trim() ? `Continue your draft: ${body.trim()}` : 'Write a comment'}>
+            <button type="button" className="cmt-fold-open" onClick={expand} aria-label={body.trim() ? `Continue your draft: ${body.trim()}` : undefined}>   {/* otherwise its name is the words it shows (label in name) */}
               <span className={body.trim() ? 'draft' : ''}>{body.trim() ? body.trim() : replyTo ? `Reply to ${replyTo.profiles.display_name || replyTo.profiles.username}…` : 'Join the conversation…'}</span>
             </button>
             <VoiceRecorder uid={uid!} onSend={sendVoice} disabled={busy} />

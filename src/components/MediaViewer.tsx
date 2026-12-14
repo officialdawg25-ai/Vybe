@@ -81,7 +81,9 @@ export function MediaViewer({ paths, previews, start, onClose, talk }: {
       toast('That detail could not be cut out of the photo. You can still write about it.')
     } finally { setCutting(false); setPanel(true) }
   }
-  const talkBtn = talk ? (talk.off ? 'Comments are turned off' : talk.hideCounts ? 'Comments' : `Comments, ${talk.count}`) : ''
+  // Each button's name includes the number it shows, exactly as shown (WCAG 2.5.3, label in name).
+  const talkBtn = talk ? (talk.off ? 'Comments are turned off' : talk.count > 0 && !talk.hideCounts ? `Comments, ${compactNumber(talk.count)}` : 'Comments') : ''
+  const likeBtn = talk ? `${talk.liked ? 'Unlike' : 'Like'}${talk.likes > 0 && !talk.hideCounts ? `, ${compactNumber(talk.likes)}` : ''}` : ''
   const many = paths.length > 1
   const cls = `pv pvv lum${talk ? ' has-talk' : ''}${panel ? ' talk-open' : ''}${chrome || panel ? '' : ' bare'}`
   const strip = many && <Filmstrip paths={paths} previews={previews} at={i} onPick={setI} />
@@ -106,7 +108,7 @@ export function MediaViewer({ paths, previews, start, onClose, talk }: {
             {!panel && talk.body && <Caption text={talk.body} />}
             {!panel && strip}
             <div className="pvv-bar">
-              <button className={`pvv-act${talk.liked ? ' on' : ''}`} aria-pressed={talk.liked} aria-label={talk.liked ? 'Unlike' : 'Like'} onClick={talk.onLike}>
+              <button className={`pvv-act${talk.liked ? ' on' : ''}`} aria-pressed={talk.liked} aria-label={likeBtn} onClick={talk.onLike}>
                 <Heart size={22} fill={talk.liked ? 'currentColor' : 'none'} aria-hidden />{talk.likes > 0 && !talk.hideCounts && <span>{compactNumber(talk.likes)}</span>}</button>
               <button className={`pvv-act${panel ? ' on' : ''}`} aria-expanded={panel} aria-label={talkBtn} onClick={() => setPanel(p => !p)}>
                 <MessageCircle size={22} aria-hidden />{talk.count > 0 && !talk.hideCounts && <span>{compactNumber(talk.count)}</span>}</button>
@@ -132,9 +134,9 @@ export function MediaViewer({ paths, previews, start, onClose, talk }: {
         )}
       </div>
       {talk?.author && (
-        <button className="lum-who" onClick={toProfile} aria-label={`${talk.author.display_name || talk.author.username}'s profile`}>
+        <button className="lum-who" onClick={toProfile}>
           <Avatar size="sm" path={talk.author.avatar_path} uid={talk.postAuthor} name={talk.author.display_name || talk.author.username} />
-          <span>{talk.author.display_name || talk.author.username}</span>
+          <span className="lum-who-n">{talk.author.display_name || talk.author.username}</span><span className="sr-only">, open their profile</span>
         </button>
       )}
       <button ref={close} className="pv-close" aria-label="Close" onClick={dismiss}><X size={22} /></button>

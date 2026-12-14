@@ -71,7 +71,8 @@ const mk = async (viewport = { width: 390, height: 844 }) => {
   const page = await ctx.newPage(); const errors = []; page.on('pageerror', e => errors.push(String(e)))
   return { ctx, page, seen, errors }
 }
-const scan = async page => { await page.evaluate(axe); return (await page.evaluate(() => axe.run(document.querySelector('.lum'), { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa'] }))).violations.map(x => `${x.id} (${x.impact}) ${x.nodes[0].html.slice(0, 90)}`) }
+// Every axe rule (as media-check does), serious and critical findings.
+const scan = async page => { await page.evaluate(axe); return (await page.evaluate(() => axe.run(document.querySelector('.lum'), { resultTypes: ['violations'] }))).violations.filter(x => x.impact === 'serious' || x.impact === 'critical').map(x => `${x.id} (${x.impact}) ${x.nodes[0].html.slice(0, 90)}`) }
 const openViewer = async page => {
   await page.goto(BASE + '/app'); await page.waitForSelector('.igp-media img', { timeout: 15000 }); await page.waitForTimeout(500)
   await page.locator('.igp-media').first().scrollIntoViewIfNeeded(); await page.waitForTimeout(300)
@@ -86,17 +87,17 @@ check('a tap on a post photo opens the viewer on that photo', await dlg.isVisibl
 await t.page.waitForSelector('.pv-stage img', { timeout: 10000 }); await t.page.waitForTimeout(400)
 const amb = await t.page.locator('.lum-amb').evaluate(e => getComputedStyle(e).backgroundImage).catch(() => '')
 check('ambient light: the room behind the photo is lit by the same picture', /a\.png/.test(amb), amb.slice(0, 120))
-check('who posted it is shown, with a way to their profile', await dlg.getByRole('button', { name: "Bob's profile" }).isVisible())
+check('who posted it is shown, with a way to their profile', await dlg.getByRole('button', { name: /^Bob\b.*open their profile$/ }).isVisible())
 check('the caption is shown', await dlg.getByText('Golden hour on the pier').isVisible())
-check('the post’s own controls are there: like, conversation, share, save', await dlg.getByRole('button', { name: 'Like' }).isVisible() && await dlg.getByRole('button', { name: 'Comments, 2' }).isVisible() && await dlg.getByRole('button', { name: 'Share' }).isVisible() && await dlg.getByRole('button', { name: 'Save' }).isVisible())
+check('the post’s own controls are there: like, conversation, share, save', await dlg.getByRole('button', { name: 'Like, 4' }).isVisible() && await dlg.getByRole('button', { name: 'Comments, 2' }).isVisible() && await dlg.getByRole('button', { name: 'Share' }).isVisible() && await dlg.getByRole('button', { name: 'Save' }).isVisible())
 check('a filmstrip shows both photos, the first one marked', await dlg.getByRole('group', { name: 'Photos in this post' }).getByRole('button').count() === 2 && await dlg.getByRole('button', { name: 'Photo 1 of 2' }).getAttribute('aria-current') === 'true')
 check('before zooming there is no detail button, only a hint', await dlg.getByRole('button', { name: 'Ask about this detail' }).count() === 0 && await dlg.getByText('Zoom in to ask about a detail').isVisible())
 let v = await scan(t.page)
 check('axe: photo viewer', v.length === 0, v.join(' | '))
 if (SHOTS) await t.page.screenshot({ path: `${SHOTS}/photo-viewer.png` })
 
-await dlg.getByRole('button', { name: 'Like' }).click(); await t.page.waitForTimeout(400)
-check('Like in the viewer likes the post (and shows it)', t.seen.reactions.length === 1 && t.seen.reactions[0].post_id === 'p1' && await dlg.getByRole('button', { name: 'Unlike' }).isVisible(), JSON.stringify(t.seen.reactions))
+await dlg.getByRole('button', { name: 'Like, 4' }).click(); await t.page.waitForTimeout(400)
+check('Like in the viewer likes the post (and shows it)', t.seen.reactions.length === 1 && t.seen.reactions[0].post_id === 'p1' && await dlg.getByRole('button', { name: 'Unlike, 5' }).isVisible(), JSON.stringify(t.seen.reactions))
 
 // Clean view: one tap on the photo hides the controls; another brings them back.
 const st = await t.page.locator('.pv-stage').boundingBox()
@@ -152,7 +153,7 @@ await openViewer(t.page)
 await t.page.getByRole('dialog').getByRole('button', { name: /^Comments/ }).click(); await t.page.waitForTimeout(600)
 const side = await t.page.evaluate(() => { const a = document.querySelector('.pvv-talk')?.getBoundingClientRect(), m = document.querySelector('.pvv-main')?.getBoundingClientRect(); return a && m ? { talkLeft: a.left, mainRight: m.right, w: a.width } : null })
 check('on a large screen the conversation sits beside the photo', Boolean(side && side.talkLeft >= side.mainRight - 1 && side.w > 300), JSON.stringify(side))
-await t.page.getByRole('button', { name: "Bob's profile" }).click(); await t.page.waitForTimeout(800)
+await t.page.getByRole('button', { name: /^Bob\b.*open their profile$/ }).click(); await t.page.waitForTimeout(800)
 check('the author chip closes the viewer and opens their profile', new URL(t.page.url()).pathname === '/app/u/bob' && await t.page.locator('.lum').count() === 0, t.page.url())
 check('no page errors (desktop)', t.errors.length === 0, t.errors.join(' | '))
 await t.ctx.close()
