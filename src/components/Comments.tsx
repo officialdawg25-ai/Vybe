@@ -67,7 +67,7 @@ async function loadPage(postId: string, uid: string | null, before?: { at: strin
  * `space`: inside the Conversation Space panel, where the list scrolls in the panel and the box sits at its foot.
  * `kind`: what kind of conversation this is (lib/conversation), for the default order and the box's prompt.
  */
-export function Comments({ postId, postAuthor, dock = false, space = false, off = false, body: postBody = '', event = false, audience = 'everyone', kind = 'general', planId = null, autoFocus = false, aiOff = false, onSeek, seed, extraTools }: { onSeek?: (s: number) => void; seed?: { text: string; n: number }; extraTools?: ReactNode; postId: string; postAuthor: string; dock?: boolean; space?: boolean; off?: boolean; body?: string; event?: boolean; audience?: CommentAudience; kind?: ConvoKind; planId?: string | null; autoFocus?: boolean; aiOff?: boolean }) {
+export function Comments({ postId, postAuthor, dock = false, space = false, off = false, body: postBody = '', event = false, audience = 'everyone', kind = 'general', planId = null, autoFocus = false, aiOff = false, onSeek, seed, extraTools }: { onSeek?: (s: number) => void; seed?: { text: string; n: number; pic?: File }; extraTools?: ReactNode; postId: string; postAuthor: string; dock?: boolean; space?: boolean; off?: boolean; body?: string; event?: boolean; audience?: CommentAudience; kind?: ConvoKind; planId?: string | null; autoFocus?: boolean; aiOff?: boolean }) {
   const { uid } = useAuth()
   const live = useLiveProfiles()
   const box = useRef<HTMLTextAreaElement>(null)
@@ -124,10 +124,12 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
     el.focus(); el.setSelectionRange(el.value.length, el.value.length)
   })
   const setBody = (v: string) => { setBodyRaw(v); saveDraft(uid, postId, v) }
-  // Something outside asks to start a comment with these words (the video viewer's "Comment at 0:42").
+  // Something outside asks to start a comment with these words (the video viewer's "Comment at 0:42") and/or this picture
+  // (the photo viewer's "Ask about this detail"). It only fills the composer: nothing is sent until Send.
   useEffect(() => {
-    if (!seed?.text) return
-    setBodyRaw(b => { const v = b.includes(seed.text) ? b : `${seed.text} ${b}`.trimEnd() + ' '; saveDraft(uid, postId, v); return v })
+    if (!seed || (!seed.text && !seed.pic)) return
+    if (seed.text) setBodyRaw(b => { const v = b.includes(seed.text) ? b : `${seed.text} ${b}`.trimEnd() + ' '; saveDraft(uid, postId, v); return v })
+    if (seed.pic) choosePic(seed.pic)
     expand()
   }, [seed?.n]) // eslint-disable-line react-hooks/exhaustive-deps
   // Live: while this conversation is open, new and changed comments arrive by themselves (update 115). Each member only

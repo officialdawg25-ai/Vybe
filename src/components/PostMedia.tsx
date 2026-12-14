@@ -115,7 +115,7 @@ export function PostMedia({ items, onDoubleTap, liked, silent = false, onClock, 
       {many && <span className="igp-count" aria-hidden>{i + 1}/{items.length}</span>}
       {burst > 0 && <span key={burst} className="igp-burst" aria-hidden><Emoji k="heart" /></span>}
       {many && <div className="igp-dots" aria-hidden>{items.map((_, k) => <i key={k} className={k === i ? 'on' : ''} />)}</div>}
-      {viewer !== null && photos.length > 0 && <MediaViewer paths={photos.map(p => p.path)} previews={photos.map(p => shownPath(p, false))} start={viewer} onClose={() => setViewer(null)} />}
+      {viewer !== null && photos.length > 0 && <MediaViewer paths={photos.map(p => p.path)} previews={photos.map(p => shownPath(p, false))} start={viewer} onClose={() => setViewer(null)} talk={talk} />}
       {video !== null && videos.length > 0 && <PostVideoViewer items={videos} start={video.k} startTime={video.t} onClose={() => setVideo(null)} talk={talk} />}
     </div>
   )

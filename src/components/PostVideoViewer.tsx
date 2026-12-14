@@ -35,6 +35,8 @@ export interface ViewerTalk {
   liked: boolean; likes: number; saved: boolean
   onLike: () => void; onSave: () => void; onShare: () => void
   kind?: ConvoKind; planId?: string | null; aiOff?: boolean; audience?: CommentAudience
+  /** Who posted it (the photo viewer shows them, with a way to their profile). */
+  author?: { username: string; display_name: string | null; avatar_path: string | null }
 }
 
 // Memoised: the viewer re-renders as the video's time moves, and the conversation must not (a voice note playing in it
