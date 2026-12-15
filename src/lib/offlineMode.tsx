@@ -10,7 +10,7 @@ const safe = <T,>(f: () => T, fallback: T): T => { try { return f() } catch { re
 export const isOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false
 
 /** Device-stored keys owned by this module (all removed on sign-out). */
-export const OFFLINE_KEYS = { urls: 'vybe:media-urls:v1', feed: 'vybe:feed:v1', seen: 'vybe:feed-seen:v1', pinned: 'vybe:pinned-pics:v1' } as const
+export const OFFLINE_KEYS = { urls: 'vybe:media-urls:v1', feed: 'vybe:feed:v1', seen: 'vybe:feed-seen:v1', pinned: 'vybe:pinned-pics:v1', me: 'vybe:me:v1', tileArt: 'vybe:tile-art:v1' } as const
 
 export function registerServiceWorker() {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator) || !import.meta.env.PROD) return

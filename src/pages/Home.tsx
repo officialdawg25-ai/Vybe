@@ -129,7 +129,7 @@ export default function Home() {
 
         {/* Post first, then memories: the composer sits between the billboard and the memory rail. */}
         <div className="compose-bar">
-          <Link to={profile ? `/app/u/${profile.username}` : '/app/settings'} aria-label="Your profile"><Avatar path={profile?.avatar_path} name={name || '?'} /></Link>
+          <Link to={profile ? `/app/u/${profile.username}` : '/app/settings'} aria-label="Your profile"><Avatar path={profile?.avatar_path} uid={uid} name={name || '?'} /></Link>
           <button className="compose-pill" onClick={() => nav('/app/create')}>What’s on your mind{name ? `, ${name.split(' ')[0]}` : ''}?</button>
           <button className="icon-btn" aria-label="Add a photo or video" onClick={() => nav('/app/create')}><ImagePlus size={24} /></button>
           <button className="icon-btn live-btn" aria-label="Go live" onClick={() => setGoLive(true)}><Radio size={24} /></button>

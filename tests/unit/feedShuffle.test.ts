@@ -59,3 +59,17 @@ describe('feed shuffle', () => {
     expect(mergeOrder(['b', 'a'], [shown[1]], { now: NOW, seen: new Set() }).map(p => p.id)).toEqual(['a'])
   })
 })
+
+describe('feed shuffle is a real mix on a feed that spans weeks', () => {
+  it('older posts are not simply listed newest first', () => {
+    const many = Array.from({ length: 15 }, (_, i) => post(`w${i}`, `u${i}`, 24 * (i + 1)))      // one a day for two weeks
+    let chrono = 0, early = 0
+    for (let s = 1; s <= 200; s++) {
+      const out = arrange(many, { now: NOW, seen: new Set(), rand: seeded(s) }).map(p => p.id)
+      if (out.join() === many.map(p => p.id).join()) chrono++
+      if (out.slice(0, 5).some(id => Number(id.slice(1)) >= 10)) early++                              // a post 11+ days old in the top 5
+    }
+    expect(chrono).toBe(0)
+    expect(early).toBeGreaterThan(40)
+  })
+})

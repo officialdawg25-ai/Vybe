@@ -15,7 +15,7 @@ import { OFFLINE_KEYS, readJson, writeJson } from './offlineMode'
  * (bounded, removed on sign-out). Pure functions take `now` and `rand`, so they are unit-tested.
  */
 export const FRESH_MS = 12 * 3600_000
-const HALF_LIFE_MS = 36 * 3600_000
+const HALF_LIFE_MS = 72 * 3600_000
 const LOOKAHEAD = 5
 
 export interface ShufflePost {
@@ -51,11 +51,13 @@ export function kindOf(p: ShufflePost): string {
 
 /** How strongly a post (not fresh) is pulled towards the top. Always above zero, so any post can come early. */
 export function weightOf(p: ShufflePost, c: ShuffleContext): number {
-  const recency = Math.max(0.12, Math.pow(0.5, age(p, c.now) / HALF_LIFE_MS))
+  // Gentle pulls, so the order really is mixed (a strong recency pull just rebuilds newest-first on a feed that spans weeks):
+  // a week-old post is about half as likely to come early as one from today, never left at the bottom.
+  const recency = 0.45 + 0.55 * Math.pow(0.5, age(p, c.now) / HALF_LIFE_MS)
   const learned = Math.max(-4, Math.min(6, c.creators?.get(p.author) ?? 0))
-  const affinity = Math.max(0.4, 1 + learned * 0.12)
-  const friend = c.friends?.has(p.author) ? 1.35 : 1
-  const seen = c.seen.has(p.id) ? 0.3 : 1
+  const affinity = Math.max(0.6, 1 + learned * 0.08)
+  const friend = c.friends?.has(p.author) ? 1.25 : 1
+  const seen = c.seen.has(p.id) ? 0.5 : 1
   return recency * affinity * friend * seen
 }
 
