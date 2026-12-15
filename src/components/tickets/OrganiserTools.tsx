@@ -46,16 +46,16 @@ export function OrganiserTools({ eventId, title }: { eventId: string; title: str
             <button className="btn sm ghost" onClick={() => void toggle(l.id, !l.active)}>{l.active ? 'Pause' : 'Resume'}</button>
           </li>)
       })}</ul>}
-      <form className="row" style={{ alignItems: 'flex-end', gap: 8, flexWrap: 'wrap' }} onSubmit={e => { e.preventDefault(); void add() }}>
-        <div className="grow" style={{ minWidth: 160 }}><Field id="pr-user" label="Promoter username"><input id="pr-user" className="input" autoCapitalize="none" value={who} onChange={e => setWho(e.target.value)} /></Field></div>
-        <div style={{ width: 110 }}><Field id="pr-pct" label="Share %"><input id="pr-pct" className="input" inputMode="decimal" value={pct} onChange={e => setPct(e.target.value)} /></Field></div>
-        <button className="btn sm" style={{ marginBottom: 16 }} disabled={busy || bad}>Create link</button>
+      <form className="ot-form" onSubmit={e => { e.preventDefault(); void add() }}>
+        <Field id="pr-user" label="Promoter username"><input id="pr-user" className="input" autoCapitalize="none" value={who} onChange={e => setWho(e.target.value)} /></Field>
+        <Field id="pr-pct" label="Share %"><input id="pr-pct" className="input" inputMode="decimal" value={pct} onChange={e => setPct(e.target.value)} /></Field>
+        <button className="btn ot-create" disabled={busy || bad}>Create promoter link</button>
       </form>
       {bps > 3000 && <p className="error" role="alert">The most a promoter can get is 30 %.</p>}
 
       <h3 className="t-name" style={{ margin: '12px 0 4px' }}>Exports</h3>
       <p className="t-meta" style={{ marginBottom: 6 }}>No emails or phone numbers are included. Each export is logged.</p>
-      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+      <div className="ec-grid">
         <button className="btn sm" onClick={() => void exportSales()}><Download size={16} aria-hidden /> Sales (CSV)</button>
         <button className="btn sm" onClick={() => void exportDoor()}><Download size={16} aria-hidden /> Door list (CSV)</button>
       </div>

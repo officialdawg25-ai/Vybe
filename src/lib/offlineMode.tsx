@@ -10,7 +10,7 @@ const safe = <T,>(f: () => T, fallback: T): T => { try { return f() } catch { re
 export const isOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false
 
 /** Device-stored keys owned by this module (all removed on sign-out). */
-export const OFFLINE_KEYS = { urls: 'vybe:media-urls:v1', feed: 'vybe:feed:v1' } as const
+export const OFFLINE_KEYS = { urls: 'vybe:media-urls:v1', feed: 'vybe:feed:v1', seen: 'vybe:feed-seen:v1', pinned: 'vybe:pinned-pics:v1' } as const
 
 export function registerServiceWorker() {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator) || !import.meta.env.PROD) return
@@ -20,7 +20,7 @@ export function registerServiceWorker() {
 
 /** Removes everything kept for offline use: device records here, and the service worker's picture cache. */
 export function clearOfflineData() {
-  safe(() => { localStorage.removeItem(OFFLINE_KEYS.urls); localStorage.removeItem(OFFLINE_KEYS.feed) }, undefined)
+  safe(() => { for (const k of Object.values(OFFLINE_KEYS)) localStorage.removeItem(k) }, undefined)
   safe(() => navigator.serviceWorker?.controller?.postMessage({ type: 'clear-media' }), undefined)
   safe(() => { if (typeof caches !== 'undefined') void caches.delete('offline-reels-v1').catch(() => {}) }, undefined)   // lib/offlineReels
 }

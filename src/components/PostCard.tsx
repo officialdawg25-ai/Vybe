@@ -18,6 +18,7 @@ import { SPONSORED_LABEL, hideAd, trackAd, whyAd, type AdInfo, type Why } from '
 import { ReportSheet } from './Report'
 import { hidePost, mutePerson, notInterested } from '../lib/feedPrefs'
 import { learn, onScreen, ui, view } from '../lib/engagement'
+import { markSeen } from '../lib/feedShuffle'
 import { ModStateNote } from './ModStateNote'
 import { VerifiedBadge } from './VerifiedBadge'
 import { useLiveProfiles } from '../lib/liveProfiles'
@@ -92,7 +93,8 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted, onC
     const io = new IntersectionObserver(([e]) => { if (e.isIntersecting && e.intersectionRatio >= 0.6) since ||= performance.now(); else stop() }, { threshold: [0, 0.6] })
     io.observe(node)
     const off = onScreen(() => view(post.id, total + (since ? performance.now() - since : 0)))
-    return () => { off(); io.disconnect(); stop(); view(post.id, total) }
+    // Read for a second or more: the shuffled feed treats it as seen on this device (lib/feedShuffle), so new posts lead next time.
+    return () => { off(); io.disconnect(); stop(); view(post.id, total); if (total >= 1000) markSeen(uid, post.id) }
   }, [post.id, post.author, uid, ad]) // eslint-disable-line react-hooks/exhaustive-deps
   const navigate = useNavigate()
   // An impression counts only once at least half of a sponsored post has been on screen for a full second (the database also

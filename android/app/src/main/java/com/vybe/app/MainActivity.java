@@ -14,6 +14,11 @@ public class MainActivity extends BridgeActivity {
         // Feed videos play with sound from the start, like other video apps, instead of waiting for a first tap.
         // Members can still turn feed sound off in Settings; the website keeps the browser's usual rule.
         WebView web = getBridge() != null ? getBridge().getWebView() : null;
-        if (web != null) web.getSettings().setMediaPlaybackRequiresUserGesture(false);
+        if (web != null) {
+            web.getSettings().setMediaPlaybackRequiresUserGesture(false);
+            // No scroll bar line at the screen edge while scrolling (the page hides its own too).
+            web.setVerticalScrollBarEnabled(false);
+            web.setHorizontalScrollBarEnabled(false);
+        }
     }
 }

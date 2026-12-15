@@ -19,7 +19,7 @@ import { DetailsCard } from '../components/ProfileDetails'
 import { VerifiedBadge } from '../components/VerifiedBadge'
 import { CreatorWork, useCreatorPage } from '../components/CreatorWork'
 import { OPEN_TO } from '../lib/creator'
-import { Avatar, Empty, ErrorState, Sheet, Spinner, errMsg, toast, useSigned } from '../ui'
+import { Avatar, Empty, ErrorState, Sheet, Spinner, errMsg, toast, useSigned, useSignedState } from '../ui'
 import type { Profile } from '../lib/types'
 import { PersonalWorld } from '../components/PersonalWorld'
 import { PUBLIC_ORIGIN } from '../lib/native'
@@ -72,7 +72,7 @@ export default function ProfilePage() {
     const [live, hl] = await Promise.all([supabase.rpc('author_memories', { p_author: p.id, p_highlights: false }), supabase.rpc('author_memories', { p_author: p.id, p_highlights: true })])
     return { live: (Array.isArray(live.data) ? live.data : []) as { id: string; seen: boolean }[], hl: (Array.isArray(hl.data) ? hl.data : []) as { id: string; kind: string; media_path: string | null; text_body: string; bg: string; highlight_title: string | null }[] }
   }, [p?.id])
-  const cover = useSigned(p?.cover_path)
+  const cover = useSignedState(p?.cover_path, { pin: true }).url          // pinned: the cover is there on every visit (lib/media)
   const motion = useSigned(p?.avatar_motion_path)
   const art = useSigned(p?.avatar_path)
   const [busy, setBusy] = useState(false)

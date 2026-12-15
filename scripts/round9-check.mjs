@@ -74,13 +74,17 @@ async function open(url, w = {}) {
 // 1. Organiser: the panel explains the gate, shows terms, evidence form, door team and the scanner link.
 {
   const t = await open(`/app/plans/${EV}`, { manage: true, review: 'not_submitted' })
+  await t.page.waitForSelector('.ec-tabs', { timeout: 15000 }); await t.page.getByRole('tab', { name: 'Tickets' }).click(); 
   await t.page.waitForSelector('#trust-h', { timeout: 15000 }); await t.page.waitForTimeout(500); await shot(t.page, '01-organiser-panel')
   const text = await t.page.locator('.trust').innerText()
   check('organiser sees the review state and why paid sales wait', /Not submitted/.test(text) && /Paid tickets go on sale once VYBE has checked/.test(text), text.slice(0, 200))
   check('organiser sees the commercial terms in plain words', /No commission is taken from your ticket sales; buyers pay a service fee of 5 % \+ R\s?3,00 per order/.test(text.replace(/ /g, ' ')), text.match(/Terms:[^\n]*/)?.[0])
   // Since migration 43 the door team (role, gate, expiry) lives in "Entry, gates & seating" (scripts/round20-check.mjs).
-  check('the scanner is one tap away; the door team moved to Entry, gates & seating', await t.page.getByRole('link', { name: /Open the door scanner/ }).isVisible() && await t.page.locator('.door-setup').count() === 1)
   check('submit is disabled until evidence exists', await t.page.getByRole('button', { name: 'Submit for review' }).isDisabled())
+  // The console's Door section holds the scanner and the door team ("Entry, gates & seating"); the line-up is on Overview.
+  await t.page.getByRole('tab', { name: 'Door' }).click(); await t.page.waitForSelector('.door-setup', { timeout: 10000 })
+  check('the scanner is one tap away; the door team moved to Entry, gates & seating', await t.page.getByRole('link', { name: /Open the door scanner/ }).first().isVisible() && await t.page.locator('.door-setup').count() === 1)
+  await t.page.getByRole('tab', { name: 'Overview' }).click(); await t.page.waitForSelector('.act-status', { timeout: 10000 })
   check('lineup shows what VYBE established', (await t.page.locator('.act-status').allInnerTexts()).join('|') === 'Confirmed|Not yet verified')
   check('no page errors (organiser)', t.errors.length === 0, t.errors.join(' | '))
   await t.ctx.close()

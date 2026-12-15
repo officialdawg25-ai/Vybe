@@ -28,9 +28,9 @@ export function DoorSetupPanel({ eventId }: { eventId: string }) {
   const act = async (f: () => Promise<unknown>, done?: string) => { try { await f(); if (done) toast(done); s.reload() } catch (e) { toast(errMsg(e)) } }
   return (
     <section className="card door-setup" aria-labelledby="ds-h" style={{ marginBottom: 20 }}>
-      <div className="row between">
+      <div className="ds-head">
         <h2 id="ds-h" className="t-section">Entry, gates &amp; seating</h2>
-        <span className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+        <span className="ds-head-acts">
           <Link className="btn sm" to={`/app/scan/${eventId}`}><ScanLine size={16} aria-hidden /> Door scanner</Link>
           <Link className="btn sm" to={`/app/scans/${eventId}`}><SearchCheck size={16} aria-hidden /> Scan investigation</Link>
         </span>

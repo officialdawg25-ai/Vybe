@@ -1,22 +1,18 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { EventRecapLink } from '../components/EventRecap'
-import { ArrowLeft, Bookmark, BookmarkCheck, CalendarPlus, ExternalLink, Globe, ImagePlus, MapPin, Share2, Ticket, UsersRound } from 'lucide-react'
+import { ArrowLeft, Bookmark, BookmarkCheck, CalendarPlus, ExternalLink, Eye, Globe, ImagePlus, MapPin, Share2, Ticket, UsersRound } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync, useSubmit } from '../lib/hooks'
 import { friendIds } from '../lib/posts'
 import { PlanForm } from '../components/PlanForm'
 import { LineupSection, LiveCard, ShareToFeed, TicketsSection, WhereCard } from '../components/EventExtras'
-import { SalesReviewPanel } from '../components/tickets/SalesReview'
 import { HostCard } from '../components/plans/HostCard'
 import { RsvpPanel } from '../components/plans/RsvpPanel'
 import { ComplaintsSection, ReviewsSection } from '../components/tickets/EventFeedback'
-import { OrganiserTools } from '../components/tickets/OrganiserTools'
-import { DoorSetupPanel } from '../components/tickets/DoorSetup'
 import { TicketConflicts } from '../components/tickets/TicketConflicts'
 import { rememberReferral } from '../lib/reputation'
-import { RefundQueue } from '../components/RefundQueue'
 import { processApprovedForEvent } from '../lib/finance'
 import { ReportSheet } from '../components/Report'
 import { EventMediaSheet } from '../components/EventMedia'
@@ -29,6 +25,7 @@ import { playSound } from '../lib/sounds'
 import type { EventRow, PublicProfile } from '../lib/types'
 import { PUBLIC_ORIGIN } from '../lib/native'
 import { PlanPulse } from '../components/PlanPulse'
+import { EventConsole, type ConsoleTab } from '../components/plans/EventConsole'
 import { kindLabel } from '../lib/plans'
 
 type Status = 'going' | 'maybe' | 'declined'
@@ -46,6 +43,9 @@ export default function PlanDetail() {
   const [reporting, setReporting] = useState(false)
   const [look, setLook] = useState(false)
   const [who, setWho] = useState(false)
+  // Organisers get their console; "See it as guests do" shows the public page until they go back.
+  const [preview, setPreview] = useState(false)
+  const [tab, setTab] = useState<ConsoleTab>('overview')
   const [busy, submit] = useSubmit()
   const [params] = useSearchParams()
   useEffect(() => { if (id) rememberReferral(id, params.get('ref')) }, [id, params])
@@ -155,7 +155,10 @@ export default function PlanDetail() {
     if (navigator.share) { try { await navigator.share({ url, title: e.title }) } catch { /* dismissed */ } } else { await navigator.clipboard.writeText(url); toast('Link copied') }
   }
   const del = async () => { if (confirm('Delete this plan permanently?')) { const { error } = await supabase.from('events').delete().eq('id', e.id); if (error) toast(errMsg(error)); else nav('/app/plans', { replace: true }) } }
-  const toTickets = () => { const el = document.getElementById('tickets-anchor'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); else if (e.ticket_url) window.open(e.ticket_url, '_blank', 'noopener,noreferrer') }
+  const consoleOn = canManage && !preview
+  const toTickets = () => {
+    if (consoleOn) { setTab('tickets'); document.getElementById('ec-h')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return }
+    const el = document.getElementById('tickets-anchor'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); else if (e.ticket_url) window.open(e.ticket_url, '_blank', 'noopener,noreferrer') }
 
   return (
     <>
@@ -181,17 +184,33 @@ export default function PlanDetail() {
               <UsersRound size={16} aria-hidden /> <b>{goingCount}</b> going{interestedCount ? <><span aria-hidden> · </span><b>{interestedCount}</b> interested</> : null}
             </button>
           )}
-          <div className="ev-hero-actions">
-            <button className="btn" onClick={toTickets}><Ticket size={18} aria-hidden /> {e.price_cents === 0 || (!e.ticket_url && e.price_cents == null) ? 'Details' : 'Tickets'}</button>
-            <button className="btn" aria-pressed={Boolean(sc?.saved)} disabled={busy || !sc} onClick={toggleSave}>{sc?.saved ? <><BookmarkCheck size={18} aria-hidden /> Saved</> : <><Bookmark size={18} aria-hidden /> Save</>}</button>
-          </div>
+          {e.material_change_at && e.material_change_note && !cancelled && <p className="notice" role="status" style={{ marginBottom: 12 }}><b>Changed {new Date(e.material_change_at).toLocaleDateString()}:</b> {e.material_change_note} If you bought before this, you can get your money back from My tickets.</p>}
+      {e.status === 'postponed' && <p className="notice" role="status" style={{ marginBottom: 12 }}><b>Postponed.</b> The organiser will set a new date; tickets stay valid for it and holders are told when it is set.</p>}
+      {!cancelled && !isDraft && <TicketConflicts eventId={e.id} />}
+      {consoleOn ? (
+            <div className="ev-hero-actions">
+              <button className="btn" onClick={toTickets}><Ticket size={18} aria-hidden /> Tickets</button>
+              <button className="btn" onClick={() => void share()}><Share2 size={18} aria-hidden /> Share</button>
+            </div>
+          ) : (
+            <div className="ev-hero-actions">
+              <button className="btn" onClick={toTickets}><Ticket size={18} aria-hidden /> {e.price_cents === 0 || (!e.ticket_url && e.price_cents == null) ? 'Details' : 'Tickets'}</button>
+              <button className="btn" aria-pressed={Boolean(sc?.saved)} disabled={busy || !sc} onClick={toggleSave}>{sc?.saved ? <><BookmarkCheck size={18} aria-hidden /> Saved</> : <><Bookmark size={18} aria-hidden /> Save</>}</button>
+            </div>
+          )}
         </div>
       </header>
 
-      {isDraft && <div className="notice" role="status" style={{ marginBottom: 12 }}><b>Draft.</b> Only you and your organisation’s editors can see this. {canManage && <button className="btn sm primary" style={{ marginLeft: 8 }} disabled={busy} onClick={publish}>Publish</button>}</div>}
+      {isDraft && !consoleOn && <div className="notice" role="status" style={{ marginBottom: 12 }}><b>Draft.</b> Only you and your organisation’s editors can see this. {canManage && <button className="btn sm primary" style={{ marginLeft: 8 }} disabled={busy} onClick={publish}>Publish</button>}</div>}
+      {canManage && preview && <div className="ec-preview" role="status"><Eye size={18} aria-hidden /><span className="grow">You’re seeing the page as guests do.</span><button className="btn sm primary" onClick={() => setPreview(false)}>Back to the console</button></div>}
       {cancelled && <p className="notice err" role="status" style={{ marginBottom: 12 }}>This plan has been cancelled.</p>}
       {e.source === 'external' && e.source_url && <p className="notice" style={{ marginBottom: 12 }}>Listed by {e.source_name ?? 'an external provider'} and not independently verified by VYBE. <a href={e.source_url} target="_blank" rel="noopener noreferrer nofollow" style={{ textDecoration: 'underline' }}>View original listing</a></p>}
 
+      {consoleOn ? (
+        <EventConsole e={e} isHost={isHost} going={goingCount} interested={interestedCount} busy={busy} tab={tab} setTab={setTab}
+          act={{ look: () => setLook(true), edit: () => setEditing(true), invite: () => setInviting(true), who: () => setWho(true), share: () => void share(),
+            preview: () => { setPreview(true); window.scrollTo({ top: 0 }) }, publish, cancel: () => void cancelPlan(), del: () => void del() }} />
+      ) : <>
       <section className="guide" aria-label="Event guide">
         <div className="guide-row">
           <div className="grow"><span className="t-meta">{dayOfWeek(e.starts_at, e.timezone)}</span><b>{fullDate(e.starts_at, e.timezone)} · Starts at {startTime(e.starts_at, e.timezone)}</b></div>
@@ -223,40 +242,33 @@ export default function PlanDetail() {
       {e.description && <p style={{ whiteSpace: 'pre-wrap', marginBottom: 16 }}>{e.description}</p>}
       {!isDraft && <PlanPulse eventId={e.id} reloadKey={mineStatus} />}
       <WhereCard e={e} />
-      <LineupSection eventId={e.id} manage={canManage} />
+      <LineupSection eventId={e.id} manage={false} />
       <LiveCard eventId={e.id} />
-      {e.material_change_at && e.material_change_note && !cancelled && <p className="notice" role="status" style={{ marginBottom: 12 }}><b>Changed {new Date(e.material_change_at).toLocaleDateString()}:</b> {e.material_change_note} If you bought before this, you can get your money back from My tickets.</p>}
-      {e.status === 'postponed' && <p className="notice" role="status" style={{ marginBottom: 12 }}><b>Postponed.</b> The organiser will set a new date; tickets stay valid for it and holders are told when it is set.</p>}
-      {!cancelled && !isDraft && <TicketConflicts eventId={e.id} />}
-      <div id="tickets-anchor">{!cancelled && !isDraft && <TicketsSection e={e} manage={canManage} />}</div>
-      {canManage && !cancelled && !isDraft && <SalesReviewPanel eventId={e.id} />}
-      {canManage && !cancelled && !isDraft && <DoorSetupPanel eventId={e.id} />}
-      {canManage && !cancelled && !isDraft && <OrganiserTools eventId={e.id} title={e.title} />}
-      {!isDraft && <ReviewsSection eventId={e.id} manage={canManage} />}
-      {!isDraft && <ComplaintsSection eventId={e.id} manage={canManage} holder={!canManage && Boolean(holder.data)} />}
-      {canManage && <section aria-labelledby="rq-h" style={{ marginBottom: 20 }}><h2 id="rq-h" className="t-section">Refund requests</h2><RefundQueue eventId={e.id} /></section>}
+      {/* The guest view: organisers previewing see exactly what guests see (their tools live in the console). */}
+      <div id="tickets-anchor">{!cancelled && !isDraft && <TicketsSection e={e} manage={false} />}</div>
+      {!isDraft && <ReviewsSection eventId={e.id} manage={false} />}
+      {!isDraft && <ComplaintsSection eventId={e.id} manage={false} holder={!canManage && Boolean(holder.data)} />}
 
       {!cancelled && !isDraft && !isHost && (
         <RsvpPanel status={mineStatus} visibility={mineVis} startsAt={e.starts_at} going={goingCount} interested={interestedCount} people={sc?.people ?? []}
           full={full} busy={busy} invited={mineStatus === 'invited'} onRsvp={rsvp} onVisibility={setVisibility} onWho={() => setWho(true)}
           onCalendar={() => downloadIcs({ ...e, venue: e.venue, address: e.address, city: e.city, online_url: attending ? e.online_url : null })} onShare={share} />
       )}
-      <div className="row" style={{ flexWrap: 'wrap', marginBottom: 24 }}>
+      <div className="ev-actions">
         <button className="btn sm" onClick={share}><Share2 size={16} aria-hidden /> Share link</button>
         <ShareToFeed e={e} />
-        {!isDraft && <EventRecapLink eventId={e.id} canManage={canManage} />}
-        {isHost && !cancelled && <><button className="btn sm" onClick={() => setInviting(true)}>Invite friends</button><button className="btn sm" onClick={() => setEditing(true)}>Edit</button><button className="btn sm danger" onClick={cancelPlan}>Cancel plan</button></>}
-        {isHost && <button className="btn ghost sm danger" onClick={del}>Delete</button>}
-        {!isHost && <button className="btn ghost sm" onClick={() => setReporting(true)}>Report</button>}
+        {!isDraft && <EventRecapLink eventId={e.id} canManage={false} />}
+        {!canManage && <button className="btn ghost sm" onClick={() => setReporting(true)}>Report</button>}
       </div>
 
-      {(cancelled || isDraft || isHost) && <section className="guide" aria-label="Who's going">
+      {(cancelled || isDraft) && <section className="guide" aria-label="Who's going">
         <button className="guide-row ev-who" onClick={() => setWho(true)} aria-haspopup="dialog" aria-label={`See who’s going: ${goingCount} going${interestedCount ? `, ${interestedCount} interested` : ''}`}>
           <UsersRound size={22} aria-hidden />
           <div className="grow"><span className="t-meta">Who’s going</span><b>{goingCount} going{interestedCount ? ` · ${interestedCount} interested` : ''}</b></div>
           <span className="t-meta">See</span>
         </button>
       </section>}
+      </>}
       {inviting && <InviteSheet eventId={e.id} already={new Set(rsvps.data?.map(r => r.user_id))} onClose={() => { setInviting(false); rsvps.reload() }} />}
       {reporting && <ReportSheet target={{ type: 'event', id: e.id }} onClose={() => setReporting(false)} />}
       {look && <EventMediaSheet eventId={e.id} cover={e.cover_path} video={e.hero_video_path ?? null} onSaved={ev.reload} onClose={() => setLook(false)} />}

@@ -142,6 +142,7 @@ const resultText = page => page.locator('.door-result').innerText()
 // 3. Organiser: live numbers and the setup panel.
 {
   const t = await open(`/app/plans/${EV}`)
+  await t.page.waitForSelector('.ec-tabs', { timeout: 15000 }); await t.page.getByRole('tab', { name: 'Door' }).click(); 
   await t.page.waitForSelector('.door-setup', { timeout: 10000 })
   const live = await t.page.locator('.ds-live').innerText()
   check('live numbers from records: admitted, issued, inside / capacity', /120\s*admitted/.test(live) && /312\s*tickets issued/.test(live) && /118\s*inside now \/ 500/.test(live), live.replace(/\n/g, ' | '))
@@ -178,7 +179,7 @@ const resultText = page => page.locator('.door-result').innerText()
 // 5. Scheduling help on an event page.
 {
   const t = await open(`/app/plans/${EV}`, { conflicts: [{ id: 'cccccccc-0000-4000-8000-000000000002', title: 'TUT Campus Festival', starts_at: later }] })
-  await t.page.waitForSelector('.door-setup', { timeout: 10000 })
+  await t.page.waitForSelector('.ec', { timeout: 10000 }); await t.page.waitForTimeout(600)
   check('overlapping tickets are mentioned as help, and both stay valid', /another ticketed event at the same time: TUT Campus Festival\. Both tickets stay valid\./.test(await t.page.locator('body').innerText()))
   await t.ctx.close()
 }

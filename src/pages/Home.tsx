@@ -28,7 +28,7 @@ export const HOME_REFRESH = 'vybe:home-refresh'
 type Tab = 'all' | 'friends' | 'pages' | 'plans' | 'saved'
 
 /**
- * Home: everything in your world you are allowed to see, newest first — friends, public posts from anyone on VYBE,
+ * Home: everything in your world you are allowed to see — new, unseen posts first, the rest shuffled (lib/feedShuffle) — friends, public posts from anyone on VYBE,
  * communities you belong to, organization pages and plans people have shared. Privacy is enforced by Row Level
  * Security on every query, so a post only appears if you could open it.
  */
@@ -108,6 +108,9 @@ export default function Home() {
     }
   }, [tab, uid, friendDep]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The feed's shuffled order leans on what the server learned about this reader (creators they finish or skip, unless they
+  // switched learning off) and on their friends; new posts they have not seen always come first (lib/feedShuffle).
+  const shuffleBy = useMemo(() => ({ uid, friends: friends.data, creators: learned.data && !learned.data.off ? learned.data.creators : null }), [uid, friends.data, learned.data])
   const name = profile?.display_name || profile?.username || ''
   const empty: Record<Tab, { title: string; text: string; action?: React.ReactNode }> = {
     all: { title: 'Nothing here yet', text: 'Share something, add friends, or explore what’s happening near you.', action: <div className="row"><button className="btn primary" onClick={() => nav('/app/create')}>Create a post</button><Link className="btn" to="/app/discover">Explore Discover</Link></div> },
@@ -140,6 +143,7 @@ export default function Home() {
         <Tabs value={tab} onChange={setTab} items={[{ id: 'all', label: 'For you' }, { id: 'friends', label: 'Friends' }, { id: 'pages', label: 'Pages' }, { id: 'plans', label: 'Plans' }, { id: 'saved', label: 'Saved' }]} />
         {friends.loading && tab === 'friends' ? <Spinner /> : friends.error && tab === 'friends' ? <ErrorState message={friends.error} onRetry={friends.reload} /> : (
           <Feed key={tab} load={load} deps={[tab, friendDep]} empty={empty[tab]}
+            shuffle={tab === 'saved' ? undefined : shuffleBy}
             cacheKey={`home:${uid}:${tab}`} refreshOn={HOME_REFRESH} prepend={tab === 'all' || tab === 'friends' ? posted : null}
             after={tab === 'all' ? between : undefined} ads={tab === 'all' ? 'home' : undefined} hidden={tab === 'saved' ? undefined : hidden} />
         )}

@@ -186,6 +186,7 @@ const OTHER = 'bbbbbbbb-0000-4000-8000-000000000002'
 // 5. Organiser: design a ticket tier with a live preview.
 {
   const t = await open(`/app/plans/${EV}`, { manage: true, review: 'approved' })
+  await t.page.waitForSelector('.ec-tabs', { timeout: 15000 }); await t.page.getByRole('tab', { name: 'Tickets' }).click(); 
   await t.page.waitForSelector('.tk', { timeout: 15000 })
   await t.page.getByRole('button', { name: /Design/ }).nth(1).click(); await t.page.waitForTimeout(300)
   await t.page.getByRole('radio', { name: 'VVIP' }).click()

@@ -133,7 +133,39 @@ function remembered(path: string): { url: string; exp: number } | undefined {
   cache.set(path, hit)
   return hit
 }
-export const forgetOfflineUrls = () => { last = new Map(); cache.clear() }
+export const forgetOfflineUrls = () => { last = new Map(); cache.clear(); pinned = new Set(); pinSent.clear() }
+
+/*
+ * Pinned pictures: profile pictures, covers, logos and Discover artwork stay on the device so they paint on the first frame,
+ * on every screen, every visit, on a weak connection or none.
+ *  - The service worker keeps them in their own cache (public/sw.js, "vybe-pinned"), apart from feed photos, so scrolling
+ *    the feed never pushes a face out. It is keyed by the file's path, not its signature.
+ *  - The last address of a file is used straight away even after it expired, because the service worker answers it from
+ *    that cache by path; a new address is signed at the same moment and takes over without a visible change. Only when the
+ *    page has a service worker (so the address is never sent to the network expired and unanswered by the cache first).
+ *  - `isPinned(path)`: this device has shown that picture before, so screens draw it without a loading state.
+ * The list of pinned paths (file paths only) is kept for this account and removed on sign-out with everything else.
+ */
+const PINNED_MAX = 1500
+let pinned: Set<string> | null = null
+const pinSent = new Set<string>()
+let pinSave: number | undefined
+const pinnedSet = () => (pinned ??= new Set((readJson<string[]>(OFFLINE_KEYS.pinned) ?? []).filter(x => typeof x === 'string')))
+const swControls = () => typeof navigator !== 'undefined' && Boolean(navigator.serviceWorker?.controller)
+/** True when this device has shown the picture before (it is in the pinned cache). */
+export const isPinned = (key?: string | null) => Boolean(key && pinnedSet().has(key))
+/** Keep this picture on the device (call once its address is known; repeated calls are free). */
+export function pinPicture(key: string | null | undefined, url: string | null | undefined) {
+  if (!key || !url || pinSent.has(key) || /^(blob|data):/.test(url)) return
+  pinSent.add(key)
+  const set = pinnedSet()
+  set.delete(key); set.add(key)
+  while (set.size > PINNED_MAX) set.delete(set.values().next().value!)
+  if (typeof window !== 'undefined') { window.clearTimeout(pinSave); pinSave = window.setTimeout(() => writeJson(OFFLINE_KEYS.pinned, [...set]), 1500) }
+  try { navigator.serviceWorker?.controller?.postMessage({ type: 'pin', url }) } catch { /* no service worker */ }
+}
+/** The last address this device had for a file, even an expired one, when the service worker can answer it from its cache. */
+export const staleUrl = (path?: string | null) => (path && swControls() && isPinned(path) ? lastUrl(lastMap().get(path)) : null)
 const inflight = new Map<string, Promise<string | null>>()
 const fresh = (path: string) => { const hit = cache.get(path) ?? remembered(path); return hit && hit.exp > Date.now() + 60_000 ? hit.url : null }
 const keep = (path: string, url: string, exp: number) => { cache.set(path, { url, exp }); remember(path, url, exp) }
