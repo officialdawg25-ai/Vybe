@@ -6,6 +6,7 @@ import { rememberSlot } from '../lib/slot'
 import { publishProfile } from '../lib/liveProfiles'
 import { learnAvatar, resetIdentity } from '../lib/identity'
 import { clearFeeds } from '../lib/feedCache'
+import { OFFLINE_KEYS, readJson, writeJson } from '../lib/offlineMode'
 import { isOffline } from '../lib/offlineMode'
 import { prefetchLegalPending } from '../lib/legal'
 import type { Profile } from '../lib/types'
@@ -42,6 +43,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const load = (uid: string | undefined) => {
     if (!uid) { setProfile(null); return Promise.resolve() }
     if (inflight.current?.uid === uid) return inflight.current.p
+    // Your own picture from the last visit, at once: the header and composer show it while the profile is asked for again.
+    const kept = readJson<{ uid?: string; avatar?: string | null }>(OFFLINE_KEYS.me)
+    if (kept?.uid === uid && kept.avatar) learnAvatar(uid, kept.avatar)
     const p = fetchProfile(uid).finally(() => { if (inflight.current?.p === p) inflight.current = null })
     inflight.current = { uid, p }
     return p
@@ -55,6 +59,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (data) {
       publishProfile(data as Profile)                                           // name and photo shown on your posts/comments
       learnAvatar(uid, (data as Profile).avatar_path ?? null)                   // the server's answer is current: every avatar follows it
+      writeJson(OFFLINE_KEYS.me, { uid, avatar: (data as Profile).avatar_path ?? null })   // this account only; removed on sign-out
       markReady(uid, Boolean((data as Profile).onboarded_at))
     }
     setProfile(data as Profile | null)

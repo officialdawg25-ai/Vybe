@@ -2,6 +2,7 @@ import { currentPolicy } from './dataMode'
 import type { Post } from './types'
 import { OFFLINE_KEYS, clearOfflineData, readJson, writeJson } from './offlineMode'
 import { forgetOfflineUrls } from './media'
+import { forgetSeen } from './feedShuffle'
 import { currentVideoQuality, pickContext, pickVideoPath } from './videoQuality'
 
 /**
@@ -10,7 +11,8 @@ import { currentVideoQuality, pickContext, pickVideoPath } from './videoQuality'
  * on the device, so the app opens with posts already seen, including with no connection; it is removed on sign-out
  * (clearFeeds). The server stays authoritative: a snapshot is only shown until its refresh arrives, then reconciled with it.
  */
-export interface FeedSnapshot { posts: Post[]; done: boolean; scrollY: number }
+/** `order`: the shuffled order on screen (lib/feedShuffle), kept in memory only, so coming back finds every post where it was. */
+export interface FeedSnapshot { posts: Post[]; done: boolean; scrollY: number; order?: string[] }
 const store = new Map<string, FeedSnapshot>()
 const MAX_KEPT = 120          // posts kept per feed; older ones are fetched again when scrolled to
 
@@ -31,7 +33,7 @@ export function writeFeed(key: string | undefined, snap: FeedSnapshot) {
   // One account's Home feed on the device at a time (the signed-in one).
   if (onDisk(key) && snap.posts.length) writeJson(OFFLINE_KEYS.feed, { [key]: { posts: snap.posts.slice(0, DISK_KEPT) } })
 }
-export function clearFeeds() { store.clear(); clearOfflineData(); forgetOfflineUrls() }
+export function clearFeeds() { store.clear(); clearOfflineData(); forgetOfflineUrls(); forgetSeen() }
 
 /**
  * A fresh first page from the server, followed by the older posts we already had that the server says are still visible.

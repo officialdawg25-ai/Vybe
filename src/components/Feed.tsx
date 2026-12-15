@@ -12,6 +12,10 @@ import { adSlot } from '../lib/sponsor'
 import { Empty, ErrorState, Spinner, errMsg } from '../ui'
 import { usePullToRefresh } from '../lib/pullRefresh'
 import { useOnline } from '../lib/offlineMode'
+import { arrange, mergeOrder, seenPosts, type ShuffleContext } from '../lib/feedShuffle'
+
+/** Who is reading and what VYBE knows about them, for the shuffled order (lib/feedShuffle). */
+export interface ShuffleBy { uid: string | null | undefined; friends?: string[] | null; creators?: { id: string; score: number }[] | null }
 
 /** Of these post ids, the ones the viewer may still see (RLS decides). Null when the check itself failed. */
 async function stillVisible(ids: string[]): Promise<Set<string> | null> {
@@ -35,7 +39,7 @@ async function stillVisible(ids: string[]): Promise<Set<string> | null> {
  * and returning to the app after five minutes or more (lib/pullRefresh). `prepend` is a post the server just confirmed.
  * `after(i)` renders something (a suggestion rail) after the i-th post.
  */
-export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, ads, hidden }: {
+export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, ads, hidden, shuffle }: {
   load: (cursor?: string) => Promise<Post[]>
   deps: unknown[]
   prepend?: Post | null
@@ -47,6 +51,8 @@ export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, a
   ads?: 'home' | 'discover'
   /** Posts the reader hid, said they're not interested in, or whose author they muted (lib/feedPrefs): kept out of view. */
   hidden?: (p: Post) => boolean
+  /** Show posts in a shuffled order with new, unseen posts first (lib/feedShuffle). Paging still follows the server's order. */
+  shuffle?: ShuffleBy
 }) {
   // Hidden or muted from a post's menu during this visit: gone straight away (the server keeps it for next time).
   const [gone, setGone] = useState<{ ids: Set<string>; authors: Set<string> }>({ ids: new Set(), authors: new Set() })
@@ -67,6 +73,36 @@ export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, a
   const [adItems, setAdItems] = useState<AdItem[]>([])
   useEffect(() => { if (adQ.data) setAdItems(adQ.data) }, [adQ.data])
   const failed = useRef<'first' | 'next'>('first')
+
+  // The order on screen. Kept while the reader comes and goes (so the scroll position still points at the same post) and
+  // drawn again on a fresh visit, a pull to refresh or a tap on the logo; posts that arrive later are placed in it.
+  const [order, setOrder] = useState<string[] | null>(() => (shuffle ? snap?.order ?? null : null))
+  const redraw = useRef(false)
+  const by = useRef(shuffle)
+  by.current = shuffle
+  const context = (): ShuffleContext => {
+    const s = by.current
+    return { now: Date.now(), uid: s?.uid, seen: seenPosts(s?.uid), friends: new Set(s?.friends ?? []), creators: new Map((s?.creators ?? []).map(c => [c.id, c.score])) }
+  }
+  const shuffling = Boolean(shuffle)
+  useLayoutEffect(() => {
+    if (!shuffling) return
+    setOrder(cur => {
+      if (!posts.length) return cur
+      if (!cur || redraw.current) { redraw.current = false; return arrange(posts, context()).map(p => p.id) }
+      const known = new Set(cur)
+      if (cur.length === posts.length && posts.every(p => known.has(p.id))) return cur
+      return mergeOrder(cur, posts, context()).map(p => p.id)
+    })
+  }, [posts, shuffling]) // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = (() => {
+    if (!order) return posts
+    const byId = new Map(posts.map(p => [p.id, p]))
+    const list = order.map(id => byId.get(id)).filter((p): p is Post => Boolean(p))
+    return list.length === posts.length ? list : [...posts.filter(p => !order.includes(p.id)), ...list]
+  })()
+  const latestOrder = useRef(order)
+  latestOrder.current = order
 
   const first = useCallback(() => {
     const id = ++gen.current
@@ -96,13 +132,13 @@ export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, a
   useEffect(() => { if (posts.length) markFirstPost() }, [posts.length])
 
   // Pull down at the top (touch), or come back after a while in the background: re-check without blanking the feed.
-  const { pull, armed } = usePullToRefresh(first, Boolean(cacheKey))
+  const { pull, armed } = usePullToRefresh(useCallback(() => { redraw.current = true; first() }, [first]), Boolean(cacheKey))
   const online = useOnline()
 
   // Re-check the server on request (logo tap on Home), without blanking the feed.
   useEffect(() => {
     if (!refreshOn) return
-    const on = () => first()
+    const on = () => { redraw.current = true; first() }
     window.addEventListener(refreshOn, on)
     return () => window.removeEventListener(refreshOn, on)
   }, [refreshOn, first])
@@ -137,11 +173,11 @@ export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, a
   // opens with these posts (Home is also kept on the device for offline use, lib/feedCache).
   useEffect(() => {
     if (!cacheKey || !posts.length) return
-    const k = window.setTimeout(() => writeFeed(cacheKey, { posts, done, scrollY: window.scrollY }), 1000)
+    const k = window.setTimeout(() => writeFeed(cacheKey, { posts, done, scrollY: window.scrollY, order: latestOrder.current ?? undefined }), 1000)
     return () => window.clearTimeout(k)
-  }, [cacheKey, posts, done])
+  }, [cacheKey, posts, done, order])
   // Remember the feed and where the reader was, and put them back on return.
-  useEffect(() => () => writeFeed(cacheKey, { ...latest.current, scrollY: window.scrollY }), [cacheKey])
+  useEffect(() => () => writeFeed(cacheKey, { ...latest.current, scrollY: window.scrollY, order: latestOrder.current ?? undefined }), [cacheKey])
   useLayoutEffect(() => { if (snap?.scrollY) window.scrollTo(0, snap.scrollY) }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading) return <Spinner />
@@ -151,7 +187,7 @@ export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, a
     <div aria-busy={refreshing || undefined}>
       {pull > 0 && !refreshing && <div className="feed-pull" style={{ height: pull }} aria-hidden><span className={armed ? 'armed' : ''}>{armed ? 'Release to refresh' : 'Pull to refresh'}</span></div>}
       {refreshing && <div className="feed-refresh" role="status">Checking for new posts…</div>}
-      {posts.map((p, i) => (
+      {shown.map((p, i) => (
         <Fragment key={p.id}>
           {!(hidden?.(p) || gone.ids.has(p.id) || gone.authors.has(p.author)) && <PostCard post={p}
             onChange={n => setPosts(cur => cur.map(x => (x.id === n.id ? n : x)))}

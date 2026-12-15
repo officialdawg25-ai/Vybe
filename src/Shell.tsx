@@ -105,15 +105,15 @@ function HeaderSearch() {
 }
 
 function AccountMenu({ mine }: { mine: string }) {
-  const { profile } = useAuth()
+  const { profile, uid } = useAuth()
   const nav = useNavigate()
   const staff = useStaff()
   const name = profile?.display_name || profile?.username || 'Account'
   const signOut = async () => { if (await signOutThisTab()) nav('/', { replace: true }) }
   return (
-    <Popover label="Account menu" trigger={<Avatar path={profile?.avatar_path} name={name} size="sm" />}>
+    <Popover label="Account menu" trigger={<Avatar path={profile?.avatar_path} uid={uid} name={name} size="sm" />}>
       <Link to={mine} role="menuitem" className="pop-item pop-who">
-        <Avatar path={profile?.avatar_path} name={name} />
+        <Avatar path={profile?.avatar_path} uid={uid} name={name} />
         <span className="grow"><span className="t-name clamp-1" style={{ display: 'block' }}>{name}</span><span className="t-meta">View your profile</span></span>
       </Link>
       <div className="pop-sep" role="separator" />
@@ -253,7 +253,7 @@ export function Shell() {
 
       <div className="shell-body">
         <nav className="side" aria-label="Shortcuts">
-          <NavLink to={mine} className={cls}><Avatar path={profile?.avatar_path} name={profile?.display_name || profile?.username || '?'} size="sm" /> {profile?.display_name || t('nav.profile')}</NavLink>
+          <NavLink to={mine} className={cls}><Avatar path={profile?.avatar_path} uid={uid} name={profile?.display_name || profile?.username || '?'} size="sm" /> {profile?.display_name || t('nav.profile')}</NavLink>
           {NAV.map(n => <NavLink key={n.to} to={n.to} end={'end' in n} className={cls} onClick={n.to === '/app' ? homeTap : undefined}><n.icon size={22} aria-hidden /> {n.label}</NavLink>)}
           <div className="side-sep" role="separator" />
           <NavLink to="/app/tickets" className={cls}><Ticket size={22} aria-hidden /> My tickets</NavLink>

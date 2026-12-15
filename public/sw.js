@@ -7,11 +7,16 @@
  *   signature for the same file is not downloaded again, and a saved picture still shows offline. At most MEDIA_MAX
  *   pictures (oldest dropped first); nothing over 8 MB; videos are never cached here (they stream).
  * - Never touches API calls, sign-in, uploads, live video or anything that is not a GET.
- * - On sign-out the app sends {type: 'clear-media'} and the picture cache is deleted.
+ * - Pinned pictures (profile pictures, covers, logos, Discover artwork): the app sends {type: 'pin', url} once it shows one,
+ *   and it is copied into its own cache (PINNED, at most PINNED_MAX, least recently pinned dropped first), apart from feed
+ *   photos, so a long scroll never pushes a face or a cover out. Looked up first, by path, so an expired address still paints.
+ * - On sign-out the app sends {type: 'clear-media'} and both picture caches are deleted.
  */
 const VERSION = 'v1'
 const SHELL = `vybe-shell-${VERSION}`
 const MEDIA = `vybe-media-${VERSION}`
+const PINNED = `vybe-pinned-${VERSION}`
+const PINNED_MAX = 1500
 const SHELL_KEY = '/__vybe_shell'
 const MEDIA_MAX = 400
 const SHELL_MAX = 300
@@ -24,13 +29,33 @@ self.addEventListener('install', e => {
 })
 self.addEventListener('activate', e => {
   e.waitUntil((async () => {
-    for (const k of await caches.keys()) if (k.startsWith('vybe-') && k !== SHELL && k !== MEDIA) await caches.delete(k)
+    for (const k of await caches.keys()) if (k.startsWith('vybe-') && k !== SHELL && k !== MEDIA && k !== PINNED && !k.startsWith('vybe-brand-video-')) await caches.delete(k)
     await self.clients.claim()
   })())
 })
 self.addEventListener('message', e => {
-  if (e.data && e.data.type === 'clear-media') e.waitUntil(caches.delete(MEDIA))
+  if (e.data && e.data.type === 'clear-media') e.waitUntil(Promise.all([caches.delete(MEDIA), caches.delete(PINNED)]))
+  if (e.data && e.data.type === 'pin' && typeof e.data.url === 'string') e.waitUntil(pin(e.data.url).catch(() => {}))
 })
+
+let pins = 0
+async function pin(raw) {
+  const url = new URL(raw)
+  if (url.protocol !== 'https:' && url.hostname !== 'localhost') return
+  if (!isPicture({ destination: 'image' }, url)) return
+  const key = url.origin + url.pathname
+  const p = await caches.open(PINNED)
+  const had = await p.match(key)
+  if (had) { await p.delete(key); await p.put(key, had); return }          // most recently pinned last
+  let res = await (await caches.open(MEDIA)).match(key)
+  if (!res) {
+    const got = await fetch(new Request(raw, { mode: 'cors', credentials: 'omit' }))
+    if (!got.ok || got.type === 'opaque' || Number(got.headers.get('content-length') || 0) > MAX_BYTES) return
+    res = got
+  }
+  await p.put(key, res)
+  if (++pins % 20 === 0) void trim(PINNED, PINNED_MAX)
+}
 
 const isMediaPath = p => p.startsWith('/storage/v1/object/') || p.startsWith('/functions/v1/brand-media/')
 function isPicture(req, url) {
@@ -72,6 +97,8 @@ async function cacheFirst(req, name, key, max) {
 
 async function picture(req, url) {
   const key = url.origin + url.pathname
+  const kept = await (await caches.open(PINNED)).match(key)
+  if (kept) return kept
   try {
     // Asked for with CORS so the answer can be stored without the large padding opaque answers carry.
     return await cacheFirst(new Request(req.url, { mode: 'cors', credentials: 'omit' }), MEDIA, key, MEDIA_MAX)

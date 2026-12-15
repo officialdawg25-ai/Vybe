@@ -16,6 +16,20 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: '2026-12-15', title: 'Shuffled feed with new posts first, pictures that stay put, the organiser console', pr: null, delivery: 'live',
+    features: [
+      'Home: new posts you haven’t seen always come first; everything after them is shuffled, leaning on friends, recent posts and the creators you enjoy, never the same person twice in a row.',
+      'Organiser console on your own event: tickets sold, ticket sales, RSVPs and check-ins at a glance, a 14-day sales chart, a launch checklist with the next best step, and every tool grouped into Tickets, Door, Promote, Audience and Settings.',
+    ],
+    improvements: [
+      'Profile pictures, covers, logos and Discover artwork are kept on the phone: they show at once on every screen and visit, even on a weak connection.',
+      'Discover’s category videos play from the phone after the first visit.',
+      'No grey scroll bar line at the edge while scrolling (on Android, fully with the newer app).',
+      'Your own profile picture shows at once in the header, and Discover’s category cards keep their pictures between visits.',
+    ],
+    fixes: ['Buttons on the event page sit side by side instead of overlapping or wrapping unevenly.'],
+  },
+  {
     date: '2026-12-12', title: 'VYBE App Centre and memory replies', pr: null, delivery: 'app',
     features: [
       'App Centre: checks for updates for real and says what it found, or that it couldn’t check.',

@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, type LucideIcon } from 'lucide-react'
-import { useSigned } from '../../ui'
-import { preload, useReadyImage } from '../../lib/imgCache'
+import { preload, useArtwork, useKeptVideo, useReadyImage } from '../../lib/imgCache'
 import type { TileMedia } from '../../lib/tiles'
 
 export interface Tile { id: string; label: string; icon: LucideIcon; accent: string; art?: string | null; media?: TileMedia | null }
@@ -123,12 +122,16 @@ function StillRail({ tiles, label, onPick }: { tiles: Tile[]; label: string; onP
 }
 
 function TileLink({ t, copy = false, onPick }: { t: Tile; copy?: boolean; onPick?: (id: string) => void }) {
-  const eventArt = useSigned(t.media ? null : t.art ?? null)
-  const src = t.media && !t.media.video ? t.media.url : eventArt
-  const ok = useReadyImage(src)
+  // Event artwork is a member file (signed); it is pinned on the device like every cover, so the rail never reloads it.
+  const eventArt = useArtwork(t.media ? null : t.art ?? null)
+  const adminArt = t.media && !t.media.video ? t.media.url : null
+  const adminOk = useReadyImage(adminArt)
+  const src = adminArt ?? eventArt.url
+  const ok = adminArt ? adminOk : eventArt.ok
+  const video = useKeptVideo(t.media?.video ? t.media.url : null)
   const card = (
     <span className={`crail-tile${ok || t.media ? ' has-art' : ''}`} style={ok && src ? { backgroundImage: `url(${src})` } : undefined}>
-      {t.media?.video && <video className="crail-video" src={t.media.url} muted loop autoPlay playsInline preload="auto" aria-hidden />}
+      {video && <video className="crail-video" src={video} muted loop autoPlay playsInline preload="auto" aria-hidden />}
       <span className="crail-label clamp-3">{t.label}</span>
     </span>
   )

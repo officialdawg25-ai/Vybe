@@ -11,7 +11,7 @@ import { fetchPosts } from '../lib/posts'
 import { supabase } from '../lib/supabase'
 import { isMissingSchema } from '../lib/tickets'
 import { rpc, type Eligibility } from '../lib/booking'
-import { Avatar, Empty, ErrorState, Spinner, useSigned } from '../ui'
+import { Avatar, Empty, ErrorState, Spinner, useSignedState } from '../ui'
 
 interface Org { id: string; name: string; slug: string; kind: string; description: string; avatar_path: string | null; verified_at: string | null; cover_path?: string | null; website?: string | null; links?: { label: string; url: string }[]; location?: string | null }
 const BASE = 'id,name,slug,kind,description,avatar_path,verified_at'
@@ -27,7 +27,7 @@ export default function OrgPage() {
     if (r.error) throw r.error
     return r.data as unknown as Org | null
   }, [slug])
-  const cover = useSigned(org.data?.cover_path ?? null)
+  const cover = useSignedState(org.data?.cover_path ?? null, { pin: true }).url
   const booking = useAsync(async () => (org.data ? await rpc<Eligibility>('booking_status', { p_org: org.data.id }).catch(() => null) : null), [org.data?.id])
   const stats = useFollowStats('organization', org.data?.id ?? '00000000-0000-0000-0000-000000000000')
   const events = useAsync(async () => {

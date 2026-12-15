@@ -17,6 +17,7 @@ import { INTERESTS, loadRelations } from '../lib/friends'
 import { rankByInterest, sharedInterests } from '../lib/feeds'
 import { discoverEvents, discoverLive, discoverOrgs, rangeBounds, shortDate, useCategories, type DiscoverEvent } from '../lib/discover'
 import { buildTiles, useTileMedia } from '../lib/tiles'
+import { OFFLINE_KEYS, readJson, writeJson } from '../lib/offlineMode'
 import { isMissingSchema } from '../lib/tickets'
 import { prefetchBillboard } from '../lib/promos'
 import { useAsync, useSubmit } from '../lib/hooks'
@@ -64,12 +65,24 @@ export default function Discover() {
 
   // One request gives every tile without an admin-chosen cover a real one: the first upcoming plan with artwork in that category.
   const art = useAsync(async () => (await discoverEvents({ ...rangeBounds('any'), lat: scope.lat, lng: scope.lng, radiusKm: scope.radiusKm, limit: 60 }).catch(() => null)) ?? [], [JSON.stringify(scope)])
+  // Each card keeps the picture it had last time (this session, else this device) until the new answer is in, so the rail
+  // never drops back to plain colours while Discover asks again: it is there on every visit, then follows any change.
+  const scopeKey = JSON.stringify(scope)
   const tiles = useMemo<Tile[]>(() => {
-    const rows = (art.data ?? []).filter(e => e.cover_path)
     const groupOf = new Map(cats.map(c => [c.slug, c.group_key]))
-    const cover = (id: string) => rows.find(e => id === 'music' ? groupOf.get(e.category ?? '') === 'concerts' : id === 'things' ? true : id === 'online' ? e.format === 'online' : e.category === id)?.cover_path ?? null
-    return buildTiles(cats).map(t => ({ id: t.id, label: t.label, icon: t.icon, accent: t.accent, media: media.get(t.id) ?? null, art: t.kind === 'events' ? cover(t.id) : null }))
-  }, [cats, art.data, media])
+    let pick: (id: string) => string | null
+    if (art.data) {
+      const rows = art.data.filter(e => e.cover_path)
+      const cover = (id: string) => rows.find(e => id === 'music' ? groupOf.get(e.category ?? '') === 'concerts' : id === 'things' ? true : id === 'online' ? e.format === 'online' : e.category === id)?.cover_path ?? null
+      const found = Object.fromEntries(buildTiles(cats).map(t => [t.id, cover(t.id)]).filter((x): x is [string, string] => Boolean(x[1])))
+      if (cats.length) keepTileArt(scopeKey, found)
+      pick = id => found[id] ?? null
+    } else {
+      const kept = keptTileArt(scopeKey)
+      pick = id => kept[id] ?? null
+    }
+    return buildTiles(cats).map(t => ({ id: t.id, label: t.label, icon: t.icon, accent: t.accent, media: media.get(t.id) ?? null, art: t.kind === 'events' ? pick(t.id) : null }))
+  }, [cats, art.data, media, scopeKey])
 
   const legacy = params.get('cat') ?? LEGACY[params.get('mode') ?? ''] ?? (legacyTopic === 'Music' ? 'music' : null)
   if (legacy && legacy !== 'all') return <Navigate to={`/app/discover/c/${legacy}`} replace />
@@ -422,3 +435,17 @@ function CommunityCard({ c, mine, onJoined, joined: already }: { c: Community; m
  * Opportunities live inside Discover (not in the main navigation): a band with the newest open ones and the way in.
  * The entry stays even if the list can't load, so the hub is always reachable.
  */
+
+/* The picture each category card showed last, per place (file paths of event covers), for this account on this device. */
+let tileArt: Record<string, Record<string, string>> | null = null
+const tileArtAll = () => {
+  if (tileArt && readJson(OFFLINE_KEYS.tileArt) == null) tileArt = null      // signed out since: nothing carries over
+  return (tileArt ??= readJson<Record<string, Record<string, string>>>(OFFLINE_KEYS.tileArt) ?? {})
+}
+const keptTileArt = (scope: string) => tileArtAll()[scope] ?? tileArtAll()['last'] ?? {}
+function keepTileArt(scope: string, art: Record<string, string>) {
+  const all = tileArtAll()
+  if (JSON.stringify(all[scope]) === JSON.stringify(art)) return
+  tileArt = { [scope]: art, last: art }                 // one place is enough: the one being looked at
+  writeJson(OFFLINE_KEYS.tileArt, tileArt)
+}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Monitor, Moon, Sun } from 'lucide-react'
-import { cachedUrl, invalidateSigned, signedExpiresIn, signedUrl } from '../lib/media'
+import { cachedUrl, invalidateSigned, isPinned, pinPicture, signedExpiresIn, signedUrl, staleUrl } from '../lib/media'
 import { useTheme, type ThemePref } from '../lib/theme'
 import { t } from '../lib/i18n'
 import { healAvatar, resolveAvatar, useIdentityVersion } from '../lib/identity'
@@ -39,10 +39,14 @@ export function Avatar({ path, name, size, uid, kind }: { path?: string | null; 
   useIdentityVersion()
   const person = kind !== 'org'
   const shown = person ? resolveAvatar(path, uid) : path ?? null
-  const { url, refresh } = useSignedState(shown)
-  const [ready, setReady] = useState(false)
+  const { url, refresh, stale } = useSignedState(shown, { pin: true })
+  // A picture this device has shown before is drawn at once, without the letter or a fade: it comes from the pinned cache.
+  const known = isPinned(shown) && Boolean(url)
+  const [ready, setReady] = useState(known)
+  const [instant, setInstant] = useState(known)
   const fails = useRef(0)
-  useEffect(() => { setReady(false) }, [url])
+  const lastShown = useRef(shown)
+  if (lastShown.current !== shown) { lastShown.current = shown; if (ready !== known) setReady(known); if (instant !== known) setInstant(known) }
   useEffect(() => {
     fails.current = 0
     let live = true
@@ -52,10 +56,15 @@ export function Avatar({ path, name, size, uid, kind }: { path?: string | null; 
   }, [shown]) // eslint-disable-line react-hooks/exhaustive-deps
   const cls = `avatar ${size ?? ''}`
   return (
-    <span className={`${cls} avatar-wrap`} aria-hidden="true">
+    <span className={`${cls} avatar-wrap${ready ? ' has-pic' : ''}${instant ? ' instant' : ''}`} aria-hidden="true">
       <span className="avatar-initial">{(name || '?').trim().charAt(0).toUpperCase()}</span>
       {url && <img className={`avatar-img${ready ? ' ready' : ''}`} src={url} alt="" decoding="async" onLoad={() => { fails.current = 0; setReady(true) }}
-        onError={() => { setReady(false); if (person) healAvatar(shown, uid); if (fails.current++ < 3) refresh() }} />}
+        onError={() => {
+          setReady(false); setInstant(false)
+          // An earlier address the device no longer holds: the new one is already being signed, nothing is wrong with the picture.
+          if (stale) return
+          if (person) healAvatar(shown, uid); if (fails.current++ < 3) refresh()
+        }} />}
     </span>
   )
 }
@@ -65,12 +74,17 @@ const RETRY_MS = [1200, 3500, 9000, 25000]
  * Signed URL for a stored file, kept alive: retries with backoff when signing fails, re-signs shortly before the URL expires,
  * and tries again when the tab regains focus or the network returns. `refresh()` forces a new signature (e.g. after a load error).
  */
-export function useSignedState(path?: string | null) {
+export function useSignedState(path?: string | null, opts?: { pin?: boolean }) {
   // `forPath`: which path `url` was signed for. While a new path is being signed, `url` still holds the previous one;
   // players that switch files (video quality) must not play the old file under the new one's name.
-  const [signed, setSigned] = useState<{ url: string | null; path: string | null | undefined }>(() => ({ url: cachedUrl(path), path }))
+  // `stale`: an earlier address of a pinned picture, shown from the device while the new one is signed (lib/media).
+  const [signed, setSigned] = useState<{ url: string | null; path: string | null | undefined; stale?: boolean }>(() => {
+    const hit = cachedUrl(path), old = hit ? null : staleUrl(path)
+    return { url: hit ?? old, path, stale: Boolean(old) }
+  })
   const url = signed.url
-  const setUrl = (u: string | null, p: string | null | undefined = path) => setSigned({ url: u, path: p })
+  const pin = Boolean(opts?.pin)
+  const setUrl = (u: string | null, p: string | null | undefined = path) => { setSigned({ url: u, path: p }); if (pin && u && p) pinPicture(p, u) }
   const [nonce, setNonce] = useState(0)
   useEffect(() => {
     let live = true, timer: number | undefined, attempt = 0
@@ -78,6 +92,8 @@ export function useSignedState(path?: string | null) {
       const hit = cachedUrl(path)
       if (hit) { setUrl(hit); schedule(signedExpiresIn(path)); return }
       if (!path) { setUrl(null); return }
+      const old = staleUrl(path)
+      if (old) setSigned(cur => (cur.path === path && cur.url ? cur : { url: old, path, stale: true }))
       signedUrl(path).then(u => {
         if (!live) return
         if (u) { setUrl(u); schedule(signedExpiresIn(path)) }
@@ -91,7 +107,7 @@ export function useSignedState(path?: string | null) {
     return () => { live = false; window.clearTimeout(timer); window.removeEventListener('online', wake); document.removeEventListener('visibilitychange', wake) }
   }, [path, nonce])
   const refresh = useCallback(() => { invalidateSigned(path); setNonce(n => n + 1) }, [path])
-  return { url, forPath: signed.path, refresh }
+  return { url, forPath: signed.path, refresh, stale: Boolean(signed.stale) }
 }
 
 export const useSigned = (path?: string | null) => useSignedState(path).url
