@@ -1,4 +1,4 @@
-import { bearer, json, service, type Deps } from '../http.ts'
+import { bearer, json, preflight, service, whoami, type Deps } from '../http.ts'
 import { parseServiceAccount, sendToToken, type PushMessage } from '../fcm.ts'
 
 /**
@@ -58,8 +58,47 @@ export function compose(o: Outgoing, signedOut = false): PushMessage {
 export interface PushDeps extends Deps {}
 const LIMIT = 50
 
+/** One test per person a minute (per running instance; a test only ever reaches the caller's own phones). */
+const lastTest = new Map<string, number>()
+const TEST_GAP_MS = 60_000
+
+/**
+ * "Send a test notification" in Settings: the signed-in member asks for one push to their own active phones and gets the
+ * exact outcome back (how many phones, how many Firebase accepted, Firebase's error codes). Never a token or a key.
+ */
+async function handleTest(req: Request, deps: PushDeps): Promise<Response> {
+  const me = await whoami(deps, req)
+  if (!me) return json({ error: 'Sign in first.' }, 401)
+  const sa = parseServiceAccount(deps.env.FCM_SERVICE_ACCOUNT_JSON)
+  if (!sa) return json({ error: 'Push is not set up on VYBE’s server yet.', code: 'NOT_CONFIGURED' }, 503)
+  const now = deps.now?.() ?? Date.now()
+  if (now - (lastTest.get(me.id) ?? 0) < TEST_GAP_MS) return json({ error: 'Wait a minute before sending another test.', code: 'TOO_SOON' }, 429)
+  lastTest.set(me.id, now)
+  const svc = service(deps)
+  const r = await svc.rest(`/rest/v1/push_devices?select=token&user_id=eq.${encodeURIComponent(me.id)}&disabled_at=is.null&signed_out_at=is.null&limit=10`)
+  if (!r.ok) return json({ error: 'Couldn’t read your phones. Try again.', code: 'DB' }, 502)
+  const tokens = [...new Set(((await r.json().catch(() => [])) as { token: string }[]).map(d => d.token))]
+  if (!tokens.length) return json({ phones: 0, sent: 0, codes: [] })
+  const m: PushMessage = { title: 'VYBE', body: 'Test notification: push works on this phone.', route: '/app/notifications' }
+  const projectId = deps.env.FCM_PROJECT_ID || sa.project_id, dead: string[] = [], codes: string[] = []
+  let sent = 0
+  for (const t of tokens) {
+    try {
+      const x = await sendToToken(sa, projectId, t, m, deps)
+      if (x.result === 'sent') sent++; else if (x.result === 'dead') dead.push(t)
+      if (x.code) codes.push(x.code)
+    } catch (e) { codes.push(clip(String((e as Error)?.message ?? e), 120)) }
+  }
+  if (dead.length) await svc.rest(`/rest/v1/push_devices?token=in.${encodeURIComponent(`(${dead.map(t => `"${t.replace(/"/g, '')}"`).join(',')})`)}&user_id=eq.${encodeURIComponent(me.id)}`,
+    { method: 'PATCH', body: JSON.stringify({ disabled_at: new Date(now).toISOString() }), headers: { prefer: 'return=minimal' } }).catch(() => null)
+  return json({ phones: tokens.length, sent, removed: dead.length, codes: [...new Set(codes)] })
+}
+
 export async function handlePushSend(req: Request, deps: PushDeps): Promise<Response> {
+  const pre = preflight(req); if (pre) return pre
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
+  const raw = await req.clone().text().catch(() => '')
+  if (/"test"\s*:\s*true/.test(raw)) return handleTest(req, deps)
   const key = bearer(req)
   if (key.length < 32) return json({ error: 'forbidden' }, 403)
   const sa = parseServiceAccount(deps.env.FCM_SERVICE_ACCOUNT_JSON)

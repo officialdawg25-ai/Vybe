@@ -15,7 +15,7 @@ import { nameHint, nameLockedUntil } from '../lib/profile'
 import { ImageCropper } from '../components/ImageCropper'
 import { setSoundsEnabled, soundsEnabled, playSound } from '../lib/sounds'
 import { setShowActive, showActive } from '../lib/presence'
-import { disablePush, enablePush, pushState, type PushState } from '../lib/push'
+import { describeTest, disablePush, enablePush, lastPushError, pushState, sendTestPush, type PushState } from '../lib/push'
 import { Avatar, Field, Spinner, ThemeChoice, errMsg, toast } from '../ui'
 import type { PublicProfile } from '../lib/types'
 import { setDataMode, useDataMode, usePolicy, type DataMode } from '../lib/dataMode'
@@ -336,7 +336,32 @@ function PushSwitch() {
         <span>Push notifications on this phone</span>
       </label>
       {state === 'blocked' && <p className="t-meta" style={{ margin: '0 0 8px' }}>Notifications are blocked for VYBE. Allow them in your phone settings (Apps → VYBE → Notifications), then come back here.</p>}
+      {state !== 'on' && lastPushError() && <p className="error" role="alert" style={{ margin: '0 0 8px' }}>Last attempt: {lastPushError()}</p>}
+      {state === 'on' && <PushTestButton />}
     </>
+  )
+}
+
+/** Sends a real push to this member's phones through Firebase and says exactly what happened. */
+function PushTestButton() {
+  const [busy, setBusy] = useState(false)
+  const [count, setCount] = useState(0)
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
+  const test = async () => {
+    setBusy(true); setResult(null)
+    // A few seconds to leave VYBE: Android puts a push in the notification panel only when the app is not on screen.
+    for (let n = 5; n > 0; n--) { setCount(n); await new Promise(r => setTimeout(r, 1000)) }
+    setCount(0)
+    try { const r = await sendTestPush(); setResult({ ok: r.sent > 0, text: describeTest(r) }) }
+    catch (e) { setResult({ ok: false, text: (e as Error).message }) }
+    finally { setBusy(false) }
+  }
+  return (
+    <div className="stack" style={{ gap: 6, margin: '0 0 12px' }}>
+      <button className="btn sm" disabled={busy} onClick={() => void test()}>{count ? `Sending in ${count}…` : busy ? 'Sending…' : 'Send a test notification'}</button>
+      <span className="t-meta" aria-live="polite">{count ? 'Go to your home screen now to see it arrive in the notification panel.' : 'It is sent after 5 seconds, so you can leave VYBE and watch the notification panel. If VYBE is open, it shows at the bottom of the screen instead.'}</span>
+      {result && <p className={result.ok ? 't-meta' : 'error'} role="status" style={{ margin: 0 }}>{result.text}</p>}
+    </div>
   )
 }
 

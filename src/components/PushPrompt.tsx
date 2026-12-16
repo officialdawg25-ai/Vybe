@@ -1,33 +1,30 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Bell, X } from 'lucide-react'
-import { enablePush, pushState } from '../lib/push'
+import { enablePush, pushAskDue, pushState, snoozePushAsk } from '../lib/push'
 import { toast } from '../ui'
 
 /**
  * Push used to be offered only by a switch deep in Settings, so in production no phone had ever registered (push_devices
- * was empty) and nobody received a push. This asks once, in the Android app only, when push is off for this phone and
- * Android has not blocked it. "Not now" is remembered on this phone; Settings still has the switch either way.
+ * was empty) and nobody received a push. This asks in the Android app only, when push is off for this phone and Android
+ * has not blocked it. "Not now" puts it off for three days (once, it used to hide it for good); switching push off in
+ * Settings stops it asking. Phones that already allow notifications are registered without asking (lib/push usePush).
  */
-const ASKED = 'vybe:push-asked'
-const asked = () => { try { return localStorage.getItem(ASKED) === '1' } catch { return true } }
-const remember = () => { try { localStorage.setItem(ASKED, '1') } catch { /* private mode: asked again next visit */ } }
-
 export function PushPrompt() {
   const [show, setShow] = useState<false | 'off' | 'update'>(false)
   const [busy, setBusy] = useState(false)
   useEffect(() => {
-    if (asked()) return
+    if (!pushAskDue()) return
     let live = true
     // A moment after the app opens, so the first screen is not competing with a question.
     const t = window.setTimeout(() => { void pushState().then(s => { if (live) setShow(s === 'off' || s === 'update' ? s : false) }) }, 2500)
     return () => { live = false; window.clearTimeout(t) }
   }, [])
   if (!show) return null
-  const close = () => { remember(); setShow(false) }
+  const close = () => { snoozePushAsk(); setShow(false) }
   const on = async () => {
     setBusy(true)
-    try { await enablePush(); toast('Push notifications are on for this phone.'); close() }
+    try { await enablePush(); toast('Push notifications are on for this phone.'); setShow(false) }
     catch (e) { toast((e as Error).message); close() }
     finally { setBusy(false) }
   }

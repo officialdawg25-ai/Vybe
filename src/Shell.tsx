@@ -10,7 +10,7 @@ import { signOutThisTab } from './lib/session'
 import { t } from './lib/i18n'
 import { Lockup } from './brand/Logo'
 import { playSound } from './lib/sounds'
-import { Avatar, Popover, ThemeButton } from './ui'
+import { Avatar, Popover, ThemeButton, toast } from './ui'
 import { CallProvider } from './components/CallProvider'
 import { DeviceLinkApprover } from './components/DeviceLink'
 import { NativeUpdateBanner } from './components/NativeUpdateBanner'
@@ -198,12 +198,15 @@ const SCREENS: Record<string, () => Promise<unknown>> = {
   settings: () => import('./pages/Settings'),
 }
 
+/** A push that arrives while VYBE is open: Android shows nothing then, so it is shown here (the bell count updates too). */
+const showForegroundPush = (_title: string, body: string) => toast(body)
+
 export function Shell() {
   const { uid, profile } = useAuth()
   const unread = useUnread(uid)
   const unreadChats = useUnreadMessages(uid)
   useAnnouncePresence(uid)
-  usePush(uid)
+  usePush(uid, showForegroundPush)
   const { pathname } = useLocation()
   const mine = profile ? `/app/u/${profile.username}` : '/app/settings'
   const wide = isWideRoute(pathname)

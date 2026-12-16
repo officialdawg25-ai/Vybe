@@ -122,3 +122,59 @@ describe('push-send drains the queue', () => {
     expect(calls).toBe(2); expect(r.claimed).toBe(51); expect(r.sent).toBe(51)
   })
 })
+
+describe('a test notification from Settings', () => {
+  let USER = 'u0', n = 0
+  function testWorld(devices: string[], fcm: (token: string) => Response = () => new Response('{"name":"m"}'), signedIn = true) {
+    const sends: string[] = [], patches: string[] = [], reads: string[] = []
+    USER = `u${++n}`                                                   // the one-a-minute limit is per person
+    const fetchFake = (async (u: RequestInfo | URL, i: RequestInit = {}) => {
+      const url = String(u)
+      if (url.endsWith('/auth/v1/user')) return signedIn ? new Response(JSON.stringify({ id: USER, email: 'a@b.c' })) : new Response('{}', { status: 401 })
+      if (url.includes('/rest/v1/push_devices?select=token')) { reads.push(url); return new Response(JSON.stringify(devices.map(token => ({ token })))) }
+      if (url.includes('/rest/v1/push_devices?token=in.') && i.method === 'PATCH') { patches.push(decodeURIComponent(url)); return new Response(null, { status: 204 }) }
+      if (url === 'https://oauth2.googleapis.com/token') return new Response(JSON.stringify({ access_token: 'ya29.test', expires_in: 3600 }))
+      if (url.startsWith('https://fcm.googleapis.com/')) { const t = JSON.parse(String(i.body)).message.token; sends.push(t); return fcm(t) }
+      if (url.includes('push_worker_claim')) throw new Error('a test must never claim the queue')
+      return new Response('{}', { status: 404 })
+    }) as typeof fetch
+    let clock = 1_000_000
+    return { sends, patches, reads, deps: { env: ENV, fetch: fetchFake, now: () => clock }, later: () => { clock += 61_000 } }
+  }
+  const testReq = () => new Request('https://fn/push-send', { method: 'POST', headers: { authorization: 'Bearer user-jwt', 'content-type': 'application/json' }, body: '{"test":true}' })
+
+  it('sends one push to each of my own active phones and reports what Firebase said, never a token', async () => {
+    const w = testWorld(['tok-a', 'tok-b'])
+    const r = await handlePushSend(testReq(), w.deps)
+    const body = await r.json()
+    expect(r.status).toBe(200)
+    expect(body).toEqual({ phones: 2, sent: 2, removed: 0, codes: [] })
+    expect(w.sends).toEqual(['tok-a', 'tok-b'])
+    expect(w.reads[0]).toContain(`user_id=eq.${USER}`)
+    expect(w.reads[0]).toContain('disabled_at=is.null')
+    expect(JSON.stringify(body)).not.toContain('tok-')
+  })
+
+  it('says when no phone is registered, without calling Firebase', async () => {
+    const w = testWorld([])
+    expect(await (await handlePushSend(testReq(), w.deps)).json()).toEqual({ phones: 0, sent: 0, codes: [] })
+    expect(w.sends).toEqual([])
+  })
+
+  it('switches off a phone Firebase no longer knows and passes on the error code', async () => {
+    const w = testWorld(['tok-a'], () => new Response(JSON.stringify({ error: { status: 'NOT_FOUND', details: [{ errorCode: 'UNREGISTERED' }] } }), { status: 404 }))
+    const body = await (await handlePushSend(testReq(), w.deps)).json()
+    expect(body).toEqual({ phones: 1, sent: 0, removed: 1, codes: ['UNREGISTERED'] })
+    expect(w.patches[0]).toContain('"tok-a"')
+    expect(w.patches[0]).toContain(`user_id=eq.${USER}`)
+  })
+
+  it('needs a signed-in member and allows one test a minute', async () => {
+    expect((await handlePushSend(testReq(), testWorld(['tok-a'], undefined, false).deps)).status).toBe(401)
+    const w = testWorld(['tok-a'])
+    expect((await handlePushSend(testReq(), w.deps)).status).toBe(200)
+    expect((await handlePushSend(testReq(), w.deps)).status).toBe(429)
+    w.later()
+    expect((await handlePushSend(testReq(), w.deps)).status).toBe(200)
+  })
+})
