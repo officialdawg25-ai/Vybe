@@ -16,6 +16,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: '2026-12-15', title: 'App updates download again', pr: null, delivery: 'app',
+    fixes: [
+      'The App Centre’s Download button refused every new app with “This download isn’t from VYBE’s releases”. Apps with that fault now download the new app in the browser instead; from this app on, updates install from the App Centre again.',
+      'Voice notes longer than about 30 seconds recorded in the Android app now save properly. Older apps show a clear message instead of getting stuck.',
+    ],
+  },
+  {
     date: '2026-12-15', title: 'Shuffled feed with new posts first, pictures that stay put, the organiser console', pr: null, delivery: 'live',
     features: [
       'Home: new posts you haven’t seen always come first; everything after them is shuffled, leaning on friends, recent posts and the creators you enjoy, never the same person twice in a row.',

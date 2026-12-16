@@ -28,7 +28,7 @@ const T = {
   ticket_types: [{ id: 't1', event_id: 'e1', name: 'General', description: 'Standing', kind: 'single', group_size: 1, price_cents: 15000, quantity_total: 50, max_per_order: 6, sales_start: null, sales_end: null, status: 'active', sort: 1 }, { id: 't2', event_id: 'e1', name: 'Table for 4', description: '', kind: 'group', group_size: 4, price_cents: 50000, quantity_total: 5, max_per_order: 2, sales_start: null, sales_end: null, status: 'active', sort: 2 }],
   event_lineup: [{ id: 'l1', event_id: 'e1', name: 'DJ Nova', role: 'Headliner', bio: 'Live set', image_path: null, sort: 1 }],
   tickets: [{ id: 'k1', code: 'ABCDEFGHIJKLMNOPQRST', status: 'valid', transfers: 0, event_id: 'e1', owner: ME, events: { id: 'e1', title: 'Beach day', starts_at: later, timezone: 'Africa/Johannesburg', venue: 'The Roof', city: 'Cape Town' }, ticket_types: { name: 'General' } }],
-  orders: [{ id: 'o1', status: 'paid', total_cents: 16050, fee_cents: 1050, subtotal_cents: 15000, provider: 'payfast', event_id: 'e1', created_at: now, events: { id: 'e1', title: 'Beach day' } }],
+  orders: [{ id: 'o1', status: 'paid', total_cents: 16050, fee_cents: 1050, subtotal_cents: 15000, provider: 'payfast', event_id: 'e1', created_at: now, paid_at: now, events: { id: 'e1', title: 'Beach day', starts_at: later, ends_at: null, timezone: 'Africa/Johannesburg', venue: 'The Roof', address: '1 Long St', city: 'Cape Town', online_url: null } }],
   invoices: [{ number: 'VYB-2026-000001', kind: 'receipt', issued_at: now, legal_name: 'VYBE', vat_number: null, buyer_name: 'Alice', lines: [{ name: 'General', qty: 1, unit_price_cents: 15000, line_total_cents: 15000, tickets: 1 }], subtotal_cents: 15000, fee_cents: 1050, fee_vat_cents: 0, total_cents: 16050, orders: { id: 'o1', provider: 'payfast', provider_ref: '1089250', refunded_cents: 0, events: { title: 'Beach day', starts_at: later, venue: 'The Roof', city: 'Cape Town' } } }],
   refunds: [{ id: 'r1', status: 'requested', kind: 'buyer_request', ticket_amount_cents: 15000, fee_amount_cents: 0, reason: 'Cannot come', error: null, provider: null, created_at: now, order_id: 'o1', orders: { id: 'o1', event_id: 'e1', buyer: OTHER, total_cents: 16050, events: { title: 'Beach day', organization_id: 'o1' }, profiles: other } }],
   payouts: [{ id: 'po1', amount_cents: 75000, status: 'requested', organization_id: 'o1', user_id: null, created_at: now, bank_reference: null, organizations: { name: 'Beach Co' }, profiles: null }],
@@ -53,7 +53,9 @@ const ROUTES = ['/app', '/app/discover', '/app/discover?topic=Music', '/app/disc
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
 let failures = 0
 for (const [vp, signedIn] of [[{ width: 375, height: 760 }, true], [{ width: 1280, height: 800 }, true], [{ width: 375, height: 760 }, false], [{ width: 1280, height: 800 }, false]]) {
-  const ctx = await browser.newContext({ viewport: vp, colorScheme: process.env.SCHEME || 'light' })
+  // The service worker has its own check (scripts/pinned-check.mjs). Here it is off: its requests skip the mocked API, go
+  // to the network and hang, so every route waited out the network-idle timeout and the run never finished.
+  const ctx = await browser.newContext({ viewport: vp, colorScheme: process.env.SCHEME || 'light', serviceWorkers: 'block' })
   // The entrance animation has its own check (scripts/splash-check.mjs); here it is marked as already played.
   await ctx.addInitScript(() => { try { sessionStorage.setItem('vybe:splash:v1', '1') } catch {} })
   if (signedIn) await ctx.addInitScript(s => localStorage.setItem('sb-mock-auth-token', s), JSON.stringify(session))
@@ -81,6 +83,13 @@ for (const [vp, signedIn] of [[{ width: 375, height: 760 }, true], [{ width: 128
       trending_events: [{ id: 'e1', title: 'Beach day', starts_at: later, timezone: 'Africa/Johannesburg', city: 'Cape Town', venue: 'Clifton', cover_path: null, going: 12, price_from_cents: 15000, trending: true, score: 30 }],
       payout_balance: { gross_sales_cents: 120000, settled_sales_cents: 90000, refunds_and_chargebacks_cents: 15000, paid_out_cents: 0, pending_payout_cents: 0, open_disputes_cents: 0, balance_cents: 105000, available_cents: 75000, min_payout_cents: 10000, hold_days: 3 },
       admin_finance_summary: { paid_orders: 12, ticket_sales_cents: 120000, service_fees_cents: 9000, service_fee_vat_cents: 0, refunded_cents: 15000, by_provider: { payfast: 100000, ozow: 29000 }, open_refunds: 1, open_disputes: 0, payouts_awaiting: 1, accounts_to_verify: 1 },
+      // Shapes the pages expect today (friends_overview, community_home, my_ticket_qr, my_pulse): an empty list here used to crash them.
+      friends_overview: { friends: 1, received: 1, sent: 0, close: 0, circle: [{ id: OTHER, username: 'bob', display_name: 'Bob', avatar_path: null, close: false, since: now, sort_name: 'bob' }] },
+      community_home: { ...community, avatar_path: null, created_at: now, organization: null, members: 2, posts_14d: 3, upcoming_events: 1, my_status: 'active', my_role: 'member', post_policy: 'members', organization_id: null,
+        perms: { role: 'member', manage: false, roles: false, billing: false, moderate: false, invite: true, host: false, post: true, announce: false }, notify: null,
+        spaces: [], archived_spaces: null, announcements: [], events: [{ id: 'e1', title: 'Beach day', starts_at: later, location: 'Clifton' }], recaps: [], requests: null, preview: [{ id: OTHER, username: 'bob', display_name: 'Bob', avatar_path: null }] },
+      my_ticket_qr: { tokens: [{ w: Math.floor(Date.now() / 30000), token: 'abcdefghijklmnop' }], step_seconds: 30, static_ok: false, server_epoch: Math.floor(Date.now() / 1000) },
+      my_pulse: { needs_you: [], coming_up: [{ kind: 'plan', id: 'e1', title: 'Beach day', at: later, place: 'Clifton' }], updates: [] },
       admin_get_config: { fee_bps: 500, fee_fixed_cents: 300, hold_minutes: 15, max_tickets_per_order: 20, vat_registered: false, vat_rate_bps: 1500, vat_number: null, legal_name: 'VYBE', settlement_hold_days: 3, payout_min_cents: 10000, buyer_refund_hours: 48 } }
     const rpcName = u.pathname.replace('/rest/v1/rpc/', '')
     if (u.pathname.startsWith('/rest/v1/rpc/') && rpcName in RPC) return route.fulfill({ status: 200, headers: h, contentType: 'application/json', body: JSON.stringify(RPC[rpcName]) })
@@ -103,9 +112,12 @@ for (const [vp, signedIn] of [[{ width: 375, height: 760 }, true], [{ width: 128
   const errs = []
   page.on('pageerror', e => errs.push(`pageerror: ${e.message}`))
   page.on('console', m => { if (m.type() === 'error' && !/WebSocket|realtime|ERR_FAILED|Failed to load resource/i.test(m.text())) errs.push(`console: ${m.text()}`) })
-  for (const r of signedIn ? ROUTES : PUBLIC_ROUTES) {
+  const only = process.env.ONLY?.split(',')
+  for (const r of (signedIn ? ROUTES : PUBLIC_ROUTES).filter(r => !only || only.includes(r))) {
     errs.length = 0
     await page.goto(BASE + r); await page.waitForLoadState('networkidle').catch(() => {}); await page.waitForTimeout(350)
+    // Colour contrast is measured on what is finally shown: let entrance animations (fade-ins) finish, never looping ones.
+    await page.evaluate(() => Promise.race([Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))), new Promise(r => setTimeout(r, 3000))]))
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${vp.width}${signedIn ? '' : 'out'}-${r.replace(/[^a-z0-9]+/gi, '_')}.png` })
     if (process.env.OVF) console.log(r, await page.evaluate(() => [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 5).map(e => e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().right))))
     const landed = new URL(page.url()); const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)

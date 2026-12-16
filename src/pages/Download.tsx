@@ -7,7 +7,7 @@ import { isNative } from '../lib/native'
 import { supabase } from '../lib/supabase'
 import { timeAgo } from '../lib/format'
 import { Sheet, errMsg, toast } from '../ui'
-import { APK_URL, cancelDownload, downloadUpdate, inAppInstall, installUpdate, nativeDetails, nativeInfo, restartNow, runUpdateCheck, updateStore, type NativeInfo } from '../lib/appUpdate'
+import { APK_URL, canSelfInstall, cancelDownload, downloadUpdate, installUpdate, nativeDetails, nativeInfo, restartNow, runUpdateCheck, updateStore, type NativeInfo } from '../lib/appUpdate'
 import type { ReleaseManifest, Status } from '../lib/releaseManifest'
 import { RELEASE_NOTES, type ReleaseNote } from '../lib/releaseNotes'
 
@@ -145,14 +145,14 @@ function Row({ k, v }: { k: string; v: string }) { return <div><dt>{k}</dt><dd>{
 
 const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`
 
-/** Offering a new Android app: in-app (download, verify, Android's installer) on shell 3+, the browser before that. */
+/** Offering a new Android app: in-app (download, verify, Android's installer) on shell 5+, the browser before that. */
 function NativeUpdate({ m, required, reason, installed, details }: { m: ReleaseManifest; required: boolean; reason: string | null; installed: NativeInfo | null; details: Details }) {
   const [phase, setPhase] = useState<'idle' | 'downloading' | 'verified' | 'installing' | 'permission' | 'failed'>('idle')
   const [got, setGot] = useState<{ received: number; total: number } | null>(null)
   const [err, setErr] = useState('')
   const busy = useRef(false)
   const signerOk = !m.signer_sha256 || !details || details.signer === m.signer_sha256
-  const canInApp = inAppInstall() && m.signed && signerOk
+  const canInApp = canSelfInstall(installed?.shell) && m.signed && signerOk
   const download = async () => {
     if (busy.current) return
     busy.current = true; setErr(''); setPhase('downloading'); setGot(null)
@@ -197,7 +197,7 @@ function NativeUpdate({ m, required, reason, installed, details }: { m: ReleaseM
       ) : (
         <>
           <a className="btn primary" href={m.apk.url}><DownloadIcon size={18} aria-hidden /> Download new VYBE app</a>
-          <p className="t-meta">{inAppInstall() ? '' : 'This app is too old to install updates by itself. '}The download opens in your browser: open <b>{m.apk.url.split('/').pop()}</b> and tap Install. If Android asks, allow installs from your browser. From the next app on, updates install from here.</p>
+          <p className="t-meta">{installed && installed.shell >= 3 ? 'This app’s own installer has a fault, fixed in this update. ' : 'This app is too old to install updates by itself. '}The download opens in your browser: open <b>{m.apk.url.split('/').pop()}</b> and tap Install. If Android asks, allow installs from your browser. From the next app on, updates install from here.</p>
         </>
       )}
     </div>

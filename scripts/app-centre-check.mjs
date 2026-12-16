@@ -101,10 +101,17 @@ t = await open(browser, '/download', { init: `(${fakeAndroid})(${JSON.stringify(
 check('same native layer, newer build: Up to date, no download offered', await status(t.page) === 'Up to date' && await t.page.getByRole('link', { name: 'Download new VYBE app' }).count() === 0 && await t.page.getByRole('button', { name: 'Download new VYBE app' }).count() === 0)
 await t.ctx.close()
 
-// 7. Android 0.3.150 with the installer, newest has shell 4: verified in-app install
-const m4 = manifest({ version: '0.4.170', version_code: 170, shell: 4, native_changes: 'Something native.', apk: { ...manifest().apk, url: 'https://github.com/officialdawg25-ai/Vybe/releases/download/android-0.4.170/vybe-0.4.170.apk' } })
-t = await open(browser, '/download', { init: `(${fakeAndroid})(${JSON.stringify({ version: '0.3.150', plugin: true })})`, routes: routes({ release: m4 }) })
-check('shell 3 app: the update downloads inside the app', await status(t.page) === 'New app available' && await t.page.getByRole('button', { name: 'Download new VYBE app' }).isVisible())
+// 7a. Android 0.4.157: has the installer, but shells 3-4 read the version number wrongly and refuse every download, so
+// they get the browser download instead of a button that can only fail.
+const m5 = manifest({ version: '0.5.160', version_code: 160, shell: 5, native_changes: 'The App Centre installer works.', apk: { ...manifest().apk, url: 'https://github.com/officialdawg25-ai/Vybe/releases/download/android-0.5.160/vybe-0.5.160.apk' } })
+t = await open(browser, '/download', { init: `(${fakeAndroid})(${JSON.stringify({ version: '0.4.157', plugin: true })})`, routes: routes({ release: m5 }) })
+check('shell 4 app (faulty installer): offered the browser download, not the in-app button', await status(t.page) === 'New app available' && (await t.page.getByRole('link', { name: 'Download new VYBE app' }).getAttribute('href')) === m5.apk.url && await t.page.getByRole('button', { name: 'Download new VYBE app' }).count() === 0 && await t.page.getByText(/installer has a fault, fixed in this update/).isVisible())
+await t.ctx.close()
+
+// 7. Android 0.5.150 with the working installer, newest has shell 6: verified in-app install
+const m4 = manifest({ version: '0.6.170', version_code: 170, shell: 6, native_changes: 'Something native.', apk: { ...manifest().apk, url: 'https://github.com/officialdawg25-ai/Vybe/releases/download/android-0.6.170/vybe-0.6.170.apk' } })
+t = await open(browser, '/download', { init: `(${fakeAndroid})(${JSON.stringify({ version: '0.5.150', plugin: true })})`, routes: routes({ release: m4 }) })
+check('shell 5 app: the update downloads inside the app', await status(t.page) === 'New app available' && await t.page.getByRole('button', { name: 'Download new VYBE app' }).isVisible())
 await t.page.getByRole('button', { name: 'Download new VYBE app' }).click()
 await t.page.waitForTimeout(400)
 const prog = await t.page.getByRole('progressbar', { name: 'Downloading the new app' }).getAttribute('aria-valuenow').catch(() => null)
@@ -118,7 +125,7 @@ await t.page.getByRole('button', { name: 'Install' }).click(); await t.page.wait
 check('when Android needs permission, it explains instead of claiming success', await t.page.getByText(/Allow from this source/).isVisible())
 await shot(t.page, 'appcentre-permission')
 await t.page.locator('.ac-more summary').click()
-check('app information shows the native runtime and signing key match, nothing secret', await t.page.getByText('Shell 3').isVisible() && await t.page.getByText('Matches VYBE releases').isVisible() && !(await t.page.content()).includes('sb-mock-auth-token'))
+check('app information shows the native runtime and signing key match, nothing secret', await t.page.getByText('Shell 5').isVisible() && await t.page.getByText('Matches VYBE releases').isVisible() && !(await t.page.content()).includes('sb-mock-auth-token'))
 await shot(t.page, 'appcentre-info')
 check('no page errors in the simulated app', t.errors.length === 0, t.errors.join(' | '))
 await t.ctx.close()
