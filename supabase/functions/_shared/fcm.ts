@@ -52,6 +52,8 @@ export async function accessToken(sa: ServiceAccount, deps: Deps): Promise<strin
 }
 
 export interface PushMessage { title: string; body: string; route: string }
+/** VYBE's notification channel in the Android app (shell 6+). Older apps don't have it, and Firebase falls back to its own. */
+export const ANDROID_CHANNEL = 'vybe_activity'
 /** 'sent' | 'dead' (token no longer valid: switch it off) | 'retry' (quota / server error) | 'error' (our request was wrong). */
 export type SendResult = 'sent' | 'dead' | 'retry' | 'error'
 
@@ -60,7 +62,7 @@ export async function sendToToken(sa: ServiceAccount, projectId: string, token: 
   const r = await deps.fetch(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/messages:send`, {
     method: 'POST', headers: { authorization: `Bearer ${auth}`, 'content-type': 'application/json' },
     body: JSON.stringify({ message: { token, notification: { title: m.title, body: m.body }, data: { route: m.route },
-      android: { priority: 'high' } } }),
+      android: { priority: 'high', notification: { channel_id: ANDROID_CHANNEL } } } }),
   })
   if (r.ok) return { result: 'sent' }
   const e = (await r.json().catch(() => ({}))) as { error?: { status?: string; details?: { errorCode?: string }[] } }

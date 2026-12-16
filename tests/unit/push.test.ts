@@ -178,3 +178,12 @@ describe('a test notification from Settings', () => {
     expect((await handlePushSend(testReq(), w.deps)).status).toBe(200)
   })
 })
+
+describe('how a push looks on Android', () => {
+  it('goes out with high priority on VYBE’s own notification channel', async () => {
+    const w = world([row()])
+    await handlePushSend(req(), w.deps())
+    expect(w.sends[0].android).toEqual({ priority: 'high', notification: { channel_id: 'vybe_activity' } })
+    expect(w.sends[0].notification).toEqual({ title: 'VYBE', body: 'Thandi sent you a friend request' })
+  })
+})
