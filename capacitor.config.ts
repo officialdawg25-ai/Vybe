@@ -19,6 +19,9 @@ const config: CapacitorConfig = {
   },
   plugins: {
     StatusBar: { overlaysWebView: false },
+    // A push that arrives while VYBE is open goes to the notification panel too (Android shows it on its own only when
+    // the app is in the background), on VYBE's own channel (MainActivity).
+    PushNotifications: { presentationOptions: ['badge', 'sound', 'alert'] },
   },
 }
 

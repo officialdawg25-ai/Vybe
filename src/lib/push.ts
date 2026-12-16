@@ -136,7 +136,10 @@ export function usePush(uid: string | null | undefined, onForeground?: (title: s
         const route = String((a.notification.data as { route?: string } | undefined)?.route ?? '')
         go(route.startsWith('/app') ? route : '/app/notifications')
       }))
+      // From shell 6 the app itself puts it in the notification panel (presentationOptions), so no second copy here.
+      const shell = await import('@capacitor/app').then(m => m.App.getInfo()).then(i => Number(/^\d+\.(\d+)\./.exec(i.version)?.[1] ?? 0)).catch(() => 0)
       await add(P.addListener('pushNotificationReceived', n => {
+        if (shell >= 6) return
         const route = String((n.data as { route?: string } | undefined)?.route ?? '/app/notifications')
         onForeground?.(n.title || 'VYBE', n.body || 'You have a new notification', route.startsWith('/app') ? route : '/app/notifications')
       }))

@@ -16,6 +16,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: '2026-12-16', title: 'Notifications in your notification panel, even with VYBE open', pr: null, delivery: 'app',
+    improvements: [
+      'With the new Android app, a push lands in your notification panel even while VYBE is open (before, it reached the app but not the panel).',
+      'VYBE notifications have their own channel (“VYBE notifications”) set to pop up, and show the VYBE mark in the status bar.',
+    ],
+  },
+  {
     date: '2026-12-16', title: 'Push notifications reach your phone', pr: null, delivery: 'live',
     fixes: [
       'Push notifications never worked in the Android app: a fault in how the app talked to the phone made push look unsupported, so the switch and the “Get notified” card never appeared and no phone was ever signed up. Fixed.',
