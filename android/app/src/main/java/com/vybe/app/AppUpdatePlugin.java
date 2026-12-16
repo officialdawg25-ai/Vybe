@@ -73,7 +73,7 @@ public class AppUpdatePlugin extends Plugin {
     public void download(PluginCall call) {
         final String url = call.getString("url", "");
         final String sha = call.getString("sha256", "").toLowerCase(Locale.ROOT);
-        final long versionCode = call.getLong("versionCode", 0L);
+        final long versionCode = wholeNumber(call, "versionCode");
         if (!url.startsWith(ALLOWED) || url.contains("..") || !sha.matches("[0-9a-f]{64}") || versionCode <= 0) {
             call.reject("This download isn't from VYBE's releases.", "untrusted");
             return;
@@ -93,7 +93,7 @@ public class AppUpdatePlugin extends Plugin {
     @PluginMethod
     public void install(PluginCall call) {
         final String sha = call.getString("sha256", "").toLowerCase(Locale.ROOT);
-        final long versionCode = call.getLong("versionCode", 0L);
+        final long versionCode = wholeNumber(call, "versionCode");
         Context c = getContext();
         File f = target(c, versionCode);
         try {
@@ -116,6 +116,17 @@ public class AppUpdatePlugin extends Plugin {
         } catch (Exception e) {
             call.reject("Android couldn't open the installer.", "install");
         }
+    }
+
+    /**
+     * A whole number sent from the app's screens. PluginCall.getLong only accepts a Long, but a small number such as a
+     * version code arrives as an Integer, so getLong always gave 0 and every download was refused as untrusted.
+     */
+    static long wholeNumber(PluginCall call, String key) {
+        Object v = call.getData().opt(key);
+        if (v instanceof Integer || v instanceof Long) return ((Number) v).longValue();
+        if (v instanceof Double && ((Double) v) == Math.rint((Double) v)) return ((Double) v).longValue();
+        return 0L;
     }
 
     /* ------------------------------------------------------------------------------------------------ download */

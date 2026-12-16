@@ -105,7 +105,7 @@ public class VoiceNotePlugin extends Plugin {
     @PluginMethod
     public void read(PluginCall call) {
         if (file == null) { call.reject("No recording.", "idle"); return; }
-        long offset = call.getLong("offset", 0L);
+        long offset = Math.max(0L, AppUpdatePlugin.wholeNumber(call, "offset"));
         try (RandomAccessFile f = new RandomAccessFile(file, "r")) {
             long left = Math.max(0, f.length() - offset);
             byte[] buf = new byte[(int) Math.min(CHUNK, left)];

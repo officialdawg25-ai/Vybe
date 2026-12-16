@@ -121,7 +121,13 @@ export function useChatKeys(): ChatKeys {
       if (local && server && local.publicKey === server) { current = { uid, key: local }; keepStorage(); return setState('ready') }
       current = null
       // No key on the account yet: create one now, silently, like WhatsApp does when you register. Nothing to type.
-      if (!server) { setState('setup'); await autoSetup(uid); return void notify() }
+      if (!server) {
+        // Just set up, yet the server still shows no key: stop here (standard chat) instead of making a new key, telling
+        // every screen, reading again and making another, many times a second. It is tried again after a minute.
+        const joining = settingUp.has(uid)                                         // another screen is setting up now: share it
+        if (!joining && Date.now() - (lastAutoSetup.get(uid) ?? 0) < AUTO_SETUP_GAP_MS) return setState('unsupported')
+        setState('setup'); if (!joining) lastAutoSetup.set(uid, Date.now()); await autoSetup(uid); return void notify()
+      }
       // A key exists on the server that this device does not hold (new phone, another browser, cleared storage): this device
       // asks one of the member's other devices for it (see useDeviceLink), or the member unlocks with a passphrase.
       setState('restore')
@@ -271,6 +277,9 @@ let persisted = false
 /** Asks the browser not to clear this site's storage under pressure, so the chat key stays on this device. */
 function keepStorage() { if (persisted) return; persisted = true; void navigator.storage?.persist?.().catch(() => {}) }
 
+/** When this page last created a chat key for the account without being asked (see refresh in useChatKeys). */
+const lastAutoSetup = new Map<string, number>()
+export const AUTO_SETUP_GAP_MS = 60_000
 const settingUp = new Map<string, Promise<void>>()
 /**
  * The first time an account uses chat, its key is created on this device and published, with nothing to type. Its server

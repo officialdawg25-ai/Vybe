@@ -58,8 +58,12 @@ async function startNative(): Promise<Recording> {
       try { info = await VoiceNote.stop() } catch (e) { throw new Error(message(e, 'Hold on a little longer to record.')) }
       try {
         const parts: Uint8Array[] = []
+        let first = ''
         for (let offset = 0; ;) {
           const { data, done } = await VoiceNote.read({ offset })
+          // Apps before shell 5 ignore the offset and send the first piece again: stop rather than loop for ever.
+          if (offset === 0) first = data
+          else if (data === first) throw new Error('This voice note is too long for this version of the app. Update VYBE in the App Centre, or record a shorter note.')
           const bin = atob(data), bytes = new Uint8Array(bin.length)
           for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
           parts.push(bytes); offset += bytes.length

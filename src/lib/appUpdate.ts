@@ -180,8 +180,15 @@ interface AppUpdateNative {
   addListener(e: 'progress', f: (p: { received: number; total: number }) => void): Promise<PluginListenerHandle>
 }
 const AppUpdate = registerPlugin<AppUpdateNative>('AppUpdate')
-/** True when this installed app can download, verify and open the installer itself (shell 3+). Older apps use the browser. */
+/**
+ * The first shell whose installer works. Shells 3 and 4 have the installer but read the version number wrongly, so they
+ * refuse every download ("This download isn't from VYBE's releases"): they download the new app in the browser instead.
+ */
+export const SELF_INSTALL_SHELL = 5
+/** True when this kind of app has the installer plugin at all (shell 3+). Use canSelfInstall to know it works. */
 export const inAppInstall = () => isNative && Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('AppUpdate')
+/** True when this installed app can download, verify and open the installer itself. Older apps use the browser. */
+export const canSelfInstall = (shell: number | null | undefined) => inAppInstall() && (shell ?? 0) >= SELF_INSTALL_SHELL
 export async function nativeDetails() { return inAppInstall() ? AppUpdate.info().catch(() => null) : null }
 
 /** Downloads the release's APK and has the app verify it (checksum, package, version, VYBE's signing key). */
