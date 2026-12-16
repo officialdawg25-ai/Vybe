@@ -16,6 +16,17 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: '2026-12-16', title: 'Push notifications reach your phone', pr: null, delivery: 'live',
+    fixes: [
+      'Push notifications never worked in the Android app: a fault in how the app talked to the phone made push look unsupported, so the switch and the “Get notified” card never appeared and no phone was ever signed up. Fixed.',
+    ],
+    improvements: [
+      'If your phone already allows VYBE’s notifications, push turns on by itself (switch it off in Settings any time). Otherwise VYBE asks, and “Not now” asks again after a few days instead of never.',
+      'Settings → Notifications: “Send a test notification” sends a real push to your phone and tells you exactly what happened. If signing up your phone fails, Settings shows the reason.',
+      'A notification that arrives while VYBE is open now shows on screen.',
+    ],
+  },
+  {
     date: '2026-12-15', title: 'App updates download again', pr: null, delivery: 'app',
     fixes: [
       'The App Centre’s Download button refused every new app with “This download isn’t from VYBE’s releases”. Apps with that fault now download the new app in the browser instead; from this app on, updates install from the App Centre again.',
