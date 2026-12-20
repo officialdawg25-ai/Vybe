@@ -98,7 +98,7 @@ check('a video scrolled far away gives up its player for a same-size poster', aw
 await t.ctx.close()
 
 /* Settings: the data choice is per device and remembered. */
-t = await open({ url: '/app/settings' })
+t = await open({ url: '/app/settings?s=data' })
 await t.page.getByRole('radio', { name: /Data saver/ }).check(); await t.page.waitForTimeout(200)
 check('Settings → Data & video remembers the choice on this device', await t.page.evaluate(() => localStorage.getItem('vybe:data-mode')) === 'saver')
 await t.ctx.close()

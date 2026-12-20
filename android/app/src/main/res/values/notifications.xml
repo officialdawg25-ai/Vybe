@@ -4,5 +4,5 @@
     <string name="push_channel_id" translatable="false">vybe_activity</string>
     <string name="push_channel_name">VYBE notifications</string>
     <string name="push_channel_description">Messages, friend requests, reactions, comments, plans and tickets.</string>
-    <color name="push_accent">#5B3EF0</color>
+    <color name="push_accent">#9366A9</color>
 </resources>

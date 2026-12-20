@@ -385,7 +385,7 @@ if (part === 'all' || part === 'engage') {
   await h.ctx.close()
 
   // Settings: see and control what VYBE learned
-  const st = await open(b, '/app/settings', { viewport: { width: 390, height: 844 }, rpc: { my_feed_affinity: () => ({ off: false, rails: { recaps: 3, people: -2 }, creators: [{ id: AUTHOR, score: 4, username: 'thandi', display_name: 'Thandi' }] }), set_feed_learning: a => a.p_on } })
+  const st = await open(b, '/app/settings?s=feed', { viewport: { width: 390, height: 844 }, rpc: { my_feed_affinity: () => ({ off: false, rails: { recaps: 3, people: -2 }, creators: [{ id: AUTHOR, score: 4, username: 'thandi', display_name: 'Thandi' }] }), set_feed_learning: a => a.p_on } })
   const sec = st.page.locator('section', { has: st.page.locator('#s-learn') })
   await sec.getByText('More from').waitFor({ timeout: 8000 }).catch(() => {})
   const s2 = await sec.innerText()
@@ -524,7 +524,7 @@ if (part === 'all' || part === 'discovery') {
   await nx.ctx.close()
 
   // 5. Settings: personalisation per surface, forget one creator, reset everything (asks first)
-  const st = await open(b, '/app/settings', { viewport: { width: 390, height: 844 }, rpc: { my_feed_affinity: () => ({ off: false, rails: { recaps: 3 }, creators: [{ id: AUTHOR, score: -4, username: 'thandi', display_name: 'Thandi' }] }),
+  const st = await open(b, '/app/settings?s=feed', { viewport: { width: 390, height: 844 }, rpc: { my_feed_affinity: () => ({ off: false, rails: { recaps: 3 }, creators: [{ id: AUTHOR, score: -4, username: 'thandi', display_name: 'Thandi' }] }),
     my_rec_config: cfg({}), set_rec_personal: () => null, forget_affinity: () => null, reset_my_recommendations: () => ({ learned: 2, dismissed: 1, next: 0, seen: 40 }) } })
   const sec = st.page.locator('section', { has: st.page.locator('#s-learn') })
   await sec.getByText('Personalise suggestions on Home').waitFor({ timeout: 8000 })

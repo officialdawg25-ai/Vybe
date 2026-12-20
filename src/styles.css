@@ -4373,3 +4373,20 @@ details[open] > summary .ac-chev { transform: rotate(180deg); }
 .ot-create { grid-column: 1 / -1; width: 100%; margin-bottom: var(--s2); }
 .ec-head .grow { flex: 1 1 200px; min-width: 0; }
 .ec-stat.link, .ec-stat.link * { text-decoration: none; }
+
+/* ---- Settings hub (grouped rows, Instagram/Facebook style) --------------- */
+.set-me { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); color: inherit; text-decoration: none; }
+@media (hover: hover) { .set-me:hover { background: var(--surface-2); } }
+.set-search { position: relative; display: block; }
+.set-search > svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--text-2); pointer-events: none; }
+.set-search .input { padding-left: 40px; }
+.set-group-h { margin: 0 0 6px 4px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; font-size: .75rem; }
+.set-group { margin-top: var(--s3); }
+.set-ic { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 10px; background: var(--surface-2); color: var(--text-2); }
+.set-ic.bad { color: var(--danger, #d33); }
+.ps-row .set-chev { flex: none; color: var(--text-2); }
+.ps-row:disabled { opacity: .6; cursor: default; }
+.set-alert { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; cursor: pointer; font: inherit; }
+.set-signout { width: 100%; justify-content: center; gap: 8px; }
+.set-save { margin-top: var(--s3); }
+.set-sub > section > h2[id]:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
