@@ -3012,9 +3012,14 @@ html:has(.stg) { overflow: hidden; }
 .dlk-code { margin: 4px 0; font-size: 1.75rem; font-weight: 800; letter-spacing: .12em; font-variant-numeric: tabular-nums; text-align: center; }
 .dlk-new p b svg { vertical-align: -3px; margin-right: 4px; }
 /* Native app: a new APK is needed (rare: only native changes) */
-.nup { position: fixed; z-index: 60; left: 8px; right: 8px; top: calc(8px + var(--sat)); display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(10,6,30,.25); }
-.nup p { flex: 1; min-width: 0; margin: 0; font-size: .875rem; }
-@media (min-width: 640px) { .nup { left: auto; right: 16px; max-width: 440px; } }
+.nup { position: fixed; z-index: 60; left: 8px; right: 8px; top: calc(8px + var(--sat)); display: flex; align-items: center; gap: 10px; padding: 8px 6px 8px 8px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(10,6,30,.22); animation: nup-in .25s ease-out; }
+.nup-i { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 10px; background: var(--surface-2); }
+.nup p { flex: 1; min-width: 0; margin: 0; display: grid; line-height: 1.25; font-size: .875rem; }
+.nup p span { color: var(--text-2); font-size: .8rem; }
+.nup .btn { flex: none; }
+@keyframes nup-in { from { opacity: 0; transform: translateY(-8px); } }
+@media (prefers-reduced-motion: reduce) { .nup { animation: none; } }
+@media (min-width: 640px) { .nup { left: auto; right: 16px; max-width: 360px; } }
 .mh-alarm { color: var(--danger, #b91c1c); font-weight: 700 }
 
 /* Offline: a thin bar above the bottom navigation; the app stays usable underneath. */
@@ -4390,3 +4395,15 @@ details[open] > summary .ac-chev { transform: rotate(180deg); }
 .set-signout { width: 100%; justify-content: center; gap: 8px; }
 .set-save { margin-top: var(--s3); }
 .set-sub > section > h2[id]:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---- App Centre, grouped like Settings ------------------------------------ */
+.ac-card { border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); padding: 0 var(--s4); overflow: hidden; }
+.ac-card.ac-rows > div:first-child, .ac-card.ac-notes { border-top: 0; }
+.ac-card .ac-more { border: 0; }
+.ac-card .ac-more + .ac-more { border-top: 1px solid var(--line); }
+.ac-card .ac-more summary { min-height: 64px; gap: var(--s3); font-weight: 400; }
+.ac-card .ac-more summary .t-meta { display: block; }
+.ac-card .ac-how { padding: 0 0 var(--s4); }
+.ac-card .ac-note:last-child { border-bottom: 0; }
+.ac-all { margin-top: var(--s2); }
+.ac .ps-row.ac-row { min-height: 56px; }

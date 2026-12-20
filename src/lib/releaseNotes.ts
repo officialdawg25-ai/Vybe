@@ -16,6 +16,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: '2026-12-20', title: 'A calmer update reminder and a tidier App Centre', pr: null, delivery: 'live',
+    improvements: [
+      'The new-app reminder is now a small card (“New VYBE app · Update”). Later keeps it away for three days instead of returning every time VYBE opens, and it doesn’t show on the App Centre itself.',
+      'The App Centre is grouped like Settings: your update status first, then this app’s versions, the three newest updates (with See all), and About and Help as simple rows.',
+      'The App Centre explains what to do if Google Play Protect stops an update: your current app keeps working.',
+    ],
+  },
+  {
     date: '2026-12-20', title: 'A clearer Settings screen, and the VYBE V on notifications', pr: null, delivery: 'app',
     improvements: [
       'Settings is now one list grouped like other social apps: your account, how you use VYBE, display and media, creator and organiser tools, and help. Each row shows its current setting, and a search box finds any setting by name.',
