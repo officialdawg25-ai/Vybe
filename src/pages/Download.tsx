@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, CheckCircle2, ChevronDown, CloudOff, Download as DownloadIcon, FileText, HelpCircle, Layers, Loader2, MonitorSmartphone, RefreshCw, Server, ShieldCheck, Smartphone, Sparkles, Wrench } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, CloudOff, Download as DownloadIcon, FileText, HelpCircle, Layers, Loader2, MonitorSmartphone, RefreshCw, Server, ShieldCheck, Smartphone, Sparkles, Wrench, type LucideIcon } from 'lucide-react'
 import { VMark } from '../brand/Logo'
 import { useAuth } from '../auth/AuthProvider'
 import { isNative } from '../lib/native'
@@ -34,6 +34,9 @@ export default function Download() {
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const r = st.result
 
+  const [allNotes, setAllNotes] = useState(false)
+  const notes = allNotes ? RELEASE_NOTES : RELEASE_NOTES.slice(0, 3)
+
   return (
     <div className="dl ac">
       <main className="dl-main" id="main">
@@ -44,78 +47,91 @@ export default function Download() {
             <p className="ac-tag">Your VYBE, always evolving.</p>
           </div>
         </header>
-        <p className="dl-lead">Discover improvements, manage updates and keep your VYBE experience running smoothly.</p>
 
         <section className="ac-status" aria-labelledby="ac-st" aria-busy={st.checking}>
           <h2 id="ac-st" className="sr-only">Update status</h2>
           <StatusLine status={st.checking ? 'checking' : r?.status ?? null} />
-          <dl className="ac-rows">
-            {isNative && <Row k="Installed app" v={info ? `${info.version} (build ${info.build})` : 'Unknown'} />}
-            {isNative && <Row k="Latest app" v={r?.manifest ? `${r.manifest.version}${r.native?.kind === 'current' ? ' · no app changes for you' : ''}` : st.checking ? '…' : 'Couldn’t verify'} />}
-            {isNative && r?.manifest && r.manifest.min_supported_shell > 1 && <Row k="Minimum supported" v={`0.${r.manifest.min_supported_shell}.x`} />}
-            <Row k="Screens and features" v={r ? r.web.kind === 'current' ? 'Newest' : r.web.kind === 'ready' ? 'Newer version ready' : 'Couldn’t verify' : st.checking ? '…' : 'Not checked'} />
-            <Row k="Last successful check" v={st.lastSuccessAt ? timeAgo(new Date(st.lastSuccessAt).toISOString()) : 'Never'} />
-            {isNative && <Row k="Update channel" v="Production" />}
-          </dl>
+          {isNative && r?.manifest && (r.native?.kind === 'recommended' || r.native?.kind === 'required') && <NativeUpdate m={r.manifest} required={r.native.kind === 'required'} reason={r.native.reason} installed={info} details={details} />}
+          {r?.status === 'restart' && <p className="t-meta">Restarting loads the newest VYBE. You stay signed in, and anything you were writing elsewhere is kept as a draft where VYBE saves drafts.</p>}
           <div className="ac-actions">
             {r?.status === 'restart' && <button className="btn primary" onClick={restartNow}><RefreshCw size={18} aria-hidden /> Restart VYBE</button>}
-            <button className={`btn${r?.status === 'restart' ? '' : ' primary'}`} disabled={st.checking} onClick={() => void runUpdateCheck()}>
+            <button className={`btn${r?.status === 'restart' || r?.status === 'native-recommended' || r?.status === 'native-required' ? '' : ' primary'}`} disabled={st.checking} onClick={() => void runUpdateCheck()}>
               {st.checking ? <><Loader2 size={18} className="spin" aria-hidden /> Checking…</> : <><RefreshCw size={18} aria-hidden /> Check for updates</>}
             </button>
           </div>
-          {r?.status === 'restart' && <p className="t-meta">Restarting loads the newest VYBE. You stay signed in, and anything you were writing elsewhere is kept as a draft where VYBE saves drafts.</p>}
-          {isNative && r?.manifest && (r.native?.kind === 'recommended' || r.native?.kind === 'required') && <NativeUpdate m={r.manifest} required={r.native.kind === 'required'} reason={r.native.reason} installed={info} details={details} />}
           {r?.manifestStale && <p className="t-meta">VYBE’s release service didn’t answer, so this uses the last release it confirmed.</p>}
         </section>
 
         {!isNative && <GetTheApp />}
 
-        <section aria-labelledby="ac-how">
-          <h2 id="ac-how" className="ac-h">How VYBE evolves</h2>
-          <ul className="ac-how">
-            <li><Server size={20} aria-hidden /><div><b>Platform improvements</b><p>Database, backend, infrastructure, security and recommendation changes go live on VYBE’s servers. Your app keeps working, with nothing to install.</p></div></li>
-            <li><Layers size={20} aria-hidden /><div><b>Experience improvements</b><p>New screens, features and fixes reach the app over the air the next time it opens, or after a restart. No download.</p></div></li>
-            <li><Smartphone size={20} aria-hidden /><div><b>Essential app upgrades</b><p>Only changes to the app itself (permissions, camera, sound, the installer) need a new Android app. VYBE tells you when and why, with a download here.</p></div></li>
-          </ul>
+        <section aria-labelledby="ac-ver">
+          <h2 id="ac-ver" className="set-group-h t-meta">{isNative ? 'This app' : 'This version'}</h2>
+          <dl className="ac-rows ac-card">
+            {isNative && <Row k="Installed app" v={info ? `${info.version} (build ${info.build})` : 'Unknown'} />}
+            {isNative && <Row k="Latest app" v={r?.manifest ? `${r.manifest.version}${r.native?.kind === 'current' ? ' · no app changes for you' : ''}` : st.checking ? '…' : 'Couldn’t verify'} />}
+            {isNative && r?.manifest && r.manifest.min_supported_shell > 1 && <Row k="Minimum supported" v={`0.${r.manifest.min_supported_shell}.x`} />}
+            <Row k="Screens and features" v={r ? r.web.kind === 'current' ? 'Newest' : r.web.kind === 'ready' ? 'Newer version ready' : 'Couldn’t verify' : st.checking ? '…' : 'Not checked'} />
+            <Row k="Last successful check" v={st.lastSuccessAt ? timeAgo(new Date(st.lastSuccessAt).toISOString()) : 'Never'} />
+          </dl>
         </section>
 
         <section aria-labelledby="ac-new">
-          <h2 id="ac-new" className="ac-h">What’s new in VYBE</h2>
-          <div className="ac-notes">{RELEASE_NOTES.map((n, i) => <Note key={`${n.date}-${n.title}`} n={n} open={i === 0} />)}</div>
+          <h2 id="ac-new" className="set-group-h t-meta">What’s new</h2>
+          <div className="ac-notes ac-card">{notes.map((n, i) => <Note key={`${n.date}-${n.title}`} n={n} open={i === 0} />)}</div>
+          {RELEASE_NOTES.length > 3 && <button className="btn ghost sm ac-all" onClick={() => setAllNotes(v => !v)}>{allNotes ? 'Show fewer' : `See all ${RELEASE_NOTES.length} updates`}</button>}
         </section>
 
-        <details className="ac-more">
-          <summary><Wrench size={18} aria-hidden /> App information <ChevronDown size={18} className="ac-chev" aria-hidden /></summary>
-          <dl className="ac-rows">
-            {isNative && <Row k="App version" v={info?.version ?? 'Unknown'} />}
-            {isNative && <Row k="Android build" v={info?.build ?? 'Unknown'} />}
-            {isNative && <Row k="Native runtime" v={info ? `Shell ${info.shell}` : 'Unknown'} />}
-            {details && <Row k="Android" v={`${details.osVersion} (API ${details.sdk})`} />}
-            <Row k="Web build" v={`${__BUILD_ID__}${__BUILT_AT__ ? ` · ${new Date(__BUILT_AT__).toLocaleDateString()}` : ''}`} />
-            {r?.deployed && r.deployed.build !== __BUILD_ID__ && <Row k="Deployed build" v={r.deployed.build} />}
-            <Row k="Last check" v={st.lastCheckAt ? `${timeAgo(new Date(st.lastCheckAt).toISOString())} · ${STATUS_WORD[st.lastStatus ?? 'unavailable']}` : 'Never'} />
-            <Row k="Update service" v={!r ? 'Not checked' : r.status === 'offline' ? 'Offline' : r.status === 'unavailable' ? 'Unreachable' : r.manifestStale ? 'Reachable (cached release)' : 'Reachable'} />
-            {details && r?.manifest?.signer_sha256 && <Row k="Signing key" v={details.signer === r.manifest.signer_sha256 ? 'Matches VYBE releases' : 'Different from VYBE releases (reinstall needed to update)'} />}
-            {details && <Row k="Install permission" v={details.canInstall ? 'Allowed' : 'Asked when you install'} />}
-          </dl>
-          <p className="t-meta">No account details, tokens or personal information are shown or sent from here.</p>
-        </details>
+        <section aria-labelledby="ac-more-h">
+          <h2 id="ac-more-h" className="set-group-h t-meta">About</h2>
+          <div className="ac-card">
+            <details className="ac-more">
+              <summary><span className="set-ic"><Layers size={20} aria-hidden /></span><span className="grow"><b>How updates work</b><span className="t-meta">Most arrive by themselves</span></span><ChevronDown size={18} className="ac-chev" aria-hidden /></summary>
+              <ul className="ac-how">
+                <li><Server size={20} aria-hidden /><div><b>On VYBE’s servers</b><p>Backend, security and recommendation changes go live with nothing to install.</p></div></li>
+                <li><Sparkles size={20} aria-hidden /><div><b>Over the air</b><p>New screens, features and fixes arrive the next time VYBE opens, or after a restart.</p></div></li>
+                <li><Smartphone size={20} aria-hidden /><div><b>New app</b><p>Only changes to the app itself (permissions, camera, sound, icons) need a download. VYBE tells you when and why.</p></div></li>
+              </ul>
+            </details>
+            <details className="ac-more">
+              <summary><span className="set-ic"><Wrench size={20} aria-hidden /></span><span className="grow"><b>App information</b><span className="t-meta">Versions, build and update service</span></span><ChevronDown size={18} className="ac-chev" aria-hidden /></summary>
+              <dl className="ac-rows">
+                {isNative && <Row k="App version" v={info?.version ?? 'Unknown'} />}
+                {isNative && <Row k="Android build" v={info?.build ?? 'Unknown'} />}
+                {isNative && <Row k="Native runtime" v={info ? `Shell ${info.shell}` : 'Unknown'} />}
+                {details && <Row k="Android" v={`${details.osVersion} (API ${details.sdk})`} />}
+                <Row k="Web build" v={`${__BUILD_ID__}${__BUILT_AT__ ? ` · ${new Date(__BUILT_AT__).toLocaleDateString()}` : ''}`} />
+                {r?.deployed && r.deployed.build !== __BUILD_ID__ && <Row k="Deployed build" v={r.deployed.build} />}
+                {isNative && <Row k="Update channel" v="Production" />}
+                <Row k="Last check" v={st.lastCheckAt ? `${timeAgo(new Date(st.lastCheckAt).toISOString())} · ${STATUS_WORD[st.lastStatus ?? 'unavailable']}` : 'Never'} />
+                <Row k="Update service" v={!r ? 'Not checked' : r.status === 'offline' ? 'Offline' : r.status === 'unavailable' ? 'Unreachable' : r.manifestStale ? 'Reachable (cached release)' : 'Reachable'} />
+                {details && r?.manifest?.signer_sha256 && <Row k="Signing key" v={details.signer === r.manifest.signer_sha256 ? 'Matches VYBE releases' : 'Different from VYBE releases (reinstall needed to update)'} />}
+                {details && <Row k="Install permission" v={details.canInstall ? 'Allowed' : 'Asked when you install'} />}
+              </dl>
+              <p className="t-meta">No account details, tokens or personal information are shown or sent from here.</p>
+            </details>
+          </div>
+        </section>
 
         <section aria-labelledby="ac-help">
-          <h2 id="ac-help" className="ac-h">Help and legal</h2>
-          <div className="ac-links">
-            <button onClick={() => setReporting('problem')}><AlertTriangle size={18} aria-hidden /> Report a problem</button>
-            <button onClick={() => setReporting('question')}><HelpCircle size={18} aria-hidden /> Contact support</button>
-            <Link to="/terms"><FileText size={18} aria-hidden /> Terms of Service</Link>
-            <Link to="/privacy"><ShieldCheck size={18} aria-hidden /> Privacy Policy</Link>
-            <Link to="/guidelines"><Sparkles size={18} aria-hidden /> Community Guidelines</Link>
-            <Link to="/app"><VMark size={18} /> Open VYBE</Link>
-          </div>
+          <h2 id="ac-help" className="set-group-h t-meta">Help &amp; legal</h2>
+          <ul className="ps-list">
+            <LinkRow icon={AlertTriangle} label="Report a problem" onClick={() => setReporting('problem')} />
+            <LinkRow icon={HelpCircle} label="Contact support" onClick={() => setReporting('question')} />
+            <LinkRow icon={Sparkles} label="Community Guidelines" to="/guidelines" />
+            <LinkRow icon={FileText} label="Terms of Service" to="/terms" />
+            <LinkRow icon={ShieldCheck} label="Privacy Policy" to="/privacy" />
+            <LinkRow icon={MonitorSmartphone} label="Open VYBE" to="/app" />
+          </ul>
         </section>
       </main>
       {reporting && <ReportProblem kind={reporting} info={info} details={details} onClose={() => setReporting(null)} />}
     </div>
   )
+}
+
+function LinkRow({ icon: Icon, label, to, onClick }: { icon: LucideIcon; label: string; to?: string; onClick?: () => void }) {
+  const body = <><span className="set-ic"><Icon size={20} aria-hidden /></span><span className="grow"><b>{label}</b></span><ChevronRight size={20} aria-hidden className="set-chev" /></>
+  return <li>{to ? <Link className="ps-row ac-row" to={to}>{body}</Link> : <button className="ps-row ac-row" onClick={onClick}>{body}</button>}</li>
 }
 
 const STATUS_WORD: Record<Status, string> = {
@@ -171,6 +187,7 @@ function NativeUpdate({ m, required, reason, installed, details }: { m: ReleaseM
       <p className="ac-native-h"><b>{required ? 'Update required' : 'New VYBE app'}: {installed?.version ?? 'this app'} → {m.version}</b></p>
       {reason && <p>{required ? reason : `What changes: ${reason}`}</p>}
       <p className="t-meta">{mb(m.apk.size)} · published {new Date(m.published_at).toLocaleDateString()} · installs over this app and keeps you signed in.</p>
+      <p className="t-meta">Google Play Protect checks apps installed from outside the Play Store. If it stops this update, tap OK: your current app keeps working, with all your account and content.</p>
       {!signerOk && <p className="error" role="alert">This app was signed with a different key from VYBE’s releases, so Android can’t update it in place. Install from the download page; you may need to remove this copy first.</p>}
       {canInApp ? (
         <>
