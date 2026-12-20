@@ -54,7 +54,7 @@ const MUSIC = [{ doc: 'music', version: V, title: 'Music Library and Player Term
   let owed = [...TERMS]
   const t = await open(b, '/app/settings', { rpc: { legal_pending: a => (a?.p_docs ? owed.filter(x => a.p_docs.includes(x.doc)) : owed), accept_legal: a => { owed = []; return a.p_docs.length } } })
   await t.page.getByRole('heading', { name: 'Our terms' }).waitFor({ timeout: 8000 })
-  check('the page behind the gate is not shown', await t.page.locator('#account-status').count() === 0)
+  check('the page behind the gate is not shown', await t.page.locator('.set-hub').count() === 0)
   const docs = await t.page.locator('.consent-docs').innerText()
   check('it lists both documents with their versions', docs.includes('Terms of Service') && docs.includes('Privacy Policy') && docs.includes(V))
   await shot(t.page, 'legal-app-gate')

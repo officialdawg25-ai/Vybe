@@ -97,7 +97,7 @@ check('within those days it stays quiet', await t.page.getByText('Get notified o
 await t.ctx.close()
 
 // 7. Firebase refuses to register the phone: Settings says exactly why instead of staying silent
-t = await open(browser, '/app/settings', { init: app({ permission: 'granted', fail: 'AUTHENTICATION_FAILED' }) })
+t = await open(browser, '/app/settings?s=notifications', { init: app({ permission: 'granted', fail: 'AUTHENTICATION_FAILED' }) })
 await t.page.getByText(/Last attempt: Firebase didn’t register this phone \(AUTHENTICATION_FAILED\)/).waitFor({ timeout: 8000 }).catch(() => {})
 check('a failed registration shows Firebase’s reason in Settings', await t.page.getByText(/Last attempt: Firebase didn’t register this phone \(AUTHENTICATION_FAILED\)/).isVisible())
 check('and nothing is saved as registered', registered(t).length === 0)
@@ -105,7 +105,7 @@ await shot(t.page, 'push-error')
 await t.ctx.close()
 
 // 8. the test button: waits five seconds, then reports the server's real answer
-t = await open(browser, '/app/settings', { init: app({ permission: 'granted' }), storage: { 'vybe:push': 'on' }, fn: { 'push-send': () => [{ phones: 1, sent: 1, removed: 0, codes: [] }] } })
+t = await open(browser, '/app/settings?s=notifications', { init: app({ permission: 'granted' }), storage: { 'vybe:push': 'on' }, fn: { 'push-send': () => [{ phones: 1, sent: 1, removed: 0, codes: [] }] } })
 const testBtn = t.page.getByRole('button', { name: 'Send a test notification' })
 await testBtn.waitFor({ timeout: 8000 }).catch(() => {})
 check('with push on, Settings offers a test notification', await testBtn.isVisible())
@@ -117,7 +117,7 @@ check('the test asks the server to push to this member’s phones', call?.body?.
 check('it reports what the server said', await t.page.getByText(/Sent to your phone\. Check the notification panel/).isVisible())
 await shot(t.page, 'push-test')
 await t.ctx.close()
-t = await open(browser, '/app/settings', { init: app({ permission: 'granted' }), storage: { 'vybe:push': 'on' }, fn: { 'push-send': () => [{ phones: 0, sent: 0, codes: [] }] } })
+t = await open(browser, '/app/settings?s=notifications', { init: app({ permission: 'granted' }), storage: { 'vybe:push': 'on' }, fn: { 'push-send': () => [{ phones: 0, sent: 0, codes: [] }] } })
 await t.page.getByRole('button', { name: 'Send a test notification' }).click({ timeout: 8000 }).catch(() => {})
 await t.page.getByText(/No phone is registered/).waitFor({ timeout: 9000 }).catch(() => {})
 check('with no phone on the server, it says so instead of claiming success', await t.page.getByText(/No phone is registered for your account yet/).isVisible())

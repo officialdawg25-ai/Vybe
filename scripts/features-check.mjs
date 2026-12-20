@@ -85,7 +85,7 @@ async function ctxWith({ signedIn = true, profile = me(), width = 1280, pay = 'o
 // ---------------------------------------------------------------- theme
 {
   const { ctx } = await ctxWith(); const page = await ctx.newPage()
-  await page.goto(BASE + '/app/settings'); await page.waitForTimeout(500)
+  await page.goto(BASE + '/app/settings?s=appearance'); await page.waitForTimeout(500)
   await page.getByRole('radio', { name: 'Dark', exact: true }).click()
   check('theme: choosing Dark sets data-theme and the dark background', (await page.evaluate(() => document.documentElement.dataset.theme)) === 'dark' && (await page.evaluate(() => getComputedStyle(document.body).backgroundColor)) === 'rgb(13, 13, 18)')
   await page.reload(); await page.waitForTimeout(300)
@@ -108,7 +108,7 @@ async function ctxWith({ signedIn = true, profile = me(), width = 1280, pay = 'o
   await page.mouse.click(5, 5)
   await page.locator('.rctx-btn').first().click(); await page.waitForTimeout(300)
   check('sounds: liking a post plays a chime (oscillators created)', (await page.evaluate(() => window.__osc)) >= 2)
-  await page.goto(BASE + '/app/settings'); await page.waitForTimeout(400)
+  await page.goto(BASE + '/app/settings?s=appearance'); await page.waitForTimeout(400)
   await page.getByRole('checkbox', { name: /Interface sounds/ }).uncheck()
   await page.goto(BASE + '/app'); await page.waitForTimeout(500); await page.evaluate(() => { window.__osc = 0 })
   await page.locator('.rctx-btn').first().click(); await page.waitForTimeout(300)
@@ -142,7 +142,7 @@ async function ctxWith({ signedIn = true, profile = me(), width = 1280, pay = 'o
 // ---------------------------------------------------------------- avatar cropper
 {
   const { ctx, state } = await ctxWith(); const page = await ctx.newPage()
-  await page.goto(BASE + '/app/settings'); await page.waitForTimeout(600)
+  await page.goto(BASE + '/app/settings?s=profile'); await page.waitForTimeout(600)
   await page.setInputFiles('input[type=file][hidden]', BIG ?? { name: 'a.png', mimeType: 'image/png', buffer: PNG })
   await page.waitForTimeout(500)
   check('cropper: opens after choosing a photo', await page.getByRole('dialog', { name: 'Position your photo' }).isVisible())

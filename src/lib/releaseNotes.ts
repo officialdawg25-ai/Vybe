@@ -16,6 +16,16 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: '2026-12-20', title: 'A clearer Settings screen, and the VYBE V on notifications', pr: null, delivery: 'app',
+    improvements: [
+      'Settings is now one list grouped like other social apps: your account, how you use VYBE, display and media, creator and organiser tools, and help. Each row shows its current setting, and a search box finds any setting by name.',
+      'Each part of Settings opens on its own screen with a Back arrow, and the phone’s Back button returns to the list.',
+      'Notification choices are grouped (friends, posts and comments, plans and events, communities) with All on and All off.',
+      'If your account has a restriction, Settings says so at the top and opens Account status.',
+      'Notifications on Android show the official VYBE V in VYBE purple (new app version).',
+    ],
+  },
+  {
     date: '2026-12-16', title: 'Notifications in your notification panel, even with VYBE open', pr: null, delivery: 'app',
     improvements: [
       'With the new Android app, a push lands in your notification panel even while VYBE is open (before, it reached the app but not the panel).',

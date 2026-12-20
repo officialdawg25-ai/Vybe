@@ -4,7 +4,9 @@ import { forgetOne, recConfig, resetRecommendations, setPersonal } from '../lib/
 import { ACTION_LABEL, appeal, mySafety, reasonLabel, type MyItem } from '../lib/safety'
 import { timeAgo } from '../lib/format'
 import { Collapse } from '../components/Collapse'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { ArrowLeft, Ban, Bell, BookOpen, Briefcase, Building2, ChevronRight, CircleUser, Download, FileText, Gauge, KeyRound, LayoutDashboard, Lock, LogOut, Palette, Radio, Scale, Search, Settings2, ShieldAlert, ShieldCheck, ShieldHalf, Smartphone, Sparkles, Trash2, UserRound, type LucideIcon } from 'lucide-react'
+import { useTheme } from '../lib/theme'
 import { supabase } from '../lib/supabase'
 import { signOutThisTab } from '../lib/session'
 import { useAuth } from '../auth/AuthProvider'
@@ -42,6 +44,12 @@ export default function Settings() {
   const [sounds, setSounds] = useState(soundsEnabled)
   const [active, setActive] = useState(showActive)
   const file = useRef<HTMLInputElement>(null)
+  const [query, setQuery] = useState('')
+  const [pushNow, setPushNow] = useState<PushState | null>(null)
+  useEffect(() => { void pushState().then(setPushNow) }, [])
+  const safety = useAsync(mySafety, [])
+  const dataMode = useDataMode()
+  const [themePref] = useTheme()
   useEffect(() => {
     document.title = 'Settings · VYBE'
     if (profile) { setName(profile.display_name); setBio(profile.bio); setLocation(profile.location ?? ''); setInterests(profile.interests); setDm(profile.dm_policy); setPrefs(profile.notif_prefs ?? {}) }
@@ -88,26 +96,30 @@ export default function Settings() {
     await supabase.auth.signOut({ scope: 'local' }); nav('/', { replace: true })
   }
 
+  const [params, setParams] = useSearchParams()
+  const hashStatus = typeof window !== 'undefined' && window.location.hash === '#account-status'
+  const screen = (params.get('s') as Screen | null) ?? (hashStatus ? 'status' : null)
+  const open = (s: Screen | null) => {
+    const next = new URLSearchParams(params)
+    if (s) next.set('s', s); else next.delete('s')
+    setParams(next)  // a real history entry, so the phone's Back button returns to the list
+    window.scrollTo(0, 0)
+  }
+  const back = () => { if (params.get('s') && window.history.state?.idx > 0) nav(-1); else { nav('/app/settings', { replace: true }); window.scrollTo(0, 0) } }
+
   if (!profile) return <Spinner />
   const nameLock = nameLockedUntil(profile)
-  return (
-    <div className="stack" style={{ gap: 32 }}>
-      <h1 className="t-title">Settings</h1>
-      <nav aria-label="More" className="chips">
-        <Link className="chip" to="/app/profile/edit">Edit profile</Link>
-        <Link className="chip" to="/app/profile/settings">Profile settings</Link>
-        <Link className="chip" to="/app/hq">Creator HQ</Link>
-        <Link className="chip" to="/app/industry">Industry</Link>
-        <Link className="chip" to="/app/live">Live</Link>
-        <Link className="chip" to="/org">Organization portal</Link>
-        <Link className="chip" to="/app/settings/chat-security">Chat security</Link>
-        <Link className="chip" to="/terms">Terms of Service</Link>
-        <Link className="chip" to="/privacy">Privacy Policy</Link>
-        <Link className="chip" to="/legal">All policies</Link>
-        {staff && <Link className="chip" to="/admin">Admin portal</Link>}
-      </nav>
-      <section aria-labelledby="s-profile">
-        <h2 id="s-profile" className="t-section" style={{ marginBottom: 12 }}>Profile</h2>
+  const saveBtn = <button className="btn primary set-save" disabled={busy} onClick={save}>Save changes</button>
+  const crop = cropping && <ImageCropper file={cropping} onCancel={() => setCropping(null)} onDone={avatar} />
+
+  if (screen && SCREEN_TITLE[screen]) return (
+    <div className="stack set-sub" style={{ gap: 20 }}>
+      <header className="row" style={{ alignItems: 'center' }}>
+        <button className="icon-btn" onClick={back} aria-label="Back to Settings"><ArrowLeft size={22} aria-hidden /></button>
+        <h1 className="t-title">{SCREEN_TITLE[screen]}</h1>
+      </header>
+      {screen === 'profile' && <section aria-labelledby="s-profile">
+        <h2 id="s-profile" className="sr-only">Profile</h2>
         <div className="row" style={{ marginBottom: 16 }}>
           <Avatar size="lg" path={profile.avatar_path} name={profile.display_name || profile.username} />
           <input ref={file} type="file" hidden accept="image/jpeg,image/png,image/webp,image/gif" onChange={e => { pick(e.target.files?.[0]); e.target.value = '' }} />
@@ -121,54 +133,165 @@ export default function Settings() {
           <Collapse title="Choose interests" summary={interests.length ? `${interests.length} selected` : 'None yet'}>
             <div className="chips" role="group" aria-labelledby="st-int">{INTERESTS.map(i => <button key={i} className="chip" aria-pressed={interests.includes(i)} onClick={() => setInterests(c => c.includes(i) ? c.filter(x => x !== i) : c.length < 20 ? [...c, i] : c)}>{i}</button>)}</div>
           </Collapse></div>
-        <h2 className="t-section" style={{ margin: '24px 0 12px' }}>Privacy</h2>
+        {saveBtn}
+        <p className="t-meta" style={{ marginTop: 16 }}>Links, cover photo and more are in <Link to="/app/profile/edit">Edit profile</Link>.</p>
+      </section>}
+      {screen === 'privacy' && <section aria-labelledby="s-privacy">
+        <h2 id="s-privacy" className="sr-only">Privacy</h2>
         <Field id="st-dm" label="Who can message you" hint="Blocked people can never message you, whatever this is set to.">
           <select id="st-dm" className="select" value={dm} onChange={e => setDm(e.target.value as 'friends' | 'everyone')}><option value="friends">Friends only</option><option value="everyone">Anyone on VYBE</option></select>
         </Field>
-        {profile && 'share_activity' in profile && <ShareActivity uid={uid!} initial={(profile as { share_activity?: boolean }).share_activity !== false} />}
-        <fieldset style={{ border: 0, padding: 0, margin: '0 0 16px' }}>
-          <legend className="t-section" style={{ margin: '24px 0 8px' }}>Notifications</legend>
-          <PushSwitch />
-          {NOTIF_TYPES.map(([key, label]) => (
-            <label key={key} className="row" style={{ minHeight: 44 }}>
-              <input type="checkbox" checked={prefs[key] !== false} onChange={e => setPrefs(p => ({ ...p, [key]: e.target.checked }))} /> <span>{label}</span>
-            </label>
-          ))}
-        </fieldset>
-        <button className="btn primary" disabled={busy} onClick={save}>Save changes</button>
-      </section>
-      <section aria-labelledby="s-look">
-        <h2 id="s-look" className="t-section" style={{ marginBottom: 12 }}>Appearance &amp; sound</h2>
-        <ThemeChoice />
-        <label className="row" style={{ minHeight: 44, marginTop: 8 }}>
-          <input type="checkbox" checked={sounds} onChange={e => { setSounds(e.target.checked); setSoundsEnabled(e.target.checked); if (e.target.checked) playSound('success') }} /> <span>Interface sounds (likes, comments, shares, notifications)</span>
-        </label>
-        <FeedSoundSwitch />
+        {saveBtn}
+        <h2 className="t-section" style={{ margin: '24px 0 4px' }}>Activity</h2>
+        <p className="t-meta" style={{ marginBottom: 4 }}>These save as soon as you change them.</p>
+        {'share_activity' in profile && <ShareActivity uid={uid!} initial={(profile as { share_activity?: boolean }).share_activity !== false} />}
         <label className="row" style={{ minHeight: 44 }}>
           <input type="checkbox" checked={active} onChange={e => { setActive(e.target.checked); setShowActive(e.target.checked) }} /> <span>Show my friends when I’m active (the green dot in Messages)</span>
         </label>
-      </section>
-      <DataChoice />
-      <FeedLearning />
-      <AccountStatus />
-      <section aria-labelledby="s-blocked">
-        <h2 id="s-blocked" className="t-section">Blocked accounts</h2>
-        {blocked.loading ? <Spinner /> : !blocked.data?.length ? <p className="t-support" style={{ marginTop: 8 }}>You haven't blocked anyone.</p> : (
+        <h2 className="t-section" style={{ margin: '24px 0 8px' }}>More privacy</h2>
+        <ul className="ps-list">
+          <Row to="/app/profile/settings/privacy" icon={Lock} label="Profile privacy" hint="Who sees your profile, posts and friends" />
+          <Row to="/app/settings/chat-security" icon={KeyRound} label="Chat security" hint="End-to-end encryption keys for Messages" />
+          <Row onClick={() => open('blocked')} icon={Ban} label="Blocked accounts" hint={blockedHint(blocked.data)} />
+        </ul>
+      </section>}
+      {screen === 'notifications' && <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
+        <legend className="sr-only">Notifications</legend>
+        <h2 className="t-section" style={{ marginBottom: 8 }}>On this phone</h2>
+        <PushSwitch />
+        {pushNow === 'unsupported' && <p className="t-meta" style={{ marginBottom: 8 }}>Push notifications work in the VYBE app for Android. <Link to="/download">Get the app</Link>.</p>}
+        <h2 className="t-section" style={{ margin: '16px 0 4px' }}>What to tell me about</h2>
+        <div className="row" style={{ gap: 8, marginBottom: 4 }}>
+          <button className="btn sm" onClick={() => setPrefs(Object.fromEntries(NOTIF_TYPES.map(([k]) => [k, true])))}>All on</button>
+          <button className="btn sm" onClick={() => setPrefs(Object.fromEntries(NOTIF_TYPES.map(([k]) => [k, false])))}>All off</button>
+        </div>
+        {NOTIF_GROUPS.map(g => (
+          <div key={g.title} className="set-group">
+            <h3 className="t-meta set-group-h">{g.title}</h3>
+            {NOTIF_TYPES.filter(([k]) => g.keys.includes(k)).map(([key, label]) => (
+              <label key={key} className="row" style={{ minHeight: 44 }}>
+                <input type="checkbox" checked={prefs[key] !== false} onChange={e => setPrefs(p => ({ ...p, [key]: e.target.checked }))} /> <span>{label}</span>
+              </label>
+            ))}
+          </div>
+        ))}
+        {saveBtn}
+      </fieldset>}
+      {screen === 'blocked' && <section aria-labelledby="s-blocked">
+        <h2 id="s-blocked" className="sr-only">Blocked accounts</h2>
+        <p className="t-meta" style={{ marginBottom: 8 }}>Blocked people can’t find your profile, see your posts or message you. They aren’t told.</p>
+        {blocked.loading ? <Spinner /> : blocked.error ? <p className="error" role="alert">{errMsg(blocked.error)}</p> : !blocked.data?.length ? <p className="t-support" style={{ marginTop: 8 }}>You haven't blocked anyone.</p> : (
           <div className="list">{blocked.data.map(b => <div key={b.id} className="item row"><Avatar path={b.avatar_path} name={b.display_name} /><span className="grow">{b.display_name}</span><button className="btn sm" onClick={() => unblock(b.id)}>Unblock</button></div>)}</div>
         )}
-      </section>
-      <section aria-labelledby="s-account">
-        <h2 id="s-account" className="t-section" style={{ marginBottom: 8 }}>Account</h2>
+      </section>}
+      {screen === 'feed' && <FeedLearning />}
+      {screen === 'status' && <AccountStatus />}
+      {screen === 'appearance' && <section aria-labelledby="s-look">
+        <h2 id="s-look" className="sr-only">Appearance &amp; sound</h2>
+        <h2 className="t-section" style={{ marginBottom: 8 }}>Theme</h2>
+        <ThemeChoice />
+        <h2 className="t-section" style={{ margin: '20px 0 4px' }}>Sound</h2>
+        <label className="row" style={{ minHeight: 44 }}>
+          <input type="checkbox" checked={sounds} onChange={e => { setSounds(e.target.checked); setSoundsEnabled(e.target.checked); if (e.target.checked) playSound('success') }} /> <span>Interface sounds (likes, comments, shares, notifications)</span>
+        </label>
+        <FeedSoundSwitch />
+      </section>}
+      {screen === 'data' && <DataChoice />}
+      {screen === 'account' && <section aria-labelledby="s-account">
+        <h2 id="s-account" className="sr-only">Account</h2>
         <p className="t-support" style={{ marginBottom: 12 }}>Signed in as {session?.user.email}</p>
-        <div className="row" style={{ flexWrap: 'wrap' }}>
-          <button className="btn" onClick={signOut}>Sign out</button>
-          <button className="btn" onClick={exportData} disabled={busy}>Export my data</button>
-          <button className="btn danger" onClick={del}>Delete account</button>
-        </div>
-      </section>
-      {cropping && <ImageCropper file={cropping} onCancel={() => setCropping(null)} onDone={avatar} />}
+        <ul className="ps-list">
+          <Row onClick={exportData} disabled={busy} icon={Download} label="Export my data" hint="A file with your profile, posts, saves and plans" />
+          <Row onClick={del} icon={Trash2} label="Delete account" hint="Permanently deletes your account and content" danger />
+        </ul>
+      </section>}
+      {crop}
     </div>
   )
+
+  const q = query.trim().toLowerCase()
+  const restricted = safety.data?.restrictions.some(r => !r.lifted && r.kind !== 'warning' && (!r.ends_at || Date.parse(r.ends_at) > Date.now())) ?? false
+  const on = NOTIF_TYPES.filter(([k]) => prefs[k] !== false).length
+  const pushWord = pushNow === 'on' ? 'Push on' : pushNow === 'off' ? 'Push off' : pushNow === 'blocked' ? 'Push blocked' : pushNow === 'update' ? 'Push needs the app update' : null
+  const groups: { title: string; rows: RowSpec[] }[] = [
+    { title: 'Your account', rows: [
+      { key: 'profile', icon: UserRound, label: 'Profile', hint: 'Photo, name, bio, city, interests', words: 'avatar picture display name bio city location interests' },
+      { to: '/app/profile/settings', icon: Settings2, label: 'Profile settings', hint: 'Follow settings, highlights, archive, tags, verification', words: 'archive highlights tags verified view as' },
+      { key: 'status', icon: restricted ? ShieldAlert : ShieldCheck, label: 'Account status', hint: safety.loading ? 'Decisions and appeals' : restricted ? 'Action needed: your account is restricted' : safety.data ? 'In good standing' : 'Decisions and appeals', alert: restricted, words: 'moderation appeal suspended restricted warning safety' },
+      { key: 'account', icon: CircleUser, label: 'Account', hint: 'Export your data, delete your account', words: 'email export delete download data' },
+    ] },
+    { title: 'How you use VYBE', rows: [
+      { key: 'notifications', icon: Bell, label: 'Notifications', hint: [pushWord, `${on} of ${NOTIF_TYPES.length} kinds on`].filter(Boolean).join(' · '), words: 'push alerts phone test' },
+      { key: 'privacy', icon: Lock, label: 'Privacy', hint: `Messages from ${dm === 'everyone' ? 'anyone on VYBE' : 'friends only'}`, words: 'message dm activity active green dot share chat security encryption' },
+      { key: 'blocked', icon: Ban, label: 'Blocked accounts', hint: blockedHint(blocked.data), words: 'unblock block' },
+      { key: 'feed', icon: Sparkles, label: 'Your feed', hint: 'What VYBE learns, recommendations', words: 'learning personalise recommendations reset forget home discover trending' },
+    ] },
+    { title: 'Display & media', rows: [
+      { key: 'appearance', icon: Palette, label: 'Appearance & sound', hint: `${THEME_WORD[themePref]} theme · ${sounds ? 'sounds on' : 'sounds off'}`, words: 'theme dark light mode sound audio' },
+      { key: 'data', icon: Gauge, label: 'Data & video', hint: `${MODES.find(m => m.id === dataMode)?.label ?? 'Automatic'} · this device`, words: 'data saver quality video hd device' },
+    ] },
+    { title: 'For creators & organisers', rows: [
+      { to: '/app/hq', icon: LayoutDashboard, label: 'Creator HQ', hint: 'Your work, bookings and earnings', words: 'creator studio bookings' },
+      { to: '/app/industry', icon: Briefcase, label: 'Industry', hint: 'Opportunities and people in the scene', words: 'opportunities jobs' },
+      { to: '/app/live', icon: Radio, label: 'Live', hint: 'Go live or watch broadcasts', words: 'broadcast stream' },
+      { to: '/org', icon: Building2, label: 'Organization portal', hint: 'Run a page for your venue, brand or collective', words: 'org organiser organizer business' },
+      ...(staff ? [{ to: '/admin', icon: ShieldHalf, label: 'Admin portal', hint: 'Staff tools', words: 'staff moderation' }] : []),
+    ] },
+    { title: 'Help & legal', rows: [
+      { to: '/download', icon: Smartphone, label: 'App Centre', hint: 'Get or update the VYBE app', words: 'download apk android update' },
+      { to: '/guidelines', icon: BookOpen, label: 'Community Guidelines', hint: 'What’s allowed on VYBE', words: 'rules' },
+      { to: '/terms', icon: FileText, label: 'Terms of Service', hint: '', words: 'legal' },
+      { to: '/privacy', icon: FileText, label: 'Privacy Policy', hint: '', words: 'legal data' },
+      { to: '/legal', icon: Scale, label: 'All policies', hint: '', words: 'legal' },
+    ] },
+  ]
+  const match = (r: RowSpec) => !q || `${r.label} ${r.hint} ${r.words}`.toLowerCase().includes(q)
+  const shown = groups.map(g => ({ ...g, rows: g.rows.filter(match) })).filter(g => g.rows.length)
+  return (
+    <div className="stack set-hub" style={{ gap: 20 }}>
+      <h1 className="t-title">Settings</h1>
+      <Link to={`/app/u/${profile.username}`} className="set-me">
+        <Avatar path={profile.avatar_path} name={profile.display_name || profile.username} />
+        <span className="grow" style={{ minWidth: 0 }}><b className="clamp-1">{profile.display_name || profile.username}</b><span className="t-meta clamp-1" style={{ display: 'block' }}>@{profile.username} · See your profile</span></span>
+        <ChevronRight size={20} aria-hidden />
+      </Link>
+      {restricted && <button className="notice t-danger set-alert" onClick={() => open('status')}><ShieldAlert size={18} aria-hidden /> Your account has a restriction. See what happened and appeal.</button>}
+      <label className="set-search"><Search size={18} aria-hidden /><input type="search" className="input" placeholder="Search settings" aria-label="Search settings" value={query} onChange={e => setQuery(e.target.value)} /></label>
+      {shown.map(g => (
+        <section key={g.title} aria-label={g.title}>
+          <h2 className="t-meta set-group-h">{g.title}</h2>
+          <ul className="ps-list">{g.rows.map(r => <Row key={r.label} {...r} onClick={r.key ? () => open(r.key!) : undefined} />)}</ul>
+        </section>
+      ))}
+      {!shown.length && <p className="t-meta">No settings match “{query}”.</p>}
+      <section aria-label="Sign out">
+        <p className="t-meta" style={{ marginBottom: 8 }}>Signed in as {session?.user.email}</p>
+        <button className="btn set-signout" onClick={signOut}><LogOut size={18} aria-hidden /> Sign out</button>
+      </section>
+      {crop}
+    </div>
+  )
+}
+
+type Screen = 'profile' | 'privacy' | 'notifications' | 'blocked' | 'feed' | 'status' | 'appearance' | 'data' | 'account'
+const SCREEN_TITLE: Record<Screen, string> = { profile: 'Profile', privacy: 'Privacy', notifications: 'Notifications', blocked: 'Blocked accounts', feed: 'Your feed', status: 'Account status', appearance: 'Appearance & sound', data: 'Data & video', account: 'Account' }
+const THEME_WORD = { system: 'System', light: 'Light', dark: 'Dark' } as const
+const NOTIF_GROUPS: { title: string; keys: string[] }[] = [
+  { title: 'Friends', keys: ['friend_request', 'friend_accepted'] },
+  { title: 'Posts & comments', keys: ['reaction', 'comment', 'comment_reply', 'comment_mention', 'discussion_invite'] },
+  { title: 'Plans & events', keys: ['event_invite', 'rsvp', 'new_event', 'event_update', 'live_started'] },
+  { title: 'Communities', keys: ['community_join'] },
+]
+const blockedHint = (d: PublicProfile[] | undefined | null) => d == null ? 'People you blocked' : d.length ? `${d.length} blocked` : 'Nobody blocked'
+
+type RowSpec = { key?: Screen; to?: string; icon: LucideIcon; label: string; hint: string; words?: string; alert?: boolean }
+function Row({ to, icon: Icon, label, hint, alert, danger, disabled, onClick }: { to?: string; icon: LucideIcon; label: string; hint: string; alert?: boolean; danger?: boolean; disabled?: boolean; onClick?: () => void }) {
+  const body = <>
+    <span className={`set-ic${alert || danger ? ' bad' : ''}`}><Icon size={20} aria-hidden /></span>
+    <span className="grow" style={{ minWidth: 0 }}><b className={danger ? 't-danger' : undefined}>{label}</b>{hint && <span className={`t-meta${alert ? ' t-danger' : ''}`} style={{ display: 'block' }}>{hint}</span>}</span>
+    {!danger && <ChevronRight size={20} aria-hidden className="set-chev" />}
+  </>
+  return <li>{onClick ? <button className="ps-row" disabled={disabled} onClick={onClick}>{body}</button> : <Link to={to!} className="ps-row">{body}</Link>}</li>
 }
 
 const MODES: { id: DataMode; label: string; text: string }[] = [
