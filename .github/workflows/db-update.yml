@@ -163,7 +163,7 @@ jobs:
           sq "moderation appeals" "select status, count(*) as n from public.moderation_appeals group by 1 order by 1"
           sq "music" "select (select count(*) from public.music_tracks where active) as active_tracks, (select count(*) from public.music_releases) as releases, (select count(*) from public.music_track_splits) as splits"
           sq "creators and portfolios" "select (select count(*) from public.creator_profiles) as creator_profiles, (select count(*) from public.portfolio_items) as portfolio_items, (select count(*) from public.organizations where kind = 'artist') as artist_pages"
-          sq "verification" "select status, count(*) as n from public.verification_requests group by 1 order by 1"
+          sq "verification" "select state, count(*) as n from public.verification_requests group by 1 order by 1"
           echo "--- payment secret names (names only)"
           curl -sS "https://api.supabase.com/v1/projects/$PROJECT_REF/secrets" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" | jq -c '[.[].name | select(test("PAYFAST|OZOW|STITCH|PEACH|PAYSTACK"; "i"))]'
           rm -f body.json
