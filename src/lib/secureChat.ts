@@ -116,11 +116,25 @@ export function useSecureChat(o: { conversationId: string; uid: string | null; p
 }
 
 /* ---------------------------------------------------------------- encrypted attachments */
+/**
+ * Decrypted files held as blob URLs. Each one keeps the whole decrypted file in memory until it is revoked, so the cache
+ * is bounded: past ATTACHMENT_CACHE_LIMIT the least recently opened are released (a later open downloads it again).
+ * Without the bound, scrolling a long media-heavy chat kept every photo and video in memory for the whole session.
+ */
+export const ATTACHMENT_CACHE_LIMIT = 32
 const cache = new Map<string, Promise<string>>()
-/** Downloads an encrypted attachment, decrypts it in the browser and returns a local blob URL (cached for the session). */
+function evictAttachments() {
+  for (const [id, p] of cache) {
+    if (cache.size <= ATTACHMENT_CACHE_LIMIT) break
+    cache.delete(id)
+    p.then(url => URL.revokeObjectURL(url), () => {})
+  }
+}
+/** Downloads an encrypted attachment, decrypts it in the browser and returns a local blob URL (cached, bounded). */
 export function openAttachment(path: string, key: string, iv: string, mime: string): Promise<string> {
   const id = `${path}|${key}`
   let p = cache.get(id)
+  if (p) { cache.delete(id); cache.set(id, p) }  // most recently opened goes last
   if (!p) {
     p = (async () => {
       const link = await signedFileUrl(path)
@@ -131,6 +145,7 @@ export function openAttachment(path: string, key: string, iv: string, mime: stri
     })()
     p.catch(() => cache.delete(id))
     cache.set(id, p)
+    evictAttachments()
   }
   return p
 }

@@ -78,3 +78,17 @@ describe('predictive screen loading', () => {
     expect(screenOf('/somewhere')).toBeNull()
   })
 })
+
+describe('hls memory ceiling (UES-360: other apps must not be pushed out of memory)', () => {
+  it('caps buffered bytes per player, tighter on constrained devices', () => {
+    const normal = hlsTuning({ tier: 'excellent', mbps: 30 }, false)
+    const small = hlsTuning({ tier: 'excellent', mbps: 30 }, false, true)
+    expect(normal.config.maxBufferSize).toBe(30 * 1024 * 1024)
+    expect(small.config.maxBufferSize).toBe(12 * 1024 * 1024)
+    expect(small.config.backBufferLength).toBeLessThan(normal.config.backBufferLength)
+  })
+  it('never lets the time limit grow past 30 s (hls.js default is 600 s)', () => {
+    for (const tier of ['critical', 'poor', 'moderate', 'good', 'excellent', 'unknown'] as const)
+      for (const lowEnd of [false, true]) expect(hlsTuning({ tier, mbps: null }, false, lowEnd).config.maxMaxBufferLength).toBe(30)
+  })
+})

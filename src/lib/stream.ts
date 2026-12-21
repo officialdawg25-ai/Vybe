@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useRef } from 'react'
 import { noteThroughput, snapshot } from './velocity/network'
 import { capIndex, hlsTuning } from './velocity/video'
+import { currentPolicy } from './dataMode'
 import { callFunction } from './functions'
 import { UploadError, backoff, queued, tracked, xhrRequest } from './upload'
 
@@ -127,7 +128,7 @@ export function useHlsAttach(video: HTMLVideoElement | null, hls: string | null,
       if (!live) return
       if (!Hls.isSupported()) { fatal.current(); return }
       // Where to start and how much to buffer follow the measured connection (velocity/video); data saver caps at 480p.
-      const tune = hlsTuning(snapshot(), small)
+      const tune = hlsTuning(snapshot(), small, currentPolicy().lowEnd)
       const player = new Hls(tune.config)
       h = player
       let netTries = 0, mediaTries = 0, parsed = false
