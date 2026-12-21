@@ -28,7 +28,7 @@ jobs:
       - name: Check the token and the requested updates
         run: |
           if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then echo "::error::SUPABASE_ACCESS_TOKEN is empty."; exit 1; fi
-          [ "$UPDATES" = "logs" ] || [ "$UPDATES" = "r2-cors" ] || [ "$UPDATES" = "bank" ] || [ "$UPDATES" = "push" ] && exit 0
+          [ "$UPDATES" = "logs" ] || [ "$UPDATES" = "r2-cors" ] || [ "$UPDATES" = "bank" ] || [ "$UPDATES" = "push" ] || [ "$UPDATES" = "legal" ] && exit 0
           for n in $UPDATES; do
             [[ "$n" =~ ^[0-9]{2,3}$ ]] || { echo "::error::'$n' is not an update number"; exit 1; }
             [ -f "supabase/manual/update-$n/run-me.sql" ] || { echo "::error::supabase/manual/update-$n/run-me.sql does not exist"; exit 1; }
@@ -132,8 +132,43 @@ jobs:
             --data-urlencode "sql=select log_attributes['response.status_code'] as status, count() as n, max(timestamp) as newest from logs where source = 'function_edge_logs' and log_attributes['request.pathname'] like '%push-send%' group by status" \
             --data-urlencode "iso_timestamp_start=$start" --data-urlencode "iso_timestamp_end=$end" | jq -c '.result // .'
           rm -f body.json
+      # updates: "legal" reads (never changes) what the legal and compliance audit needs to know about live use: how many
+      # orders, bookings and payouts exist and in which states, which legal documents and versions members accepted, staff
+      # role counts, feature switches, retention approvals, report reasons, legal holds and the age mix. Aggregate counts
+      # and states only: never a name, email, user id, amount per person, bank detail, token or secret value.
+      - name: Read the legal and compliance state (read-only)
+        if: inputs.updates == 'legal'
+        run: |
+          set -uo pipefail
+          sq() { echo "--- $1"; jq -n --arg q "$2" '{query: $q}' > body.json
+                 curl -sS -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' --data @body.json | jq -c '.'; }
+          sq "ticket/badge/sponsor orders" "select provider, status, count(*) as n, sum(total_cents) as total_cents, min(paid_at) as first_paid, max(paid_at) as last_paid from public.orders group by 1,2 order by 1,2"
+          sq "booking orders" "select provider, status, count(*) as n, sum(total_cents) as total_cents, max(paid_at) as last_paid from public.booking_orders group by 1,2 order by 1,2"
+          sq "artist booking orders" "select provider, status, count(*) as n, sum(total_cents) as total_cents, max(paid_at) as last_paid from public.artist_booking_orders group by 1,2 order by 1,2"
+          sq "payment notifications" "select provider, outcome, count(*) as n, max(first_seen_at) as newest from public.payment_notifications group by 1,2 order by 1,2" 
+          sq "payouts" "select status, count(*) as n, sum(amount_cents) as total_cents, max(paid_at) as last_paid from public.payouts group by 1 order by 1"
+          sq "payout accounts" "select count(*) as n from public.payout_accounts"
+          sq "refunds" "select status, count(*) as n from public.refunds group by 1 order by 1"
+          sq "disputes (chargebacks)" "select count(*) as n from public.disputes"
+          sq "journal" "select count(*) as entries, min(created_at) as first, max(created_at) as last from public.journal_entries"
+          sq "legal documents" "select doc, version, requires_consent, published_at::date from public.legal_documents order by doc, version"
+          sq "acceptances" "select doc, version, source, count(*) as n from public.user_consents group by 1,2,3 order by 1,2,3"
+          sq "members" "select count(*) as accounts from public.profiles"
+          sq "age mix (from private birth dates)" "select case when birth_date is null then 'unknown' when birth_date > current_date - interval '18 years' then 'under 18' else '18+' end as band, count(*) as n from public.profile_private group by 1 order by 1"
+          sq "staff roles" "select role, count(*) as n from public.staff group by 1 order by 1"
+          sq "feature switches" "select key, enabled from public.feature_switches order by key"
+          sq "retention policies" "select count(*) as n, count(*) filter (where approved) as approved, count(*) filter (where enforceable) as enforceable from public.retention_policies"
+          sq "reports by reason" "select reason, status, count(*) as n from public.reports group by 1,2 order by 1,2"
+          sq "legal holds" "select scope_type, count(*) filter (where released_at is null) as active, count(*) as total from public.legal_holds group by 1"
+          sq "moderation appeals" "select status, count(*) as n from public.moderation_appeals group by 1 order by 1"
+          sq "music" "select (select count(*) from public.music_tracks where active) as active_tracks, (select count(*) from public.music_releases) as releases, (select count(*) from public.music_track_splits) as splits"
+          sq "creators and portfolios" "select (select count(*) from public.creator_profiles) as creator_profiles, (select count(*) from public.portfolio_items) as portfolio_items, (select count(*) from public.organizations where kind = 'artist') as artist_pages"
+          sq "verification" "select status, count(*) as n from public.verification_requests group by 1 order by 1"
+          echo "--- payment secret names (names only)"
+          curl -sS "https://api.supabase.com/v1/projects/$PROJECT_REF/secrets" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" | jq -c '[.[].name | select(test("PAYFAST|OZOW|STITCH|PEACH|PAYSTACK"; "i"))]'
+          rm -f body.json
       - name: Apply, in order, stopping at the first failure
-        if: inputs.updates != 'logs' && inputs.updates != 'r2-cors' && inputs.updates != 'bank' && inputs.updates != 'push'
+        if: inputs.updates != 'logs' && inputs.updates != 'r2-cors' && inputs.updates != 'bank' && inputs.updates != 'push' && inputs.updates != 'legal'
         run: |
           set -euo pipefail
           for n in $UPDATES; do
