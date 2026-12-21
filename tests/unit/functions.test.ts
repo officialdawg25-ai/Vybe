@@ -214,6 +214,16 @@ describe('ozow-notify', () => {
     const good = mk({ status: 200, body: [{ status: 'Complete', amount: 160.5 }] }); expect((await handleOzowNotify(itnReq(await ozowBody()), good.deps)).status).toBe(200)
     const bad = mk({ status: 200, body: [{ status: 'Pending', amount: 160.5 }] }); expect((await handleOzowNotify(itnReq(await ozowBody()), bad.deps)).status).toBe(400); expect(bad.rpcs('fulfill_order')).toHaveLength(0)
   })
+  it('never settles a LIVE Ozow payment without asking Ozow, and retries when Ozow cannot be reached', async () => {
+    const o = order({ provider: 'ozow' })
+    const live = fake({ order: o }); live.deps.env = { ...ENV, OZOW_IS_TEST: '0' }
+    expect((await handleOzowNotify(itnReq(await ozowBody({ IsTest: 'false' })), live.deps)).status).toBe(503)
+    expect(live.rpcs('fulfill_order')).toHaveLength(0)
+    const down = fake({ order: o }); down.deps.env = { ...ENV, OZOW_API_KEY: 'k' }
+    const realFetch = down.deps.fetch; down.deps.fetch = (async (u: RequestInfo | URL, i?: RequestInit) => String(u).startsWith('https://api.ozow.com/') ? Promise.reject(new TypeError('network')) : realFetch(u, i)) as typeof fetch
+    expect((await handleOzowNotify(itnReq(await ozowBody()), down.deps)).status).toBe(503)
+    expect(down.rpcs('fulfill_order')).toHaveLength(0)
+  })
   it('closes cancelled payments', async () => {
     const f = fake({ order: order({ provider: 'ozow' }) }); await handleOzowNotify(itnReq(await ozowBody({ Status: 'Cancelled' })), f.deps)
     expect(f.rpcs('close_order')).toEqual([{ p_order: OID, p_status: 'cancelled' }])
@@ -406,6 +416,14 @@ describe('livekit', () => {
     const t = await signToken({ apiKey: 'k', secret: 'sss', video: {}, ttlSec: 10, now: 1_000_000 })
     expect(await verifyJwt(t, 'sss', 1_005_000)).not.toBeNull(); expect(await verifyJwt(t, 'sss', 2_000_000)).toBeNull(); expect(await verifyJwt(t, 'nope', 1_005_000)).toBeNull()
     expect(await verifyWebhook('garbage', '{}', 'k', 'sss')).toBe(false)
+    // A correctly signed webhook token without an expiry is refused (it could otherwise be replayed for ever).
+    const body = '{}', sha = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body)))))
+    const b64u = (x: string) => btoa(x).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')
+    const h = b64u(JSON.stringify({ alg: 'HS256', typ: 'JWT' })), p = b64u(JSON.stringify({ iss: 'k', sha256: sha }))
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode('sss'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+    const sig = b64u(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${h}.${p}`)))))
+    expect(await verifyJwt(`${h}.${p}.${sig}`, 'sss')).not.toBeNull()              // the signature itself is valid
+    expect(await verifyWebhook(`Bearer ${h}.${p}.${sig}`, body, 'k', 'sss')).toBe(false)
   })
 })
 

@@ -53,7 +53,8 @@ export async function verifyJwt(token: string, secret: string, now = Date.now())
 export async function verifyWebhook(authHeader: string | null, body: string, apiKey: string, secret: string, now = Date.now()) {
   if (!authHeader) return false
   const claims = await verifyJwt(authHeader.replace(/^Bearer\s+/i, ''), secret, now)
-  if (!claims || claims.iss !== apiKey) return false
+  // A webhook token must expire (verifyJwt rejects an expired one); one without exp could be replayed for ever.
+  if (!claims || claims.iss !== apiKey || typeof claims.exp !== 'number') return false
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(body)))
   let s = ''; for (const b of digest) s += String.fromCharCode(b)
   const b64 = btoa(s)

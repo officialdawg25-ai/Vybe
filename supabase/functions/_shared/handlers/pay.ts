@@ -174,9 +174,14 @@ export async function handleOzowNotify(req: Request, deps: Deps): Promise<Respon
   if (status !== 'Complete') { await noteOutcome(svc, noteId, 'ignored'); return text('OK') }
   if (amount !== Number(order.total_cents) || p.get('CurrencyCode') !== 'ZAR') { await noteOutcome(svc, noteId, 'amount_mismatch'); return text('amount mismatch', 400) }
 
-  if (deps.env.OZOW_API_KEY) {    // belt and braces: ask Ozow directly
+  // Live payments are confirmed with Ozow directly before anything is fulfilled; a notification alone is not enough.
+  // Without the API key a live payment is not settled: 503 makes Ozow send the notification again once it is set.
+  if (!deps.env.OZOW_API_KEY && deps.env.OZOW_IS_TEST !== '1') { await noteOutcome(svc, noteId, 'not_confirmed'); return text('confirmation unavailable', 503) }
+  if (deps.env.OZOW_API_KEY) {
     const q = new URLSearchParams({ siteCode: deps.env.OZOW_SITE_CODE!, transactionReference: order.id, isTest: deps.env.OZOW_IS_TEST === '1' ? 'true' : 'false' })
-    const r = await deps.fetch(`https://api.ozow.com/GetTransactionByReference?${q}`, { headers: { ApiKey: deps.env.OZOW_API_KEY, accept: 'application/json' } })
+    let r: Response
+    try { r = await deps.fetch(`https://api.ozow.com/GetTransactionByReference?${q}`, { headers: { ApiKey: deps.env.OZOW_API_KEY, accept: 'application/json' }, signal: AbortSignal.timeout(10_000) }) }
+    catch { await noteOutcome(svc, noteId, 'not_confirmed'); return text('confirmation unavailable', 503) }
     const t = ((await r.json().catch(() => [])) as { status?: string; amount?: number }[])[0]
     if (!r.ok || t?.status !== 'Complete' || rands(Math.round(Number(t?.amount) * 100)) !== rands(order.total_cents)) { await noteOutcome(svc, noteId, 'not_confirmed'); return text('not confirmed', 400) }
   }

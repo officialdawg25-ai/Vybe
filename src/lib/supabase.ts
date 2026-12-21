@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { slotStorageKey } from './slot'
+import { withDeadline } from './timeoutFetch'
 
 // Public, browser-safe defaults for this project, so a build made without the variables (e.g. Cloudflare's own git build) still connects.
 // A publishable key only identifies the project; Row Level Security is what protects the data. Build variables override these.
@@ -28,6 +29,8 @@ const extraKey = slotStorageKey(new URL(url || 'http://localhost').hostname.spli
 export const supabase = createClient(url || 'http://localhost', key || 'unconfigured', {
   // storageKey is only passed for extra accounts: an explicit `undefined` would replace Supabase's default key and sign everyone out.
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, ...(extraKey ? { storageKey: extraKey } : {}) },
+  // Database and function calls give up after a deadline instead of hanging on a dead link (see timeoutFetch.ts).
+  global: { fetch: withDeadline() },
 })
 
 /** A brand file (hero, billboard and promo creatives, Discover tile covers, the music catalogue): public, shown to anyone.

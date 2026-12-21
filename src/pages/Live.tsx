@@ -10,6 +10,7 @@ import { Empty, ErrorState, Field, Sheet, Spinner, errMsg, toast } from '../ui'
 import { localTimeZone, zonedLocalToUtc } from '../lib/format'
 import { isMissingSchema, money } from '../lib/tickets'
 import type { PublicProfile } from '../lib/types'
+import { debounce } from '../lib/debounce'
 
 interface Stream { id: string; host: string; title: string; status: 'scheduled' | 'live' | 'ended' | 'cancelled'; visibility: 'public' | 'friends'; scheduled_for: string | null; access?: 'open' | 'ticket' | 'paid'; price_cents?: number | null; event_id?: string | null; viewers_peak?: number; profiles: PublicProfile }
 
@@ -29,8 +30,10 @@ export default function Live() {
   }, [])
   // Streams going live or ending update this list without a refresh (Realtime respects the same row visibility rules).
   useEffect(() => {
-    const ch = supabase.channel('live-list').on('postgres_changes', { event: '*', schema: 'public', table: 'live_streams' }, () => list.reload()).subscribe()
-    return () => { supabase.removeChannel(ch) }
+    // Every viewer-count change fires this; a burst of them becomes one reload (no refetch storm on every open screen).
+    const reload = debounce(() => list.reload(), 1500)
+    const ch = supabase.channel('live-list').on('postgres_changes', { event: '*', schema: 'public', table: 'live_streams' }, () => reload()).subscribe()
+    return () => { reload.cancel(); supabase.removeChannel(ch) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const cancel = async (id: string) => {

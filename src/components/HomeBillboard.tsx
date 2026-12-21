@@ -8,6 +8,7 @@ import { playSound } from '../lib/sounds'
 import { HOUSE, promoUrl, safeLink, slideLabel, track, useBillboard, useBillboardSound, useInView, useReducedMotion, type BillboardItem, type Placement, type PromoSlide, type TrendingEvent } from '../lib/promos'
 import type { Place } from '../lib/location'
 import { supabase } from '../lib/supabase'
+import { usePolicy } from '../lib/dataMode'
 
 /**
  * The Home billboard: the screen between the header and the composer. Trending plans near you, interleaved with slides
@@ -137,13 +138,18 @@ function BillboardMedia({ src, type, poster, pos, audible }: { src: string; type
   const [failed, setFailed] = useState(false)
   const [stillFailed, setStillFailed] = useState(false)
   const v = useRef<HTMLVideoElement>(null)
+  const policy = usePolicy(), reduce = useReducedMotion()
+  const stillOnly = !policy.autoplayFeedVideo || reduce
   useEffect(() => {
     const el = v.current; if (!el) return
     el.muted = !audible
     void el.play().catch(() => { if (!el.muted) { el.muted = true; void el.play().catch(() => {}) } })
   }, [audible, src])
   const fail = () => { if (!failed) { console.warn('billboard media unavailable', src.split('?')[0]); setFailed(true) } }
-  if (type === 'video' && !failed) return <video ref={v} className="bb-media" src={src} poster={poster} autoPlay loop muted playsInline preload="auto" style={{ objectPosition: pos }} onError={fail} />
+  // Data saver, a weak link or reduced motion: no autoplaying, looping video on the first screen. The poster shows
+  // instead; without one, only the first frame is fetched (preload="metadata") and nothing plays.
+  if (type === 'video' && !failed && stillOnly && !poster) return <video className="bb-media" src={src} muted playsInline preload="metadata" style={{ objectPosition: pos }} onError={fail} />
+  if (type === 'video' && !failed && !stillOnly) return <video ref={v} className="bb-media" src={src} poster={poster} autoPlay loop muted playsInline preload="auto" style={{ objectPosition: pos }} onError={fail} />
   const still = type === 'video' ? poster : src
   if (!still || stillFailed) return null
   return <img className="bb-media" src={still} alt="" style={{ objectPosition: pos }} decoding="async" onError={() => { if (type !== 'video') fail(); setStillFailed(true) }} />

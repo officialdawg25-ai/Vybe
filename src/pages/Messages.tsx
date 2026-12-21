@@ -372,12 +372,21 @@ function Thread({ id }: { id: string }) {
   }
   const needSecure = () => { if (sc.status === 'loading') { toast('One moment…'); return true } if (sc.status === 'waiting-key') { toast('Waiting for the group key. It arrives when a member who has it opens this chat.'); return true } if (sc.status === 'locked-out') { toast('This group is end-to-end encrypted and this browser cannot take part.'); return true } if (sc.status === 'needs-setup') { setKeySheet(true); return true } if (sc.blocked) { setCodeSheet(true); return true } return false }
   const addPending = (cid: string, extra: Partial<Msg>) => setMsgs(cur => [...cur, { id: cid, client_id: cid, conversation_id: id, sender: uid!, body: '', created_at: new Date().toISOString(), deleted_at: null, pending: true, ...extra }])
-  const dropPending = (cid: string) => setMsgs(cur => cur.filter(m => m.id !== cid))
+  // Local previews of files this screen sent: each holds the whole file in memory, so they are released when the
+  // send fails and when the conversation closes (the delivered message then loads the server copy).
+  const previews = useRef(new Set<string>())
+  const localPreview = (b: Blob) => { const u = URL.createObjectURL(b); previews.current.add(u); return u }
+  useEffect(() => () => { for (const u of previews.current) URL.revokeObjectURL(u); previews.current.clear() }, [])
+  const dropPending = (cid: string) => setMsgs(cur => {
+    const gone = cur.find(m => m.id === cid)?.preview
+    if (gone && previews.current.delete(gone)) URL.revokeObjectURL(gone)
+    return cur.filter(m => m.id !== cid)
+  })
 
   const sendMedia = async (f?: File) => {
     if (!f || !uid || needSecure()) return
     const c = validateMedia(f); if (!c.ok) return toast(c.error)
-    const cid = crypto.randomUUID(), local = URL.createObjectURL(f)
+    const cid = crypto.randomUUID(), local = localPreview(f)
     if (sc.status === 'secure') {
       addPending(cid, { e2ee: true, preview: local, file_path: 'pending' })
       try {
@@ -420,7 +429,7 @@ function Thread({ id }: { id: string }) {
   /** Video notes: encrypted like any attachment in secure chats (the "note" flag travels inside the envelope). */
   const sendVideoNote = async (clip: { blob: Blob; mime: string; ms: number }) => {
     if (!uid || needSecure()) throw new Error('This chat is not ready yet.')
-    const cid = crypto.randomUUID(), local = URL.createObjectURL(clip.blob)
+    const cid = crypto.randomUUID(), local = localPreview(clip.blob)
     if (sc.status === 'secure') {
       const up = await uploadEncrypted(uid, await clip.blob.arrayBuffer())
       const env: Envelope = { t: 'media', kind: 'video', mime: clip.mime, key: up.key, iv: up.iv, size: clip.blob.size, note: true, ms: clip.ms }

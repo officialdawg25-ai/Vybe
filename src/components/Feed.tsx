@@ -99,7 +99,9 @@ export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, a
     if (!order) return posts
     const byId = new Map(posts.map(p => [p.id, p]))
     const list = order.map(id => byId.get(id)).filter((p): p is Post => Boolean(p))
-    return list.length === posts.length ? list : [...posts.filter(p => !order.includes(p.id)), ...list]
+    if (list.length === posts.length) return list
+    const ordered = new Set(order)
+    return [...posts.filter(p => !ordered.has(p.id)), ...list]
   })()
   const latestOrder = useRef(order)
   latestOrder.current = order
@@ -187,7 +189,11 @@ export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, a
     <div aria-busy={refreshing || undefined}>
       {pull > 0 && !refreshing && <div className="feed-pull" style={{ height: pull }} aria-hidden><span className={armed ? 'armed' : ''}>{armed ? 'Release to refresh' : 'Pull to refresh'}</span></div>}
       {refreshing && <div className="feed-refresh" role="status">Checking for new posts…</div>}
-      {shown.map((p, i) => (
+      {(() => {
+        // Computed once per render, not once per row: ads never repeat a post that is already in the feed.
+        const here = new Set(posts.map(x => x.id))
+        const freeAds = adItems.filter(x => !here.has(x.post.id))
+        return shown.map((p, i) => (
         <Fragment key={p.id}>
           {!(hidden?.(p) || gone.ids.has(p.id) || gone.authors.has(p.author)) && <PostCard post={p}
             onChange={n => setPosts(cur => cur.map(x => (x.id === n.id ? n : x)))}
@@ -197,15 +203,15 @@ export function Feed({ load, deps, prepend, empty, cacheKey, refreshOn, after, a
           {after?.(i)}
           {(() => {
             const k = adSlot(i)
-            const here = new Set(posts.map(x => x.id))
-            const it = k >= 0 ? adItems.filter(x => !here.has(x.post.id))[k] : undefined      // a post already in the feed is never also shown as an ad
+            const it = k >= 0 ? freeAds[k] : undefined
             return it ? <PostCard key={`ad-${it.ad.id}`} post={it.post} ad={it.ad}
               onChange={n => setAdItems(cur => cur.map(x => (x.post.id === n.id ? { ...x, post: n } : x)))}
               onDeleted={id => setAdItems(cur => cur.filter(x => x.post.id !== id))}
               onHidden={() => setAdItems(cur => cur.filter(x => x.ad.id !== it.ad.id))} /> : null
           })()}
         </Fragment>
-      ))}
+      ))
+      })()}
       {error && online && <p className="error" role="alert">{error} <button className="linklike" onClick={() => { setError(''); if (failed.current === 'next') void next(); else first() }}>Try again</button></p>}
       {!done && online && <div ref={sentinel} style={{ textAlign: 'center', padding: 16 }}><button className="btn" onClick={() => void next()} disabled={more}>{more ? 'Loading…' : 'Load more'}</button></div>}
     </div>

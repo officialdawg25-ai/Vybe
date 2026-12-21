@@ -50,6 +50,8 @@ export default function ReelCreate() {
   const [panel, setPanel] = useState<Panel>(null)
   const job = useRef<{ ctrl: AbortController; promise: Promise<{ path: string }> } | null>(null)
   const posted = useRef(false)
+  // One key per reel draft: if a publish attempt is retried after the server already saved it, the same post is reused.
+  const draftKey = useRef<string>(crypto.randomUUID())
   const vid = useRef<HTMLVideoElement>(null)
   useEffect(() => { document.title = 'New reel · VYBE' }, [])
   useEffect(() => { const t = new URLSearchParams(window.location.search).get('track'); if (!t || song) return
@@ -119,11 +121,22 @@ export default function ReelCreate() {
           author: me, body: text, media_path: r.path, media_type: 'video', visibility: vis, is_reel: true,
           ...(picked ? { music_track_id: picked.track_id ?? null, music_title: picked.title.slice(0, 120), music_artist: picked.artist.slice(0, 120), ...(songPath ? { music_path: songPath } : {}) } : {}),
         }
-        let ins = await supabase.from('posts').insert({ ...base, ...(Object.keys(edit).length ? { reel_edit: edit } : {}) }).select('id').single()
+        const reelEdit = Object.keys(edit).length ? { reel_edit: edit } : {}
+        const key = { client_key: draftKey.current }
+        let ins = await supabase.from('posts').insert({ ...base, ...reelEdit, ...key }).select('id').single()
+        // Already saved by an earlier attempt of this same reel (its answer was lost): carry on with that post.
+        let reused = false
+        if (ins.error?.code === '23505' && /client_key/.test(ins.error.message)) { reused = true; ins = await supabase.from('posts').select('id').eq('author', me).eq('client_key', key.client_key).single() }
+        // A server without the draft key (update 34) or the reel edit column: save without them.
+        if (ins.error && isMissingSchema(ins.error)) ins = await supabase.from('posts').insert({ ...base, ...reelEdit }).select('id').single()
         if (ins.error && isMissingSchema(ins.error) && Object.keys(edit).length) ins = await supabase.from('posts').insert(base).select('id').single()
         if (ins.error) throw new Error(isMissingSchema(ins.error) ? 'Reels need the latest database update.' : ins.error.message)
-        const pm = await supabase.from('post_media').insert({ post_id: ins.data.id, sort: 0, path: r.path, type: 'video', ...(stillPath ? { poster_path: stillPath } : {}) })
-        if (pm.error) await supabase.from('post_media').insert({ post_id: ins.data.id, sort: 0, path: r.path, type: 'video' })
+        // A reused reel may already have its video row: never add it twice.
+        const hasMedia = reused && ((await supabase.from('post_media').select('post_id', { count: 'exact', head: true }).eq('post_id', ins.data.id)).count ?? 0) > 0
+        if (!hasMedia) {
+          const pm = await supabase.from('post_media').insert({ post_id: ins.data.id, sort: 0, path: r.path, type: 'video', ...(stillPath ? { poster_path: stillPath } : {}) })
+          if (pm.error) await supabase.from('post_media').insert({ post_id: ins.data.id, sort: 0, path: r.path, type: 'video' })
+        }
         savedId = ins.data.id as string
         screenNow(savedId)
         void registerAsset({ path: r.path, kind: 'video', mime: f.type, bytes: f.size, thumb_path: stillPath, title: text.slice(0, 120) || 'Reel' }).catch(() => {})

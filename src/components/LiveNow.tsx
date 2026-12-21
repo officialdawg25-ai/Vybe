@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync } from '../lib/hooks'
 import { Avatar, Field, Sheet, errMsg } from '../ui'
+import { debounce } from '../lib/debounce'
 
 interface Row { id: string; host: string; title: string; event_id: string | null; profiles: { username: string; display_name: string; avatar_path: string | null } }
 
@@ -20,8 +21,10 @@ export function LiveNow() {
     return (data ?? []) as unknown as Row[]
   }, [uid])
   useEffect(() => {
-    const ch = supabase.channel('home-live').on('postgres_changes', { event: '*', schema: 'public', table: 'live_streams' }, () => list.reload()).subscribe()
-    return () => { void supabase.removeChannel(ch) }
+    // Every viewer-count change fires this; a burst of them becomes one reload (no refetch storm on every open screen).
+    const reload = debounce(() => list.reload(), 1500)
+    const ch = supabase.channel('home-live').on('postgres_changes', { event: '*', schema: 'public', table: 'live_streams' }, () => reload()).subscribe()
+    return () => { reload.cancel(); void supabase.removeChannel(ch) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const rows = list.data ?? []

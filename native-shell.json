@@ -1,8 +1,8 @@
 {
-  "shell": 7,
+  "shell": 8,
   "min_supported": 1,
   "min_supported_reason": null,
-  "fingerprint": "eb41474079fb0e19a6bc22761a820b95",
+  "fingerprint": "68481a9d013d6ccf1008606e153134cb",
   "about": "The installed app's native layer (Android/iOS shell). The app shows the live website, so web changes reach installed apps by themselves. Native changes (android/, capacitor.config.ts, Capacitor packages) need a new APK: run node scripts/native-shell.mjs --bump, which bumps shell (the APK is then 0.<shell>.<build>) and records the fingerprint; checks.yml fails if they change without a bump. Apps with an older shell are told a new app is recommended. Raise min_supported (with min_supported_reason) only for a verified security or compatibility reason: apps below it are told the update is required.",
   "native_changes": {
     "2": "Voice notes on the phone's own recorder, keyboard suggestions and swipe typing, feed videos with sound (added to shell 2 without a bump before this check existed).",
@@ -10,6 +10,7 @@
     "4": "No scroll bar line at the screen edge while scrolling (the website hides its own too).",
     "5": "The App Centre installer works: it used to refuse every download as \"not from VYBE's releases\". Long voice notes save properly.",
     "6": "Push notifications show in the notification panel even while VYBE is open, on VYBE's own notification channel with the VYBE icon.",
-    "7": "Notifications show the official VYBE V in the official purple, instead of a generic letter."
+    "7": "Notifications show the official VYBE V in the official purple, instead of a generic letter.",
+    "8": "Your sign-in and private chat keys are no longer copied into phone or cloud backups (Android backup is off), so restoring a backup on another phone cannot carry them over. You sign in again after restoring."
   }
 }

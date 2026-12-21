@@ -39,14 +39,15 @@ export async function handleRefundProcess(req: Request, deps: Deps): Promise<Res
       const headers = { 'merchant-id': deps.env.PAYFAST_MERCHANT_ID, version: 'v1', timestamp: payfastTimestamp(new Date(deps.now?.() ?? Date.now())) }
       const signature = payfastApiSignature({ ...headers, ...body }, deps.env.PAYFAST_PASSPHRASE)
       const base = `https://api.payfast.co.za/refunds/${encodeURIComponent(order.provider_ref)}${deps.env.PAYFAST_SANDBOX === '1' ? '?testing=true' : ''}`
-      const r = await deps.fetch(base, { method: 'POST', headers: { ...headers, signature, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body).toString() })
+      const r = await deps.fetch(base, { method: 'POST', headers: { ...headers, signature, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body).toString(), signal: AbortSignal.timeout(20_000) })
       const out = (await r.json().catch(() => ({}))) as { status?: string; data?: { response?: string; message?: string } | string }
       if (r.ok && out.status !== 'failed') { await finish('succeeded', 'payfast', order.provider_ref, null); return json({ status: 'succeeded' }) }
       const why = typeof out.data === 'string' ? out.data : out.data?.message ?? `PayFast returned ${r.status}`
       await finish('manual_required', 'payfast', null, String(why).slice(0, 300))          // do not guess: a person completes it
       return json({ status: 'manual_required', note: 'PayFast could not refund automatically. An admin will complete it.' })
     } catch {
-      await finish('manual_required', 'payfast', null, 'Could not reach PayFast.')
+      // No answer does not mean no refund: PayFast may have made it. The admin checks PayFast before refunding by hand.
+      await finish('manual_required', 'payfast', null, 'PayFast did not answer. The refund may already have been made: check this payment in PayFast before refunding by hand.')
       return json({ status: 'manual_required' })
     }
   }

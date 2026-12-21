@@ -7,6 +7,7 @@ import { useChromeless } from '../lib/chrome'
 import { Empty, ErrorState, Spinner, errMsg } from '../ui'
 import { GoLiveSheet } from '../components/LiveNow'
 import { LiveStage, type LiveRow } from './LiveRoom'
+import { debounce } from '../lib/debounce'
 
 const COLS = 'id,host,title,status,access,event_id,started_at,profiles:host(username,display_name,avatar_path)'
 
@@ -44,8 +45,10 @@ export default function StageLive({ embedded = false }: { embedded?: boolean }) 
   }, [uid])
   useEffect(() => { void load() }, [load])
   useEffect(() => {
-    const ch = supabase.channel('stage-live').on('postgres_changes', { event: '*', schema: 'public', table: 'live_streams' }, () => void load()).subscribe()
-    return () => { void supabase.removeChannel(ch) }
+    // Every viewer-count change fires this; a burst of them becomes one reload (no refetch storm on every open screen).
+    const reload = debounce(() => void load(), 1500)
+    const ch = supabase.channel('stage-live').on('postgres_changes', { event: '*', schema: 'public', table: 'live_streams' }, () => reload()).subscribe()
+    return () => { reload.cancel(); void supabase.removeChannel(ch) }
   }, [load])
   useEffect(() => { if (rows) { current.current = rows[at]?.id ?? null; lastWatched = current.current } }, [rows, at])
 
