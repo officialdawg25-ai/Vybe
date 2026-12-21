@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
-import { StaticRouter } from 'react-router-dom/server.js'
+import { StaticRouter } from 'react-router-dom'
 import { LandingView } from '../../src/pages/landing/LandingView'
 import { LEGAL_DOCS } from '../../src/lib/legal'
 

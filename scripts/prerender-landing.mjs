@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 import React from 'react'
 import { renderToString } from 'react-dom/server'
-import { StaticRouter } from 'react-router-dom/server.js'
+import { StaticRouter } from 'react-router-dom'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const out = `${root}dist/index.html`
