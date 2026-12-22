@@ -16,6 +16,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: '2026-12-22', title: 'The notifications reminder no longer squeezes the billboard', pr: null, delivery: 'live',
+    improvements: [
+      'The “turn on notifications” reminder is now a small card floating above the bottom bar, like the update reminder, so the billboard and your feed stay where they are.',
+      'It only appears on Home, never over Reels, chats or Live, and × still puts it away for three days.',
+    ],
+  },
+  {
     date: '2026-12-20', title: 'A calmer update reminder and a tidier App Centre', pr: null, delivery: 'live',
     improvements: [
       'The new-app reminder is now a small card (“New VYBE app · Update”). Later keeps it away for three days instead of returning every time VYBE opens, and it doesn’t show on the App Centre itself.',

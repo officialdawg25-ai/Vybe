@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { Bell, X } from 'lucide-react'
 import { enablePush, pushAskDue, pushState, snoozePushAsk } from '../lib/push'
 import { toast } from '../ui'
@@ -13,6 +13,7 @@ import { toast } from '../ui'
 export function PushPrompt() {
   const [show, setShow] = useState<false | 'off' | 'update'>(false)
   const [busy, setBusy] = useState(false)
+  const { pathname } = useLocation()
   useEffect(() => {
     if (!pushAskDue()) return
     let live = true
@@ -20,7 +21,9 @@ export function PushPrompt() {
     const t = window.setTimeout(() => { void pushState().then(s => { if (live) setShow(s === 'off' || s === 'update' ? s : false) }) }, 2500)
     return () => { live = false; window.clearTimeout(t) }
   }, [])
-  if (!show) return null
+  // A small card floating above the bottom bar, on Home only: it never pushes the billboard or the feed down, and never
+  // sits over a chat box, Reels or Live controls.
+  if (!show || pathname !== '/app') return null
   const close = () => { snoozePushAsk(); setShow(false) }
   const on = async () => {
     setBusy(true)
@@ -29,14 +32,11 @@ export function PushPrompt() {
     finally { setBusy(false) }
   }
   return (
-    <div className="card row" role="region" aria-label="Phone notifications" style={{ gap: 12, alignItems: 'center', margin: '8px 0' }}>
-      <Bell size={22} aria-hidden />
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <strong>Get notified on this phone</strong>
-        <div className="t-meta">{show === 'update' ? 'This needs the latest VYBE app. Install it over this one; you stay signed in.' : 'Messages, friend requests, reactions and plans, even when VYBE is closed. You choose which kinds in Settings.'}</div>
-      </div>
+    <div className="pushp" role="region" aria-label="Phone notifications">
+      <span className="nup-i" aria-hidden><Bell size={18} /></span>
+      <p><b>Get notifications</b><span>{show === 'update' ? 'Needs the latest VYBE app' : 'Messages, requests and plans'}</span></p>
       {show === 'update'
-        ? <Link className="btn sm primary" to="/download" onClick={close}>Update app</Link>
+        ? <Link className="btn sm primary" to="/download" onClick={close}>Update</Link>
         : <button className="btn sm primary" disabled={busy} onClick={() => void on()}>Turn on</button>}
       <button className="icon-btn" aria-label="Not now" disabled={busy} onClick={close}><X size={18} /></button>
     </div>
