@@ -16,6 +16,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: '2026-12-22', title: 'Billboards and Discover show their pictures at once', pr: null, delivery: 'live',
+    improvements: [
+      'No more grey “play” screen while a video loads: billboards, Discover tiles and every other video show their own picture or colour instead.',
+      'A video’s first frame is kept on your phone once it has played, so next time the billboard or tile shows it immediately, and the clip plays from your phone.',
+      'The billboard opens on what it showed last time and refreshes in the background, so there is no loading box when you open VYBE, sign in or switch screens.',
+      'Home and Discover share their billboards: while you are on one, the other is quietly got ready, so switching screens shows it straight away.',
+    ],
+  },
+  {
     date: '2026-12-22', title: 'The notifications reminder no longer squeezes the billboard', pr: null, delivery: 'live',
     improvements: [
       'The “turn on notifications” reminder is now a small card floating above the bottom bar, like the update reminder, so the billboard and your feed stay where they are.',

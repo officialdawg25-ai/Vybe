@@ -14,7 +14,10 @@ import { supabase } from './supabase'
 const FLAG = 'vybe:push'          // 'on' | 'off' (the member switched it off: never turned on by itself) | unset
 const ERR = 'vybe:push-error'     // why the last attempt to register this phone failed, shown in Settings
 const read = (k: string) => { try { return localStorage.getItem(k) } catch { return null } }
-const write = (k: string, v: string | null) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v) } catch { /* private mode */ } }
+const write = (k: string, v: string | null) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v) } catch { /* private mode */ } if (k === ERR) errWatch.forEach(f => f()) }
+const errWatch = new Set<() => void>()
+/** Calls `f` whenever the last registration result changes (Settings shows it as it happens). Returns the unsubscribe. */
+export const onPushError = (f: () => void) => { errWatch.add(f); return () => { errWatch.delete(f) } }
 const flag = { get: () => read(FLAG) === 'on', off: () => read(FLAG) === 'off', set: (on: boolean) => write(FLAG, on ? 'on' : 'off') }
 /** The reason the last registration failed (Firebase's own code where there is one), or null once it worked. */
 export const lastPushError = () => read(ERR)

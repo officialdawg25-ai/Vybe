@@ -12,6 +12,7 @@ import './lib/engagement'
 import { startMediaHealth } from './lib/mediaHealth'
 import { startNetworkIntelligence } from './lib/velocity/network'
 import { ConnectionBanner, registerServiceWorker } from './lib/offlineMode'
+import { installBlankPosters } from './lib/videoStill'
 import './styles.css'
 
 // The prerendered landing markup (scripts/prerender-landing.mjs) is only for "/": Landing removes it there, other routes drop it now.
@@ -24,6 +25,9 @@ recoverFromStaleCode()
 startNetworkIntelligence()
 startMediaHealth()
 registerServiceWorker()
+
+// No video anywhere ever shows the WebView's grey play screen while it loads (lib/videoStill).
+installBlankPosters()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

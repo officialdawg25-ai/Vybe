@@ -124,6 +124,7 @@ function keepVideo(url: string): Promise<string | null> {
         const blob = await res.blob()
         if (blob.size > KEPT_VIDEO_MAX || !blob.type.startsWith('video/')) return null
         await (await caches.open(VIDEO_CACHE)).put(url, new Response(blob, { headers: { 'content-type': blob.type } }))
+        void import('./videoStill').then(m => m.stillFromBlob(url, blob))      // its first frame, for an instant poster next time
         return url
       } catch { return null }
     })()
@@ -148,4 +149,12 @@ export function useKeptVideo(url: string | null | undefined): string | null {
     return () => { live = false }
   }, [url])
   return src
+}
+
+/**
+ * Gets a public brand clip ready ahead of time (a billboard slide or tile on a screen not open yet): a copy is kept on the
+ * device, so the screen plays it at once when it opens. Callers skip this on data saver.
+ */
+export function warmVideo(url: string): Promise<boolean> {
+  return fromDevice(url).then(o => (o ? true : keepVideo(url).then(Boolean)))
 }

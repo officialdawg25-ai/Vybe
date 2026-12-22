@@ -69,12 +69,14 @@ export function useTileMedia() {
   return m
 }
 /**
- * Once the app is idle after start-up: the cover list is refreshed and every cover picture fetched and decoded, so the
- * first visit to Discover (and each category page) paints them at once. Pictures only; tile videos load when shown.
+ * Once the app is idle after start-up: the cover list is refreshed and every cover fetched ahead, one at a time so it never
+ * competes with the screen: pictures decoded, and (when the data mode allows autoplaying video) clips kept on the device
+ * with lib/imgCache, so the first visit to Discover (and each category page) paints and plays them at once.
  */
-export async function warmTileMedia(preload: (url: string) => Promise<boolean>) {
+export async function warmTileMedia(preload: (url: string) => Promise<boolean>, warmVideo?: (url: string) => Promise<boolean>) {
   const m = await loadTileMedia()
-  for (const t of m.values()) if (!t.video) await preload(t.url)       // one at a time, never competing with the screen
+  for (const t of m.values()) if (!t.video) await preload(t.url)
+  if (warmVideo) for (const t of m.values()) if (t.video) await warmVideo(t.url)
 }
 
 const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4', 'video/webm': 'webm' }

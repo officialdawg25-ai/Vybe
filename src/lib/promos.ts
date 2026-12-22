@@ -2,7 +2,6 @@ import { isOffline, readJson, writeJson } from './offlineMode'
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { brandFileUrl, supabase } from './supabase'
 import { isMissingSchema } from './tickets'
-import { useAsync } from './hooks'
 import type { Place } from './location'
 
 /** What the Home billboard may show. Sponsored slides are admin-managed rows; trending slides are computed by the database. */
@@ -115,43 +114,95 @@ export function prefetchBillboard(place: Place, placement: Placement) {
 const BILLBOARD_KEY = 'vybe:billboard:v1'
 interface BillboardData { settings: ReturnType<typeof normaliseSettings>; slides: PromoSlide[]; trending: TrendingEvent[]; at: number }
 
-export function useBillboard(place: Place, placement: Placement = 'home') {
-  const r = useAsync(async () => {
-    const k = sourceKey(place, placement), pre = early.get(k)
-    early.delete(k)
-    // The last billboard shown is kept on the device: with no connection it is shown again (its pictures come from the
-    // service worker's cache) instead of waiting on requests that cannot succeed.
-    const saved = readJson<BillboardData>(`${BILLBOARD_KEY}:${placement}`)
-    if (saved && isOffline()) return saved
+/*
+ * Stale-while-revalidate (the HTTP caching model of RFC 5861, applied to the billboard's data):
+ * - The last billboard this device showed for a placement is kept, in memory for the session and on the device across
+ *   launches. A billboard renders it on its first frame: no skeleton, no wait, whether the app was just opened, someone
+ *   just signed in, or they switched from Home to Discover.
+ * - A fresh answer is always asked for at the same time, and replaces what is shown as soon as it arrives (a campaign an
+ *   admin ended drops out within that one request). With no connection the kept answer simply stays.
+ * - Both placements share this cache: while one screen is open, the other's billboard is fetched in the background
+ *   (warmBillboard), media included, so the next screen opens on a billboard that is already there.
+ */
+const kept = new Map<Placement, BillboardData>()
+const keptFor = (placement: Placement): BillboardData | null => kept.get(placement) ?? readJson<BillboardData>(`${BILLBOARD_KEY}:${placement}`)
+const inflight = new Map<string, Promise<BillboardData | null>>()
+
+/** Fetches a placement's billboard and, when every source answered, keeps it. Null when it could not be fetched. */
+function refresh(place: Place, placement: Placement): Promise<BillboardData | null> {
+  const k = sourceKey(place, placement)
+  let p = inflight.get(k)
+  if (p) return p
+  p = (async () => {
+    if (isOffline()) return null
+    const pre = early.get(k); early.delete(k)
     const [cfg, slides, trend] = await (pre ?? loadSources(place, placement))
-    if ([cfg, slides, trend].some(x => x.error) && saved) return saved
     for (const x of [cfg, slides, trend]) if (x.error && !isMissingSchema(x.error)) console.warn('billboard source unavailable', x.error.message)
-    const settings = normaliseSettings(cfg.data)
-    const now = Date.now()
+    const failed = [cfg, slides, trend].some(x => x.error && !isMissingSchema(x.error))
+    if (failed && keptFor(placement)) return null
     const out: BillboardData = {
-      settings,
+      settings: normaliseSettings(cfg.data),
       slides: ((slides.data ?? []) as PromoSlide[]).filter(s => !!safeLink(s.cta_url)),
       trending: (Array.isArray(trend.data) ? trend.data : []) as TrendingEvent[],
-      at: now,
+      at: Date.now(),
     }
-    if (![cfg, slides, trend].some(x => x.error)) writeJson(`${BILLBOARD_KEY}:${placement}`, out)
+    kept.set(placement, out)
+    if (!failed) writeJson(`${BILLBOARD_KEY}:${placement}`, out)
     return out
-  }, [place.lat, place.lng, placement])
+  })().catch(() => null).finally(() => inflight.delete(k))
+  inflight.set(k, p)
+  return p
+}
+
+/** The media a billboard will show first, fetched ahead: pictures decoded, posters and clips kept on the device. */
+async function warmMedia(d: BillboardData, allowVideo: boolean) {
+  const { preload, warmVideo } = await import('./imgCache')
+  const slides = stillRunning(d.slides, Date.now()).slice(0, 4)
+  for (const s of slides) {
+    if (s.poster_path) await preload(promoUrl(s.poster_path))
+    if (!s.media_path) continue
+    if (s.media_type === 'video') { if (allowVideo) await warmVideo(promoUrl(s.media_path)) }
+    else await preload(promoUrl(s.media_path))
+  }
+}
+
+/**
+ * Fetches another screen's billboard in the background and gets its first slides' media ready, so switching to that
+ * screen shows it at once. Clips only when the data mode allows autoplaying video.
+ */
+export function warmBillboard(place: Place, placement: Placement, allowVideo: boolean) {
+  const cur = keptFor(placement)
+  const fresh = cur && Date.now() - cur.at < BILLBOARD_REVALIDATE_MS ? Promise.resolve(cur) : refresh(place, placement).then(d => d ?? cur)
+  return fresh.then(d => (d ? warmMedia(d, allowVideo) : undefined)).catch(() => undefined)
+}
+
+export function useBillboard(place: Place, placement: Placement = 'home') {
+  const [data, setData] = useState<BillboardData | null>(() => keptFor(placement))
+  const [loading, setLoading] = useState(() => !data)
+  const [round, setRound] = useState(0)
+  useEffect(() => {
+    let live = true
+    const now = keptFor(placement)
+    if (now) setData(d => (d === now ? d : now))
+    void refresh(place, placement).then(d => { if (!live) return; if (d) setData(d); setLoading(false) })
+    return () => { live = false }
+  }, [place.lat, place.lng, placement, round]) // eslint-disable-line react-hooks/exhaustive-deps
   // Fresh campaigns without a reload: re-check every few minutes while the page is visible, and on return to the tab.
   const [tick, setTick] = useState(0)
+  const at = useRef(0); at.current = data?.at ?? 0
   useEffect(() => {
-    const due = () => r.data && Date.now() - r.data.at > BILLBOARD_REVALIDATE_MS
-    const t = window.setInterval(() => { setTick(x => x + 1); if (document.visibilityState === 'visible' && due()) r.reload() }, 60_000)
-    const vis = () => { if (document.visibilityState === 'visible' && due()) r.reload() }
+    const due = () => Date.now() - at.current > BILLBOARD_REVALIDATE_MS
+    const t = window.setInterval(() => { setTick(x => x + 1); if (document.visibilityState === 'visible' && due()) setRound(x => x + 1) }, 60_000)
+    const vis = () => { if (document.visibilityState === 'visible' && due()) setRound(x => x + 1) }
     document.addEventListener('visibilitychange', vis)
     return () => { window.clearInterval(t); document.removeEventListener('visibilitychange', vis) }
-  }, [r])
+  }, [])
   const items = useMemo(() => {
-    if (!r.data) return []
-    const list = buildPlaylist(r.data.trending, stillRunning(r.data.slides, Date.now()), r.data.settings, place.name.split(',')[0].replace(/^Near /, ''))
+    if (!data) return []
+    const list = buildPlaylist(data.trending, stillRunning(data.slides, Date.now()), data.settings, place.name.split(',')[0].replace(/^Near /, ''))
     return list.length ? list : [{ kind: 'sponsored', key: `h-${placement}`, slide: HOUSE[placement] } as BillboardItem]
-  }, [r.data, place.name, placement, tick])
-  return { items, settings: r.data?.settings ?? DEFAULT_SETTINGS, loading: r.loading && !r.data }
+  }, [data, place.name, placement, tick])
+  return { items, settings: data?.settings ?? DEFAULT_SETTINGS, loading: loading && !data }
 }
 
 /** Counts a view once per slide per page session; the database dedupes per member per day on top. */
