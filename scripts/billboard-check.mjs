@@ -19,12 +19,13 @@ let failures = 0
 const shot = (page, name) => (process.env.SHOTS ? page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }) : null)
 const check = (name, ok, extra = '') => { if (!ok) failures++; console.log(`${ok ? '✓' : '✗'} ${name}${extra ? ' — ' + extra : ''}`) }
 
-async function open({ width, height = 760, trending = [trend(1), trend(2)], slides = [slide(1)], autoplay = 3000, rpcFail = false, path = '/app', media = {} }) {
+async function open({ width, height = 760, trending = [trend(1), trend(2)], slides = [slide(1)], autoplay = 3000, rpcFail = false, path = '/app', media = {}, slow = () => 0, tiles = [] }) {
   const ctx = await browser.newContext({ viewport: { width, height } })
   const tracked = []
   await ctx.addInitScript(s => { try { sessionStorage.setItem('vybe:splash:v1', '1'); localStorage.setItem('sb-mock-auth-token', s) } catch {} }, JSON.stringify(session))
-  await ctx.route('https://mock.supabase.test/**', route => {
+  await ctx.route('https://mock.supabase.test/**', async route => {
     const r = route.request(), u = new URL(r.url()), h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-expose-headers': 'content-range' }
+    const wait = slow(u.pathname); if (wait) await new Promise(res => setTimeout(res, wait))
     if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: h })
     const json = (b, status = 200) => route.fulfill({ status, headers: h, contentType: 'application/json', body: JSON.stringify(b) })
     // brand-media: serve a real fixture (MEDIA_DIR) or a 404, keyed by the promo path
@@ -42,6 +43,7 @@ async function open({ width, height = 760, trending = [trend(1), trend(2)], slid
       const want = (u.searchParams.get('placements') ?? '').match(/\{(\w+)\}/)?.[1]
       return json(want ? slides.filter(x => (x.placements ?? ['home']).includes(want)) : slides)
     }
+    if (u.pathname === '/rest/v1/discover_tiles') return json(tiles)
     if (u.pathname === '/rest/v1/profiles') return route.fulfill({ status: 200, headers: h, contentType: 'application/json', body: JSON.stringify((r.headers().accept ?? '').includes('vnd.pgrst.object') ? me : [me]) })
     return json((r.headers().accept ?? '').includes('vnd.pgrst.object') ? null : [])
   })
@@ -149,6 +151,33 @@ if (process.env.MEDIA_DIR) {
   m = await open({ width: 390, trending: [], slides: [{ ...slide(8), media_type: 'image', media_path: I }], autoplay: 60000, media: { [I]: 404 } })
   await m.page.waitForTimeout(1500)
   check('billboard picture, broken file: hidden, gradient and copy remain', await m.page.locator('.billboard img.bb-media').count() === 0 && (await title(m.page)) === 'Sponsored 8')
+  await m.ctx.close()
+}
+
+// Instant media: never the WebView's grey play screen, the last billboard on the first frame, and Home → Discover warm.
+if (process.env.MEDIA_DIR) {
+  const V = 'promo/44444444-4444-4444-8444-444444444444.webm', TV = 'tiles/things.webm'
+  const vid = { ...slide(9), media_type: 'video', media_path: V, poster_path: null, placements: ['home', 'discover'], title: 'Stand out' }
+  let lag = 0
+  const m = await open({ width: 390, trending: [], slides: [vid], autoplay: 60000, media: { [V]: 'portrait.webm', [TV]: 'landscape.webm' }, tiles: [{ id: 'things', media_path: TV }], slow: p => (p.startsWith('/rest/v1/promo_slides') || p.startsWith('/rest/v1/rpc/home_hero') || p.startsWith('/functions/v1/brand-media/') ? lag : 0) })
+  const posters = () => m.page.evaluate(() => [...document.querySelectorAll('video')].every(v => (v.getAttribute('poster') ?? '') !== ''))
+  check('every video has a poster (no grey play screen while it loads)', await posters())
+  await m.page.waitForFunction(() => { const v = document.querySelector('.billboard video.bb-media'); return v && v.currentTime > 0.3 }, null, { timeout: 10000 }).catch(() => {})
+  await m.page.waitForTimeout(2500)
+  check('a video slide without a poster keeps its first frame on the device', await m.page.evaluate(() => (localStorage.getItem('vybe:video-stills:v1') ?? '').includes('data:image/jpeg')))
+  lag = 4000                                                          // the backend and the media are slow from here on
+  await m.page.reload(); await m.page.waitForTimeout(400)
+  await shot(m.page, 'billboard-instant')
+  check('reopened on a slow network: no skeleton, the last billboard is shown at once', await m.page.locator('.billboard-skel').count() === 0 && (await title(m.page)) === 'Stand out')
+  check('…with the clip’s kept first frame painted, not a grey or blank box', await m.page.evaluate(() => [...document.querySelectorAll('.billboard img.bb-media, .billboard video.bb-media')].some(e => (e.getAttribute('src') ?? '').startsWith('data:image/jpeg') || (e.getAttribute('poster') ?? '').startsWith('data:image/jpeg'))))
+  check('still no video without a poster', await posters())
+  lag = 0; await m.page.waitForTimeout(6500)                           // Home idles: Discover's billboard is fetched in the background
+  lag = 4000
+  await m.page.locator('#bottomnav a[href="/app/discover"]').click(); await m.page.waitForTimeout(400)
+  await shot(m.page, 'discover-instant')
+  check('Home → Discover: the Discover billboard is already there (no skeleton, no wait)', await m.page.locator('.billboard.bb-discover').count() === 1 && await m.page.locator('.billboard-skel').count() === 0 && (await title(m.page)) === 'Stand out')
+  check('Discover tiles: a video cover shows its kept first frame at once, before the clip arrives', await m.page.evaluate(() => [...document.querySelectorAll('.crail-tile')].some(t => (t.style.backgroundImage ?? '').includes('data:image/jpeg'))))
+  check('no video on Discover without a poster', await posters())
   await m.ctx.close()
 }
 

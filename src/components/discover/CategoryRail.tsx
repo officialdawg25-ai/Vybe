@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, type LucideIcon } from 'lucide-react'
 import { preload, useArtwork, useKeptVideo, useReadyImage } from '../../lib/imgCache'
 import type { TileMedia } from '../../lib/tiles'
+import { BLANK_POSTER, keepStill, useStill } from '../../lib/videoStill'
 
 export interface Tile { id: string; label: string; icon: LucideIcon; accent: string; art?: string | null; media?: TileMedia | null }
 
@@ -126,12 +127,16 @@ function TileLink({ t, copy = false, onPick }: { t: Tile; copy?: boolean; onPick
   const eventArt = useArtwork(t.media ? null : t.art ?? null)
   const adminArt = t.media && !t.media.video ? t.media.url : null
   const adminOk = useReadyImage(adminArt)
-  const src = adminArt ?? eventArt.url
-  const ok = adminArt ? adminOk : eventArt.ok
-  const video = useKeptVideo(t.media?.video ? t.media.url : null)
+  const clip = t.media?.video ? t.media.url : null
+  const video = useKeptVideo(clip)
+  // A clip's first frame, kept from an earlier visit: the card shows it at once, and the video starts on top of it.
+  const frame = useStill(clip)
+  const src = frame ?? adminArt ?? eventArt.url
+  const ok = frame ? true : adminArt ? adminOk : eventArt.ok
   const card = (
     <span className={`crail-tile${ok || t.media ? ' has-art' : ''}`} style={ok && src ? { backgroundImage: `url(${src})` } : undefined}>
-      {video && <video className="crail-video" src={video} muted loop autoPlay playsInline preload="auto" aria-hidden />}
+      {video && clip && <video className="crail-video" src={video} poster={frame ?? BLANK_POSTER} muted loop autoPlay playsInline preload="auto" aria-hidden
+        onLoadedData={e => keepStill(e.currentTarget, clip)} />}
       <span className="crail-label clamp-3">{t.label}</span>
     </span>
   )

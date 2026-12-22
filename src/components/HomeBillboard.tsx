@@ -1,14 +1,16 @@
-import { useArtwork } from '../lib/imgCache'
+import { useArtwork, useKeptVideo } from '../lib/imgCache'
+import { BLANK_POSTER, keepStill, useStill } from '../lib/videoStill'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, Flame, Pause, Play, Volume2, VolumeX } from 'lucide-react'
 import { formatEventTime } from '../lib/format'
 import { money } from '../lib/tickets'
 import { playSound } from '../lib/sounds'
-import { HOUSE, promoUrl, safeLink, slideLabel, track, useBillboard, useBillboardSound, useInView, useReducedMotion, type BillboardItem, type Placement, type PromoSlide, type TrendingEvent } from '../lib/promos'
+import { HOUSE, warmBillboard, promoUrl, safeLink, slideLabel, track, useBillboard, useBillboardSound, useInView, useReducedMotion, type BillboardItem, type Placement, type PromoSlide, type TrendingEvent } from '../lib/promos'
 import type { Place } from '../lib/location'
 import { supabase } from '../lib/supabase'
-import { usePolicy } from '../lib/dataMode'
+import { currentPolicy, usePolicy } from '../lib/dataMode'
+import { whenIdle } from '../lib/velocity/prefetch'
 
 /**
  * The Home billboard: the screen between the header and the composer. Trending plans near you, interleaved with slides
@@ -61,6 +63,14 @@ function Billboard({ place, placement, label }: { place: Place; placement: Place
     if (cur.kind === 'trending') playSound('trend')
     else if (cur.slide.sound === 'chime') playSound('spotlight')
   }, [cur?.key]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Home and Discover share one billboard cache: once this one is on screen, the other screen's billboard and its first
+  // media are fetched in the background, so switching screens opens on a billboard that is already there.
+  useEffect(() => {
+    if (loading) return
+    const other: Placement = placement === 'home' ? 'discover' : 'home'
+    whenIdle(() => warmBillboard(place, other, currentPolicy().autoplayFeedVideo))
+  }, [loading, placement, place.lat, place.lng]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const go = useCallback((d: number) => setI(x => (x + d + n) % n), [n])
   const touch = useRef<number | null>(null)
@@ -130,9 +140,12 @@ function TrendingSlide({ e, city }: { e: TrendingEvent; city: string }) {
 }
 
 /**
- * A slide's picture or video. Never a dark box: a video is muted through the element itself and started explicitly (so
- * autoplay rules in browsers and the app's WebView are met). If the video fails it falls back to its poster, and a
- * picture that fails is hidden, leaving the slide's gradient and copy. Failures are reported once to the console.
+ * A slide's picture or video, painted on the first frame. Never a dark box and never the WebView's grey play screen:
+ * - A video plays from the device's copy once it has one (lib/imgCache useKeptVideo), so later visits start at once.
+ * - Until it has played, the slide shows the clip's poster, else its first frame kept from an earlier visit
+ *   (lib/videoStill), else a transparent poster over the slide's own colour.
+ * - Data saver, a weak link or reduced motion: the still only, no autoplaying video on the first screen.
+ * If the video fails it falls back to its still, and a picture that fails is hidden, leaving the gradient and copy.
  */
 function BillboardMedia({ src, type, poster, pos, audible }: { src: string; type: PromoSlide['media_type']; poster?: string; pos: string; audible: boolean }) {
   const [failed, setFailed] = useState(false)
@@ -140,19 +153,25 @@ function BillboardMedia({ src, type, poster, pos, audible }: { src: string; type
   const v = useRef<HTMLVideoElement>(null)
   const policy = usePolicy(), reduce = useReducedMotion()
   const stillOnly = !policy.autoplayFeedVideo || reduce
+  const isVideo = type === 'video'
+  const kept = useKeptVideo(isVideo && !stillOnly && !failed ? src : null)
+  const frame = useStill(isVideo ? src : null)
+  const still = isVideo ? poster ?? frame : src
   useEffect(() => {
     const el = v.current; if (!el) return
     el.muted = !audible
     void el.play().catch(() => { if (!el.muted) { el.muted = true; void el.play().catch(() => {}) } })
-  }, [audible, src])
+  }, [audible, kept])
   const fail = () => { if (!failed) { console.warn('billboard media unavailable', src.split('?')[0]); setFailed(true) } }
-  // Data saver, a weak link or reduced motion: no autoplaying, looping video on the first screen. The poster shows
-  // instead; without one, only the first frame is fetched (preload="metadata") and nothing plays.
-  if (type === 'video' && !failed && stillOnly && !poster) return <video className="bb-media" src={src} muted playsInline preload="metadata" style={{ objectPosition: pos }} onError={fail} />
-  if (type === 'video' && !failed && !stillOnly) return <video ref={v} className="bb-media" src={src} poster={poster} autoPlay loop muted playsInline preload="auto" style={{ objectPosition: pos }} onError={fail} />
-  const still = type === 'video' ? poster : src
-  if (!still || stillFailed) return null
-  return <img className="bb-media" src={still} alt="" style={{ objectPosition: pos }} decoding="async" onError={() => { if (type !== 'video') fail(); setStillFailed(true) }} />
+  const img = still && !stillFailed
+    ? <img className="bb-media" src={still} alt="" style={{ objectPosition: pos }} decoding="async" onError={() => { if (!isVideo) fail(); setStillFailed(true) }} />
+    : null
+  if (!isVideo || failed || stillOnly || !kept) return img
+  return <>
+    {img}
+    <video ref={v} className="bb-media" src={kept} poster={still ?? BLANK_POSTER} autoPlay loop muted playsInline preload="auto" style={{ objectPosition: pos }}
+      onLoadedData={e => keepStill(e.currentTarget, src)} onError={fail} />
+  </>
 }
 
 /** A slide that points at a plan or an opportunity shows its real state: a cancelled, past or closed target never keeps

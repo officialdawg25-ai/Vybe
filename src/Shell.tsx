@@ -4,6 +4,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { Bell, Download, ChevronDown, ChevronUp, Clapperboard, SquarePlay, Wallet, Sparkles, Briefcase, Ticket, CalendarDays, CalendarCheck, Compass, Home, LogOut, MessageCircle, Radio, Search, Settings, Shield, Building2, Users, UsersRound } from 'lucide-react'
 import { useAuth } from './auth/AuthProvider'
 import { usePush } from './lib/push'
+import { currentPolicy } from './lib/dataMode'
 import { PushPrompt } from './components/PushPrompt'
 import { configProblem, configured, supabase } from './lib/supabase'
 import { signOutThisTab } from './lib/session'
@@ -215,7 +216,7 @@ export function Shell() {
   useEffect(() => { noteVisit(pathname) }, [pathname])
   useEffect(() => { if (uid) prefetchScreens(SCREENS, pathname) }, [uid]) // eslint-disable-line react-hooks/exhaustive-deps
   // Discover's category covers (public brand pictures) are fetched and decoded ahead, so the rail opens with them, not colours.
-  useEffect(() => { if (uid) whenIdle(() => Promise.all([import('./lib/tiles'), import('./lib/imgCache'), import('./lib/discover')]).then(([t, i, d]) => { void d.loadCategories(); return t.warmTileMedia(i.preload) })) }, [uid])
+  useEffect(() => { if (uid) whenIdle(() => Promise.all([import('./lib/tiles'), import('./lib/imgCache'), import('./lib/discover')]).then(([t, i, d]) => { void d.loadCategories(); return t.warmTileMedia(i.preload, currentPolicy().autoplayFeedVideo ? i.warmVideo : undefined) })) }, [uid])
   // Tapping the logo or Home while already on Home is a same-page link: re-check the feed and go back to the top instead.
   const homeTap = (e: MouseEvent) => {
     if (pathname !== '/app') return

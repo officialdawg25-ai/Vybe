@@ -17,7 +17,7 @@ import { nameHint, nameLockedUntil } from '../lib/profile'
 import { ImageCropper } from '../components/ImageCropper'
 import { setSoundsEnabled, soundsEnabled, playSound } from '../lib/sounds'
 import { setShowActive, showActive } from '../lib/presence'
-import { describeTest, disablePush, enablePush, lastPushError, pushState, sendTestPush, type PushState } from '../lib/push'
+import { describeTest, disablePush, enablePush, lastPushError, onPushError, pushState, sendTestPush, type PushState } from '../lib/push'
 import { Avatar, Field, Spinner, ThemeChoice, errMsg, toast } from '../ui'
 import type { PublicProfile } from '../lib/types'
 import { setDataMode, useDataMode, usePolicy, type DataMode } from '../lib/dataMode'
@@ -443,6 +443,9 @@ function Personalisation() {
 function PushSwitch() {
   const [state, setState] = useState<PushState | null>(null)
   const [busy, setBusy] = useState(false)
+  // A registration that fails after this screen opened (Android answers a moment later) shows its reason at once.
+  const [, errTick] = useState(0)
+  useEffect(() => onPushError(() => { errTick(n => n + 1); void pushState().then(setState) }), [])
   useEffect(() => { void pushState().then(setState) }, [])
   if (!state || state === 'unsupported') return null
   if (state === 'update') return <p className="t-meta" style={{ margin: '0 0 8px' }}>Push notifications need the latest VYBE app for Android. <Link to="/download">Download the update</Link>, install it over this one (you stay signed in), then turn them on here.</p>
