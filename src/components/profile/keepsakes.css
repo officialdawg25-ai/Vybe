@@ -1,0 +1,27 @@
+/* ---------------------------------------------------------------- profile keepsakes: recaps and time capsules */
+.ks-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.ks-head .pw-h { margin: 0; }
+.ks-rail { list-style: none; margin: 10px 0 0; padding: 2px 2px 8px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(136px, 40%); gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; }
+.ks-rail > li { scroll-snap-align: start; min-width: 0; }
+.ks-recap { position: relative; display: grid; align-content: end; aspect-ratio: 4 / 5; padding: 10px; border-radius: 16px; overflow: hidden; color: #fff; text-decoration: none;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--brand) 70%, #000), #141018); background-size: cover; background-position: center; isolation: isolate; }
+.ks-recap::after { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, transparent 35%, rgba(0, 0, 0, .78)); }
+.ks-recap-ico { position: absolute; top: 34%; left: 50%; transform: translate(-50%, -50%); opacity: .55; }
+.ks-recap-badge { position: absolute; top: 8px; left: 8px; padding: 2px 8px; border-radius: 999px; background: rgba(0, 0, 0, .55); font-size: .6875rem; font-weight: 700; letter-spacing: .02em; }
+.ks-recap-copy { display: grid; gap: 2px; min-width: 0; }
+.ks-recap-copy b { font-size: .9375rem; line-height: 1.25; }
+.ks-recap-copy small { font-size: .75rem; opacity: .9; }
+.ks-recap.ks-new { align-content: center; justify-items: center; gap: 6px; color: var(--text); background: var(--surface); border: 1.5px dashed var(--line); font-weight: 700; font-size: .875rem; }
+.ks-recap.ks-new::after { display: none; }
+.ks-empty { display: grid; gap: 10px; justify-items: start; margin-top: 8px; }
+.ks-empty p { margin: 0; }
+.ks-note { margin: 6px 0 0; font-size: .8125rem; }
+.ks-caps { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.ks-cap { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--text); text-decoration: none; min-width: 0; }
+.ks-cap > svg { flex: none; margin-top: 2px; color: var(--brand); }
+.ks-cap.sealed { background: linear-gradient(135deg, var(--brand-soft), var(--surface)); }
+.ks-cap-copy { display: grid; gap: 3px; min-width: 0; flex: 1; }
+.ks-cap-copy small { color: var(--text-2); font-size: .8125rem; }
+.ks-cap-bar { display: block; height: 6px; margin-top: 4px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.ks-cap-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--brand); }
+@media (min-width: 700px) { .ks-rail { grid-auto-columns: minmax(150px, 24%); } }

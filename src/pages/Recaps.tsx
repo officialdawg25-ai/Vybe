@@ -20,6 +20,7 @@ import { RecapTile } from '../components/discover/DiscoverRails'
 import { supabase } from '../lib/supabase'
 import { Avatar, Empty, ErrorState, Field, Sheet, Spinner, Tabs, errMsg, toast, useSigned, useSignedState } from '../ui'
 import { ui } from '../lib/engagement'
+import './recaps-plans.css'
 
 const dateText = (d: string) => new Date(d).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 const dayText = (d: string) => new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
@@ -298,58 +299,72 @@ function CreateWizard({ onClose, onJoin, event, stream = null }: { onClose: () =
   )
 }
 
-/** Studio plans: your plan first (what it gives you and how much of it you use), then the plans side by side. */
+/** Studio plans: your plan and how much of it you use, then every plan as a full-width card, read top to bottom. Each
+ *  card leads with what it changes for you (how many times more than your plan), so the next step is easy to judge. */
+const PLAN_ROWS: [string, string, (n: number) => string][] = [
+  ['active_experiences', 'recaps open at once', n => n.toLocaleString()],
+  ['assets_per_recap', 'photos and videos per recap', n => n.toLocaleString()],
+  ['members_per_experience', 'people per recap', n => n.toLocaleString()],
+  ['ai_credits', 'AI credits every 30 days', n => n.toLocaleString()],
+]
+const times = (a: number | undefined, b: number | undefined) => (a && b && b > a ? (b / a >= 2 ? `${Math.floor(b / a)}× yours` : `+${(b - a).toLocaleString()}`) : null)
+
 function StudioPlan() {
   const s = useAsync(() => myStudio(), [])
   const compare = useRef<HTMLDivElement>(null)
   if (s.loading) return <Spinner />
   if (s.error) return <ErrorState message={s.error} onRetry={s.reload} />
   const d = s.data!
-  // The comparison is the paid plans side by side; the free plan is what everyone starts on, shown as "Your plan" above.
+  // The comparison is the paid plans; the free plan everyone starts on is shown in full as "Your plan" above.
   const tiers = (d.tiers ?? []).filter(t => t.price_cents !== 0)
-  const used = d.active_experiences, cap = d.plan.limits.active_experiences
-  const row = (k: string, l: (n: number) => string) => (t: { limits: Record<string, number> }) => t.limits[k] != null ? l(t.limits[k]) : null
-  const ROWS: [string, (t: { limits: Record<string, number> }) => string | null][] = [
-    ['Open recaps', row('active_experiences', n => n.toLocaleString())],
-    ['Photos and videos each', row('assets_per_recap', n => n.toLocaleString())],
-    ['People each', row('members_per_experience', n => n.toLocaleString())],
-    ['AI credits / 30 days', row('ai_credits', n => n.toLocaleString())],
-  ]
-  const rows = ROWS.filter(([, f]) => tiers.some(t => f(t) != null) || f(d.plan) != null)
-  const better = tiers.some(t => t.id !== d.plan.id && t.active && (t.limits.active_experiences ?? 0) > (cap ?? 0))
+  const mine = d.plan.limits
+  const used = d.active_experiences, cap = mine.active_experiences
+  const full = cap != null && used >= cap
+  // The next plan up that is on sale: suggested by rule (more open recaps than yours), never by popularity.
+  const next = tiers.find(t => t.id !== d.plan.id && t.active && (t.price_cents ?? 0) > 0 && (t.limits.active_experiences ?? 0) > (cap ?? 0))
   return (
-    <div className="stack" style={{ gap: 16 }}>
+    <div className="stack" style={{ gap: 18 }}>
       <section className="card rcp-plan-now" aria-labelledby="rcp-now">
-        <span className="t-meta">Your plan</span>
-        <strong id="rcp-now" className="rcp-plan-name">{d.plan.name}</strong>
-        <span className="t-meta">{d.until ? `Active until ${dayText(d.until)}` : 'Always included'}</span>
+        <div className="rcp-now-head">
+          <div><span className="t-meta">Your plan</span><strong id="rcp-now" className="rcp-plan-name">{d.plan.name}</strong></div>
+          <span className="rcp-now-until">{d.until ? `Until ${dayText(d.until)}` : 'Free, always'}</span>
+        </div>
         {cap != null && <div className="rcp-usage" aria-label={`${used} of ${cap} open recaps used`}>
-          <span>{used} of {cap} open recaps</span>
-          <span className="rcp-usage-bar" aria-hidden><span style={{ width: `${Math.min(100, Math.round((used / Math.max(1, cap)) * 100))}%` }} /></span>
+          <span className="rcp-usage-row"><span>Open recaps</span><b>{used} of {cap}</b></span>
+          <span className={`rcp-usage-bar${full ? ' full' : ''}`} aria-hidden><span style={{ width: `${Math.min(100, Math.round((used / Math.max(1, cap)) * 100))}%` }} /></span>
+          {full && <span className="t-meta">You’re using every open recap on this plan. Preserve a finished one to free a space{next ? `, or move to ${next.name} for ${next.limits.active_experiences}` : ''}.</span>}
         </div>}
-        <ul className="rcp-plan-perks t-meta">{rows.map(([l, f]) => { const v = f(d.plan); return v ? <li key={l}><Check size={14} aria-hidden /> {v} {l.toLowerCase()}</li> : null })}</ul>
-        <p className="t-support" style={{ margin: 0 }}>Joining, contributing, watching and keeping every recap you are part of is always free. Plans only change how many recaps you run and how big they can be.</p>
-        {tiers.some(t => t.id !== d.plan.id) && <button className="btn primary" onClick={() => compare.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{better ? 'Upgrade plan' : 'Compare plans'}</button>}
+        <ul className="rcp-perks">{PLAN_ROWS.map(([k, label, f]) => mine[k] != null && <li key={k}><b>{f(mine[k])}</b><span>{label}</span></li>)}</ul>
+        <p className="rcp-free-note"><Check size={14} aria-hidden /> Joining, adding to, watching and keeping every recap you’re part of is always free, on every plan.</p>
+        {next && <button className="btn primary" onClick={() => compare.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>See what {next.name} adds</button>}
       </section>
       {tiers.length > 0 && (
-        <section ref={compare} aria-labelledby="rcp-cmp" className="stack" style={{ gap: 8 }}>
+        <section ref={compare} aria-labelledby="rcp-cmp" className="stack" style={{ gap: 10 }}>
           <h2 id="rcp-cmp" className="t-section">Studio plans</h2>
-          <div className="rcp-compare" role="list">
+          <div className="rcp-plans" role="list">
             {tiers.map(t => {
-              const on = t.id === d.plan.id
+              const on = t.id === d.plan.id, free = t.price_cents === 0
               return (
-                <div key={t.id} role="listitem" className={`rcp-tier${on ? ' on' : ''}`} aria-current={on ? 'true' : undefined}>
-                  {on && <span className="rcp-tier-flag">Your plan</span>}
-                  <strong>{t.name}</strong>
-                  <span className="rcp-price">{priceText(t.price_cents)}</span>
-                  <p className="t-meta">{t.description}</p>
-                  <dl>{rows.map(([l, f]) => <div key={l}><dt>{l}</dt><dd>{f(t) ?? '—'}</dd></div>)}</dl>
-                  <span className="rcp-tier-foot">{on ? <><Check size={14} aria-hidden /> Current</> : t.active && (t.price_cents ?? 0) > 0 ? <Link className="btn sm primary" to={`/app/checkout/plan/studio/${t.id}`}>Get {t.name}</Link> : t.active ? 'Ask VYBE to switch you' : 'Not on sale yet'}</span>
-                </div>
+                <article key={t.id} role="listitem" className={`rcp-pl${on ? ' on' : ''}${next?.id === t.id ? ' next' : ''}`} aria-current={on ? 'true' : undefined} aria-label={t.name}>
+                  <header className="rcp-pl-head">
+                    <div className="rcp-pl-name"><strong>{t.name}</strong>{on ? <span className="rcp-pl-flag">Your plan</span> : next?.id === t.id ? <span className="rcp-pl-flag soft">Next step up</span> : null}</div>
+                    <div className="rcp-pl-price">{free ? <b>Free</b> : t.price_cents == null ? <b>{priceText(null)}</b> : <><b>{priceText(t.price_cents).replace(' / 30 days', '')}</b><small>/ 30 days</small></>}</div>
+                  </header>
+                  {t.description && <p className="rcp-pl-desc">{t.description}</p>}
+                  <ul className="rcp-pl-rows">{PLAN_ROWS.map(([k, label, f]) => {
+                    const v = t.limits[k]; if (v == null) return null
+                    const up = on ? null : times(mine[k], v)
+                    return <li key={k}><b>{f(v)}</b><span>{label}</span>{up && <em>{up}</em>}</li>
+                  })}</ul>
+                  <div className="rcp-pl-foot">{on ? <span className="rcp-pl-cur"><Check size={16} aria-hidden /> You’re on this plan</span>
+                    : free ? <span className="t-meta">Everyone starts here</span>
+                    : t.active && (t.price_cents ?? 0) > 0 ? <Link className={`btn ${next?.id === t.id ? 'primary' : ''}`} to={`/app/checkout/plan/studio/${t.id}`}>Get {t.name}</Link>
+                    : t.active ? <span className="t-meta">Ask VYBE to switch you</span> : <span className="t-meta">Not on sale yet</span>}</div>
+                </article>
               )
             })}
           </div>
-          <p className="t-meta">Prices are per 30 days in rand. You pay at checkout, once per period; nothing renews by itself.</p>
+          <p className="t-meta">Prices are in rand for 30 days, paid once at checkout. Nothing renews by itself, and moving to a smaller plan never removes anything you’ve made.</p>
         </section>
       )}
     </div>
@@ -734,6 +749,25 @@ function AddMedia({ e, onDone }: { e: Experience; onDone: () => void }) {
 
 // ---------------------------------------------------------------- studio (creator and producers)
 
+/** How full this recap is (photos and videos, people), with the way to more room once it is nearly full. */
+function RoomMeters({ l, owner }: { l: NonNullable<Experience['limits']>; owner: boolean }) {
+  const rows: [string, number, number | undefined][] = [['Photos and videos', l.assets, l.limits.assets_per_recap], ['People', l.members, l.limits.members_per_experience]]
+  const tight = rows.some(([, u, c]) => c != null && c > 0 && u / c >= 0.8)
+  return (
+    <div className="rcp-room" aria-label={`Room on the ${l.plan} plan`}>
+      {rows.map(([label, u, c]) => c == null ? null : (
+        <div key={label} className="rcp-usage">
+          <span className="rcp-usage-row"><span>{label}</span><b>{u.toLocaleString()} of {c.toLocaleString()}</b></span>
+          <span className={`rcp-usage-bar${u >= c ? ' full' : u / Math.max(1, c) >= 0.8 ? ' warn' : ''}`} aria-hidden><span style={{ width: `${Math.min(100, Math.round((u / Math.max(1, c)) * 100))}%` }} /></span>
+        </div>
+      ))}
+      {tight && (owner
+        ? <p className="t-meta">This recap is nearly full on {l.plan}. <Link to="/app/recaps?tab=plan">See plans with more room</Link></p>
+        : <p className="t-meta">This recap is nearly full. Its creator can make room with a bigger Studio plan.</p>)}
+    </div>
+  )
+}
+
 function StudioTab({ e, onChange }: { e: Experience; onChange: () => void }) {
   const pending = useTimeline(e.recap.id, 'submitted', null)
   const [open, setOpen] = useState<Asset | null>(null)
@@ -744,7 +778,8 @@ function StudioTab({ e, onChange }: { e: Experience; onChange: () => void }) {
     <div className="stack rcp-studio" style={{ gap: 18 }}>
       <section className="card stack" style={{ gap: 8 }}>
         <h2 className="t-section">Production</h2>
-        <p className="t-meta">{e.counts.accepted} accepted · {e.counts.submitted} waiting{e.limits ? ` · plan ${e.limits.plan}: ${e.limits.assets} of ${e.limits.limits.assets_per_recap} photos and videos, ${e.limits.members} of ${e.limits.limits.members_per_experience} people` : ''}</p>
+        <p className="t-meta">{e.counts.accepted} accepted · {e.counts.submitted} waiting</p>
+        {e.limits && <RoomMeters l={e.limits} owner={creator} />}
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           {(e.state === 'happening' || e.state === 'collecting') && <button className="btn primary" disabled={busy} onClick={() => step('Production started: new contributions are closed', () => setState(e.id, 'production'))}>Start production</button>}
           {e.state === 'production' && <>

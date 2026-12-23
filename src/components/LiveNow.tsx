@@ -1,10 +1,9 @@
-import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { Radio } from 'lucide-react'
+import { Suspense, lazy, useEffect, type ComponentProps } from 'react'
+import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync } from '../lib/hooks'
-import { Avatar, Field, Sheet, errMsg } from '../ui'
+import { Avatar } from '../ui'
 import { debounce } from '../lib/debounce'
 
 interface Row { id: string; host: string; title: string; event_id: string | null; profiles: { username: string; display_name: string; avatar_path: string | null } }
@@ -46,34 +45,9 @@ export function LiveNow() {
   )
 }
 
-/** Start broadcasting right away: a title and who can watch, then straight to the camera. Friends and followers are told. */
-export function GoLiveSheet({ onClose }: { onClose: () => void }) {
-  const { uid, profile } = useAuth()
-  const nav = useNavigate()
-  const [title, setTitle] = useState(profile?.display_name || profile?.username ? `${profile?.display_name || profile?.username} is live` : 'I’m live')
-  const [visibility, setVisibility] = useState<'public' | 'friends'>('public')
-  const [err, setErr] = useState('')
-  const [busy, setBusy] = useState(false)
-  const go = async () => {
-    if (title.trim().length < 2) return setErr('Give your stream a title.')
-    setBusy(true); setErr('')
-    const { data, error } = await supabase.from('live_streams').insert({ host: uid, title: title.trim().slice(0, 120), visibility }).select('id').single()
-    setBusy(false)
-    if (error) return setErr(errMsg(error))
-    onClose(); nav(`/app/live/${data.id}/host`)
-  }
-  return (
-    <Sheet title="Go live" onClose={onClose}>
-      <Field id="gl-title" label="What’s happening?"><input id="gl-title" className="input" value={title} maxLength={120} onChange={e => setTitle(e.target.value)} /></Field>
-      <div className="field"><span className="t-name">Who can watch</span>
-        <div className="chips" role="group" aria-label="Who can watch">
-          <button type="button" className="chip" aria-pressed={visibility === 'public'} onClick={() => setVisibility('public')}>Everyone</button>
-          <button type="button" className="chip" aria-pressed={visibility === 'friends'} onClick={() => setVisibility('friends')}>Friends only</button>
-        </div>
-      </div>
-      <p className="t-meta" style={{ marginBottom: 12 }}>{visibility === 'public' ? 'Your friends and followers get a notification when you start.' : 'Your friends get a notification when you start.'} You check your camera before anyone sees you.</p>
-      {err && <p className="error" role="alert">{err}</p>}
-      <div className="row" style={{ justifyContent: 'flex-end' }}><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy} onClick={() => void go()}><Radio size={16} aria-hidden /> Continue</button></div>
-    </Sheet>
-  )
+// The go-live sheet lives with scheduling (and paid stages) in LiveSheets, loaded only when someone opens it, so Home's
+// start-up download does not carry it.
+const Sheets = lazy(() => import('./LiveSheets').then(m => ({ default: m.GoLiveSheet })))
+export function GoLiveSheet(p: ComponentProps<typeof Sheets>) {
+  return <Suspense fallback={null}><Sheets {...p} /></Suspense>
 }

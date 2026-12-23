@@ -2,12 +2,11 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
-import { useAsync, useSubmit } from '../lib/hooks'
+import { useAsync } from '../lib/hooks'
 import { ReportSheet } from '../components/Report'
-import { GoLiveSheet } from '../components/LiveNow'
+import { GoLiveSheet, ScheduleSheet } from '../components/LiveSheets'
 import { Radio } from 'lucide-react'
-import { Empty, ErrorState, Field, Sheet, Spinner, errMsg, toast } from '../ui'
-import { localTimeZone, zonedLocalToUtc } from '../lib/format'
+import { Empty, ErrorState, Spinner, errMsg, toast } from '../ui'
 import { isMissingSchema, money } from '../lib/tickets'
 import type { PublicProfile } from '../lib/types'
 import { debounce } from '../lib/debounce'
@@ -79,45 +78,5 @@ export default function Live() {
       {creating && <ScheduleSheet onClose={() => { setCreating(false); list.reload() }} />}
       {report && <ReportSheet target={{ type: 'stream', id: report }} onClose={() => setReport(null)} />}
     </>
-  )
-}
-
-function ScheduleSheet({ onClose }: { onClose: () => void }) {
-  const { uid } = useAuth()
-  const [title, setTitle] = useState('')
-  const [when, setWhen] = useState('')
-  const [visibility, setVisibility] = useState<'public' | 'friends'>('public')
-  const [eventId, setEventId] = useState('')
-  const [access, setAccess] = useState<'open' | 'ticket'>('open')
-  const [consent, setConsent] = useState(false)
-  const [err, setErr] = useState('')
-  const [busy, submit] = useSubmit()
-  const events = useAsync(async () => {
-    const { data } = await supabase.from('events').select('id,title,host,organization_id').eq('status', 'active').gte('starts_at', new Date(Date.now() - 12 * 3600_000).toISOString()).order('starts_at').limit(50)
-    const mine = (data ?? []) as { id: string; title: string; host: string; organization_id: string | null }[]
-    const manageable = await Promise.all(mine.map(async e => e.host === uid || (e.organization_id ? Boolean((await supabase.rpc('can_manage_event', { eid: e.id })).data) : false)))
-    return mine.filter((_, i) => manageable[i])
-  }, [uid])
-  const save = () => submit(async () => {
-    if (title.trim().length < 2) return setErr('Give your stream a title.')
-    const row: Record<string, unknown> = { host: uid, title: title.trim(), visibility, scheduled_for: when ? zonedLocalToUtc(when, localTimeZone()) : null, recording_consent: consent }
-    if (eventId) { row.event_id = eventId; row.access = access }
-    const { error } = await supabase.from('live_streams').insert(row)
-    if (error) return setErr(errMsg(error))
-    toast('Stream scheduled'); onClose()
-  })
-  return (
-    <Sheet title="Schedule a stream" onClose={onClose}>
-      <Field id="l-title" label="Title"><input id="l-title" className="input" value={title} maxLength={120} onChange={e => setTitle(e.target.value)} /></Field>
-      <Field id="l-when" label="When (your time zone)" hint="Leave empty to go live whenever you’re ready."><input id="l-when" type="datetime-local" className="input" value={when} onChange={e => setWhen(e.target.value)} /></Field>
-      {!!events.data?.length && (
-        <Field id="l-ev" label="Attach to a plan (optional)"><select id="l-ev" className="select" value={eventId} onChange={e => setEventId(e.target.value)}><option value="">None</option>{events.data.map(e => <option key={e.id} value={e.id}>{e.title}</option>)}</select></Field>
-      )}
-      {eventId && <Field id="l-acc" label="Who can watch" hint="Ticket-only streams can be watched by people holding a valid ticket for the plan."><select id="l-acc" className="select" value={access} onChange={e => setAccess(e.target.value as 'open' | 'ticket')}><option value="open">Anyone allowed by the visibility below</option><option value="ticket">Ticket holders only</option></select></Field>}
-      <Field id="l-vis" label="Visibility"><select id="l-vis" className="select" value={visibility} onChange={e => setVisibility(e.target.value as 'public' | 'friends')}><option value="public">Public</option><option value="friends">Friends</option></select></Field>
-      <label className="row" style={{ marginBottom: 16 }}><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} /> <span>I’d like this stream to be recorded for replay (recordings are not switched on yet)</span></label>
-      {err && <p className="error" role="alert">{err}</p>}
-      <div className="row" style={{ justifyContent: 'flex-end' }}><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy} onClick={save}>Schedule</button></div>
-    </Sheet>
   )
 }

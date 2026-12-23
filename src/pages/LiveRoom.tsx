@@ -83,6 +83,8 @@ export function LiveStage({ s, host, onClose }: { s: LiveRow; host: boolean; onC
   useChromeless()
   const nav = useNavigate()
   const room = useRef<LkRoom | null>(null)
+  // Hearts this viewer sent, flushed to the server every few seconds (it caps and throttles them) to measure momentum.
+  const hearts = useRef(0)
   const audioBox = useRef<HTMLDivElement>(null)
   const last = useRef(0)
   const n = useRef(0)
@@ -134,6 +136,20 @@ export function LiveStage({ s, host, onClose }: { s: LiveRow; host: boolean; onC
   }, [s.host, uid, host])
 
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t) }, [])
+  // Viewers: send the hearts tapped since the last flush. Host: hear when VYBE told more followers the live is taking off.
+  const waves = useRef(-1)   // -1: not read yet, so re-opening the screen does not announce an old wave
+  useEffect(() => {
+    if (phase !== 'live') return
+    const flush = () => { const k = Math.min(30, hearts.current); if (!k) return; hearts.current -= k; void Promise.resolve(supabase.rpc('live_hearts', { p_stream: s.id, p_count: k })).catch(() => null) }
+    const check = async () => {
+      const { data } = await supabase.rpc('live_momentum_get', { p_stream: s.id })
+      const w = (data as { waves?: number } | null)?.waves ?? 0
+      if (waves.current < 0) waves.current = w
+      else if (w > waves.current) { toast(w > 1 ? 'Your live is buzzing: more of your followers were told to join' : 'Your live is taking off: followers who aren’t here yet were told to join'); waves.current = w }
+    }
+    const t = window.setInterval(() => { if (host) void check().catch(() => null); else flush() }, host ? 20000 : 4000)
+    return () => { window.clearInterval(t); if (!host) flush() }
+  }, [phase, host, s.id])
 
   const publishing = host || stage === 'on'
   // Messages go as LiveKit text streams on one topic: the server stamps each with the sender's identity (plain data packets
@@ -255,6 +271,8 @@ export function LiveStage({ s, host, onClose }: { s: LiveRow; host: boolean; onC
       if (!host && t.role === 'guest') { setStage('on'); await enableMedia(lk, r).catch(e => toast(errMsg(e))) }
       refresh()
       setPhase('live')
+      // Momentum (migration 110): the server learns a viewer is here, so "it's taking off" pushes skip people already in.
+      if (!host) void Promise.resolve(supabase.rpc('live_watching', { p_stream: s.id })).catch(() => null)
     } catch (e) {
       const message = errMsg(e)
       setErr({ message, needsTicket: /ticket|pass/i.test(message) }); setPhase('error')
@@ -287,7 +305,7 @@ export function LiveStage({ s, host, onClose }: { s: LiveRow; host: boolean; onC
     setChat(c => [...c.slice(-199), { id: ++n.current, from: uid!, name: 'You', text: m }])
     await send({ t: 'chat', m })
   }
-  const react = (e: Reaction = '❤️') => { if (!room.current) return; float(e); playSound('like'); void send({ t: 'react', e }, undefined, false) }
+  const react = (e: Reaction = '❤️') => { if (!room.current) return; float(e); playSound('like'); if (!host) hearts.current++; void send({ t: 'react', e }, undefined, false) }
   const flip = async () => {
     const next = facing === 'user' ? 'environment' : 'user'
     const pub = [...(room.current?.localParticipant.videoTrackPublications.values() ?? [])][0]

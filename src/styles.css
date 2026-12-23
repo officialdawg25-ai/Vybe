@@ -3715,7 +3715,7 @@ ul.opp-rail > li { flex: none; display: flex; }
 .wp-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; background: var(--surface-2); width: fit-content; max-width: 100%; }
 .wp-seg-b { border: 0; background: none; color: inherit; font: inherit; font-size: .85rem; padding: 8px 14px; border-radius: 999px; cursor: pointer; min-height: 36px; }
 .wp-seg-b.on { background: var(--surface); box-shadow: 0 1px 3px rgba(0,0,0,.12); font-weight: 600; }
-.pw { display: grid; gap: 16px; padding-top: 12px; padding-bottom: 24px; }
+.pw { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding-top: 12px; padding-bottom: 24px; }
 .pw-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .pw-facts { display: flex; flex-wrap: wrap; gap: 6px; }
 .pw-facts li { font-size: .85rem; background: var(--surface-2); border-radius: 999px; padding: 6px 12px; }
@@ -4521,3 +4521,4 @@ details[open] > summary .ac-chev { transform: rotate(180deg); }
 .orbit-full { margin-top: 10px; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .vsig-tok small { color: hsl(var(--h) 90% 76%); } }
 :root[data-theme="dark"] .vsig-tok small { color: hsl(var(--h) 90% 76%); }
+

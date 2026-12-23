@@ -23,7 +23,8 @@ const TEXT: Record<string, string> = {
   new_event: 'published a new event you may like',
   event_update: 'changed the details of an event you’re going to',
   event_cancelled: 'cancelled an event you were going to',
-  live_started: 'is live now at an event you’re following',
+  live_started: 'is live now',
+  live_trending: 'is live and it’s taking off. People are joining',
   org_member: 'joined your organisation’s team',
   ticket_order: 'updated your ticket order',
   refund_update: 'updated a refund on your order',
@@ -87,7 +88,11 @@ function href(n: N, actor?: PublicProfile | null) {
   return '/app'
 }
 
+// Opened time capsules are announced by a server sweep; looking at notifications also runs it for you (at most every
+// 10 minutes), so the news never waits on the schedule.
+let swept = 0
 async function load(): Promise<N[]> {
+  if (Date.now() - swept > 600e3) { swept = Date.now(); await Promise.resolve(supabase.rpc('my_capsule_sweep')).catch(() => null) }
   const { data, error } = await supabase.from('notifications').select('id,type,entity_type,entity_id,read_at,created_at,actor:actor_id(id,username,display_name,avatar_path)').neq('type', 'message').order('created_at', { ascending: false }).limit(50)
   if (error) throw error
   return (data ?? []) as unknown as N[]
@@ -126,7 +131,7 @@ export default function Notifications() {
         <div className="list">
           {groupNotifications(data).map(g => { const n = g.items[0], many = g.items.length > 1; return (
             <Link key={g.key} to={href(n, n.actor)} onClick={() => open(g.items)} className="item row link" style={{ padding: '12px 8px', background: g.unread ? 'var(--brand-soft)' : undefined }}>
-              {n.type === 'campaign' || n.type === 'sponsorship' || ['artist_booking_update', 'artist_booking_payment', 'artist_booking_dispute', 'identity_claim', 'moderation', 'account_status', 'appeal_update'].includes(n.type) || ['ticket_order', 'refund_update', 'sales_review', 'payout_update', 'event_feedback'].includes(n.type) || (n.type === 'event_update' && !n.actor) || (['booking_update', 'stage_pass', 'stage_update', 'post_milestone'].includes(n.type) && !n.actor) ? <Avatar path={null} name="VYBE" /> : <Avatar path={n.actor?.avatar_path} uid={n.actor?.id} name={n.actor?.display_name || n.actor?.username || '?'} />}
+              {n.type === 'campaign' || n.type === 'sponsorship' || ['artist_booking_update', 'artist_booking_payment', 'artist_booking_dispute', 'identity_claim', 'moderation', 'account_status', 'appeal_update'].includes(n.type) || ['ticket_order', 'refund_update', 'sales_review', 'payout_update', 'event_feedback'].includes(n.type) || (n.type === 'event_update' && !n.actor) || (['booking_update', 'stage_pass', 'stage_update', 'post_milestone'].includes(n.type) && !n.actor) || n.type === 'capsule_opened' ? <Avatar path={null} name="VYBE" /> : <Avatar path={n.actor?.avatar_path} uid={n.actor?.id} name={n.actor?.display_name || n.actor?.username || '?'} />}
               <div className="grow">
                 {n.type === 'moderation'
                   ? <p><b>VYBE Safety</b> — a decision was made about {n.entity_type === 'comment' ? 'one of your comments' : 'one of your posts'}. Tap to see why and, if you disagree, appeal.</p>
@@ -156,6 +161,8 @@ export default function Notifications() {
                   ? <p><b>VYBE</b> — there is news about your boosted post. Tap to see its status and results.</p>
                   : n.type === 'verification_update'
                   ? <p><b>VYBE Trust</b> — there is news about your verification. Tap to see it.</p>
+                  : n.type === 'capsule_opened'
+                  ? <p><b>Time capsule</b> — one you sealed has opened. Tap to read what you wrote.</p>
                   : n.type === 'campaign'
                   ? <p><b>VYBE</b> reviewed one of your organisation’s campaigns. Open the organisation’s Campaigns tab to see the decision.</p>
                   : many

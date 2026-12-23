@@ -97,6 +97,13 @@ describe('signed-out phones and messages', () => {
     expect(compose(row({ type: 'comment' }), true).body).not.toContain('Thandi')
   })
 
+  it('live momentum and opened time capsules have their own words, and say nothing private when signed out', () => {
+    expect(compose(row({ type: 'live_trending' })).body).toBe('Thandi’s live is taking off. Jump in')
+    expect(compose(row({ type: 'live_trending' }), true).body).toBe('A live you follow is popular right now.')
+    expect(compose(row({ type: 'capsule_opened', actor: null })).body).toBe('Your time capsule just opened')
+    expect(compose(row({ type: 'capsule_opened' }), true).body).not.toContain('Thandi')
+  })
+
   it('sends the full line to signed-in phones and the private line to signed-out ones', async () => {
     const w = world([row({ type: 'message', tokens: ['in'], private_tokens: ['out'] }), row({ id: 2, tokens: [], private_tokens: ['out'] })])
     const r = await (await handlePushSend(req(), w.deps())).json()

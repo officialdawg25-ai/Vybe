@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { Briefcase, CalendarCheck, CalendarPlus, Images, MapPin, ShieldCheck, UsersRound } from 'lucide-react'
 import { CommonGround } from './profile/Orbit'
+import { ProfileCapsules, ProfileRecaps } from './profile/Keepsakes'
 import { useAsync } from '../lib/hooks'
 import { Spinner } from '../ui'
 import { loadWorld, sharedFacts } from '../lib/verify'
@@ -14,10 +15,13 @@ const month = (iso: string) => new Date(iso).toLocaleDateString(undefined, { mon
 export function PersonalWorld({ userId, username, name, owner, friend = false, mine = [] }: { userId: string; username: string; name: string; owner: boolean; friend?: boolean; mine?: string[] }) {
   const w = useAsync(() => loadWorld(userId), [userId])
   const part = useAsync(() => participation(userId).catch(() => null), [userId])
+  // Recaps and time capsules are the person's own keepsakes: shown whatever the World settings say (row security still
+  // decides what this viewer may see of them).
+  const keep = <><ProfileRecaps userId={userId} name={name} owner={owner} /><ProfileCapsules userId={userId} owner={owner} /></>
   if (w.loading && !w.data) return <Spinner />
   const d = w.data
-  if (!d) return <p className="t-meta igpad">Nothing to show.</p>
-  if (!d.enabled) return <p className="t-meta igpad">This part of profiles is paused for now.</p>
+  if (!d) return <div className="pw igpad">{keep}</div>
+  if (!d.enabled) return <div className="pw igpad">{keep}<p className="t-meta">This part of profiles is paused for now.</p></div>
   const facts = sharedFacts(d.shared, name)
   const exp = d.experiences ?? [], opps = d.opportunities ?? [], creds = d.credentials ?? [], c = d.contributions
   const nothing = !creds.length && !(d.interests?.length) && !exp.length && !c?.communities.length && !c?.plans_hosted && !c?.memories_made && !opps.length
@@ -34,6 +38,8 @@ export function PersonalWorld({ userId, username, name, owner, friend = false, m
           {d.can?.opportunities && opps[0] && <Link className="btn sm" to={`/app/discover/opportunities/${opps[0].id}`}><Briefcase size={16} aria-hidden /> Their opportunities</Link>}
         </CommonGround>
       )}
+
+      {keep}
 
       {creds.length > 0 && (
         <section className="pw-sec" aria-labelledby="pw-cred"><h2 id="pw-cred" className="pw-h"><ShieldCheck size={18} aria-hidden /> Checked by VYBE</h2>
