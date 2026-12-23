@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Ban, Briefcase, CalendarCheck, Camera, ChevronLeft, Clapperboard, Ellipsis, Globe2, Heart, Images, LayoutGrid, Link2, MessageCircle, Pencil, Play, Settings2, Share2, SquarePlus, UserRound, UserSquare } from 'lucide-react'
+import { Ban, Briefcase, CalendarCheck, Camera, ChevronLeft, Clapperboard, Ellipsis, Globe2, Heart, Images, LayoutGrid, Link2, Pencil, Play, Settings2, Share2, SquarePlus, UserRound, UserSquare } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync } from '../lib/hooks'
@@ -22,6 +22,7 @@ import { OPEN_TO } from '../lib/creator'
 import { Avatar, Empty, ErrorState, Sheet, Spinner, errMsg, toast, useSigned, useSignedState } from '../ui'
 import type { Profile } from '../lib/types'
 import { PersonalWorld } from '../components/PersonalWorld'
+import { ConnectDock, KnownBy, OrbitCounts, VibeSignature } from '../components/profile/Orbit'
 import { PUBLIC_ORIGIN } from '../lib/native'
 
 type Tab = 'posts' | 'shots' | 'tagged' | 'about' | 'work' | 'world'
@@ -34,12 +35,13 @@ const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-r
 export default function ProfilePage() {
   const { username } = useParams()
   const [params, setParams] = useSearchParams()
-  const { uid, refreshProfile } = useAuth()
+  const { uid, refreshProfile, profile: me } = useAuth()
   const nav = useNavigate()
   useChromeless()
   const [report, setReport] = useState(false)
   const [blocking, setBlocking] = useState(false)
   const [people, setPeople] = useState<'followers' | 'following' | null>(null)
+  const [orbit, setOrbit] = useState<'followers' | 'following' | null>(null)
   const gridTop = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = useState(false)
   // A profile opens on the person's world (who they are, what they're into, what they bring, what they're open to), not on
@@ -162,29 +164,19 @@ export default function ProfilePage() {
         {isVerified(p) && <p className="pf-paid">Blue tick: paid, identity not checked</p>}
         <p className="pf-handle">@{p.username}{s && (s.friends > 0 || (!mine && s.follows_me)) ? <span> · {s.friends > 0 ? `${compactNumber(s.friends)} ${s.friends === 1 ? 'friend' : 'friends'}` : ''}{!mine && s.follows_me ? `${s.friends > 0 ? ' · ' : ''}Follows you` : ''}</span> : null}</p>
         {p.bio && <p className="pf-bio">{p.bio}</p>}
-        {(p.interests?.length ?? 0) > 0 && <p className="pf-into" aria-label="Into">{p.interests!.slice(0, 5).map(x => <span key={x} className="pf-chip">{x}</span>)}</p>}
+        <VibeSignature interests={Array.isArray(p.interests) ? p.interests : []} mine={Array.isArray(me?.interests) ? me.interests : []} self={mine} />
         {(creatorPage.data?.open_to.length ?? 0) > 0 && <p className="pf-open"><b>Open to</b> {creatorPage.data!.open_to.map(o => OPEN_LABEL[o] ?? o).join(' · ')}</p>}
         {link && <a className="igbio-link" href={link.url} target="_blank" rel="noopener noreferrer nofollow ugc"><Link2 size={14} aria-hidden /> {link.label || link.url.replace(/^https:\/\//, '')}</a>}
-        {fby.data && fby.data.count > 0 && (
-          <p className="igbio-by"><span className="avatar-stack">{fby.data.people.map(x => <Avatar key={x.username} size="sm" path={x.avatar_path} name={x.display_name || x.username} />)}</span>
-            <span>Followed by {fby.data.people.map(x => x.display_name || x.username).slice(0, 2).join(', ')}{fby.data.count > 2 ? ` and ${fby.data.count - 2} ${fby.data.count === 3 ? 'other' : 'others'}` : ''}</span></p>
-        )}
-        {!preview && (
-          <div className="pf-actions">
-            {!mine && creatorPage.data?.open_to.includes('bookings') && <Link className="btn primary pf-book" to={`/app/book/${p.username}`}><CalendarCheck size={18} aria-hidden /> Book {name}</Link>}
-            {mine ? <><Link className="btn primary pf-main" to="/app/profile/edit"><Pencil size={16} aria-hidden /> Edit profile</Link><button className="btn pf-icon" onClick={share} aria-label="Share profile"><Share2 size={18} /></button></> : <>
-              <FollowButton type="profile" id={p.id} following={Boolean(s?.i_follow)} onChange={() => stats.reload()} label={name} size="md" idleText={s?.follows_me ? 'Follow back' : 'Follow'} className="pf-main" />
-              <button className="btn pf-icon" onClick={message} aria-label={`Message ${name}`}><MessageCircle size={18} /></button>
-              <button className="btn pf-icon" onClick={share} aria-label="Share profile"><Share2 size={18} /></button>
-              <FriendButton name={name} other={p.id} rel={rel.data ?? undefined} onChanged={() => { rel.reload(); stats.reload() }} />
-            </>}
-          </div>
-        )}
-        <ul className="pf-stats pf-stats-quiet" aria-label="Profile statistics">
-          <li><button className="pf-stat" onClick={() => { setTab('posts'); window.setTimeout(() => gridTop.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30) }} aria-label={`${s?.posts ?? 0} posts. Show posts`}><b>{s?.posts != null ? compactNumber(s.posts) : '–'}</b><span>Posts</span></button></li>
-          <li><button className="pf-stat" disabled={s?.followers == null} onClick={() => setPeople('followers')} aria-haspopup="dialog" aria-label={s?.followers != null ? `${s.followers} followers. Show who` : 'Followers are private'}><b>{s?.followers != null ? compactNumber(s.followers) : '–'}</b><span>Followers</span></button></li>
-          <li><button className="pf-stat" disabled={s?.following == null} onClick={() => setPeople('following')} aria-haspopup="dialog" aria-label={s?.following != null ? `Following ${s.following}. Show who` : 'Following is private'}><b>{s?.following != null ? compactNumber(s.following) : '–'}</b><span>Following</span></button></li>
-        </ul>
+        {fby.data && <KnownBy count={fby.data.count} people={fby.data.people} onOpen={() => setOrbit('followers')} />}
+        {!preview && (mine
+          ? <div className="pf-actions"><Link className="btn primary pf-main" to="/app/profile/edit"><Pencil size={16} aria-hidden /> Edit profile</Link><button className="btn pf-icon" onClick={share} aria-label="Share profile"><Share2 size={18} /></button></div>
+          : <ConnectDock name={name} onMessage={message} onShare={share}
+              book={creatorPage.data?.open_to.includes('bookings') ? <Link className="btn primary pf-book" to={`/app/book/${p.username}`}><CalendarCheck size={18} aria-hidden /> Book {name}</Link> : undefined}
+              follow={<FollowButton type="profile" id={p.id} following={Boolean(s?.i_follow)} onChange={() => stats.reload()} label={name} size="md" idleText={s?.follows_me ? 'Follow back' : 'Follow'} />}
+              friend={<FriendButton name={name} other={p.id} rel={rel.data ?? undefined} onChanged={() => { rel.reload(); stats.reload() }} />} />)}
+        <OrbitCounts userId={p.id} name={name} posts={s?.posts ?? null} followers={s?.followers ?? null} following={s?.following ?? null} open={orbit} setOpen={setOrbit}
+          onPosts={() => { setTab('posts'); window.setTimeout(() => gridTop.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30) }}
+          onSeeAll={k => setPeople(k)} />
       </section>
 
       {(memories.data?.hl.length ?? 0) > 0 && (
@@ -205,7 +197,7 @@ export default function ProfilePage() {
         </div>
       )}
       {tab === 'work' && <CreatorWork userId={p.id} name={name} owner={owner} />}
-      {tab === 'world' && <PersonalWorld userId={p.id} username={p.username} name={name} owner={owner} friend={rel.data?.status === 'accepted'} />}
+      {tab === 'world' && <PersonalWorld userId={p.id} username={p.username} name={name} owner={owner} mine={Array.isArray(me?.interests) ? me.interests : []} friend={rel.data?.status === 'accepted'} />}
       {tab !== 'about' && tab !== 'work' && tab !== 'world' && <Grid authorId={p.id} kind={tab} publicOnly={Boolean(preview && viewAs === 'public')} owner={owner} name={name} />}
 
       {menu && (

@@ -81,7 +81,7 @@ const hero = await t.page.locator('.pf-hero').evaluate(e => { const r = e.getBou
 check('the cover fills the screen from the very top, edge to edge', hero.top <= 0.5 && Math.abs(hero.w - hero.vw) < 1 && hero.h >= 240, JSON.stringify(hero))
 check('the cover is the uploaded picture', hero.bg.includes('/cover.png'))
 check('the identity card overlaps the cover and the name is centred', await t.page.locator('.pf-card').evaluate(e => e.getBoundingClientRect().top < document.querySelector('.pf-hero').getBoundingClientRect().bottom))
-check('stats show posts / followers / following', (await t.page.locator('.pf-stats').innerText()).replace(/\s+/g, ' ').includes('12 Posts') && (await t.page.locator('.pf-stats').innerText()).includes('1.2K'))
+check('stats show posts / followers / following', (await t.page.locator('.orbit-counts').innerText()).replace(/\s+/g, ' ').toLowerCase().includes('12 posts') && (await t.page.locator('.orbit-counts').innerText()).includes('1.2K'))
 const vid = await t.page.locator('.pf-av-video').evaluate(v => ({ paused: v.paused, loop: v.loop, muted: v.muted, t: v.currentTime }))
 check('a motion profile picture plays on the profile (looping, muted)', vid.loop && vid.muted)
 await t.page.waitForTimeout(800)

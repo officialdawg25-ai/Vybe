@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
-import { Briefcase, CalendarCheck, CalendarPlus, Images, MapPin, ShieldCheck, Sparkles, UsersRound } from 'lucide-react'
+import { Briefcase, CalendarCheck, CalendarPlus, Images, MapPin, ShieldCheck, UsersRound } from 'lucide-react'
+import { CommonGround } from './profile/Orbit'
 import { useAsync } from '../lib/hooks'
 import { Spinner } from '../ui'
 import { loadWorld, sharedFacts } from '../lib/verify'
@@ -10,7 +11,7 @@ const month = (iso: string) => new Date(iso).toLocaleDateString(undefined, { mon
 
 /** Personal World: identity, interests, experiences, contributions and opportunities. The server returns only the
  *  sections this viewer may see (profile_world); a missing section is simply not shown. */
-export function PersonalWorld({ userId, username, name, owner, friend = false }: { userId: string; username: string; name: string; owner: boolean; friend?: boolean }) {
+export function PersonalWorld({ userId, username, name, owner, friend = false, mine = [] }: { userId: string; username: string; name: string; owner: boolean; friend?: boolean; mine?: string[] }) {
   const w = useAsync(() => loadWorld(userId), [userId])
   const part = useAsync(() => participation(userId).catch(() => null), [userId])
   if (w.loading && !w.data) return <Spinner />
@@ -22,25 +23,21 @@ export function PersonalWorld({ userId, username, name, owner, friend = false }:
   const nothing = !creds.length && !(d.interests?.length) && !exp.length && !c?.communities.length && !c?.plans_hosted && !c?.memories_made && !opps.length
   return (
     <div className="pw igpad">
+      {/* Someone else's world opens on what the two of you share (their interests are already in the header's signature,
+          so they are not listed again), with the next step right there. */}
       {!owner && (
-        <div className="pw-actions" aria-label={`Things to do with ${name}`}>
+        <CommonGround theirs={Array.isArray(d.interests) ? d.interests : []} mine={mine} name={name} facts={facts}>
           {d.can?.book && <Link className="btn sm" to={`/app/book/${username}`}><CalendarCheck size={16} aria-hidden /> Book</Link>}
           {friend || d.shared?.friends
-            ? <Link className="btn sm" to={`/app/plans?new=1&invite=${userId}`}><CalendarPlus size={16} aria-hidden /> Invite to a plan</Link>
+            ? <Link className="btn sm primary" to={`/app/plans?new=1&invite=${userId}`}><CalendarPlus size={16} aria-hidden /> Invite to a plan</Link>
             : <Link className="btn sm" to="/app/plans?new=1"><CalendarPlus size={16} aria-hidden /> Plan something</Link>}
           {d.can?.opportunities && opps[0] && <Link className="btn sm" to={`/app/discover/opportunities/${opps[0].id}`}><Briefcase size={16} aria-hidden /> Their opportunities</Link>}
-        </div>
+        </CommonGround>
       )}
-      {facts.length > 0 && <ul className="pw-facts" aria-label="What you share">{facts.map(f => <li key={f}>{f}</li>)}</ul>}
 
       {creds.length > 0 && (
         <section className="pw-sec" aria-labelledby="pw-cred"><h2 id="pw-cred" className="pw-h"><ShieldCheck size={18} aria-hidden /> Checked by VYBE</h2>
           <ul className="pw-creds">{creds.map(x => <li key={x.id}><ShieldCheck size={16} aria-hidden /><b>{x.label}</b><small className="t-meta">{x.shared ? 'Shared with you · ' : ''}until {month(x.expires_at)}</small></li>)}</ul>
-        </section>
-      )}
-      {(d.interests?.length ?? 0) > 0 && (
-        <section className="pw-sec" aria-labelledby="pw-int"><h2 id="pw-int" className="pw-h"><Sparkles size={18} aria-hidden /> Into</h2>
-          <ul className="chips">{d.interests!.map(i => <li key={i} className="chip">{i}</li>)}</ul>
         </section>
       )}
       {exp.length > 0 && (
