@@ -1,136 +1,251 @@
-import { useEffect, useState } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { useAuth } from '../auth/AuthProvider'
-import { BadgeCheck, ExternalLink, FileText, Image as ImageIcon, Link2, Video } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { BadgeCheck, CalendarCheck, CheckCircle2, Circle, ExternalLink, FileText, Image as ImageIcon, Link2, MessageCircle, Music2, Play, Plus, Quote, Radio, Share2, ShieldCheck, Video } from 'lucide-react'
 import { useAsync, useSubmit } from '../lib/hooks'
+import { useAuth } from '../auth/AuthProvider'
 import { HIGHLIGHTS, creatorTrust, listHighlights, listRecommendations, writeRecommendation, years, type Recommendation } from '../lib/career'
-import { fmtLength, listServices, type Service } from '../lib/bookings'
 import { fmtStageWhen, myStreams, type Stage as Stream } from '../lib/stage'
-import { money } from '../lib/tickets'
-import { FONT_STACK, OPEN_TO, getBrandKit, getCreator, type PortfolioItem, getCreatorDisciplines, listCredits, listDisciplines, listPortfolio } from '../lib/creator'
+import { FONT_STACK, OPEN_TO, getBrandKit, getCreator, type CareerCredit, type PortfolioItem, getCreatorDisciplines, listCredits, listDisciplines, listPortfolio } from '../lib/creator'
 import { publishedReleases, RELEASE_KINDS, type Release } from '../lib/music'
-import { Music2 } from 'lucide-react'
+import { fmtLength, listServices, type Service } from '../lib/bookings'
+import { participation } from '../lib/network'
+import { loadWorld } from '../lib/verify'
+import { money } from '../lib/tickets'
+import { supabase } from '../lib/supabase'
+import { artStyle, useArtwork } from '../lib/imgCache'
+import { isStreamPath } from '../lib/stream'
+import { PostMedia } from './PostMedia'
 import { Avatar, Empty, ErrorState, Field, Sheet, Spinner, errMsg, toast, useSigned } from '../ui'
+import './work.css'
 
 /** Does this person have a creator page the viewer may see? (Row security answers; null = none or hidden.) */
 export const useCreatorPage = (userId?: string) => useAsync(() => (userId ? getCreator(userId) : Promise.resolve(null)), [userId])
 
-/** The "Work" tab on a profile: the creator's public page, as far as the database lets this viewer see it. */
-export function CreatorWork({ userId, name, owner }: { userId: string; name: string; owner: boolean }) {
+type PostMediaRow = { id: string; media_path: string | null; media_type: 'image' | 'video' | null }
+type Shown = PortfolioItem & { post?: PostMediaRow | null }
+
+/** What a portfolio piece shows as its picture: the file itself, a stream video's still, or the linked post's media. */
+function mediaOf(it: Shown): { path: string | null; type: 'image' | 'video' | null; still: string | null } {
+  const path = it.kind === 'post' ? it.post?.media_path ?? null : it.kind === 'image' || it.kind === 'video' ? it.media_path : null
+  const type = it.kind === 'post' ? it.post?.media_type ?? null : it.kind === 'image' ? 'image' : it.kind === 'video' ? 'video' : null
+  const still = !path ? null : type === 'image' ? path : isStreamPath(path) && !path.endsWith('.jpg') ? `${path}.jpg` : null
+  return { path, type, still }
+}
+
+/**
+ * The "Work" tab: a portfolio someone can be trusted and booked from. In order of what a visitor needs:
+ * 1. who they are as a creator (disciplines and since when, in their own brand colours, kept quiet),
+ * 2. proof from records VYBE holds (credits organisations confirmed, bookings delivered, checks by VYBE): counts, never scores,
+ * 3. the next step (book, talk about a collaboration, share), and what they offer with real prices,
+ * 4. the work itself, media first, filterable by discipline, then music, then who they have worked with.
+ * Everything is what row security lets this viewer see; a part with nothing in it is not shown.
+ */
+export function CreatorWork({ userId, name, owner, username }: { userId: string; name: string; owner: boolean; username?: string }) {
+  const nav = useNavigate()
   const d = useAsync(async () => {
-    const [c, mine, all, kit, items, credits, releases] = await Promise.all([getCreator(userId), getCreatorDisciplines(userId), listDisciplines(), getBrandKit(userId), listPortfolio(userId), listCredits(userId), publishedReleases(userId)])
-    // Extras: each is left out, never an error, if the server has nothing to say.
-    const [trust, highlights, recs, services, lives] = c ? await Promise.all([
+    const [c, mine, all, kit, items, credits, releases, services, facts, world] = await Promise.all([
+      getCreator(userId), getCreatorDisciplines(userId), listDisciplines(), getBrandKit(userId), listPortfolio(userId), listCredits(userId), publishedReleases(userId),
+      listServices(userId).catch(() => [] as Service[]), participation(userId).catch(() => null), loadWorld(userId).catch(() => null),
+    ])
+    // Pieces that are posts show the post's own picture or video (only posts this viewer may open come back).
+    const postIds = items.filter(i => i.kind === 'post' && i.post_id).map(i => i.post_id!)
+    const posts = postIds.length ? (await supabase.from('posts').select('id,media_path,media_type').in('id', postIds)).data as PostMediaRow[] | null : null
+    const byId = new Map((posts ?? []).map(p => [p.id, p]))
+    const shown: Shown[] = items.map(i => ({ ...i, post: i.post_id ? byId.get(i.post_id) ?? null : undefined }))
+    // Career extras and stages: each is left out, never an error, if the server has nothing to say.
+    const [trust, highlights, recs, lives] = c ? await Promise.all([
       creatorTrust(userId).catch(() => null), listHighlights(userId).catch(() => null), listRecommendations(userId).catch(() => null),
-      c.open_to.includes('bookings') ? listServices(userId).then(x => x.filter(s => s.active)).catch(() => []) : Promise.resolve([] as Service[]),
       myStreams(userId).then(x => x.filter(s => s.status === 'scheduled' || s.status === 'live')).catch(() => [] as Stream[]),
-    ]) : [null, null, null, [] as Service[], [] as Stream[]]
-    return { c, mine, all, kit, items, credits, releases, trust, highlights, recs, services, lives }
+    ]) : [null, null, null, [] as Stream[]]
+    return { c, mine, all, kit, items: shown, credits, releases, services: services.filter(s => s.active), facts, creds: world?.credentials ?? [], trust, highlights, recs, lives }
   }, [userId])
-  const logo = useSigned(d.data?.kit?.logo_path)
   const { profile } = useAuth()
-  const [filter, setFilter] = useState('')
+  const logo = useSigned(d.data?.kit?.logo_path)
+  const [disc, setDisc] = useState('')
+  const [open, setOpen] = useState<Shown | null>(null)
+  const label = (s: string) => d.data?.all.find(x => x.slug === s)?.label ?? s
+
+  const groups = useMemo(() => {
+    const out = new Map<string, CareerCredit[]>()
+    for (const x of d.data?.credits ?? []) { const k = x.year ? String(x.year) : 'Other'; out.set(k, [...(out.get(k) ?? []), x]) }
+    return [...out.entries()].sort((a, b) => (b[0] === 'Other' ? -1 : a[0] === 'Other' ? 1 : Number(b[0]) - Number(a[0])))
+  }, [d.data?.credits])
+
   if (d.loading && !d.data) return <Spinner />
   if (d.error) return <ErrorState message={d.error} onRetry={d.reload} />
-  const { c, mine, all, kit, items, credits, releases, trust, highlights, recs, services, lives } = d.data!
+  const { c, mine, kit, items, credits, releases, services, facts, creds, trust, highlights, recs, lives } = d.data!
   if (!c) return <Empty title="No creator page">{owner ? <Link to="/app/hq">Set up Creator HQ</Link> : `${name} hasn’t shared a creator page with you.`}</Empty>
-  const label = (s: string) => all.find(x => x.slug === s)?.label ?? s
-  const [fg, bg] = [kit?.palette[0], kit?.palette[1]]
-  const used = [...new Set(items.map(i => i.discipline).filter(Boolean))] as string[]
-  const featured = items.filter(i => i.featured)
-  const rest = items.filter(i => !i.featured && (!filter || i.discipline === filter))
-  const published = (recs ?? []).filter(r => r.status === 'published')
-  const proof = trust ? [
-    trust.completed_bookings > 0 && [trust.completed_bookings, trust.completed_bookings === 1 ? 'booking done' : 'bookings done'],
-    trust.confirmed_credits > 0 && [trust.confirmed_credits, trust.confirmed_credits === 1 ? 'confirmed credit' : 'confirmed credits'],
-    trust.published_releases > 0 && [trust.published_releases, trust.published_releases === 1 ? 'release' : 'releases'],
-    trust.stages_held > 0 && [trust.stages_held, trust.stages_held === 1 ? 'stage held' : 'stages held'],
-    trust.recommendations > 0 && [trust.recommendations, trust.recommendations === 1 ? 'recommendation' : 'recommendations'],
-    trust.member_since && [new Date(trust.member_since).getFullYear(), 'on VYBE since'],
-  ].filter(Boolean) as [number, string][] : []
 
-  const piece = (it: PortfolioItem) => (
-    <li key={it.id} className="card hq-item">
-      <PortfolioThumb it={it} />
-      <div style={{ padding: 10 }}><span className="t-name clamp-1" style={{ display: 'block' }}>{it.title}</span>
-        {(it.role || it.client || it.year) && <span className="t-meta clamp-1">{[it.role, it.client, it.year].filter(Boolean).join(' · ')}</span>}
-        {it.description && <span className="t-meta clamp-2">{it.description}</span>}
-        {Boolean(it.tags?.length) && <span className="hq-tags">{it.tags!.map(t => <i key={t}>{t}</i>)}</span>}
-      </div>
-    </li>
-  )
+  const [fg, bg] = [kit?.palette[0], kit?.palette[1]]
+  const primary = mine.find(m => m.is_primary) ?? mine[0]
+  const since = mine.map(m => m.since_year).filter((y): y is number => !!y).sort()[0]
+  const confirmed = credits.filter(x => x.confirmed_at)
+  const partners = [...new Map(confirmed.filter(x => x.organizations).map(x => [x.organizations!.slug, x.organizations!])).values()]
+  const takesBookings = c.open_to.includes('bookings')
+  const collab = c.open_to.find(o => o === 'collaborations' || o === 'commissions' || o === 'teaching')
+  const disciplinesInWork = [...new Set(items.map(i => i.discipline).filter((x): x is string => !!x))]
+  // Pieces the creator featured lead; the rest keep their order.
+  const work = (disc ? items.filter(i => i.discipline === disc) : [...items]).sort((a, b) => Number(!!b.featured) - Number(!!a.featured))
+  const published = (recs ?? []).filter(r => r.status === 'published')
+  const [feature, ...more] = work
+  const fromPrice = services.map(s => s.price_cents).filter((p): p is number => p != null && p > 0).sort((a, b) => a - b)[0]
+
+  const proof = [
+    facts?.bookings_delivered ? { n: facts.bookings_delivered, t: facts.bookings_delivered === 1 ? 'booking delivered' : 'bookings delivered', i: CalendarCheck } : null,
+    confirmed.length ? { n: confirmed.length, t: confirmed.length === 1 ? 'credit confirmed' : 'credits confirmed', i: BadgeCheck } : null,
+    creds.length ? { n: creds.length, t: creds.length === 1 ? 'check by VYBE' : 'checks by VYBE', i: ShieldCheck } : null,
+    items.length ? { n: items.length, t: items.length === 1 ? 'piece of work' : 'pieces of work', i: ImageIcon } : null,
+    releases.length ? { n: releases.length, t: releases.length === 1 ? 'release' : 'releases', i: Music2 } : null,
+    trust?.stages_held ? { n: trust.stages_held, t: trust.stages_held === 1 ? 'stage held' : 'stages held', i: Radio } : null,
+    published.length ? { n: published.length, t: published.length === 1 ? 'recommendation' : 'recommendations', i: Quote } : null,
+  ].filter(Boolean) as { n: number; t: string; i: typeof CalendarCheck }[]
+
+  const message = async () => {
+    const { data, error } = await supabase.rpc('start_dm', { other: userId })
+    if (error) return toast(errMsg(error))
+    nav(`/app/messages/${data}`)
+  }
+  const share = async () => {
+    const url = `${location.origin}/app/u/${username ?? ''}?tab=work`
+    try {
+      if (navigator.share) await navigator.share({ title: `${name} · Work on VYBE`, url })
+      else { await navigator.clipboard.writeText(url); toast('Link to this portfolio copied') }
+    } catch (e) { if ((e as DOMException)?.name !== 'AbortError') toast('Couldn’t share from here. Copy the address instead.') }
+  }
+
+  const steps = owner ? [
+    { done: items.length > 0, t: 'Add your best work, photos or videos first', to: '/app/hq?tab=portfolio' },
+    { done: credits.length > 0, t: 'List who you’ve worked with', to: '/app/hq?tab=career' },
+    { done: confirmed.length > 0, t: 'Ask a page you worked with to confirm a credit', to: '/app/hq?tab=career' },
+    { done: services.length > 0, t: 'Say what you offer and for how much', to: '/app/hq?tab=bookings' },
+    { done: takesBookings, t: 'Turn on bookings so people can book and pay in the app', to: '/app/hq?tab=overview' },
+  ] : []
+  const left = steps.filter(s => !s.done)
 
   return (
-    <div className="stack igpad hq-work" style={{ gap: 20 }}>
-      <header className="hq-preview" style={{ background: bg ?? undefined, color: fg ?? undefined }}>
-        {logo && <img src={logo} alt={`${name} logo`} className="hq-logo" />}
-        <div style={{ fontFamily: kit ? FONT_STACK[kit.heading_font] : undefined, fontSize: 22, fontWeight: 800 }}>{c.headline || name}</div>
-        {kit?.tagline && <div style={{ fontFamily: FONT_STACK[kit.body_font], opacity: 0.85 }}>{kit.tagline}</div>}
+    <div className="wk igpad">
+      {/* 1. Identity: their brand, kept calm so the work leads. */}
+      <header className="wk-id" style={{ ['--wk-bg' as string]: bg ?? undefined, ['--wk-fg' as string]: fg ?? undefined }}>
+        <span className="wk-mark" aria-hidden>{logo ? <img src={logo} alt="" /> : (name.trim().charAt(0) || '?').toUpperCase()}</span>
+        <div className="wk-id-copy">
+          {primary && <p className="wk-kicker">{[label(primary.discipline), ...mine.filter(m => m !== primary).slice(0, 2).map(m => label(m.discipline))].join(' · ')}{since ? ` · since ${since}` : ''}</p>}
+          <h2 className="wk-headline" style={{ fontFamily: kit ? FONT_STACK[kit.heading_font] : undefined }}>{c.headline || name}</h2>
+          {kit?.tagline && <p className="wk-tagline" style={{ fontFamily: kit ? FONT_STACK[kit.body_font] : undefined }}>{kit.tagline}</p>}
+        </div>
       </header>
-      {proof.length > 0 && <ul className="hq-proof" aria-label="Track record">{proof.map(([n, l]) => <li key={l}><b>{n}</b><span>{l}</span></li>)}</ul>}
-      {mine.length > 0 && <div className="chips" aria-label="Disciplines">{mine.map(m => <span key={m.discipline} className={`chip${m.is_primary ? ' on' : ''}`}>{label(m.discipline)}</span>)}</div>}
-      {c.about && <p style={{ whiteSpace: 'pre-wrap' }}>{c.about}</p>}
-      {c.open_to.length > 0 && <p className="t-meta">Open to {c.open_to.map(o => OPEN_TO.find(x => x[0] === o)?.[1].toLowerCase()).join(', ')}</p>}
-      {owner && <Link className="btn" to="/app/hq">Manage in Creator HQ</Link>}
+      {c.open_to.length > 0 && (
+        <ul className="wk-open" aria-label="Open to">{c.open_to.map(o => <li key={o}><span className="wk-dot" aria-hidden />{OPEN_TO.find(x => x[0] === o)?.[1]}</li>)}</ul>
+      )}
+
+      {/* 2. Proof: real counts from records. */}
+      {proof.length > 0 && (
+        <ul className="wk-proof" aria-label="Proof of work">{proof.map(p => <li key={p.t}><p.i size={16} aria-hidden /><b>{p.n}</b><span>{p.t}</span></li>)}</ul>
+      )}
+
+      {/* 3. Next step. */}
+      {owner ? (
+        <div className="wk-cta">
+          <Link className="btn primary" to="/app/hq?tab=portfolio"><Plus size={16} aria-hidden /> Add work</Link>
+          <Link className="btn" to="/app/hq">Creator HQ</Link>
+          <button type="button" className="btn icon-only" onClick={share} aria-label="Share your portfolio"><Share2 size={18} aria-hidden /></button>
+        </div>
+      ) : (
+        <div className="wk-cta">
+          {takesBookings && username && <Link className="btn primary" to={`/app/book/${username}`}><CalendarCheck size={16} aria-hidden /> Book {fromPrice ? `· from ${money(fromPrice)}` : ''}</Link>}
+          <button type="button" className={`btn${takesBookings ? '' : ' primary'}`} onClick={message}><MessageCircle size={16} aria-hidden /> {collab === 'collaborations' ? 'Talk about a collab' : collab === 'commissions' ? 'Ask about a commission' : collab === 'teaching' ? 'Ask about lessons' : 'Message'}</button>
+          <button type="button" className="btn icon-only" onClick={share} aria-label={`Share ${name}’s portfolio`}><Share2 size={18} aria-hidden /></button>
+        </div>
+      )}
+
+      {owner && left.length > 0 && (
+        <section className="wk-steps" aria-labelledby="wk-steps-h">
+          <h3 id="wk-steps-h">Make your work easier to trust <span className="t-meta">{steps.length - left.length} of {steps.length}</span></h3>
+          <ul>{steps.map(s => <li key={s.t} className={s.done ? 'done' : ''}>{s.done ? <CheckCircle2 size={16} aria-hidden /> : <Circle size={16} aria-hidden />}{s.done ? <span>{s.t}</span> : <Link to={s.to}>{s.t}</Link>}</li>)}</ul>
+        </section>
+      )}
 
       {lives.length > 0 && (
-        <section aria-labelledby="w-lv">
-          <h2 id="w-lv" className="t-section" style={{ marginBottom: 8 }}>Live and coming up</h2>
-          <ul className="hq-rows">{lives.map(l => (
-            <li key={l.id} className="hq-row">
-              <Link to={l.access === 'paid' ? `/app/stage/${l.id}` : `/app/live/${l.id}`} className="hq-row-main"><span className="t-name clamp-1">{l.title}</span><span className="t-meta">{fmtStageWhen(l)}{l.access === 'paid' ? ` · Pass ${money(l.price_cents ?? 0)}` : ''}</span></Link>
-              <Link className="btn sm" to={l.access === 'paid' ? `/app/stage/${l.id}` : `/app/live/${l.id}`}>{l.status === 'live' ? 'Watch' : l.access === 'paid' ? 'Get a pass' : 'Details'}</Link>
-            </li>))}</ul>
+        <section className="wk-sec" aria-labelledby="wk-lv">
+          <h3 id="wk-lv" className="wk-h">Live and coming up</h3>
+          <ul className="hq-rows">{lives.map(l => {
+            const to = l.access === 'paid' ? `/app/stage/${l.id}` : `/app/live/${l.id}`
+            return (
+              <li key={l.id} className="hq-row">
+                <Link to={to} className="hq-row-main"><span className="t-name clamp-1">{l.title}</span><span className="t-meta">{fmtStageWhen(l)}{l.access === 'paid' ? ` · Pass ${money(l.price_cents ?? 0)}` : ''}</span></Link>
+                <Link className="btn sm" to={to}>{l.status === 'live' ? 'Watch' : l.access === 'paid' ? 'Get a pass' : 'Details'}</Link>
+              </li>)
+          })}</ul>
         </section>
       )}
+
+      {/* Services with real prices: one tap into booking that service. */}
       {services.length > 0 && (
-        <section aria-labelledby="w-sv">
-          <h2 id="w-sv" className="t-section" style={{ marginBottom: 8 }}>Services</h2>
-          <ul className="hq-services">{services.map(s => (
-            <li key={s.id} className="hq-service">
-              <div className="row" style={{ gap: 8, alignItems: 'flex-start' }}><b className="grow">{s.title}</b><span className="hq-price">{s.price_cents == null ? 'Price on request' : money(s.price_cents)}</span></div>
-              <p className="t-meta">{fmtLength(s.duration_minutes)}</p>
-              {s.description && <p className="t-support clamp-2">{s.description}</p>}
-              {!owner && <BookLink service={s.id} />}
+        <section className="wk-sec" aria-labelledby="wk-svc">
+          <h3 id="wk-svc" className="wk-h">What {owner ? 'you offer' : `${name.split(' ')[0]} offers`}</h3>
+          <ul className="wk-svcs">{services.map(s => (
+            <li key={s.id} className="wk-svc">
+              <div className="wk-svc-copy"><b>{s.title}</b>{s.description && <p className="clamp-2">{s.description}</p>}<small>{fmtLength(s.duration_minutes)}</small></div>
+              <div className="wk-svc-side">
+                <b className="wk-price">{s.price_cents != null && s.price_cents > 0 ? money(s.price_cents) : 'Ask for a quote'}</b>
+                {!owner && takesBookings && username && <Link className="btn sm" to={`/app/book/${username}?service=${s.id}`}>Book this</Link>}
+              </div>
             </li>))}</ul>
         </section>
       )}
-      {releases.length > 0 && (
-        <section aria-labelledby="w-mu">
-          <div className="row" style={{ gap: 8, marginBottom: 8 }}><h2 id="w-mu" className="t-section grow">Music</h2><ListenLink /></div>
-          <ul className="hq-releases">{releases.map(r => <ReleaseCard key={r.id} r={r} />)}</ul>
-        </section>
-      )}
-      {featured.length > 0 && (
-        <section aria-labelledby="w-ft">
-          <h2 id="w-ft" className="t-section" style={{ marginBottom: 8 }}>Featured work</h2>
-          <ul className="hq-portfolio featured">{featured.map(piece)}</ul>
-        </section>
-      )}
-      <section aria-labelledby="w-pf">
-        <h2 id="w-pf" className="t-section" style={{ marginBottom: 8 }}>Portfolio</h2>
-        {used.length > 1 && <div className="chips" role="group" aria-label="Filter portfolio" style={{ marginBottom: 8 }}>
-          {['', ...used].map(u => <button key={u || 'all'} type="button" className={`chip${filter === u ? ' on' : ''}`} aria-pressed={filter === u} onClick={() => setFilter(u)}>{u ? label(u) : 'All'}</button>)}
-        </div>}
-        {items.length === 0 ? <p className="t-support">Nothing here yet.</p> : <ul className="hq-portfolio">{rest.map(piece)}</ul>}
+
+      {/* 4. The work, media first. */}
+      <section className="wk-sec" aria-labelledby="wk-pf">
+        <div className="wk-sec-head"><h3 id="wk-pf" className="wk-h">Selected work</h3>{items.length > 0 && <span className="t-meta">{items.length}</span>}</div>
+        {disciplinesInWork.length > 1 && (
+          <div className="wk-filter" role="group" aria-label="Filter work by discipline">
+            <button type="button" className="chip" aria-pressed={!disc} onClick={() => setDisc('')}>All</button>
+            {disciplinesInWork.map(x => <button key={x} type="button" className="chip" aria-pressed={disc === x} onClick={() => setDisc(v => v === x ? '' : x)}>{label(x)}</button>)}
+          </div>
+        )}
+        {items.length === 0 ? (
+          owner
+            ? <Link to="/app/hq?tab=portfolio" className="wk-empty"><Plus size={22} aria-hidden /><b>Add your first piece</b><span>Photos and videos of your work are what people look at first.</span></Link>
+            : <p className="t-meta">{name} hasn’t added work here yet.</p>
+        ) : (
+          <>
+            {feature && <WorkTile it={feature} feature label={label} onOpen={setOpen} />}
+            {more.length > 0 && <ul className="wk-grid">{more.map(it => <li key={it.id}><WorkTile it={it} label={label} onOpen={setOpen} /></li>)}</ul>}
+          </>
+        )}
       </section>
-      {credits.length > 0 && (
-        <section aria-labelledby="w-cr">
-          <h2 id="w-cr" className="t-section" style={{ marginBottom: 8 }}>Credits</h2>
-          <ul className="hq-rows">{credits.map(x => (
-            <li key={x.id} className="hq-row">
-              <span className="hq-row-main"><span className="t-name">{x.title}{x.confirmed_at && <BadgeCheck size={16} aria-label="Confirmed by the organisation" className="hq-ok" />}</span>
-                <span className="t-meta" style={{ display: 'block' }}>{[x.role, x.organizations ? x.organizations.name : x.organisation_name, x.year].filter(Boolean).join(' · ')}</span></span>
-              {x.url && <a className="icon-btn" href={x.url} target="_blank" rel="noopener noreferrer nofollow" aria-label={`Open link for ${x.title}`}><ExternalLink size={16} /></a>}
-            </li>))}</ul>
+
+      {releases.length > 0 && (
+        <section className="wk-sec" aria-labelledby="wk-mu">
+          <div className="wk-sec-head"><h3 id="wk-mu" className="wk-h">Music</h3>{username ? <Link className="btn sm" to={`/app/u/${username}/music`}>Listen to all</Link> : <span className="t-meta">{releases.length}</span>}</div>
+          <ul className="wk-rail">{releases.map(r => <ReleaseCard key={r.id} r={r} />)}</ul>
         </section>
       )}
+
+      {credits.length > 0 && (
+        <section className="wk-sec" aria-labelledby="wk-cr">
+          <div className="wk-sec-head"><h3 id="wk-cr" className="wk-h">Worked with</h3><span className="t-meta">{confirmed.length ? `${confirmed.length} of ${credits.length} confirmed` : `${credits.length}`}</span></div>
+          {partners.length > 0 && <ul className="wk-partners" aria-label="Pages that confirmed working with them">{partners.map(o => <li key={o.slug}><Link to={`/app/pages/${o.slug}`}><BadgeCheck size={14} aria-hidden />{o.name}</Link></li>)}</ul>}
+          <ol className="wk-timeline">{groups.map(([year, list]) => (
+            <li key={year}>
+              <span className="wk-year">{year}</span>
+              <ul>{list.map(x => (
+                <li key={x.id} className="wk-credit">
+                  <div><b>{x.title}</b>
+                    <small>{[x.role, x.organizations ? x.organizations.name : x.organisation_name].filter(Boolean).join(' · ')}</small>
+                    <small className={x.confirmed_at ? 'wk-ok' : 'wk-self'}>{x.confirmed_at ? <><BadgeCheck size={13} aria-hidden /> Confirmed by {x.organizations?.name ?? 'the organisation'}</> : 'Added by them, not confirmed yet'}</small>
+                  </div>
+                  {x.url && <a className="icon-btn" href={x.url} target="_blank" rel="noopener noreferrer nofollow" aria-label={`Open link for ${x.title}`}><ExternalLink size={16} /></a>}
+                </li>))}</ul>
+            </li>))}</ol>
+        </section>
+      )}
+
       {(highlights?.length ?? 0) > 0 && HIGHLIGHTS.map(h => {
         const rows = highlights!.filter(x => x.kind === h.kind)
         if (!rows.length) return null
         return (
-          <section key={h.kind} aria-labelledby={`w-${h.kind}`}>
-            <h2 id={`w-${h.kind}`} className="t-section" style={{ marginBottom: 8 }}>{h.plural}</h2>
+          <section key={h.kind} className="wk-sec" aria-labelledby={`wk-${h.kind}`}>
+            <h3 id={`wk-${h.kind}`} className="wk-h">{h.plural}</h3>
             {h.kind === 'skill' ? <div className="chips">{rows.map(r => <span key={r.id} className="chip">{r.title}{r.year_from ? ` · since ${r.year_from}` : ''}</span>)}</div> : (
               <ul className="hq-rows">{rows.map(r => (
                 <li key={r.id} className="hq-row">
@@ -140,19 +255,68 @@ export function CreatorWork({ userId, name, owner }: { userId: string; name: str
             )}
           </section>)
       })}
+
       {recs !== null && (!owner || published.length > 0) && <Recommendations userId={userId} name={name} owner={owner} rows={published} requested={recs.some(r => r.status === 'requested' && r.author === profile?.id)} reload={d.reload} />}
+
+      {c.about && <About text={c.about} name={owner ? 'you' : name.split(' ')[0]} />}
+
+      {open && <PieceSheet it={open} label={label} onClose={() => setOpen(null)} />}
     </div>
   )
 }
 
-// The Work tab lives on /app/u/:username, so the address already says whose page this is.
-function BookLink({ service }: { service: string }) {
-  const { username } = useParams()
-  return username ? <Link className="btn sm primary" to={`/app/book/${username}?service=${service}`}>Request this</Link> : null
+function About({ text, name }: { text: string; name: string }) {
+  const [full, setFull] = useState(false)
+  const long = text.length > 280
+  return (
+    <section className="wk-sec" aria-labelledby="wk-about">
+      <h3 id="wk-about" className="wk-h">About {name === 'you' ? 'your work' : `${name}’s work`}</h3>
+      <p className={`wk-about${long && !full ? ' clamp-4' : ''}`}>{text}</p>
+      {long && <button type="button" className="linklike t-meta" onClick={() => setFull(v => !v)}>{full ? 'Show less' : 'Read more'}</button>}
+    </section>
+  )
 }
-function ListenLink() {
-  const { username } = useParams()
-  return username ? <Link className="btn sm" to={`/app/u/${username}/music`}>Listen to all</Link> : null
+
+function WorkTile({ it, feature = false, label, onOpen }: { it: Shown; feature?: boolean; label: (s: string) => string; onOpen: (it: Shown) => void }) {
+  const m = mediaOf(it)
+  const art = useArtwork(m.still)
+  const raw = useSigned(m.type === 'video' && !m.still ? m.path : null)
+  const Icon = it.kind === 'link' ? Link2 : it.kind === 'post' ? FileText : it.kind === 'video' ? Video : ImageIcon
+  let host = ''
+  if (it.kind === 'link') { try { host = new URL(it.url!).hostname.replace(/^www\./, '') } catch { /* stored urls are validated */ } }
+  const body = (
+    <>
+      <span className="wk-art" style={artStyle(art.url, art.ok)}>
+        {!art.ok && raw && <video src={`${raw}#t=0.1`} muted playsInline preload="metadata" aria-hidden tabIndex={-1} />}
+        {!art.ok && !raw && <span className="wk-art-icon"><Icon size={feature ? 34 : 26} aria-hidden />{host && <small>{host}</small>}</span>}
+        {m.type === 'video' && <span className="wk-play" aria-hidden><Play size={feature ? 22 : 16} fill="currentColor" /></span>}
+        {it.discipline && <span className="wk-tag">{label(it.discipline)}</span>}
+      </span>
+      <span className="wk-cap"><b className="clamp-1">{it.title}</b>{it.description && <small className={feature ? 'clamp-2' : 'clamp-1'}>{it.description}</small>}</span>
+    </>
+  )
+  const cls = `wk-tile${feature ? ' feature' : ''}`
+  if (it.kind === 'link') return <a className={cls} href={it.url!} target="_blank" rel="noopener noreferrer nofollow" aria-label={`${it.title}, opens ${host || 'a link'}`}>{body}</a>
+  if (it.kind === 'post' && !m.path) return <Link className={cls} to={`/app/posts/${it.post_id}`} aria-label={`Open post: ${it.title}`}>{body}</Link>
+  return <button type="button" className={cls} onClick={() => onOpen(it)} aria-label={`${m.type === 'video' ? 'Play' : 'Open'}: ${it.title}`}>{body}</button>
+}
+
+function PieceSheet({ it, label, onClose }: { it: Shown; label: (s: string) => string; onClose: () => void }) {
+  const m = mediaOf(it)
+  return (
+    <Sheet title={it.title} onClose={onClose}>
+      <div className="wk-piece">
+        {m.path && m.type && <PostMedia items={[{ path: m.path, type: m.type }]} liked={false} onDoubleTap={() => {}} />}
+        {(it.discipline || it.description || it.role || it.client || it.year || it.tags?.length) && <div className="wk-piece-copy">
+          {it.discipline && <span className="chip on">{label(it.discipline)}</span>}
+          {(it.role || it.client || it.year) && <p className="t-meta">{[it.role, it.client, it.year].filter(Boolean).join(' · ')}</p>}
+          {it.description && <p>{it.description}</p>}
+          {Boolean(it.tags?.length) && <span className="hq-tags">{it.tags!.map(t => <i key={t}>{t}</i>)}</span>}
+        </div>}
+        {it.kind === 'post' && it.post_id && <Link className="btn" to={`/app/posts/${it.post_id}`}><FileText size={16} aria-hidden /> Open the post</Link>}
+      </div>
+    </Sheet>
+  )
 }
 
 function Recommendations({ userId, name, owner, rows, requested, reload }: { userId: string; name: string; owner: boolean; rows: Recommendation[]; requested: boolean; reload: () => void }) {
@@ -169,12 +333,12 @@ function Recommendations({ userId, name, owner, rows, requested, reload }: { use
     try { await writeRecommendation(userId, relationship.trim(), body.trim()); toast(`Sent to ${name} to publish`); setBody(''); close(); reload() } catch (e) { toast(errMsg(e)) }
   })
   return (
-    <section aria-labelledby="w-rc">
-      <div className="row" style={{ gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
-        <h2 id="w-rc" className="t-section grow">Recommendations</h2>
+    <section className="wk-sec" aria-labelledby="wk-rc">
+      <div className="wk-sec-head">
+        <h3 id="wk-rc" className="wk-h">Recommendations</h3>
         {!owner && <button type="button" className={`btn sm${requested ? ' primary' : ''}`} onClick={() => setOpen(true)}>Write a recommendation</button>}
       </div>
-      {rows.length === 0 ? <p className="t-support">Worked with {name}? Be the first to vouch for them.</p> : (
+      {rows.length === 0 ? <p className="t-meta">Worked with {name}? Be the first to vouch for them.</p> : (
         <ul className="hq-recs">{rows.map(r => (
           <li key={r.id}>
             <blockquote>{r.body}</blockquote>
@@ -198,6 +362,7 @@ function Recommendations({ userId, name, owner, rows, requested, reload }: { use
   )
 }
 
+/** Kept for Creator HQ's portfolio editor. */
 export function PortfolioThumb({ it }: { it: PortfolioItem }) {
   const url = useSigned(it.kind === 'image' || it.kind === 'video' ? it.media_path : null)
   if (it.kind === 'image') return url ? <img className="hq-thumb" src={url} alt={it.title} loading="lazy" /> : <div className="hq-thumb hq-thumb-icon"><ImageIcon aria-hidden /></div>
@@ -208,16 +373,16 @@ export function PortfolioThumb({ it }: { it: PortfolioItem }) {
   return <a className="hq-thumb hq-thumb-icon" href={it.url!} target="_blank" rel="noopener noreferrer nofollow" aria-label={`Open link: ${it.title}`}><Link2 aria-hidden /><span className="t-meta">{host}</span></a>
 }
 
-
 function ReleaseCard({ r }: { r: Release }) {
-  const art = useSigned(r.artwork_path)
+  const a = useArtwork(r.artwork_path)
   return (
-    <li className="card hq-item">
-      <Link to={`/app/music/r/${r.id}`} className="stack" style={{ gap: 0 }}>
-        <div className="hq-rel-art">{art ? <img src={art} alt="" /> : <Music2 size={32} aria-hidden />}</div>
-        <div style={{ padding: 10 }}><span className="t-name clamp-1" style={{ display: 'block' }}>{r.title}</span>
-          <span className="t-meta">{RELEASE_KINDS.find(k => k[0] === r.kind)?.[1]}{r.release_date ? ` · ${new Date(r.release_date).getFullYear()}` : ''}</span></div>
+    <li className="wk-rel">
+      <Link to={`/app/music/r/${r.id}`}>
+        <span className="wk-rel-art" style={artStyle(a.url, a.ok)}>{!a.ok && <Music2 size={28} aria-hidden />}</span>
+        <b className="clamp-1">{r.title}</b>
+        <small>{RELEASE_KINDS.find(k => k[0] === r.kind)?.[1]}{r.release_date ? ` · ${new Date(r.release_date).getFullYear()}` : ''}</small>
       </Link>
     </li>
   )
 }
+

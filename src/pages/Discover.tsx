@@ -21,9 +21,11 @@ import { OFFLINE_KEYS, readJson, writeJson } from '../lib/offlineMode'
 import { isMissingSchema } from '../lib/tickets'
 import { prefetchBillboard } from '../lib/promos'
 import { useAsync, useSubmit } from '../lib/hooks'
+import { useKeptAsync } from '../lib/keptAsync'
 import { supabase } from '../lib/supabase'
 import { discoverMatches } from '../lib/intelligence'
-import { Avatar, Empty, ErrorState, Spinner, errMsg, toast, useSigned } from '../ui'
+import { Avatar, Empty, ErrorState, Spinner, errMsg, toast } from '../ui'
+import { useArtwork } from '../lib/imgCache'
 import { OrgRail, OrgTile } from '../components/discover/OrgRail'
 import { OpportunityRail, RecapRail } from '../components/discover/DiscoverRails'
 import { DiscussionRail } from '../components/discover/Discussions'
@@ -193,7 +195,7 @@ function TrendingView({ scope }: { scope: Scope }) {
 }
 
 function TrendPoster({ t, few }: { t: Trend; few?: boolean }) {
-  const cover = useSigned(t.cover_path)
+  const art = useArtwork(t.cover_path), cover = art.ok ? art.url : null
   const at = new Date(t.starts_at)
   return (
     <Link to={`/app/plans/${t.id}`} className="poster" aria-label={`${t.title}, ${shortDate(t.starts_at, t.timezone)}`}>
@@ -214,7 +216,7 @@ function TrendPoster({ t, few }: { t: Trend; few?: boolean }) {
 }
 
 function LiveTile({ s }: { s: { id: string; title: string; can_watch: boolean; viewers: number | null; host: string | null; org: string | null; event: { id: string; title: string; cover_path: string | null } } }) {
-  const cover = useSigned(s.event.cover_path)
+  const art = useArtwork(s.event.cover_path), cover = art.ok ? art.url : null
   return (
     <Link to={s.can_watch ? `/app/live/${s.id}` : `/app/plans/${s.event.id}`} className="poster rail" aria-label={`Live: ${s.title}`}>
       <div className="poster-art" style={cover ? { backgroundImage: `url(${cover})` } : undefined}>
@@ -274,7 +276,7 @@ function ForYou({ scope, topic, placeName, setMode }: { scope: Scope; topic: str
   const { uid, profile } = useAuth()
   const mine = profile?.interests ?? []
   const key = JSON.stringify(scope)
-  const data = useAsync(async () => {
+  const data = useKeptAsync(`discover:foryou:${key}`, async () => {
     const base = { ...rangeBounds('any'), lat: scope.lat, lng: scope.lng, radiusKm: scope.radiusKm, limit: 10 }
     const [followed, friends, soon, live, orgs] = await Promise.all([
       discoverEvents({ ...base, followed: true }), discoverEvents({ ...base, friends: true }), discoverEvents({ ...base }),
@@ -414,7 +416,7 @@ function CommunityCard({ c, mine, onJoined, joined: already }: { c: Community; m
     setJoined(true); toast(s === 'pending' ? `Asked to join ${c.name}` : `Joined ${c.name}`); onJoined()
   })
   const shared = sharedInterests(mine, c.topics)
-  const cover = useSigned(c.cover_path)
+  const art = useArtwork(c.cover_path), cover = art.ok ? art.url : null
   return (
     <article className="org-tile">
       <Link to={`/app/communities/${c.id}`} className="org-tile-art" style={cover ? { backgroundImage: `url(${cover})` } : undefined} aria-label={c.name}>

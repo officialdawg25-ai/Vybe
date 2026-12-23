@@ -93,21 +93,22 @@ export default function Download() {
               </ul>
             </details>
             <details className="ac-more">
-              <summary><span className="set-ic"><Wrench size={20} aria-hidden /></span><span className="grow"><b>App information</b><span className="t-meta">Versions, build and update service</span></span><ChevronDown size={18} className="ac-chev" aria-hidden /></summary>
+              <summary><span className="set-ic"><Wrench size={20} aria-hidden /></span><span className="grow"><b>App information</b><span className="t-meta">Version and support details</span></span><ChevronDown size={18} className="ac-chev" aria-hidden /></summary>
               <dl className="ac-rows">
-                {isNative && <Row k="App version" v={info?.version ?? 'Unknown'} />}
-                {isNative && <Row k="Android build" v={info?.build ?? 'Unknown'} />}
-                {isNative && <Row k="Native runtime" v={info ? `Shell ${info.shell}` : 'Unknown'} />}
-                {details && <Row k="Android" v={`${details.osVersion} (API ${details.sdk})`} />}
-                <Row k="Web build" v={`${__BUILD_ID__}${__BUILT_AT__ ? ` · ${new Date(__BUILT_AT__).toLocaleDateString()}` : ''}`} />
-                {r?.deployed && r.deployed.build !== __BUILD_ID__ && <Row k="Deployed build" v={r.deployed.build} />}
-                {isNative && <Row k="Update channel" v="Production" />}
+                <Row k="Version" v={isNative ? info?.version ?? 'Unknown' : `Web · ${__BUILT_AT__ ? new Date(__BUILT_AT__).toLocaleDateString() : 'current'}`} />
                 <Row k="Last check" v={st.lastCheckAt ? `${timeAgo(new Date(st.lastCheckAt).toISOString())} · ${STATUS_WORD[st.lastStatus ?? 'unavailable']}` : 'Never'} />
-                <Row k="Update service" v={!r ? 'Not checked' : r.status === 'offline' ? 'Offline' : r.status === 'unavailable' ? 'Unreachable' : r.manifestStale ? 'Reachable (cached release)' : 'Reachable'} />
-                {details && r?.manifest?.signer_sha256 && <Row k="Signing key" v={details.signer === r.manifest.signer_sha256 ? 'Matches VYBE releases' : 'Different from VYBE releases (reinstall needed to update)'} />}
-                {details && <Row k="Install permission" v={details.canInstall ? 'Allowed' : 'Asked when you install'} />}
               </dl>
-              <p className="t-meta">No account details, tokens or personal information are shown or sent from here.</p>
+              <div className="ac-support">
+                <p className="t-meta">If support asks for technical details, copy them here and paste them into your message. Nothing is sent until you do.</p>
+                <button type="button" className="btn ghost sm" onClick={() => copyDetails([
+                  isNative && `App ${info?.version ?? '?'} (build ${info?.build ?? '?'}, shell ${info?.shell ?? '?'})`,
+                  details && `Android ${details.osVersion} (API ${details.sdk})`,
+                  `Web build ${__BUILD_ID__}${r?.deployed && r.deployed.build !== __BUILD_ID__ ? ` (deployed ${r.deployed.build})` : ''}`,
+                  `Update service ${!r ? 'not checked' : r.status === 'offline' ? 'offline' : r.status === 'unavailable' ? 'unreachable' : r.manifestStale ? 'reachable, cached release' : 'reachable'}`,
+                  details && r?.manifest?.signer_sha256 && `Signing ${details.signer === r.manifest.signer_sha256 ? 'matches' : 'differs'}`,
+                  details && `Install permission ${details.canInstall ? 'allowed' : 'asked'}`,
+                ])}>Copy details for support</button>
+              </div>
             </details>
           </div>
         </section>
@@ -157,6 +158,11 @@ function StatusLine({ status }: { status: Status | 'checking' | null }) {
   )
 }
 
+async function copyDetails(lines: (string | false | null | undefined | '')[]) {
+  const text = lines.filter(Boolean).join('\n')
+  try { await navigator.clipboard.writeText(text); toast('Copied. Paste it into your message to support.') }
+  catch { toast('Couldn’t copy on this device. Tell support your version number instead.') }
+}
 function Row({ k, v }: { k: string; v: string }) { return <div><dt>{k}</dt><dd>{v}</dd></div> }
 
 const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`

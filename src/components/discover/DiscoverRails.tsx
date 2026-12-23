@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Briefcase, Clapperboard, Users } from 'lucide-react'
-import { useAsync } from '../../lib/hooks'
+import { useKeptAsync } from '../../lib/keptAsync'
 import { budgetText, CATEGORIES, explore, label, type Opp } from '../../lib/opportunities'
 import { home as recapsHome, type Card } from '../../lib/recaps'
-import { useSigned } from '../../ui'
+import { useArtwork } from '../../lib/imgCache'
 import { ui } from '../../lib/engagement'
 
 /**
@@ -22,7 +22,7 @@ function Chips<T extends string>({ label: aria, items, value, onChange }: { labe
 }
 
 export function OpportunityRail() {
-  const list = useAsync(() => explore({}).catch(() => [] as Opp[]), [])
+  const list = useKeptAsync('discover:opps', () => explore({}).catch(() => [] as Opp[]), [])
   const [cat, setCat] = useState<string>('')
   const all = list.data ?? []
   const present = useMemo(() => CATEGORIES.filter(([k]) => all.some(o => o.category === k)), [all])
@@ -53,7 +53,7 @@ type RecapKind = 'event' | 'live' | 'community' | 'manual'
 const RECAP_KINDS: [RecapKind, string][] = [['event', 'Events'], ['live', 'Live & VYBE Stage'], ['community', 'Communities'], ['manual', 'Personal']]
 
 export function RecapRail() {
-  const list = useAsync(async () => (await recapsHome().catch(() => null))?.public ?? [], [])
+  const list = useKeptAsync('discover:recaps', async () => (await recapsHome().catch(() => null))?.public ?? [], [])
   const [kind, setKind] = useState<RecapKind | ''>('')
   const all = list.data ?? []
   if (!all.length) return null
@@ -70,7 +70,8 @@ export function RecapRail() {
 
 /** A public recap as a rail card: its cover, title, who made it and how many people added to it (real counts). */
 export function RecapTile({ c }: { c: Card }) {
-  const cover = useSigned(c.recap.cover_path ? (/\/stream-[0-9a-f]{32}$/.test(c.recap.cover_path) ? `${c.recap.cover_path}.jpg` : c.recap.cover_path) : null)
+  const art = useArtwork(c.recap.cover_path ? (/\/stream-[0-9a-f]{32}$/.test(c.recap.cover_path) ? `${c.recap.cover_path}.jpg` : c.recap.cover_path) : null)
+  const cover = art.ok ? art.url : null
   const by = c.owner.display_name || c.owner.username
   return (
     <Link to={`/app/recaps/${c.short_code}`} className="recap-tile" aria-label={`${c.title}, a recap by ${by}`}>

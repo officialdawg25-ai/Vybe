@@ -40,6 +40,8 @@ check('interests show once in the header, as the signature, with shared ones mar
 await t.page.getByRole('button', { name: /3 followers/ }).click()
 await t.page.locator('.orbit-person').first().waitFor({ timeout: 5000 }).catch(() => {})
 check('tapping 3 followers shows exactly those 3 people in place', await t.page.locator('.orbit-person').count() === 3 && (await t.page.locator('.orbit-tray').textContent()).includes('Banks Yen'))
+const clip = await t.page.evaluate(() => { const ul = document.querySelector('.orbit-people')?.getBoundingClientRect(), av = document.querySelector('.orbit-person .avatar')?.getBoundingClientRect(); return ul && av ? Math.round(av.top - 4 - ul.top) : null })
+check('the people’s rings are not cut off at the top of the tray', clip !== null && clip >= 0, String(clip))
 await shot(t.page, 'profile-followers')
 await t.page.getByRole('button', { name: /1 following/ }).click()
 await t.page.waitForTimeout(400)
