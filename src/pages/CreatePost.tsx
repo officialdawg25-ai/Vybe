@@ -6,6 +6,7 @@ import { ArrowLeft, BarChart3, Briefcase, Lightbulb, Target, Camera, ChevronDown
 import { useAuth } from '../auth/AuthProvider'
 import { Avatar, Sheet, errMsg, toast } from '../ui'
 import { supabase } from '../lib/supabase'
+import { useAsync } from '../lib/hooks'
 import { discardUploads, fileSize, titleFromFile, uploadMedia, uploadSong, validateMedia, type Transfer } from '../lib/media'
 import { isMissingSchema } from '../lib/tickets'
 import { makeThumb, registerAsset, uploadStill, uploadThumb, videoInfo, type Thumb } from '../lib/library'
@@ -76,7 +77,10 @@ export default function CreatePost() {
   // Home innovations (migration 78): a poll in the post, a ripple of someone's post, an update to your own, a time capsule.
   const rippleOf = params.get('ripple'), updateOf = rippleOf ? null : params.get('update')
   const [poll, setPoll] = useState<{ kind: PollKind; question: string; options: string[]; hours: number; answer: number | null } | null>(null)
-  const [opensAt, setOpensAt] = useState<string | null>(null)
+  // ?capsule=1 (from a profile's Time capsules): start with a capsule that opens in a year.
+  const [opensAt, setOpensAt] = useState<string | null>(() => params.get('capsule') === '1' ? new Date(Date.now() + 365 * 86400e3 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : null)
+  // Ten-year capsules arrive with migration 110 (which also adds my_capsule_sweep); until the server has it, five years.
+  const capsuleYears = useAsync(async () => (opensAt === null ? 5 : (await supabase.rpc('my_capsule_sweep')).error ? 5 : 10), [opensAt === null]).data ?? 5
   // Migration 80: ask for ideas (they arrive as checked comments) and a goal the server counts from real records.
   const [askIdeas, setAskIdeas] = useState(false)
   const [opp, setOpp] = useState<{ id: string; title: string } | null>(null)
@@ -192,7 +196,7 @@ export default function CreatePost() {
   // A post needs meaningful words or a photo/video; a song, feeling, place or tags alone are not a post (lib/postRules,
   // enforced by the database too: migration 34).
   const pollDraft = poll ? { ...poll, closes_at: '' } : null
-  const capsuleProblem = opensAt && !(new Date(opensAt).getTime() > Date.now() + 3600e3 && new Date(opensAt).getTime() < Date.now() + 5 * 365 * 86400e3) ? 'A time capsule opens between an hour and five years from now.' : null
+  const capsuleProblem = opensAt && !(new Date(opensAt).getTime() > Date.now() + 3600e3 && new Date(opensAt).getTime() < Date.now() + capsuleYears * 365 * 86400e3) ? `A time capsule opens between an hour and ${capsuleYears === 10 ? 'ten' : 'five'} years from now.` : null
   const quizProblem = poll?.kind === 'quiz' && (poll.answer === null || !poll.options[poll.answer]?.trim()) ? 'Mark the right answer for your quiz.' : null
   const goalIssue = goalProblem(goal, { ideas: askIdeas, poll: Boolean(poll), ripples: true })
   const problem = capsuleProblem ?? goalIssue ?? (poll ? pollProblem(pollDraft) ?? quizProblem : publishProblem({ text: body, media: atts.length, song: Boolean(song), feeling: Boolean(feeling), place: Boolean(place), tags: tags.length }))
@@ -434,6 +438,12 @@ export default function CreatePost() {
             <div className="cp-poll">
               <label className="t-meta" htmlFor="cp-opens">Opens on</label>
               <input id="cp-opens" className="input" type="datetime-local" value={opensAt} onChange={e => setOpensAt(e.target.value)} />
+              <div className="chips" role="group" aria-label="Open it in">
+                {[[1, 'In a year'], [5, 'In 5 years'], ...(capsuleYears === 10 ? [[10, 'In 10 years']] : [])].map(([y, l]) => {
+                  const v = new Date(Date.now() + (Number(y) * 365 - (Number(y) === capsuleYears ? 1 : 0)) * 86400e3 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+                  return <button key={l} type="button" className="chip" aria-pressed={opensAt.slice(0, 10) === v.slice(0, 10)} onClick={() => setOpensAt(v)}>{l}</button>
+                })}
+              </div>
               <p className="t-meta">Only you can see it until then. Nobody is told about it before it opens.</p>
             </div>
           )}

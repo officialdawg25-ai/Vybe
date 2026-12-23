@@ -934,6 +934,13 @@ end $$;`,
     checks: [
       ['members send and read only their own reports; staff read all', "exists (select 1 from pg_policies where tablename = 'app_problem_reports' and policyname = 'app_problem_reports_read') and has_column_privilege('authenticated', 'public.app_problem_reports', 'body', 'insert') and not has_column_privilege('authenticated', 'public.app_problem_reports', 'author', 'insert')"],
       ['only short, listed app details can be attached', "public.app_diagnostics_ok('{\"app_version\": \"0.3.1\"}'::jsonb) and not public.app_diagnostics_ok('{\"token\": \"x\"}'::jsonb)"],
+    ] },  { n: 118, file: '20270205000110_keepsakes_plans_live_momentum.sql', title: 'Fairer free Studio plan (existing recaps keep their room), ten-year time capsules with an opening reminder, live momentum',
+    need: ["to_regclass('public.app_problem_reports') is not null", 'apply migration 117 (supabase/manual/update-117) first.'],
+    checks: [
+      ['free plan: 2 open recaps, 100 photos and videos, 25 people', "(select limits ->> 'assets_per_recap' from public.plans where id = 'studio_participant') = '100'"],
+      ['recaps made before keep their room', "not exists (select 1 from public.experiences where created_at < now() - interval '1 minute' and limit_floor = '{}'::jsonb) and (select prosrc from pg_proc where proname = 'recap_add_asset') like '%experience_limit(x.id%'"],
+      ['time capsules up to ten years, opening reminder', "(select prosrc from pg_proc where proname = 'trg_post_links') like '%10 years%' and has_function_privilege('authenticated', 'public.my_capsule_sweep()', 'execute') and not has_function_privilege('authenticated', 'public.capsule_sweep(uuid)', 'execute')"],
+      ['live momentum is server-side only', "has_function_privilege('authenticated', 'public.live_hearts(uuid, integer)', 'execute') and not has_table_privilege('authenticated', 'public.live_watchers', 'insert') and not has_function_privilege('authenticated', 'public.live_momentum_check(uuid)', 'execute')"],
     ] },
 ]
 

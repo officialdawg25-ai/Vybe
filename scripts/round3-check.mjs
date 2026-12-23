@@ -167,7 +167,7 @@ if (clip) {
 t = await open({ url: '/app', live: [{ id: 'ls1', host: OTHER, title: 'Late night set', event_id: null, profiles: other }] })
 check('Home shows who is live now, and tapping opens their stream', await t.page.getByRole('region', { name: 'Live now' }).isVisible() && await t.page.getByRole('link', { name: /Bob is live: Late night set/ }).getAttribute('href') === '/app/live/ls1')
 await t.page.getByRole('button', { name: 'Go live' }).click(); await t.page.waitForTimeout(300)
-await t.page.getByRole('button', { name: 'Continue' }).click(); await t.page.waitForTimeout(800)
+await t.page.getByRole('button', { name: 'Go live now', exact: true }).click(); await t.page.waitForTimeout(800)
 check('Go live creates the stream and opens the camera screen', t.seen.live[0]?.host === ME && t.seen.live[0]?.visibility === 'public' && t.seen.live[0]?.title === 'Alice is live' && new URL(t.page.url()).pathname === '/app/live/ls-new/host', JSON.stringify(t.seen.live) + ' ' + t.page.url() + ' ' + t.errs.join('|'))
 await t.ctx.close()
 t = await open({ url: '/app/live/ls1' })

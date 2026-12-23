@@ -17,7 +17,7 @@ const TEXT: Record<string, (who: string) => string> = {
   memory_reaction: w => `${w} reacted to your memory`, memory_reply: w => `${w} replied to your memory`,
   event_invite: w => `${w} invited you to an event`, rsvp: w => `${w} is going to your event`, new_event: w => `${w} posted a new event`,
   event_update: () => 'An event you are going to was updated', event_cancelled: () => 'An event you are going to was cancelled',
-  live_started: w => `${w} is live now`, community_join: w => `${w} joined your community`, community_invite: w => `${w} invited you to a community`,
+  live_started: w => `${w} is live now`, live_trending: w => `${w}’s live is taking off. Jump in`, capsule_opened: () => 'Your time capsule just opened', community_join: w => `${w} joined your community`, community_invite: w => `${w} invited you to a community`,
   community_request: w => `${w} asked to join your community`, community_approved: () => 'You are in: your request to join was approved',
   community_role: () => 'Your role in a community changed', community_announcement: w => `New announcement from ${w}`,
   ticket_order: () => 'Your ticket order was updated', refund_update: () => 'Your refund was updated', payout_update: () => 'Your payout was updated',
@@ -44,6 +44,8 @@ function routeFor(o: Outgoing) {
 function privateLine(type: string) {
   if (type === 'message') return 'You have a new message on VYBE. Sign in to read it.'
   if (type === 'live_started') return 'Someone you follow is live on VYBE now.'
+  if (type === 'live_trending') return 'A live you follow is popular right now.'
+  if (type === 'capsule_opened') return 'A time capsule you sealed has opened.'
   return 'You have new activity on VYBE. Sign in to see it.'
 }
 

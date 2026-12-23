@@ -15,7 +15,11 @@ import { FILTERS, cta, dayBucket, href, kindOf, systemText, TEXT, type Filter } 
 
 interface N { id: string; type: string; entity_type: string | null; entity_id: string | null; read_at: string | null; created_at: string; actor: PublicProfile | null }
 
+// Opened time capsules are announced by a server sweep; looking at notifications also runs it for you (at most every
+// 10 minutes), so the news never waits on the schedule. Before migration 110 the call simply fails and is ignored.
+let swept = 0
 async function load(): Promise<N[]> {
+  if (Date.now() - swept > 600e3) { swept = Date.now(); await Promise.resolve(supabase.rpc('my_capsule_sweep')).catch(() => null) }
   const { data, error } = await supabase.from('notifications').select('id,type,entity_type,entity_id,read_at,created_at,actor:actor_id(id,username,display_name,avatar_path)').neq('type', 'message').order('created_at', { ascending: false }).limit(50)
   if (error) throw error
   return (data ?? []) as unknown as N[]

@@ -1,4 +1,4 @@
-import { AtSign, Bell, Briefcase, CalendarDays, Clapperboard, Heart, MessageCircle, Music, Radio, ShieldCheck, Sparkles, Ticket, UserPlus, Users, Wallet, type LucideIcon } from 'lucide-react'
+import { AtSign, Bell, Briefcase, CalendarDays, Clapperboard, Heart, Hourglass, MessageCircle, Music, Radio, ShieldCheck, Sparkles, Ticket, UserPlus, Users, Wallet, type LucideIcon } from 'lucide-react'
 
 /** How a notification looks and where it leads: wording, the call to action, its filter and its badge. */
 export interface Note { type: string; entity_type: string | null; entity_id: string | null; actor: { username: string } | null }
@@ -27,7 +27,8 @@ export const TEXT: Record<string, string> = {
   new_event: 'published a new event you may like',
   event_update: 'changed the details of an event you’re going to',
   event_cancelled: 'cancelled an event you were going to',
-  live_started: 'is live now at an event you’re following',
+  live_started: 'is live now',
+  live_trending: 'is live and it’s taking off. People are joining',
   org_member: 'joined your organisation’s team',
   ticket_order: 'updated your ticket order',
   refund_update: 'updated a refund on your order',
@@ -85,6 +86,7 @@ export function systemText(n: Note): { title: string; text: string } | null {
     case 'campaign': return t('VYBE', 'One of your organisation’s campaigns was reviewed.')
     case 'verified': return t('VYBE', 'Your verification is active.')
     case 'verification_update': return t('VYBE Trust', 'There is news about your verification.')
+    case 'capsule_opened': return t('Time capsule', 'One you sealed has opened. Read what you wrote.')
   }
   if (n.actor) return null
   switch (n.type) {
@@ -131,7 +133,7 @@ export function cta(n: Note): string {
     security: 'Review security', moderation: 'See why or appeal', account_status: 'View account status', appeal_update: 'See the outcome',
     friend_accepted: 'View profile', reaction: 'View post', comment: 'Reply', comment_reply: 'Reply', comment_mention: 'Reply', post_tag: 'View post',
     event_invite: 'View plan', rsvp: 'See who’s going', new_event: 'Get tickets or RSVP', event_update: 'See what changed', event_cancelled: 'See details',
-    live_started: 'Watch live', ticket_order: 'View order', refund_update: 'Track refund', sales_review: 'See the decision', payout_update: 'View payout',
+    live_started: 'Watch live', live_trending: 'Join the live', capsule_opened: 'Read it', ticket_order: 'View order', refund_update: 'Track refund', sales_review: 'See the decision', payout_update: 'View payout',
     community_join: 'Open community', community_invite: 'Open invitation', community_request: 'Review request', community_approved: 'Say hello', community_announcement: 'Read announcement',
     opportunity_application: 'Review application', application_update: 'Check status', booking_request: 'Respond', booking_update: 'View booking', artist_booking_update: 'Next step',
     artist_booking_payment: 'See payment', artist_booking_dispute: 'Read dispute', split_invite: 'Review offer', release_published: 'Listen',
@@ -149,7 +151,8 @@ export function kindOf(n: Note): { filter: 'people' | 'events' | 'vybe'; Icon: L
   if (t === 'payout_update') return k('events', Wallet, 'money')
   if (['ticket_order', 'refund_update', 'sales_review', 'event_feedback', 'stage_pass', 'stage_update'].includes(t)) return k('events', Ticket, 'money')
   if (['event_invite', 'rsvp', 'new_event', 'event_update', 'event_cancelled', 'org_rsvp', 'plan_decision', 'plan_task'].includes(t)) return k('events', CalendarDays, 'event')
-  if (t === 'live_started') return k('events', Radio, 'live')
+  if (t === 'live_started' || t === 'live_trending') return k('events', Radio, 'live')
+  if (t === 'capsule_opened') return k('vybe', Hourglass, 'vybe')
   if (t === 'reaction' || t === 'memory_reaction' || t === 'post_ripple') return k('people', Heart, 'like')
   if (['comment', 'comment_reply', 'memory_reply', 'discussion_invite'].includes(t)) return k('people', MessageCircle, 'talk')
   if (t === 'comment_mention' || t === 'post_tag') return k('people', AtSign, 'talk')

@@ -16,6 +16,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: '2026-12-23', title: 'Recaps and time capsules on profiles, clearer plans, a better way to go live', pr: null, delivery: 'live',
+    features: [
+      'Profiles now show Recaps: the ones someone made and the ones they’re in. Visitors only see recaps they could open anyway.',
+      'Time capsules on your profile: sealed ones count down to the day they open (only you see them), opened ones are there for everyone you share them with. “Seal one” starts a capsule a year out, with quick picks.',
+      'Schedule a stream as free, for a plan’s ticket holders, or with paid passes on VYBE STAGE, all from the same sheet, with quick times like “Tomorrow 19:00”. When it’s done: share the link, add it to your calendar, or open its sales.',
+    ],
+    improvements: [
+      'Go live has title ideas, a clear Everyone / Friends only choice that says who gets notified, and one-tap ways to schedule for later or sell passes instead.',
+      'Studio plans are full-width cards you read top to bottom, nothing squeezed or cut off. Each one shows what it adds over your plan, and a full plan tells you how to free a space.',
+      'Inside a recap, its creator sees how full it is (photos and videos, people) and where to get more room.',
+    ],
+  },
+  {
     date: '2026-12-23', title: 'A new kind of profile', pr: null, delivery: 'live',
     improvements: [
       'Vibe signature: what someone is into now glows along a line drawn from their own interests, unique to them. Interests you share are lit up and marked “you too”.',
