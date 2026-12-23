@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { Image, MessageCircle, Star } from 'lucide-react'
-import { useAsync } from '../../lib/hooks'
+import { useKeptAsync } from '../../lib/keptAsync'
 import { discussionWhy, publicDiscussions, type Discussion } from '../../lib/discussions'
 import { timeAgo } from '../../lib/format'
 import { ui } from '../../lib/engagement'
@@ -40,7 +40,7 @@ function lastReply(iso: string) {
 
 /** Discover rail: only shown when there really are active public conversations. */
 export function DiscussionRail() {
-  const list = useAsync(() => publicDiscussions({ limit: 10 }).catch(() => null), [])
+  const list = useKeptAsync('discover:talk', () => publicDiscussions({ limit: 10 }).catch(() => null), [])
   const all = list.data ?? []
   if (!all.length) return null
   return (

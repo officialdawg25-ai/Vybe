@@ -42,6 +42,9 @@ async function open(url, w = {}, viewport = { width: 390, height: 844 }) {
       if (fn === 'opportunities_explore') return json(w.hub ?? [])
       if (fn === 'opportunity_get') return json((w.hub ?? []).find(o => o.id === body()?.p_id) ?? null)
       if (fn === 'my_opportunities') return json([])
+      if (fn === 'participation_facts') return json(w.facts ?? null)
+      if (fn === 'profile_world') return json(w.world ?? null)
+      if (fn === 'start_dm') return json('c0ffee00-0000-4000-8000-000000000001')
       return json(null)
     }
     if (p === '/rest/v1/creator_disciplines') return json(DISC)
@@ -72,11 +75,13 @@ async function open(url, w = {}, viewport = { width: 390, height: 844 }) {
       return json(w.opps ?? [])
     }
     if (p === '/rest/v1/opportunity_applications') return json(w.apps ?? [])
+    if (p === '/rest/v1/booking_services') return json(w.services ?? [])
+    if (p === '/rest/v1/posts' && w.posts) return json(w.posts)
     if (p === '/rest/v1/posts') return json([{ id: '11111111-2222-4333-8444-555555555555', body: 'Golden hour shoot', media_path: null, created_at: now }])
     if (p === '/rest/v1/organizations' && u.searchParams.get('select') === 'industry_roles') return m === 'PATCH' ? json(null, 204) : json({ industry_roles: ['venue'] })
     if (p === '/rest/v1/organizations') return json(obj ? { id: ORG, name: 'Studio 45', slug: 'studio-45', kind: 'organizer', description: '', avatar_path: null, cover_path: null, verified_at: null, created_by: ME, created_at: now } : [{ id: ORG, name: 'Studio 45', slug: 'studio-45', kind: 'organizer', description: '', avatar_path: null, created_by: ME, created_at: now }])
     if (p === '/rest/v1/organization_members') return json(obj ? { role: 'owner', status: 'active' } : [{ organization_id: ORG, user_id: ME, role: 'owner', status: 'active' }])
-    if (p === '/rest/v1/profiles') return json(obj ? me : [me])
+    if (p === '/rest/v1/profiles') { const who = w.other ?? me; return json(obj ? who : [who]) }
     if (p.startsWith('/storage/v1/object/sign/')) return json({ signedURL: '/object/sign/x?token=t' })
     if (p.startsWith('/functions/v1/')) return json({ ok: true })
     return json(obj ? null : [])
@@ -163,16 +168,65 @@ const creator = { user_id: ME, headline: 'Singer and photographer', about: 'Durb
 }
 
 // 3. The profile's Work tab (phone) and the organisation's Credits tab.
+const POST = '11111111-2222-4333-8444-555555555555'
+const workItems = [
+  { id: 'p0', user_id: ME, kind: 'image', media_path: `${ME}/shoot.jpg`, post_id: null, url: null, title: 'Golden hour', description: 'Portrait series for Studio 45.', discipline: 'photographer', sort: 0, visibility: 'public', created_at: now },
+  { id: 'p1', user_id: ME, kind: 'link', media_path: null, post_id: null, url: 'https://music.example/maya', title: 'EP', description: 'Five songs.', discipline: 'singer', sort: 1, visibility: 'public', created_at: now },
+  { id: 'p2', user_id: ME, kind: 'post', media_path: null, post_id: POST, url: null, title: 'Backstage', description: '', discipline: 'singer', sort: 2, visibility: 'public', created_at: now },
+]
+const workCredits = [
+  { id: CR, user_id: ME, title: 'Summer tour', role: 'Lead vocals', organisation_name: 'Studio 45', organization_id: ORG, year: 2026, url: null, confirmed_at: now, organizations: { name: 'Studio 45', slug: 'studio-45' } },
+  { id: 'c2', user_id: ME, title: 'Wedding set', role: 'Singer', organisation_name: 'Private client', organization_id: null, year: 2025, url: null, confirmed_at: null, organizations: null },
+]
+const kit = { user_id: ME, palette: ['#ff3366', '#111111'], heading_font: 'display', body_font: 'serif', logo_path: null, tagline: 'Light, sound, story', tone: ['bold'] }
+const services = [{ id: 'svc-1', creator: ME, title: 'Wedding ceremony set', description: 'Live vocals for the ceremony.', duration_minutes: 90, price_cents: 450000, active: true, sort: 0 }]
 {
-  const items = [{ id: 'p1', user_id: ME, kind: 'link', media_path: null, post_id: null, url: 'https://music.example/maya', title: 'EP', description: 'Five songs.', discipline: 'singer', sort: 0, visibility: 'public', created_at: now }]
-  const credits = [{ id: CR, user_id: ME, title: 'Summer tour', role: 'Lead vocals', organisation_name: 'Studio 45', organization_id: ORG, year: 2026, url: null, confirmed_at: now, organizations: { name: 'Studio 45', slug: 'studio-45' } }]
-  const t = await open('/app/u/alice?tab=work', { creator, kit: { user_id: ME, palette: ['#ff3366', '#111111'], heading_font: 'display', body_font: 'serif', logo_path: null, tagline: 'Light, sound, story', tone: ['bold'] }, items, credits })
-  await t.page.waitForSelector('#w-pf', { timeout: 15000 }); await t.page.waitForTimeout(400)
+  const t = await open('/app/u/alice?tab=work', { creator, kit, items: workItems, credits: workCredits, services, facts: { plans_attended: 0, plans_hosted: 0, bookings_delivered: 3, bookings_made: 0, opportunities_won: 0, audience: 'public' },
+    posts: [{ id: POST, media_path: `${ME}/backstage.jpg`, media_type: 'image' }] })
+  await t.page.waitForSelector('#wk-pf', { timeout: 15000 }); await t.page.waitForTimeout(500)
   const text = await t.page.locator('main').innerText()
-  check('work tab shows headline, tagline, disciplines and open-to', /Singer and photographer/.test(text) && /Light, sound, story/.test(text) && /Photographer/.test(text) && /Open to bookings/.test(text))
-  check('work tab lists portfolio and the confirmed credit', /EP/.test(text) && /Summer tour/.test(text) && await t.page.getByLabel('Confirmed by the organisation').count() === 1)
+  check('work tab shows headline, tagline, disciplines (main first, since year) and open-to', /Singer and photographer/.test(text) && /Light, sound, story/.test(text) && /Photographer · Singer · since 2015/i.test(text) && await t.page.getByRole('list', { name: 'Open to' }).innerText() === 'Bookings')
+  const headSize = await t.page.locator('.wk-headline').evaluate(e => parseFloat(getComputedStyle(e).fontSize))
+  check('the headline is calm, not a giant banner', headSize <= 18, String(headSize))
+  const proof = await t.page.getByRole('list', { name: 'Proof of work' }).innerText()
+  check('proof shows real counts: bookings delivered, confirmed credits, pieces of work', /3\s*bookings delivered/.test(proof) && /1\s*credit confirmed/.test(proof) && /3\s*pieces of work/.test(proof), proof.replace(/\n/g, ' '))
+  check('the owner gets Add work; with every trust step done, no checklist', await t.page.getByRole('link', { name: 'Add work' }).isVisible() && !/Make your work easier to trust/.test(text))
+  check('services show a real price', /Wedding ceremony set/.test(text) && /R\s?4[\s ,]?500/.test(text))
+  check('the first piece is featured large, with its real picture', await t.page.locator('.wk-tile.feature').count() === 1 && /Golden hour/.test(await t.page.locator('.wk-tile.feature').innerText()))
+  check('a post piece shows the post’s own picture, a link piece its site', await t.page.locator('.wk-tile', { hasText: 'Backstage' }).count() === 1 && /music\.example/.test(await t.page.locator('.wk-tile', { hasText: 'EP' }).innerText()))
+  check('worked with: confirmed credit says by whom, the other says it is not confirmed', /Confirmed by Studio 45/.test(text) && /not confirmed yet/.test(text) && await t.page.getByRole('link', { name: 'Studio 45' }).count() >= 1)
+  check('credits are grouped by year, newest first', (await t.page.locator('.wk-year').allTextContents()).join(',') === '2026,2025')
+  await t.page.getByRole('group', { name: 'Filter work by discipline' }).getByRole('button', { name: 'Singer' }).click(); await t.page.waitForTimeout(200)
+  check('filtering by discipline shows only that work', !(await t.page.locator('.wk-tile', { hasText: 'Golden hour' }).count()) && await t.page.locator('.wk-tile', { hasText: 'EP' }).count() === 1)
+  await t.page.getByRole('group', { name: 'Filter work by discipline' }).getByRole('button', { name: 'All' }).click(); await t.page.waitForTimeout(200)
+  await t.page.getByRole('button', { name: 'Open: Golden hour' }).click(); await t.page.waitForTimeout(300)
+  check('tapping a piece opens it large with its description', await t.page.getByRole('dialog').isVisible() && /Portrait series for Studio 45/.test(await t.page.getByRole('dialog').innerText()))
+  await t.page.keyboard.press('Escape'); await t.page.waitForTimeout(200)
   check('no horizontal scroll on a phone (work tab)', await noOverflow(t.page)); await shot(t.page, '07-profile-work')
   check('no page errors (work tab)', t.errors.length === 0, t.errors.join(' | '))
+  await t.ctx.close()
+}
+{
+  const t = await open('/app/u/alice?tab=work', { creator: { ...creator, open_to: [] } })
+  await t.page.waitForSelector('#wk-pf', { timeout: 15000 }); await t.page.waitForTimeout(400)
+  const text = await t.page.locator('main').innerText()
+  check('a new creator page shows the trust checklist with real progress and links to each step', /Make your work easier to trust/.test(text) && /0 of 5/.test(text) && await t.page.getByRole('link', { name: 'Say what you offer and for how much' }).getAttribute('href') === '/app/hq?tab=bookings')
+  check('an empty portfolio invites the owner to add their first piece', await t.page.getByRole('link', { name: /Add your first piece/ }).count() === 1)
+  await shot(t.page, '07b-profile-work-new')
+  await t.ctx.close()
+}
+{
+  // A visitor: book (with the lowest price), talk, share; each service has Book this.
+  const other = { ...me, id: 'bbbbbbbb-0000-4000-8000-0000000000aa', username: 'maya', display_name: 'Maya' }
+  const t = await open('/app/u/maya?tab=work', { creator: { ...creator, user_id: other.id, open_to: ['bookings', 'collaborations'] }, kit, items: workItems, credits: workCredits, services, other })
+  await t.page.waitForSelector('#wk-pf', { timeout: 15000 }); await t.page.waitForTimeout(500)
+  const book = t.page.getByRole('link', { name: /^Book · from R/ })
+  check('a visitor gets Book with the lowest real price', await book.count() === 1 && await book.getAttribute('href') === '/app/book/maya')
+  check('a service books that service directly', await t.page.getByRole('link', { name: 'Book this' }).getAttribute('href') === '/app/book/maya?service=svc-1')
+  check('collaborations: Talk about a collab opens a chat', await t.page.getByRole('button', { name: 'Talk about a collab' }).count() === 1)
+  await t.page.getByRole('button', { name: 'Talk about a collab' }).click(); await t.page.waitForTimeout(400)
+  check('talking starts a direct message with them', t.seen.rpc.some(x => x.fn === 'start_dm' && x.args?.other === other.id) && /\/app\/messages\//.test(t.page.url()))
+  check('a visitor sees no owner checklist', !/Make your work easier to trust/.test(await t.page.locator('body').innerText()))
   await t.ctx.close()
 }
 {

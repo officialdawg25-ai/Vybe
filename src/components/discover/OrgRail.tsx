@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { BadgeCheck } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { discoverOrgs, ORG_KIND_LABEL, type OrgCard } from '../../lib/discover'
-import { useAsync } from '../../lib/hooks'
+import { useKeptAsync } from '../../lib/keptAsync'
 import { FollowButton } from './FollowButton'
 
 type WithArt = OrgCard & { cover_path?: string | null; location?: string | null }
@@ -13,7 +13,7 @@ type WithArt = OrgCard & { cover_path?: string | null; location?: string | null 
  * its name, kind, place and real counts on it, and a Follow button. Hidden when there is nothing of that kind yet.
  */
 export function OrgRail({ title, kinds, seeAll }: { title: string; kinds: string[]; seeAll: () => void }) {
-  const list = useAsync(async () => {
+  const list = useKeptAsync(`discover:orgs:${kinds.join(',')}`, async () => {
     const rows = (await discoverOrgs({ kinds, limit: 12 }).catch(() => null)) ?? []
     if (!rows.length) return [] as WithArt[]
     // Covers and place (organisation identity, migration 19). Older servers simply have none.
@@ -31,8 +31,9 @@ export function OrgRail({ title, kinds, seeAll }: { title: string; kinds: string
 }
 
 export function OrgTile({ o }: { o: WithArt }) {
-  const { url: cover } = useArtwork(o.cover_path ?? null)
-  const { url: logo } = useArtwork(o.avatar_path)
+  // Only a decoded picture is shown, so a cover never paints in strips as it downloads.
+  const c = useArtwork(o.cover_path ?? null), l = useArtwork(o.avatar_path)
+  const cover = c.ok ? c.url : null, logo = l.ok ? l.url : null
   const art = cover ?? logo
   const kind = ORG_KIND_LABEL[o.kind] ?? o.kind
   // The whole cover is shown (contain), over a softly blurred copy of itself so wide banners and square logos both fill the
