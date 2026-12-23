@@ -25,6 +25,7 @@ export interface BrandKit { user_id: string; palette: string[]; heading_font: Fo
 export interface PortfolioItem {
   id: string; user_id: string; kind: 'image' | 'video' | 'post' | 'link'; media_path: string | null; post_id: string | null; url: string | null
   title: string; description: string; discipline: string | null; sort: number; visibility: Visibility; created_at: string
+  role?: string; client?: string; year?: number | null; tags?: string[]; featured?: boolean
 }
 export interface CareerCredit {
   id: string; user_id: string; title: string; role: string; organisation_name: string; organization_id: string | null; year: number | null
@@ -67,14 +68,31 @@ export async function saveBrandKit(uid: string, k: Omit<BrandKit, 'user_id'>, ex
 }
 
 const PORTFOLIO_COLS = 'id,user_id,kind,media_path,post_id,url,title,description,discipline,sort,visibility,created_at'
-export const listPortfolio = async (uid: string) =>
-  must(await supabase.from('portfolio_items').select(PORTFOLIO_COLS).eq('user_id', uid).order('sort').order('created_at', { ascending: false })) as PortfolioItem[]
+const DETAIL_COLS = `${PORTFOLIO_COLS},role,client,year,tags,featured`
+/** True when the database has not had update 119 yet (a column, table or function it adds is missing). */
+export const notYet = (e: { code?: string; message?: string } | null | undefined) => Boolean(e) && /42703|42P01|42883|PGRST20[245]|does not exist|schema cache/i.test(`${e!.code} ${e!.message}`)
 
-export type NewPortfolioItem = Pick<PortfolioItem, 'kind' | 'title' | 'description' | 'discipline' | 'visibility'> & { media_path?: string; post_id?: string; url?: string }
-export const addPortfolio = async (uid: string, it: NewPortfolioItem, sort: number) =>
-  must(await supabase.from('portfolio_items').insert({ user_id: uid, ...it, title: it.title.trim().slice(0, 120), description: it.description.trim().slice(0, 1000), sort }))
-export const updatePortfolio = async (id: string, p: Partial<Pick<PortfolioItem, 'title' | 'description' | 'discipline' | 'visibility' | 'sort'>>) =>
-  must(await supabase.from('portfolio_items').update(p).eq('id', id))
+export async function listPortfolio(uid: string): Promise<PortfolioItem[]> {
+  const q = (cols: string) => supabase.from('portfolio_items').select(cols).eq('user_id', uid).order('sort').order('created_at', { ascending: false })
+  let r = await q(DETAIL_COLS)
+  if (r.error && notYet(r.error)) r = await q(PORTFOLIO_COLS)
+  if (r.error) throw new Error(r.error.message)
+  return (r.data ?? []) as unknown as PortfolioItem[]
+}
+
+export interface PortfolioDetails { role?: string; client?: string; year?: number | null; tags?: string[]; featured?: boolean }
+export type NewPortfolioItem = Pick<PortfolioItem, 'kind' | 'title' | 'description' | 'discipline' | 'visibility'> & PortfolioDetails & { media_path?: string; post_id?: string; url?: string }
+/** Only the details that were actually filled in, so a plain entry still saves before update 119. */
+const filled = (d: PortfolioDetails) => Object.fromEntries(Object.entries(d).filter(([, v]) => (Array.isArray(v) ? v.length : v)))
+export const addPortfolio = async (uid: string, it: NewPortfolioItem, sort: number) => {
+  const { role, client, year, tags, featured, ...base } = it
+  const { error } = await supabase.from('portfolio_items').insert({ user_id: uid, ...base, ...filled({ role, client, year, tags, featured }), title: it.title.trim().slice(0, 120), description: it.description.trim().slice(0, 1000), sort })
+  if (error) throw new Error(notYet(error) ? 'Project details need database update 119. Clear them to save now.' : error.message)
+}
+export const updatePortfolio = async (id: string, p: Partial<Pick<PortfolioItem, 'title' | 'description' | 'discipline' | 'visibility' | 'sort' | 'role' | 'client' | 'year' | 'tags' | 'featured'>>) => {
+  const { error } = await supabase.from('portfolio_items').update(p).eq('id', id)
+  if (error) throw new Error(notYet(error) ? 'That needs database update 119.' : error.message)
+}
 export const removePortfolio = async (id: string) => must(await supabase.from('portfolio_items').delete().eq('id', id))
 
 /** Accepts a VYBE post link (…/app/posts/<id>) or a bare id. */

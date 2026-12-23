@@ -942,6 +942,14 @@ end $$;`,
       ['time capsules up to ten years, opening reminder', "(select prosrc from pg_proc where proname = 'trg_post_links') like '%10 years%' and has_function_privilege('authenticated', 'public.my_capsule_sweep()', 'execute') and not has_function_privilege('authenticated', 'public.capsule_sweep(uuid)', 'execute')"],
       ['live momentum is server-side only', "has_function_privilege('authenticated', 'public.live_hearts(uuid, integer)', 'execute') and not has_table_privilege('authenticated', 'public.live_watchers', 'insert') and not has_function_privilege('authenticated', 'public.live_momentum_check(uuid)', 'execute')"],
     ] },
+  { n: 119, file: '20270206000111_drafts_typing_sounds_creator_trust.sql', title: 'Saved chat drafts, typing indicator, admin-managed sounds, creator upload fixes, career highlights and recommendations',
+    need: ["to_regclass('public.live_watchers') is not null", 'apply migration 118 (supabase/manual/update-118) first.'],
+    checks: [
+      ['artwork, portfolio and logo accept the current upload names', "(select pg_get_constraintdef(oid) from pg_constraint where conname = 'portfolio_items_media_path_check') like '%stream-%' and (select pg_get_constraintdef(oid) from pg_constraint where conname = 'music_releases_artwork_path_check') like '%r2-%'"],
+      ['drafts are private to their author', "exists (select 1 from pg_policies where tablename = 'message_drafts' and policyname = 'message_drafts_own')"],
+      ['only administrators change sounds', "exists (select 1 from pg_policies where tablename = 'app_sounds' and policyname = 'app_sounds_admin')"],
+      ['recommendations are written only through functions', "not has_table_privilege('authenticated', 'public.creator_recommendations', 'insert') and has_function_privilege('authenticated', 'public.creator_trust(uuid)', 'execute')"],
+    ] },
 ]
 
 for (const u of UPDATES) {

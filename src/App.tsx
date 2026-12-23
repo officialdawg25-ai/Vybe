@@ -101,6 +101,8 @@ const AdminPerformance = lazy(() => import('./pages/admin/Performance'))
 const AdminIntelligence = lazy(() => import('./pages/admin/Intelligence'))
 const AdminCommunityPlans = lazy(() => import('./pages/admin/CommunityPlans'))
 const AdminRecaps = lazy(() => import('./pages/admin/Recaps'))
+const ArtistMusic = lazy(() => import('./pages/ArtistMusic'))
+const AdminSounds = lazy(() => import('./pages/admin/Sounds'))
 
 function AdminRecapsPage() {
   return (
@@ -298,6 +300,7 @@ export function App() {
           <Route path="posts/:id" element={<PostPage />} />
           <Route path="discussions" element={<Discussions />} />
           <Route path="u/:username" element={<ProfilePage />} />
+          <Route path="u/:username/music" element={<ArtistMusic />} />
           <Route path="settings" element={<Settings />} />
           <Route path="settings/chat-security" element={<ChatSecurity />} />
           <Route path="live" element={<Live />} />
@@ -333,6 +336,7 @@ export function App() {
           <Route path="verification" element={<AdminOnly><AdminVerificationPage /></AdminOnly>} />
           <Route path="sponsorship" element={<AdminOnly><AdminSponsorshipPage /></AdminOnly>} />
           <Route path="recaps" element={<AdminOnly><AdminRecapsPage /></AdminOnly>} />
+          <Route path="sounds" element={<AdminOnly><AdminSounds /></AdminOnly>} />
           <Route path="promos" element={<AdminOnly><PromosPage /></AdminOnly>} />
           <Route path="finance" element={<AdminOnly><AdminFinance /></AdminOnly>} />
           <Route path="trust" element={<AdminOnly><AdminTrust /></AdminOnly>} />

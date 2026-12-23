@@ -37,6 +37,15 @@ export const stageSales = async (stream: string) =>
 export const myStages = async (uid: string) =>
   must(await supabase.from('live_streams').select(STAGE_COLS).eq('host', uid).eq('access', 'paid').order('created_at', { ascending: false }).limit(50)) as unknown as Stage[]
 
+/** Every stream I host, free, ticket-holder or paid, newest first: one list for everything "Go live" creates. */
+export const myStreams = async (uid: string) =>
+  must(await supabase.from('live_streams').select(STAGE_COLS).eq('host', uid).is('space_id', null).order('created_at', { ascending: false }).limit(50)) as unknown as Stage[]
+/** Passes sold across several stages (row security: only the host sees them). */
+export const passTotals = async (ids: string[]) => {
+  if (!ids.length) return [] as { stream_id: string; price_cents: number; host_net_cents: number; status: PassStatus }[]
+  return must(await supabase.from('stage_passes').select('stream_id,price_cents,host_net_cents,status').in('stream_id', ids)) as { stream_id: string; price_cents: number; host_net_cents: number; status: PassStatus }[]
+}
+
 export const createStage = async (title: string, when: string | null, visibility: 'public' | 'friends', priceCents: number) =>
   must(await supabase.rpc('stage_create', { p_title: title, p_when: when, p_visibility: visibility, p_price_cents: priceCents, p_consent: false })) as string
 export const setStagePrice = async (id: string, priceCents: number) => must(await supabase.rpc('stage_set_price', { p_stream: id, p_price_cents: priceCents }))

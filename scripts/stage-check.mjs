@@ -139,23 +139,24 @@ const text = t => t.page.locator('main').innerText()
   await t.ctx.close()
 }
 
-// 6. Creator HQ → Stage: create a paid stage (phone).
+// 6. Creator HQ → Stage: the same sheet as Go live creates a paid stage (phone).
 {
   const t = await open('/app/hq?tab=stage', { stages: [] })
-  await t.page.waitForSelector('#cs-t', { timeout: 15000 }); await t.page.waitForTimeout(200)
+  await t.page.getByRole('button', { name: /^Sell passes/ }).waitFor({ timeout: 15000 }); await t.page.waitForTimeout(200)
   const tx = await text(t)
-  check('shows the server commission for stage passes', /You keep 90% of each pass after VYBE’s 10%/.test(tx), tx.slice(0, 400))
-  await t.page.fill('#cs-t', 'Album launch, live'); await t.page.fill('#cs-p', '5')
-  await t.page.getByRole('button', { name: 'Create stage' }).click(); await t.page.waitForTimeout(200)
+  check('shows the server commission for stage passes', /you keep 90% of each pass after VYBE’s 10%/i.test(tx), tx.slice(0, 500))
+  await t.page.getByRole('button', { name: /^Sell passes/ }).click(); await t.page.waitForSelector('#l-price', { timeout: 10000 })
+  await t.page.fill('#l-title', 'Album launch, live'); await t.page.fill('#l-price', '5')
+  await t.page.getByRole('button', { name: 'Create paid stage' }).click(); await t.page.waitForTimeout(200)
   check('a price under R10 is refused before sending', !t.seen.rpc.some(x => x.fn === 'stage_create'))
-  await t.page.fill('#cs-p', '60'); await t.page.selectOption('#cs-v', 'friends')
+  await t.page.fill('#l-price', '60'); await t.page.getByRole('radio', { name: /^Friends only/ }).click()
   await shot(t.page, 's06-hq-stage-phone')
   check('no horizontal scroll on a phone (HQ stage)', await noOverflow(t.page))
-  await t.page.getByRole('button', { name: 'Create stage' }).click()
-  await t.page.waitForURL(`**/app/stage/${ST}`, { timeout: 5000 }).catch(() => {})
+  await t.page.getByRole('button', { name: 'Create paid stage' }).click()
+  await t.page.getByRole('link', { name: 'Open stage and sales' }).waitFor({ timeout: 5000 }).catch(() => {})
   const a = t.seen.rpc.find(x => x.fn === 'stage_create')?.args
   check('stage_create gets the price in cents and the audience', a?.p_title === 'Album launch, live' && a?.p_price_cents === 6000 && a?.p_visibility === 'friends' && a?.p_when === null, JSON.stringify(a))
-  check('creating opens the stage page', t.page.url().endsWith(`/app/stage/${ST}`))
+  check('the new stage is one tap away', (await t.page.getByRole('link', { name: 'Open stage and sales' }).getAttribute('href')) === `/app/stage/${ST}`)
   check('no page errors (HQ stage)', t.errors.length === 0, t.errors.join(' | '))
   await t.ctx.close()
 }

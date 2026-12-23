@@ -28,6 +28,8 @@ import { NameTick, VerifiedBadge } from '../components/VerifiedBadge'
 import { loadSuggestions, type Suggestion } from './People'
 import { playSound } from '../lib/sounds'
 import { useOnline } from '../lib/presence'
+import { forgetServerDraft, readDraft, useDrafts, writeDraft } from '../lib/drafts'
+import { useTyping } from '../lib/typing'
 import type { PublicProfile } from '../lib/types'
 
 interface Msg {
@@ -126,9 +128,12 @@ function Inbox() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uid, convIds])
   const [show, setShow] = useState<'all' | 'unread' | 'groups'>('all')
+  const drafts = useDrafts(uid)
+  const { who: typingIn } = useTyping((list.data ?? []).map(c => c.id), uid)
   const shown = useMemo(() => (list.data ?? []).filter(c => c.title.toLowerCase().includes(q.trim().toLowerCase()) && (show === 'all' || (show === 'unread' ? c.unread > 0 : c.group))), [list.data, q, show])
   // Chats with something in them first; chats nobody has written in yet are offered separately, so they do not read as history.
-  const chats = shown.filter(c => c.last), fresh = shown.filter(c => !c.last)
+  // A chat with a draft is one you are in the middle of, even if nothing was sent yet.
+  const chats = shown.filter(c => c.last || drafts[c.id]), fresh = shown.filter(c => !c.last && !drafts[c.id])
   const unreadCount = (list.data ?? []).filter(c => c.unread).length
   const accounts = (suggestions.data ?? []).filter(s => !dismissed.has(s.id)).slice(0, 5)
 
@@ -171,7 +176,9 @@ function Inbox() {
                 <span className="dm-av"><Avatar size="lg" path={c.avatar?.avatar_path} uid={c.avatar?.id} name={c.title} />{!c.group && c.avatar && isOnline(c.avatar.id) && <span className="dm-presence on" aria-label="Online" />}</span>
                 <span className="dm-mid">
                   <span className="dm-top"><span className="dm-name">{c.group && <UsersRound size={14} aria-label="Group" />}{c.title}</span>{c.last && <time className="dm-time" dateTime={c.last.created_at}>{timeAgo(c.last.created_at)}</time>}</span>
-                  <span className="dm-bottom"><span className="dm-last">{locked && <Lock size={12} aria-hidden />}{preview(c.last, fromMe, secure[c.id])}</span>{c.unread > 0 && <span className="badge" aria-hidden>{c.unread > 99 ? '99+' : c.unread}</span>}</span>
+                  <span className="dm-bottom">{typingIn[c.id]?.length ? <span className="dm-last dm-typing-line">typing…</span>
+                    : drafts[c.id] ? <span className="dm-last"><b className="dm-draft">Draft:</b> {drafts[c.id].body.slice(0, 80)}</span>
+                    : <span className="dm-last">{locked && <Lock size={12} aria-hidden />}{preview(c.last, fromMe, secure[c.id])}</span>}{c.unread > 0 && <span className="badge" aria-hidden>{c.unread > 99 ? '99+' : c.unread}</span>}</span>
                 </span>
               </Link></li>)
           })}</ul>}
@@ -288,7 +295,7 @@ function Thread({ id }: { id: string }) {
   const nav = useNavigate()
   useChromeless()
   const [msgs, setMsgs] = useState<Msg[]>([])
-  const [text, setText] = useState('')
+  const [text, setText] = useState(() => readDraft(uid!, id))
   const [state, setState] = useState<'loading' | 'ready' | 'error' | 'missing'>('loading')
   const [error, setError] = useState('')
   const [online, setOnline] = useState(true)
@@ -328,6 +335,14 @@ function Thread({ id }: { id: string }) {
   const [plain, setPlain] = useState<Record<string, Plain>>({})
   const [keySheet, setKeySheet] = useState(false), [codeSheet, setCodeSheet] = useState(false)
 
+  const { who: typingIn, signal } = useTyping([id], uid)
+  const typers = (typingIn[id] ?? []).map(u => names.data?.find(n => n.id === u)).filter(Boolean) as PublicProfile[]
+  // A server copy of the draft is only for chats that are certainly not end-to-end encrypted.
+  const syncDraft = !conv.loading && !names.loading && keys.state !== 'loading' && sc.status !== 'loading' && sc.status !== 'secure' && sc.status !== 'waiting-key' && sc.status !== 'locked-out' && sc.status !== 'needs-setup'
+  useEffect(() => { if (sc.status === 'secure') forgetServerDraft(uid!, id) }, [sc.status, uid, id])
+  useEffect(() => { setText(readDraft(uid!, id)) }, [uid, id])
+  const compose = (v: string) => { setText(v); writeDraft(uid!, id, v, syncDraft); signal(id, Boolean(v.trim())) }
+
   const markRead = () => supabase.from('conversation_members').update({ last_read_at: new Date().toISOString() }).eq('conversation_id', id).eq('user_id', uid!).then(() => { window.dispatchEvent(new Event('vybe:messages')) })
 
   // Merge by id (server rows win) and by client_id (replaces optimistic copies): delivery can repeat or arrive out of order.
@@ -356,7 +371,7 @@ function Thread({ id }: { id: string }) {
     return () => { supabase.removeChannel(ch); window.removeEventListener('online', on); window.removeEventListener('offline', off) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
-  useEffect(() => { bottom.current?.scrollIntoView({ block: 'end' }) }, [msgs.length])
+  useEffect(() => { bottom.current?.scrollIntoView({ block: 'end' }) }, [msgs.length, typers.length])
 
   // Decrypt encrypted messages as they arrive (and once keys become available).
   useEffect(() => {
@@ -463,11 +478,12 @@ function Thread({ id }: { id: string }) {
   }
   const submit = async (e: FormEvent) => {
     e.preventDefault(); const b = text.trim(); if (!b || needSecure()) return
-    setText('')
+    setText(''); signal(id, false)
     if (sc.status === 'secure') {
-      try { const env: Envelope = { t: 'text', m: b }; await deliver(await seal(env), crypto.randomUUID(), env) } catch (err) { setText(b); toast(errMsg(err)) }
+      try { const env: Envelope = { t: 'text', m: b }; await deliver(await seal(env), crypto.randomUUID(), env); writeDraft(uid!, id, '', false) } catch (err) { setText(b); toast(errMsg(err)) }
       return
     }
+    writeDraft(uid!, id, '', true)      // a failed send stays in the thread, to be tapped and retried
     void deliver({ body: b })
   }
   const remove = async (m: Msg) => {
@@ -527,6 +543,10 @@ function Thread({ id }: { id: string }) {
         {state === 'loading' ? <Spinner /> : state === 'error' ? <ErrorState message={error} onRetry={load} /> : msgs.length === 0 ? <p className="t-support" style={{ textAlign: 'center' }}>Say hello 👋</p> : msgs.map(m => (
           <Bubble key={m.id} m={m} mine={m.sender === uid} env={envFor(m)} onRetry={() => void deliver({ body: m.body, media_path: m.media_path, media_type: m.media_type, audio_path: m.audio_path, audio_ms: m.audio_ms, file_path: m.file_path, file_name: m.file_name, file_size: m.file_size, file_mime: m.file_mime, e2ee: m.e2ee, key_epoch: m.key_epoch }, m.client_id ?? undefined, (() => { const pe = plain[m.id]; return pe && pe !== 'locked' ? pe : undefined })())} onDelete={() => void remove(m)} />
         ))}
+        {typers.length > 0 && <div className="dm-typing" role="status">
+          <span className="dm-dots" aria-hidden><i /><i /><i /></span>
+          {typers.length === 1 ? `${typers[0].display_name || typers[0].username} is typing` : `${typers.length} people are typing`}
+        </div>}
         <div ref={bottom} />
       </div>
       {sc.status === 'waiting-key' && (
@@ -553,7 +573,7 @@ function Thread({ id }: { id: string }) {
       )}
       <form onSubmit={submit} className="dm-bar" style={sc.status === 'needs-setup' || sc.status === 'waiting-key' || sc.status === 'locked-out' || sc.blocked ? { display: 'none' } : undefined}>
         <button type="button" className="dm-cam" aria-label="Open the camera" onClick={() => setCam(true)}><Camera size={22} /></button>
-        <input className="dm-input" aria-label="Message" placeholder="Message…" value={text} onChange={e => setText(e.target.value)} maxLength={4000} autoComplete="on" autoCorrect="on" autoCapitalize="sentences" spellCheck enterKeyHint="send" />
+        <input className="dm-input" aria-label="Message" placeholder="Message…" value={text} onChange={e => compose(e.target.value)} onBlur={() => signal(id, false)} maxLength={4000} autoComplete="on" autoCorrect="on" autoCapitalize="sentences" spellCheck enterKeyHint="send" />
         {text.trim()
           ? <button className="dm-send" aria-label="Send message"><Send size={20} /></button>
           : <span className="dm-tools">

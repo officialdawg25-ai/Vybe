@@ -10,7 +10,7 @@ import type { NavGroup } from '../components/GroupNav'
 const ADMIN_GROUPS: { label: string; items: [string, string][] }[] = [
   { label: 'Safety', items: [['/admin/resolution', 'Resolution Centre'], ['/admin/bookings', 'Artist bookings'], ['/admin/trust', 'Tickets & Trust'], ['/admin/verification', 'Verified'], ['/admin/privacy', 'Privacy & retention']] },
   { label: 'Money', items: [['/admin/finance', 'Finance'], ['/admin/sponsorship', 'Sponsored posts'], ['/admin/promos', 'Promotions'], ['/admin/community-plans', 'Community plans']] },
-  { label: 'Content', items: [['/admin/brand', 'Brand & Experience'], ['/admin/discover', 'Discover'], ['/admin/music', 'Music'], ['/admin/recaps', 'Recaps']] },
+  { label: 'Content', items: [['/admin/brand', 'Brand & Experience'], ['/admin/discover', 'Discover'], ['/admin/music', 'Music'], ['/admin/sounds', 'Sounds'], ['/admin/recaps', 'Recaps']] },
   { label: 'Platform', items: [['/admin/performance', 'Performance'], ['/admin/intelligence', 'Intelligence']] },
 ]
 

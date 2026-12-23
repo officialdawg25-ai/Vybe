@@ -39,6 +39,8 @@ export const TEXT: Record<string, string> = {
   opportunity_application: 'applied to your opportunity',
   application_update: 'updated your application',
   credit_confirmed: 'confirmed your career credit',
+  recommendation_request: 'asked you to recommend their work',
+  recommendation_received: 'wrote you a recommendation',
   split_invite: 'offered you a royalty split on a release',
   split_response: 'responded to your royalty split',
   release_published: 'published a release you’re credited on',
@@ -107,7 +109,8 @@ export function href(n: Note & { actor: { username: string } | null }, actor?: {
   if (n.type === 'opportunity_application') return n.entity_id ? `/app/discover/opportunities/${n.entity_id}` : '/app/discover/opportunities?tab=mine'
   if (n.type === 'application_update') return n.entity_id ? `/app/discover/opportunities/${n.entity_id}` : '/app/discover/opportunities?tab=applications'
   if (n.entity_type === 'opportunity' && n.entity_id) return `/app/discover/opportunities/${n.entity_id}`
-  if (n.type === 'credit_confirmed') return '/app/hq?tab=career'
+  if (n.type === 'credit_confirmed' || n.type === 'recommendation_received') return '/app/hq?tab=career'
+  if (n.type === 'recommendation_request') return n.actor ? `/app/u/${n.actor.username}?tab=work&recommend=1` : '/app/notifications'
   if (n.type === 'verification_update') return '/app/profile/settings/trust'
   if ((n.type === 'plan_decision' || n.type === 'plan_task') && n.entity_id) return `/app/plans/${n.entity_id}#pulse`
   if (n.entity_type === 'experience') return `/app/recaps/${n.entity_id}${n.type === 'recap_activity' || n.type === 'recap_request' ? '?tab=studio' : ''}`
@@ -131,6 +134,7 @@ export function href(n: Note & { actor: { username: string } | null }, actor?: {
 export function cta(n: Note): string {
   const by: Record<string, string> = {
     security: 'Review security', moderation: 'See why or appeal', account_status: 'View account status', appeal_update: 'See the outcome',
+    recommendation_request: 'Write it', recommendation_received: 'Review it',
     friend_accepted: 'View profile', reaction: 'View post', comment: 'Reply', comment_reply: 'Reply', comment_mention: 'Reply', post_tag: 'View post',
     event_invite: 'View plan', rsvp: 'See who’s going', new_event: 'Get tickets or RSVP', event_update: 'See what changed', event_cancelled: 'See details',
     live_started: 'Watch live', live_trending: 'Join the live', capsule_opened: 'Read it', ticket_order: 'View order', refund_update: 'Track refund', sales_review: 'See the decision', payout_update: 'View payout',

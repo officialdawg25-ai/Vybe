@@ -55,8 +55,12 @@ const clean = (r: Partial<ReleaseDraft>) => ({
   ...(r.genre != null && { genre: r.genre.trim().slice(0, 40) }), ...(r.upc !== undefined && { upc: r.upc?.trim() || null }),
 })
 
-export const addTrack = async (release_id: string, position: number, title: string) =>
-  must(await supabase.from('music_release_tracks').insert({ release_id, position, title: title.trim().slice(0, 120) }))
+/** A new track starts with the whole share on its owner, so a solo release needs no paperwork before publishing. */
+export async function addTrack(release_id: string, position: number, title: string, owner?: string): Promise<string> {
+  const { id } = must(await supabase.from('music_release_tracks').insert({ release_id, position, title: title.trim().slice(0, 120) }).select('id').single()) as { id: string }
+  if (owner) await setSplits(id, [{ party: owner, role: 'primary_artist', share_bps: 10000 }])
+  return id
+}
 export const updateTrack = async (id: string, p: Partial<Pick<Track, 'title' | 'isrc' | 'explicit' | 'position'>>) => must(await supabase.from('music_release_tracks').update(p).eq('id', id))
 export const removeTrack = async (id: string) => must(await supabase.from('music_release_tracks').delete().eq('id', id))
 /** Swap two tracks' positions (the unique position rule is checked at commit, so both updates go through one RPC). */
@@ -114,3 +118,23 @@ export const playUrl = async (trackId: string) => (await callFunction<{ url: str
 
 export const shareSum = (s: { share_bps: number }[]) => s.reduce((n, x) => n + (Number.isFinite(x.share_bps) ? x.share_bps : 0), 0)
 export const fmtDuration = (ms: number | null) => ms == null ? '' : `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')}`
+
+/** 'My Song (final).mp3' → 'My Song (final)'. */
+export const titleFromFile = (name: string) => name.replace(/\.[a-z0-9]{1,5}$/i, '').replace(/[_]+/g, ' ').trim().slice(0, 120) || 'Untitled'
+export const kindForCount = (n: number): ReleaseKind => (n <= 1 ? 'single' : n <= 6 ? 'ep' : 'album')
+
+export type PublicTrack = Track & { release: Release }
+/** Everything a creator has published that the viewer may hear, newest release first, in running order. */
+export async function publishedTracks(releases: Release[]): Promise<PublicTrack[]> {
+  if (!releases.length) return []
+  const rows = must(await supabase.from('music_release_tracks').select(TRK).in('release_id', releases.map(r => r.id)).order('position')) as Track[]
+  return releases.flatMap(release => rows.filter(t => t.release_id === release.id && t.has_audio).map(t => ({ ...t, release })))
+}
+/** The newest public releases on VYBE, with who made them (for Discover). */
+export async function newReleases(limit = 12) {
+  const rows = must(await supabase.from('music_releases').select(REL).eq('status', 'published').order('published_at', { ascending: false }).limit(limit)) as Release[]
+  if (!rows.length) return []
+  const people = must(await supabase.from('profiles').select('id,username,display_name').in('id', [...new Set(rows.map(r => r.owner))])) as Person[]
+  const by = new Map(people.map(p => [p.id, p]))
+  return rows.flatMap(r => { const owner = by.get(r.owner); return owner ? [{ ...r, person: owner }] : [] })
+}

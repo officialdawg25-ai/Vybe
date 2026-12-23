@@ -80,7 +80,7 @@ function useUnreadMessages(uid: string | null) {
       const { data, error } = await supabase.rpc('unread_messages')
       if (!live || error) return                                             // before the migration, or offline: show nothing
       const next = Number(data) || 0
-      if (last.current !== null && next > last.current) playSound('notify')
+      if (last.current !== null && next > last.current) playSound('message')
       last.current = next; setN(next)
     }
     void count()

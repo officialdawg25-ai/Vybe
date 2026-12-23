@@ -13,6 +13,7 @@ import {
 } from '../lib/music'
 import { Empty, ErrorState, Field, Spinner, errMsg, toast, useSigned } from '../ui'
 
+const AUDIO_ACCEPT = Object.values(AUDIO_EXT).join(',') + ',.mp3,.m4a,.aac,.wav,.flac,.ogg'
 const STATUS = { pending: 'waiting', accepted: 'accepted', declined: 'declined' } as const
 
 /** One release: what fans see once it is published, and where the owner builds it while it is a draft. */
@@ -66,7 +67,7 @@ function Details({ v, onSaved }: { v: ReleaseView; onSaved: () => void }) {
   })
   const artwork = (fl: File) => submit(async () => {
     if (!/^image\/(jpeg|png|webp|avif)$/.test(fl.type)) return toast('Artwork must be a JPEG, PNG, WebP or AVIF image')
-    try { const up = await uploadMedia(uid!, fl); await updateRelease(r.id, { artwork_path: up.path }); toast('Artwork updated'); onSaved() } catch (e) { toast(errMsg(e)) }
+    try { const up = await uploadMedia(uid!, fl); await updateRelease(r.id, { artwork_path: up.path }); toast('Artwork updated'); onSaved() } catch (e) { toast(/artwork_path_check/.test(errMsg(e)) ? 'Saving artwork needs database update 119.' : errMsg(e)) }
   })
   return (
     <section className="card stack" style={{ gap: 10 }} aria-labelledby="rel-d">
@@ -97,7 +98,7 @@ function Tracks({ v, owner, editable, reload }: { v: ReleaseView; owner: boolean
   const [busy, submit] = useSubmit()
   const add = () => submit(async () => {
     if (!title.trim()) return toast('Give the track a title')
-    try { await addTrack(v.release.id, (v.tracks.at(-1)?.position ?? 0) + 1, title); setTitle(''); reload() } catch (e) { toast(errMsg(e)) }
+    try { await addTrack(v.release.id, (v.tracks.at(-1)?.position ?? 0) + 1, title, v.release.owner); setTitle(''); reload() } catch (e) { toast(errMsg(e)) }
   })
   const mySplits = v.splits.filter(s => s.party === uid && s.status === 'pending' && !owner)
   return (
@@ -135,6 +136,7 @@ function TrackRow({ t, v, owner, editable, reload, up, down }: { t: Track; v: Re
           <span className="t-meta" style={{ display: 'block' }}>{[fmtDuration(t.duration_ms), t.isrc && `ISRC ${t.isrc}`, owner && !t.has_audio && 'no audio yet', owner && (total !== 10000 ? 'splits not set' : !accepted && 'waiting for acceptances')].filter(Boolean).join(' · ')}</span>
         </span>
         {t.has_audio && <Player trackId={t.id} title={t.title} />}
+        {editable && !t.has_audio && !open && <QuickUpload trackId={t.id} reload={reload} />}
         {(owner || splits.length > 0) && <button className="btn sm ghost" onClick={() => setOpen(!open)} aria-expanded={open}>{editable ? 'Edit' : 'Splits'}</button>}
         {editable && <>
           <button className="icon-btn" disabled={busy || !up} aria-label={`Move ${t.title} up`} onClick={() => up && act(() => moveTrack(t.id, up))}><ArrowUp size={16} /></button>
@@ -151,6 +153,20 @@ function TrackRow({ t, v, owner, editable, reload, up, down }: { t: Track; v: Re
       {open && (editable ? <TrackEditor t={t} v={v} reload={reload} /> : <SplitList splits={splits} />)}
     </li>
   )
+}
+
+/** A track with no sound yet offers it right on its row, not behind Edit. */
+function QuickUpload({ trackId, reload }: { trackId: string; reload: () => void }) {
+  const [progress, setProgress] = useState<number | null>(null)
+  const [busy, submit] = useSubmit()
+  const file = useRef<HTMLInputElement>(null)
+  return <>
+    <button type="button" className="btn sm primary" disabled={busy} onClick={() => file.current?.click()}>{progress != null ? `Uploading ${progress}%` : 'Upload audio'}</button>
+    <input ref={file} type="file" accept={AUDIO_ACCEPT} hidden onChange={e => {
+      const fl = e.target.files?.[0]; e.target.value = ''
+      if (fl) void submit(async () => { setProgress(0); try { await uploadTrackAudio(trackId, fl, setProgress); toast('Audio uploaded'); reload() } catch (er) { toast(errMsg(er)) } finally { setProgress(null) } })
+    }} />
+  </>
 }
 
 function SplitList({ splits }: { splits: ReleaseView['splits'] }) {
@@ -185,7 +201,7 @@ function TrackEditor({ t, v, reload }: { t: Track; v: ReleaseView; reload: () =>
         <button className="btn sm" disabled={busy} onClick={() => file.current?.click()}>{progress != null ? `Uploading ${progress}%` : t.has_audio ? 'Replace audio' : 'Upload audio'}</button>
         <span className="t-meta grow">{Object.keys(AUDIO_EXT).join(', ').toUpperCase()} · up to {MAX_AUDIO_MB} MB</span>
         <button className="btn sm ghost" disabled={busy} onClick={remove}><Trash2 size={14} aria-hidden /> Delete track</button>
-        <input ref={file} type="file" accept={Object.values(AUDIO_EXT).join(',') + ',.mp3,.m4a,.aac,.wav,.flac,.ogg'} hidden onChange={e => { const fl = e.target.files?.[0]; e.target.value = ''; if (fl) upload(fl) }} />
+        <input ref={file} type="file" accept={AUDIO_ACCEPT} hidden onChange={e => { const fl = e.target.files?.[0]; e.target.value = ''; if (fl) upload(fl) }} />
       </div>
       <SplitEditor t={t} v={v} reload={reload} />
     </div>

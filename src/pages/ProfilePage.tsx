@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Ban, Briefcase, CalendarCheck, Camera, ChevronLeft, Clapperboard, Ellipsis, Globe2, Heart, Images, LayoutGrid, Link2, Pencil, Play, Settings2, Share2, SquarePlus, UserRound, UserSquare } from 'lucide-react'
+import { Ban, Briefcase, CalendarCheck, Camera, ChevronLeft, Clapperboard, Ellipsis, Globe2, Heart, Images, LayoutGrid, Link2, Pencil, Play, Settings2, Share2, SquarePlus, UserRound, UserSquare, Headphones } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync } from '../lib/hooks'
@@ -18,6 +18,7 @@ import { ImageCropper } from '../components/ImageCropper'
 import { DetailsCard } from '../components/ProfileDetails'
 import { VerifiedBadge } from '../components/VerifiedBadge'
 import { CreatorWork, useCreatorPage } from '../components/CreatorWork'
+import { publishedReleases } from '../lib/music'
 import { OPEN_TO } from '../lib/creator'
 import { Avatar, Empty, ErrorState, Sheet, Spinner, errMsg, toast, useSigned, useSignedState } from '../ui'
 import type { Profile } from '../lib/types'
@@ -64,6 +65,8 @@ export default function ProfilePage() {
   const stats = useAsync(() => (p ? profileStats(p.id) : Promise.resolve(null)), [p?.id])
   const details = useAsync(() => (p ? getProfileDetails(p.id, p.id === uid ? viewAs : null) : Promise.resolve(null)), [p?.id, viewAs])
   const creatorPage = useCreatorPage(p?.id)
+  // A "Listen" button only when there is something this viewer can actually play.
+  const hasMusic = useAsync(async () => (p && creatorPage.data ? (await publishedReleases(p.id).catch(() => [])).length > 0 : false), [p?.id, Boolean(creatorPage.data)])
   const fby = useAsync(async () => {
     if (!p || p.id === uid) return null
     const { data, error } = await supabase.rpc('profile_followed_by', { p_user: p.id })
@@ -167,6 +170,7 @@ export default function ProfilePage() {
         <VibeSignature interests={Array.isArray(p.interests) ? p.interests : []} mine={Array.isArray(me?.interests) ? me.interests : []} self={mine} />
         {(creatorPage.data?.open_to.length ?? 0) > 0 && <p className="pf-open"><b>Open to</b> {creatorPage.data!.open_to.map(o => OPEN_LABEL[o] ?? o).join(' · ')}</p>}
         {link && <a className="igbio-link" href={link.url} target="_blank" rel="noopener noreferrer nofollow ugc"><Link2 size={14} aria-hidden /> {link.label || link.url.replace(/^https:\/\//, '')}</a>}
+        {hasMusic.data && <Link className="btn pf-listen" to={`/app/u/${p.username}/music`}><Headphones size={18} aria-hidden /> {mine ? 'Your music' : `Listen to ${name}`}</Link>}
         {fby.data && <KnownBy count={fby.data.count} people={fby.data.people} onOpen={() => setOrbit('followers')} />}
         {!preview && (mine
           ? <div className="pf-actions"><Link className="btn primary pf-main" to="/app/profile/edit"><Pencil size={16} aria-hidden /> Edit profile</Link><button className="btn pf-icon" onClick={share} aria-label="Share profile"><Share2 size={18} /></button></div>

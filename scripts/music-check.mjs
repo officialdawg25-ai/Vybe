@@ -70,7 +70,7 @@ async function open(url, w = {}, viewport = { width: 390, height: 844 }) {
       return json(obj ? PEOPLE.find(x => x.id === uid) : PEOPLE)
     }
     if (p.startsWith('/storage/v1/object/sign/')) return json({ signedURL: '/object/sign/x?token=t' })
-    if (p.startsWith('/functions/v1/')) { seen.fn.push({ name: p.split('/').pop(), body: body() }); return json({ url: 'https://acct.r2.cloudflarestorage.com/vybe-media/x.mp3?sig' }) }
+    if (p.startsWith('/functions/v1/')) { seen.fn.push({ name: p.split('/').pop(), body: body() }); return json({ url: 'https://acct.r2.cloudflarestorage.com/vybe-media/x.mp3?sig', headers: { 'content-type': 'audio/mpeg' } }) }
     return json(obj ? null : [])
   })
   const page = await ctx.newPage()
@@ -92,12 +92,34 @@ async function open(url, w = {}, viewport = { width: 390, height: 844 }) {
   check('accepting goes through music_respond_split', JSON.stringify(t.seen.rpc.find(x => x.fn === 'music_respond_split')?.args) === JSON.stringify({ p_track: T1, p_accept: true }))
   await shot(t.page, 'm01-hq-music-phone')
   check('no horizontal scroll on a phone (music tab)', await noOverflow(t.page))
-  await t.page.fill('#mu-t', 'Summer EP'); await t.page.selectOption('#mu-k', 'ep'); await t.page.getByRole('button', { name: 'Create draft' }).click()
+  await t.page.fill('#mu-t', 'Summer EP'); await t.page.selectOption('#mu-k', 'ep'); await t.page.getByRole('button', { name: 'Create draft without files' }).click()
   await t.page.waitForURL(`**/app/music/r/${REL}`, { timeout: 5000 }).catch(() => {})
   const ins = t.seen.writes.find(x => x.p === '/rest/v1/music_releases' && x.m === 'POST')?.body
   check('draft created with kind and title only (owner set by the database)', ins?.kind === 'ep' && ins?.title === 'Summer EP' && !('owner' in (ins ?? {})) && !('status' in (ins ?? {})), JSON.stringify(ins))
   check('creating opens the release page', t.page.url().endsWith(`/app/music/r/${REL}`))
   check('no page errors (music tab)', t.errors.length === 0, t.errors.join(' | '))
+  await t.ctx.close()
+}
+
+// 1b. Upload music: pick files, and the release, tracks, owner split and audio are all made in one go (phone).
+{
+  const t = await open('/app/hq?tab=music', { releases: [] })
+  await t.page.route('https://acct.r2.cloudflarestorage.com/**', r => r.fulfill({ status: r.request().method() === 'OPTIONS' ? 204 : 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' } }))
+  await t.page.route('https://mock.supabase.test/rest/v1/music_release_tracks**', r => r.request().method() === 'POST'
+    ? (t.seen.writes.push({ m: 'POST', p: '/rest/v1/music_release_tracks', body: JSON.parse(r.request().postData()) }), r.fulfill({ status: 201, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify({ id: T1 }) }))
+    : r.fallback())
+  await t.page.waitForSelector('#mu-t', { timeout: 15000 })
+  await t.page.locator('#mu-files').setInputFiles([{ name: 'Night Drive.mp3', mimeType: 'audio/mpeg', buffer: Buffer.alloc(2048) }, { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('x') }])
+  check('only audio is accepted, titled from the file name', await t.page.getByLabel('Title of track 1').inputValue() === 'Night Drive' && await t.page.getByLabel('Title of track 2').count() === 0)
+  await shot(t.page, 'm01b-upload')
+  await t.page.getByRole('button', { name: 'Upload 1 track' }).click()
+  await t.page.waitForURL(`**/app/music/r/${REL}`, { timeout: 15000 }).catch(() => {})
+  const track = t.seen.writes.find(x => x.p === '/rest/v1/music_release_tracks')?.body
+  check('track added to the new release', track?.title === 'Night Drive' && track?.position === 1, JSON.stringify(track))
+  const split = t.seen.rpc.find(x => x.fn === 'music_set_splits')?.args
+  check('the owner gets the full split without extra steps', JSON.stringify(split?.p_splits) === JSON.stringify([{ party: ME, role: 'primary_artist', share_bps: 10000 }]), JSON.stringify(split))
+  check('audio goes up and is confirmed through r2-media', ['upload-url', 'confirm'].every(a => t.seen.fn.some(x => x.name === 'r2-media' && x.body?.action === a)), JSON.stringify(t.seen.fn))
+  check('no page errors (upload)', t.errors.length === 0, t.errors.join(' | '))
   await t.ctx.close()
 }
 

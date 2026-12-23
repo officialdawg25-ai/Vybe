@@ -4,7 +4,7 @@ import { BrowserRouter } from 'react-router-dom'
 import { AuthProvider } from './auth/AuthProvider'
 import { App } from './App'
 import { Toaster } from './ui'
-import { unlockAudioOnGesture } from './lib/sounds'
+import { loadSoundSettings, unlockAudioOnGesture } from './lib/sounds'
 import { initNative } from './lib/native'
 import { recoverFromStaleCode, startUpdateChecks } from './lib/appUpdate'
 import './lib/fieldMetrics'
@@ -19,6 +19,7 @@ import './styles.css'
 if (location.pathname !== '/') document.getElementById('prerender')?.remove()
 
 unlockAudioOnGesture()
+void loadSoundSettings()
 void initNative()
 startUpdateChecks()
 recoverFromStaleCode()

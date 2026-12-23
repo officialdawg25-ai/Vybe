@@ -221,7 +221,7 @@ async function open(url, w = {}, viewport = { width: 390, height: 844 }) {
   await t.page.getByRole('button', { name: 'Turn on bookings' }).click(); await t.page.waitForTimeout(300)
   const up = t.seen.writes.find(x => x.p === '/rest/v1/creator_profiles')
   check('turning on saves open_to with bookings', JSON.stringify(up?.body ?? '').includes('bookings'), JSON.stringify(up))
-  await t.page.fill('#sv-t', 'DJ set'); await t.page.fill('#sv-h', '2'); await t.page.fill('#sv-p', '2500')
+  await t.page.getByRole('button', { name: 'Add a service' }).click(); await t.page.fill('#sv-t', 'DJ set'); await t.page.fill('#sv-h', '2'); await t.page.fill('#sv-p', '2500')
   await t.page.getByRole('button', { name: 'Add service' }).click(); await t.page.waitForTimeout(300)
   const ins = t.seen.writes.find(x => x.p === '/rest/v1/booking_services' && x.m === 'POST')?.body
   check('service saved in minutes and cents, creator set by the database', ins?.title === 'DJ set' && ins?.duration_minutes === 120 && ins?.price_cents === 250000 && !('creator' in (ins ?? {})), JSON.stringify(ins))

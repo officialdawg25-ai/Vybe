@@ -31,6 +31,7 @@ import { eventRails, whyText, RAIL_LABEL, type RailKind, type Why } from '../lib
 import { rec, useExposures } from '../lib/exposures'
 import { fewLeft, recConfig, rerank } from '../lib/recs'
 import type { Community, PublicProfile } from '../lib/types'
+import { NewMusic } from '../components/discover/NewMusic'
 
 export { rangeBounds }
 type Person = PublicProfile & { interests: string[]; bio: string }
@@ -113,6 +114,7 @@ export default function Discover() {
         </header>
         <CategoryRail tiles={tiles} />
         <h2 className="sr-only" aria-live="polite">{FILTERS.find(f => f.id === filter)!.label}</h2>
+        {filter === 'foryou' && <NewMusic />}
         {body}
       </div>
       <aside className="col-side" aria-label="Shortcuts">
