@@ -196,7 +196,7 @@ export default function ProfilePage() {
           {owner && <Link className="btn" to="/app/profile/edit">Edit details</Link>}
         </div>
       )}
-      {tab === 'work' && <CreatorWork userId={p.id} name={name} owner={owner} />}
+      {tab === 'work' && <CreatorWork userId={p.id} name={name} owner={owner} username={p.username} />}
       {tab === 'world' && <PersonalWorld userId={p.id} username={p.username} name={name} owner={owner} mine={Array.isArray(me?.interests) ? me.interests : []} friend={rel.data?.status === 'accepted'} />}
       {tab !== 'about' && tab !== 'work' && tab !== 'world' && <Grid authorId={p.id} kind={tab} publicOnly={Boolean(preview && viewAs === 'public')} owner={owner} name={name} />}
 

@@ -50,7 +50,13 @@ const browser = await launch()
 // ---- someone else's profile: only opened capsules, only recaps the viewer may open
 {
   const t = await open(browser, '/app/u/sipho', {
-    profile: prof, rpc: { profile_world: () => ({ enabled: true, interests: [], shared: {}, can: {} }) },
+    profile: prof, rpc: { profile_world: () => ({ enabled: true, interests: [], shared: {}, can: {}, experiences: [
+      { id: 'dddddddd-0000-4000-8000-000000000001', title: 'Road To Pens Down', starts_at: '2026-11-14T18:00:00Z', city: 'Pretoria', plan_kind: 'party', cover_path: null, recap: 'rc0000001' },
+      { id: 'dddddddd-0000-4000-8000-000000000002', title: 'Braai', starts_at: '2026-10-25T12:00:00Z', city: 'Pretoria', plan_kind: 'experience', cover_path: null, recap: null },
+      { id: 'dddddddd-0000-4000-8000-000000000003', title: 'Annual Graduation Party', starts_at: '2026-10-18T18:00:00Z', city: 'Johannesburg', plan_kind: 'party', cover_path: null, recap: null },
+      { id: 'dddddddd-0000-4000-8000-000000000004', title: '247 Runner', starts_at: '2026-10-11T06:00:00Z', city: 'Pretoria', plan_kind: 'experience', cover_path: null, recap: null },
+      { id: 'dddddddd-0000-4000-8000-000000000005', title: 'Sunset beach braai', starts_at: '2026-10-04T16:00:00Z', city: 'Durban', plan_kind: 'experience', cover_path: null, recap: null },
+    ] }) },
     posts: capsules.map(c => ({ ...c, author: OTHER, profiles: prof })),
     tables: { experiences: [xp(4, OTHER, 'Sipho’s birthday')] },
   })
@@ -58,6 +64,15 @@ const browser = await launch()
   await t.page.waitForTimeout(500)
   check('a visitor sees the public recap', await t.page.locator('.ks-rail .ks-recap').count() === 1 && await t.page.locator('.ks-new').count() === 0)
   check('a visitor never sees a sealed capsule, only opened ones', await t.page.locator('.ks-cap.sealed').count() === 0 && await t.page.locator('.ks-cap.open').count() === 1)
+  const facts = await t.page.locator('.wx-facts').textContent()
+  check('experiences open with real facts: plans, towns, recaps and the span', /5 plans/.test(facts) && /3 towns/.test(facts) && /1 with a recap/.test(facts), facts)
+  check('the latest experience is a large card, the rest grouped by month', await t.page.locator('.wx-card.lead').count() === 1 && /Road To Pens Down/.test(await t.page.locator('.wx-card.lead').textContent()) && (await t.page.locator('.wx-month').allTextContents()).length === 1)
+  check('one with a recap opens the recap; the others open the plan', await t.page.locator('.wx-card.lead').getAttribute('href') === '/app/recaps/rc0000001' && await t.page.locator('.wx-card', { hasText: 'Braai' }).first().getAttribute('href') === '/app/plans/dddddddd-0000-4000-8000-000000000002')
+  await t.page.getByRole('group', { name: /experiences by town/ }).getByRole('button', { name: /Durban/ }).click(); await t.page.waitForTimeout(150)
+  check('picking a town shows only what happened there', await t.page.locator('.wx-card').count() === 1 && /Sunset beach braai/.test(await t.page.locator('.wx-card').textContent()))
+  await t.page.getByRole('group', { name: /experiences by town/ }).getByRole('button', { name: 'Everywhere' }).click()
+  check('no horizontal overflow with experiences', !(await overflow(t.page)))
+  await shot(t.page, 'experiences-visitor')
   check('…and cannot seal one for them', await t.page.getByRole('link', { name: 'Seal one' }).count() === 0)
   await t.ctx.close()
 }

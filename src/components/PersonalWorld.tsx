@@ -1,11 +1,11 @@
 import { Link } from 'react-router-dom'
-import { Briefcase, CalendarCheck, CalendarPlus, Images, MapPin, ShieldCheck, UsersRound } from 'lucide-react'
+import { Briefcase, CalendarCheck, CalendarPlus, Images, ShieldCheck, UsersRound } from 'lucide-react'
 import { CommonGround } from './profile/Orbit'
 import { ProfileCapsules, ProfileRecaps } from './profile/Keepsakes'
+import { ProfileExperiences } from './profile/Experiences'
 import { useAsync } from '../lib/hooks'
 import { Spinner } from '../ui'
 import { loadWorld, sharedFacts } from '../lib/verify'
-import { kindLabel } from '../lib/plans'
 import { participation } from '../lib/network'
 
 const month = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
@@ -46,14 +46,7 @@ export function PersonalWorld({ userId, username, name, owner, friend = false, m
           <ul className="pw-creds">{creds.map(x => <li key={x.id}><ShieldCheck size={16} aria-hidden /><b>{x.label}</b><small className="t-meta">{x.shared ? 'Shared with you · ' : ''}until {month(x.expires_at)}</small></li>)}</ul>
         </section>
       )}
-      {exp.length > 0 && (
-        <section className="pw-sec" aria-labelledby="pw-exp"><h2 id="pw-exp" className="pw-h"><MapPin size={18} aria-hidden /> Experiences</h2>
-          <ul className="pw-exp">{exp.map(e => (
-            <li key={e.id}><Link to={e.recap ? `/app/recaps/${e.recap}` : `/app/plans/${e.id}`}>
-              <b>{e.title}</b><small className="t-meta">{[month(e.starts_at), e.city, e.plan_kind !== 'experience' ? kindLabel(e.plan_kind) : null].filter(Boolean).join(' · ')}{e.recap ? ' · Memory' : ''}</small>
-            </Link></li>))}</ul>
-        </section>
-      )}
+      {exp.length > 0 && <ProfileExperiences list={exp} name={name} owner={owner} />}
       {c && (c.communities.length > 0 || c.plans_hosted > 0 || c.memories_made > 0) && (
         <section className="pw-sec" aria-labelledby="pw-con"><h2 id="pw-con" className="pw-h"><UsersRound size={18} aria-hidden /> Contributions</h2>
           <p className="t-meta">{[c.plans_hosted ? `Hosted ${c.plans_hosted} public plan${c.plans_hosted === 1 ? '' : 's'}` : '', c.memories_made ? `Made ${c.memories_made} shared memor${c.memories_made === 1 ? 'y' : 'ies'}` : ''].filter(Boolean).join(' · ')}</p>

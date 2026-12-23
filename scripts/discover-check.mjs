@@ -118,6 +118,36 @@ check('Live tile lists event-related broadcasts with LIVE only for live ones', (
 await t.page.goBack().catch(() => {}); await t.page.waitForTimeout(300)
 await t.ctx.close()
 
+t = await open({})
+// Opening Discover again (or the app again) paints the last rails at once, while the server is asked again in the background.
+{
+  const before = await t.page.locator('.poster').count()
+  let held = 0
+  await t.ctx.route('https://mock.supabase.test/rest/v1/rpc/discover_events', async route => { held++; await new Promise(r => setTimeout(r, 4000)); return route.fallback() })
+  await t.page.reload(); await t.page.waitForTimeout(1200)
+  const now = await t.page.locator('.poster').count()
+  check('opening Discover again shows the kept event rails at once, without a spinner, while it refreshes', held > 0 && before > 0 && now >= before && await t.page.locator('.spinner').count() === 0, `${before} → ${now}, ${held} held`)
+  await t.page.waitForTimeout(3500)
+  check('…and the fresh answer then replaces it in place', await t.page.locator('.poster').count() >= before)
+  await t.ctx.unroute('https://mock.supabase.test/rest/v1/rpc/discover_events')
+  const kept = await t.page.evaluate(() => JSON.parse(localStorage.getItem('vybe:kept:v1') ?? 'null'))
+  check('the kept rails belong to the signed-in account only', kept && typeof kept.uid === 'string' && Object.keys(kept.e).some(k => k.startsWith('discover:foryou:')))
+}
+// A message such as “location blocked” is one calm bar with room to read, never an overlapping bubble.
+{
+  await t.page.evaluate(() => { navigator.geolocation.getCurrentPosition = (_ok, err) => err({ code: 1, PERMISSION_DENIED: 1, message: 'denied' }) })
+  await t.page.locator('.dloc').click(); await t.page.waitForTimeout(300)
+  await t.page.getByRole('button', { name: /Live location/ }).click()
+  const toast = t.page.locator('.toast')
+  await toast.waitFor({ timeout: 3000 }).catch(() => {})
+  const box = await toast.boundingBox()
+  const lines = box ? Math.round((box.height - 24) / 19.5) : 0
+  check('a blocked-location message is one wide calm bar, at most two lines, inside the screen', !!box && box.width >= 300 && box.x >= 10 && box.x + box.width <= 375 - 10 && box.height <= 72 && /Location permission is blocked/.test(await toast.textContent() ?? ''), JSON.stringify(box) + ` ~${lines} lines`)
+  if (process.env.SHOTS) await t.page.screenshot({ path: `${process.env.SHOTS}/discover-toast.png` })
+  await t.page.keyboard.press('Escape'); await t.page.waitForTimeout(3300)
+}
+await t.ctx.close()
+
 t = await open({ url: '/app/discover?cat=comedy&f=following' })
 check('an old shared ?cat= link opens that category’s screen', new URL(t.page.url()).pathname === '/app/discover/c/comedy' && await t.page.getByRole('heading', { name: 'Comedy', level: 1 }).isVisible())
 await t.ctx.close()

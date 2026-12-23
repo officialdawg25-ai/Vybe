@@ -16,6 +16,22 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: '2026-12-23', title: 'A Work tab you can be booked from, experiences you want to look through, Discover that stays put', pr: null, delivery: 'live',
+    features: [
+      'Work is now a real portfolio: your work leads with its pictures and videos (tap to see it large, filter by discipline), next to proof from VYBE’s records: bookings delivered, credits a page confirmed, checks by VYBE.',
+      'Visitors can book you straight from Work (with your lowest real price), book a specific service, start a conversation about a collab or commission, or share your portfolio.',
+      '“Worked with” lists your credits by year, says which ones the page confirmed, and which are still only added by you.',
+      'Your own Work tab shows a short checklist of what makes your work easier to trust, with a link to each step.',
+    ],
+    improvements: [
+      'Experiences on a profile are now picture cards: the latest one large, the rest grouped by month, with the towns as a filter and a line of facts (plans, towns, recaps, from when to when).',
+      'Discover remembers what it showed: opening it again, or opening the app again, shows the same rails at once and refreshes them quietly, instead of loading from scratch. Pictures appear only once fully loaded, never in strips.',
+      'Short messages (like “Location permission is blocked”) are one calm, wide bar instead of a cramped bubble.',
+      'App information shows just your version and the last check. The technical details are behind “Copy details for support”, for when support asks.',
+    ],
+    fixes: ['The rings around people in the followers and following tray are no longer cut off at the top.'],
+  },
+  {
     date: '2026-12-23', title: 'Recaps and time capsules on profiles, clearer plans, a better way to go live', pr: null, delivery: 'live',
     features: [
       'Profiles now show Recaps: the ones someone made and the ones they’re in. Visitors only see recaps they could open anyway.',
