@@ -16,6 +16,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: '2026-12-23', title: 'A new kind of profile', pr: null, delivery: 'live',
+    improvements: [
+      'Vibe signature: what someone is into now glows along a line drawn from their own interests, unique to them. Interests you share are lit up and marked “you too”.',
+      'Follow and Add friend sit together in one capsule, with chat and share beside it. Nothing overlaps on any phone, however narrow.',
+      'Tap Followers or Following and the actual people appear right there, so you can go straight to their profiles. “Followed by …” opens them too.',
+      'The World tab opens on Common ground: what the two of you share, only you, and only them, with mutual friends and a Plan something button. Interests are no longer listed twice.',
+    ],
+  },
+  {
     date: '2026-12-22', title: 'Billboards and Discover show their pictures at once', pr: null, delivery: 'live',
     improvements: [
       'No more grey “play” screen while a video loads: billboards, Discover tiles and every other video show their own picture or colour instead.',
