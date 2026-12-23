@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Camera, ChevronRight, Download, File as FileIcon, Image as ImageIcon, Lock, Paperclip, Phone, Plus, Search, Send, ShieldAlert, SquarePen, Video, X } from 'lucide-react'
+import { ArrowLeft, Camera, ChevronRight, Download, File as FileIcon, Image as ImageIcon, Lock, Paperclip, Phone, Plus, Search, Send, ShieldAlert, UsersRound, Video, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync, useSubmit } from '../lib/hooks'
@@ -125,15 +125,19 @@ function Inbox() {
     return () => { supabase.removeChannel(ch) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uid, convIds])
-  const shown = useMemo(() => (list.data ?? []).filter(c => c.title.toLowerCase().includes(q.trim().toLowerCase())), [list.data, q])
+  const [show, setShow] = useState<'all' | 'unread' | 'groups'>('all')
+  const shown = useMemo(() => (list.data ?? []).filter(c => c.title.toLowerCase().includes(q.trim().toLowerCase()) && (show === 'all' || (show === 'unread' ? c.unread > 0 : c.group))), [list.data, q, show])
+  // Chats with something in them first; chats nobody has written in yet are offered separately, so they do not read as history.
+  const chats = shown.filter(c => c.last), fresh = shown.filter(c => !c.last)
+  const unreadCount = (list.data ?? []).filter(c => c.unread).length
   const accounts = (suggestions.data ?? []).filter(s => !dismissed.has(s.id)).slice(0, 5)
 
   return (
     <div className="dm-inbox">
-      <div className="row between" style={{ marginBottom: 12, alignItems: 'center' }}>
+      <header className="dm-top-h">
         <h1 className="t-title">Messages</h1>
-        <button className="icon-btn" aria-label="New group" onClick={() => setGrouping(true)}><SquarePen size={24} /></button>
-      </div>
+        <button type="button" className="btn sm dm-newgroup" onClick={() => setGrouping(true)}><UsersRound size={18} aria-hidden /> New group</button>
+      </header>
       <label className="cp-search"><Search size={18} aria-hidden /><input type="search" aria-label="Search messages" placeholder="Search" value={q} onChange={e => setQ(e.target.value)} /></label>
       {friendRow.length > 0 && (
         <ul className="dm-friends" aria-label="Friends">
@@ -150,30 +154,48 @@ function Inbox() {
         </ul>
       )}
       {grouping && <GroupSheet onClose={() => setGrouping(false)} onCreated={id => nav(`/app/messages/${id}`)} />}
+      <div className="chips dm-filters" role="group" aria-label="Show chats">
+        {([['all', 'All'], ['unread', unreadCount ? `Unread ${unreadCount}` : 'Unread'], ['groups', 'Groups']] as const).map(([k, l]) => <button key={k} type="button" className={`chip${show === k ? ' on' : ''}`} aria-pressed={show === k} onClick={() => setShow(k)}>{l}</button>)}
+      </div>
       {list.loading ? <Spinner /> : list.error ? <ErrorState message={list.error} onRetry={list.reload} /> : !shown.length ? (
-        q ? <p className="t-support" style={{ padding: '12px 0' }}>No conversations match “{q}”.</p> : <p className="dm-empty">Chats will appear here after you send or receive a message. <Link to="/app/people">Get started</Link></p>
+        q ? <p className="t-support dm-empty">No conversations match “{q}”.</p>
+          : show !== 'all' ? <p className="t-support dm-empty">{show === 'unread' ? 'Nothing unread.' : 'No group chats yet.'}{show === 'groups' && <> <button type="button" className="btn sm" onClick={() => setGrouping(true)}>Start a group</button></>}</p>
+          : <p className="dm-empty">Chats will appear here after you send or receive a message. <Link to="/app/people">Get started</Link></p>
       ) : (
-        <ul className="dm-list">{shown.map(c => {
-          const fromMe = c.last?.sender === uid
-          return (
-            <li key={c.id}><Link to={`/app/messages/${c.id}`} className={`dm-row${c.unread ? ' unread' : ''}`} aria-label={`${c.title}${c.unread ? `, ${c.unread} unread` : ''}`}>
-              <span className="dm-av"><Avatar size="lg" path={c.avatar?.avatar_path} uid={c.avatar?.id} name={c.title} />{!c.group && c.avatar && isOnline(c.avatar.id) && <span className="dm-presence on" aria-label="Online" />}</span>
-              <span className="dm-mid">
-                <span className="dm-top"><span className="dm-name">{c.title}</span>{c.last && <time className="dm-time" dateTime={c.last.created_at}>{timeAgo(c.last.created_at)}</time>}</span>
-                <span className="dm-last">{preview(c.last, fromMe, secure[c.id])}</span>
-              </span>
-            </Link></li>)
-        })}</ul>
+        <>
+          {chats.length > 0 && <ul className="dm-list">{chats.map(c => {
+            const fromMe = c.last?.sender === uid
+            const locked = Boolean(c.last?.e2ee) && !c.last?.deleted_at
+            return (
+              <li key={c.id}><Link to={`/app/messages/${c.id}`} className={`dm-row${c.unread ? ' unread' : ''}`} aria-label={`${c.title}${c.unread ? `, ${c.unread} unread` : ''}`}>
+                <span className="dm-av"><Avatar size="lg" path={c.avatar?.avatar_path} uid={c.avatar?.id} name={c.title} />{!c.group && c.avatar && isOnline(c.avatar.id) && <span className="dm-presence on" aria-label="Online" />}</span>
+                <span className="dm-mid">
+                  <span className="dm-top"><span className="dm-name">{c.group && <UsersRound size={14} aria-label="Group" />}{c.title}</span>{c.last && <time className="dm-time" dateTime={c.last.created_at}>{timeAgo(c.last.created_at)}</time>}</span>
+                  <span className="dm-bottom"><span className="dm-last">{locked && <Lock size={12} aria-hidden />}{preview(c.last, fromMe, secure[c.id])}</span>{c.unread > 0 && <span className="badge" aria-hidden>{c.unread > 99 ? '99+' : c.unread}</span>}</span>
+                </span>
+              </Link></li>)
+          })}</ul>}
+          {fresh.length > 0 && <section className="dm-fresh" aria-labelledby="dm-fresh">
+            <h2 id="dm-fresh" className="t-section">Say hello</h2>
+            <ul className="dm-list">{fresh.map(c => (
+              <li key={c.id}><Link to={`/app/messages/${c.id}`} className="dm-row">
+                <span className="dm-av"><Avatar size="lg" path={c.avatar?.avatar_path} uid={c.avatar?.id} name={c.title} /></span>
+                <span className="dm-mid"><span className="dm-name">{c.title}</span><span className="dm-last">No messages yet</span></span>
+                <span className="btn sm dm-say" aria-hidden>Message</span>
+              </Link></li>))}</ul>
+          </section>}
+        </>
       )}
       {accounts.length > 0 && (
         <section className="dm-follow" aria-labelledby="dm-acc">
-          <div className="row between" style={{ alignItems: 'center' }}><h2 id="dm-acc" className="t-section">Accounts to follow</h2><Link to="/app/people" className="dm-seeall">See all</Link></div>
-          <ul className="ppl-list">{accounts.map(a => (
-            <li key={a.id} className="ppl-row">
-              <Link to={`/app/u/${a.username}`} className="ppl-link"><Avatar size="lg" path={a.avatar_path} name={a.display_name || a.username} />
-                <span className="ppl-text"><span className="ppl-name"><NameTick name={a.display_name || a.username} profile={a} /></span><span className="t-meta clamp-1">{a.follows_me ? 'Follows you' : a.mutual ? `${a.mutual} mutual ${a.mutual === 1 ? 'friend' : 'friends'}` : `@${a.username}`}</span></span></Link>
-              <FollowButton type="profile" id={a.id} following={false} size="md" idleText={a.follows_me ? 'Follow back' : 'Follow'} label={a.display_name || a.username} className="ppl-follow" />
-              <button className="icon-btn" aria-label={`Dismiss ${a.display_name || a.username}`} onClick={() => setDismissed(d => new Set(d).add(a.id))}><X size={18} /></button>
+          <div className="dm-follow-h"><h2 id="dm-acc" className="t-section">Accounts to follow</h2><Link to="/app/people" className="dm-seeall">See all</Link></div>
+          <ul className="dm-sugg">{accounts.map(a => (
+            <li key={a.id}>
+              <button type="button" className="dm-sugg-x" aria-label={`Dismiss ${a.display_name || a.username}`} onClick={() => setDismissed(d => new Set(d).add(a.id))}><X size={16} /></button>
+              <Link to={`/app/u/${a.username}`} className="dm-sugg-who"><Avatar size="lg" path={a.avatar_path} name={a.display_name || a.username} />
+                <span className="ppl-name"><NameTick name={a.display_name || a.username} profile={a} /></span>
+                <span className="t-meta clamp-1">{a.follows_me ? 'Follows you' : a.mutual ? `${a.mutual} mutual ${a.mutual === 1 ? 'friend' : 'friends'}` : `@${a.username}`}</span></Link>
+              <FollowButton type="profile" id={a.id} following={false} idleText={a.follows_me ? 'Follow back' : 'Follow'} label={a.display_name || a.username} className="dm-sugg-follow" />
             </li>))}</ul>
         </section>
       )}
