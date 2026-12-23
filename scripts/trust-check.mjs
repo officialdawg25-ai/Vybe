@@ -8,7 +8,7 @@ const check = (name, ok, detail = '') => { console.log(`${ok ? '✓' : '✗'} ${
 const b = await launch()
 const vp = { width: 390, height: 844 }
 const future = new Date(Date.now() + 300 * 864e5).toISOString(), past = new Date(Date.now() - 40 * 864e5).toISOString()
-const thandi = { id: '00000000-0000-4000-8000-0000000000aa', username: 'thandi', display_name: 'Thandi', bio: '', avatar_path: null, interests: [], created_at: past, verified_until: future }
+const thandi = { id: '00000000-0000-4000-8000-0000000000aa', username: 'thandi', display_name: 'Thandi', bio: '', avatar_path: null, interests: ['hiking', 'amapiano'], created_at: past, verified_until: future }
 
 // ---- Personal World on someone else's profile
 const world = {
@@ -22,9 +22,10 @@ const world = {
 let t = await open(b, '/app/u/thandi?tab=world', { viewport: vp, profile: thandi, rpc: { profile_world: () => world, profile_stats: () => ({ friends: 0, followers: 0, following: 0 }) } })
 await t.page.locator('.pw').waitFor({ timeout: 10000 }).catch(() => {})
 const pw = await t.page.locator('.pw').innerText().catch(() => '')
-check('the World tab shows what VYBE checked, interests, experiences and contributions', ['Verified professional', 'amapiano', 'Lion’s Head sunrise', 'Cape Hikers'].every(x => pw.includes(x)), pw.slice(0, 300))
+check('the World tab shows what VYBE checked, experiences and contributions', ['Verified professional', 'Lion’s Head sunrise', 'Cape Hikers'].every(x => pw.includes(x)), pw.slice(0, 300))
+check('interests are shown once, in the header’s vibe signature (not repeated in World)', (await t.page.locator('.vsig').innerText()).includes('amapiano') && !pw.includes('\nInto\n'))
 check('what you share is stated as facts, with no score', pw.includes('2 mutual friends') && pw.includes('You both went to 1 plan') && !/score|rank|\d+\s?%/i.test(pw))
-check('actions fit what they offer: Book and Plan something', await t.page.locator('.pw-actions').getByRole('link', { name: 'Book' }).count() === 1 && await t.page.getByRole('link', { name: 'Plan something' }).count() === 1)
+check('actions fit what they offer: Book and Plan something', await t.page.locator('.cg-do').getByRole('link', { name: 'Book' }).count() === 1 && await t.page.getByRole('link', { name: 'Plan something' }).count() === 1)
 check('a past plan with a published memory opens the memory', (await t.page.getByRole('link', { name: /Lion’s Head sunrise/ }).getAttribute('href')) === '/app/recaps/abcdefghij')
 check('a paid tick says it is paid and does not check identity', (await t.page.locator('.pf-paid').innerText()).includes('paid, identity not checked') && (await t.page.locator('.pf-name .vbadge').getAttribute('aria-label')) === 'VYBE Verified: paid, identity not checked')
 await t.page.screenshot({ path: `${SHOTS}/trust-world.png` }).catch(() => {})
