@@ -69,7 +69,7 @@ export function useRotatingQr(ticketId: string, active: boolean, version = 0) {
 const STATUS: Record<string, string> = { valid: 'Valid', used: 'Used', void: 'Void', refunded: 'Refunded' }
 
 /** A branded ticket with its QR on the stub side. The QR is a normal QR code with a standalone V (see lib/brandQr). */
-export function TicketPass({ t, eventTitle, when, where, startOpen = false, actions }: { t: PassTicket; eventTitle?: string; when?: string; where?: string; startOpen?: boolean; actions?: React.ReactNode }) {
+export function TicketPass({ t, eventTitle, when, where, startOpen = false, actions, compact = false }: { t: PassTicket; eventTitle?: string; when?: string; where?: string; startOpen?: boolean; actions?: React.ReactNode; compact?: boolean }) {
   const [open, setOpen] = useState(startOpen)
   const [details, setDetails] = useState<TicketDetails | null>(null)
   const [version, setVersion] = useState(0)
@@ -92,7 +92,7 @@ export function TicketPass({ t, eventTitle, when, where, startOpen = false, acti
       <TicketStub spent={!valid} tier={tt?.tier ?? guessTier(tt?.name ?? '', tt?.kind)} accent={tt?.accent} design={tt?.design} name={tt?.name ?? 'Ticket'} eventTitle={eventTitle}
         meta={<>{when && <span>{when}</span>}{where && <span>{where}</span>}</>} perks={tt?.perks}
         stub={<span className={`pass-status s-${t.status}`}>{STATUS[t.status] ?? t.status}</span>} />
-      {details && <TicketFacts d={details} />}
+      {details && (compact ? <details className="pass-more"><summary>Seat, entrance and entry times</summary><TicketFacts d={details} /></details> : <TicketFacts d={details} />)}
       {t.status === 'used' && !valid && <div className="pass-qr pass-done"><VMark size={44} tone="dark" /><p className="t-meta">Used — this ticket has been scanned in.</p></div>}
       {valid && (
         <div className="pass-qr">

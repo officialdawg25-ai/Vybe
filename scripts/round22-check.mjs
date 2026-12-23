@@ -165,6 +165,7 @@ const resultText = page => page.locator('.door-result').innerText()
 // 4. The wallet: what the ticket grants, from the server.
 {
   const t = await open('/app/tickets')
+  await t.page.getByText('Seat, entrance and entry times').click({ timeout: 10000 })
   await t.page.waitForSelector('.pass-facts', { timeout: 10000 })
   const f = await t.page.locator('.pass-facts').innerText()
   check('ticket shows its reference, full seat, access zone and entrance', /VT-7KQM-2XPA/.test(f) && /Section A · Row B · Seat 014/.test(f) && /VIP Deck/.test(f) && /Gate A/.test(f), f.replace(/\n/g, ' | '))

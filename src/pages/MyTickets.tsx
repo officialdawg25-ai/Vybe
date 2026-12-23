@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { CalendarDays, CalendarPlus, Compass, Navigation, Send } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
@@ -8,37 +9,75 @@ import { formatEventTime } from '../lib/format'
 import { Avatar, Empty, ErrorState, Sheet, Spinner, errMsg, toast } from '../ui'
 import type { PublicProfile } from '../lib/types'
 import { money } from '../lib/finance'
+import { downloadIcs } from '../lib/discover'
+import { directionsUrl } from '../lib/cities'
+import { WHEN_TITLE, countdown, eventOver, ticketWhen, type TicketWhen } from '../lib/ticketTime'
 import { TicketPass } from '../components/tickets/TicketPass'
 import type { TicketDesign, TierKey } from '../lib/tickets'
 
-interface T { id: string; status: string; transfers: number; event_id: string; events: { id: string; title: string; starts_at: string; timezone: string; venue: string | null; city: string | null } | null; ticket_types: { name: string; kind?: string; tier?: TierKey; accent?: string | null; design?: TicketDesign; perks?: string[] } | null }
+interface Ev { id: string; title: string; starts_at: string; ends_at?: string | null; entry_closes_at?: string | null; status?: string; timezone: string; venue: string | null; city: string | null }
+interface T { id: string; status: string; transfers: number; event_id: string; events: Ev | null; ticket_types: { name: string; kind?: string; tier?: TierKey; accent?: string | null; design?: TicketDesign; perks?: string[] } | null }
 
 export default function MyTickets() {
   const { uid } = useAuth()
   const [transfer, setTransfer] = useState<T | null>(null)
   useEffect(() => { document.title = 'My tickets · VYBE' }, [])
   const list = useAsync(async () => {
-    const q = (cols: string) => supabase.from('tickets').select(`id,status,transfers,event_id,events(id,title,starts_at,timezone,venue,city),ticket_types(${cols})`).eq('owner', uid!).order('created_at', { ascending: false }).limit(100)
-    let { data, error } = await q('name,kind,tier,accent,design,perks')
-    if (error && /does not exist|schema cache/i.test(error.message)) ({ data, error } = await q('name'))          // before migration 32
+    const q = (cols: string, ev: string) => supabase.from('tickets').select(`id,status,transfers,event_id,events(${ev}),ticket_types(${cols})`).eq('owner', uid!).order('created_at', { ascending: false }).limit(200)
+    const EV = 'id,title,starts_at,ends_at,entry_closes_at,status,timezone,venue,city', OLD_EV = 'id,title,starts_at,ends_at,status,timezone,venue,city'
+    let { data, error } = await q('name,kind,tier,accent,design,perks', EV)
+    if (error && /does not exist|schema cache/i.test(error.message)) ({ data, error } = await q('name', OLD_EV))     // before migrations 32 and 43
     if (error) { if (/does not exist|schema cache/i.test(error.message)) return [] as T[]; throw error }
     return (data ?? []) as unknown as T[]
   }, [uid])
+  // A ticket leaves this screen when its event is over, used or not (orders and receipts below keep the history).
+  // Refunded and void tickets admit nobody, so they are not shown either.
+  const live = useMemo(() => (list.data ?? []).filter(t => t.events && !eventOver(t.events) && t.status !== 'refunded' && t.status !== 'void')
+    .sort((a, b) => a.events!.starts_at.localeCompare(b.events!.starts_at)), [list.data])
   if (list.loading) return <Spinner />
   if (list.error) return <ErrorState message={list.error} onRetry={list.reload} />
+  const groups = (['now', 'week', 'later', 'postponed'] as TicketWhen[]).map(w => ({ w, rows: live.filter(t => ticketWhen(t.events!) === w) })).filter(g => g.rows.length)
   return (
-    <>
-      <h1 className="t-title" style={{ marginBottom: 12 }}>My tickets</h1>
-      {!list.data?.length ? <Empty title="No tickets yet" action={<Link className="btn primary" to="/app/discover">Find something to go to</Link>}>Tickets you buy or receive appear here with a QR code for the door.</Empty> : (
-        <div className="stack passes">{list.data.map(t => (
-          <TicketPass key={t.id} t={t} eventTitle={t.events?.title} when={t.events ? formatEventTime(t.events.starts_at, t.events.timezone) : undefined}
-            where={[t.events?.venue, t.events?.city].filter(Boolean).join(', ') || undefined}
-            actions={t.transfers < 1 ? <button className="btn ghost sm" onClick={() => setTransfer(t)}>Send to a friend</button> : undefined} />))}</div>
-      )}
+    <div className="mt">
+      <header className="mt-head">
+        <div>
+          <h1 className="t-title">My tickets</h1>
+          {live.length > 0 && <p className="t-meta">{live.length} {live.length === 1 ? 'ticket' : 'tickets'} for events still to come</p>}
+        </div>
+        {live.length > 0 && <Link className="btn sm" to="/app/discover"><Compass size={16} aria-hidden /> Find events</Link>}
+      </header>
+      {!live.length ? <Empty title="No upcoming tickets" action={<Link className="btn primary" to="/app/discover">Find something to go to</Link>}>Tickets for events still to come appear here with a QR code for the door. Past events are kept in your orders and receipts.</Empty>
+        : groups.map(g => (
+          <section key={g.w} aria-labelledby={`mt-${g.w}`} className="mt-group">
+            <div className="mt-group-h"><h2 id={`mt-${g.w}`} className="t-section">{WHEN_TITLE[g.w]}</h2>
+              <span className="t-meta">{g.rows.length > 1 ? `${g.rows.length} tickets · swipe` : '1 ticket'}</span></div>
+            <ul className={`mt-rail${g.rows.length === 1 ? ' one' : ''}`}>{g.rows.map(t => <TicketCard key={t.id} t={t} onSend={() => setTransfer(t)} />)}</ul>
+          </section>))}
       <DoorDuties />
       <OrderHistory />
       {transfer && <TransferSheet t={transfer} onClose={done => { setTransfer(null); if (done) list.reload() }} />}
-    </>
+    </div>
+  )
+}
+
+/** One ticket in the rail: the pass with its QR, then what the holder might need before the night. */
+function TicketCard({ t, onSend }: { t: T; onSend: () => void }) {
+  const e = t.events!
+  const where = [e.venue, e.city].filter(Boolean).join(', ')
+  const directions = directionsUrl({ venue: e.venue, city: e.city })
+  const cancelled = e.status === 'cancelled'
+  return (
+    <li className="mt-card" aria-label={`Ticket for ${e.title}`}>
+      <div className="mt-card-top"><span className={`mt-count${cancelled ? ' off' : ''}`}>{countdown(e)}</span></div>
+      <TicketPass t={t} compact eventTitle={e.title} when={formatEventTime(e.starts_at, e.timezone)} where={where || undefined} />
+      {cancelled && <p className="notice err">This event was cancelled. Open your order to see the refund.</p>}
+      <div className="mt-actions">
+        {!cancelled && directions && <a href={directions} target="_blank" rel="noopener noreferrer"><Navigation size={18} aria-hidden /><span>Directions</span></a>}
+        {!cancelled && <button type="button" onClick={() => downloadIcs({ id: e.id, title: e.title, starts_at: e.starts_at, ends_at: e.ends_at ?? null, venue: e.venue, city: e.city })}><CalendarPlus size={18} aria-hidden /><span>Calendar</span></button>}
+        <Link to={`/app/plans/${e.id}`}><CalendarDays size={18} aria-hidden /><span>Event</span></Link>
+        {!cancelled && t.transfers < 1 && t.status === 'valid' && <button type="button" onClick={onSend}><Send size={18} aria-hidden /><span>Send to a friend</span></button>}
+      </div>
+    </li>
   )
 }
 
@@ -94,10 +133,10 @@ function OrderHistory() {
 function DoorDuties() {
   const { uid } = useAuth()
   const list = useAsync(async () => {
-    const { data, error } = await supabase.from('event_staff').select('event_id,events(id,title,starts_at,timezone,status)').eq('user_id', uid!).limit(20)
+    const { data, error } = await supabase.from('event_staff').select('event_id,events(id,title,starts_at,ends_at,timezone,status)').eq('user_id', uid!).limit(20)
     if (error) return [] as { event_id: string; events: { id: string; title: string; starts_at: string; timezone: string; status: string } | null }[]
     return ((data ?? []) as unknown as { event_id: string; events: { id: string; title: string; starts_at: string; timezone: string; status: string } | null }[])
-      .filter(r => r.events && r.events.status !== 'cancelled' && new Date(r.events.starts_at).getTime() > Date.now() - 2 * 86400_000)
+      .filter(r => r.events && r.events.status !== 'cancelled' && !eventOver(r.events))
   }, [uid])
   if (!list.data?.length) return null
   return (

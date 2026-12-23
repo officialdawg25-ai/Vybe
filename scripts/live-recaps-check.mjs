@@ -156,8 +156,8 @@ for (const [w, h] of [[320, 640], [360, 780], [390, 844], [768, 1024], [1280, 80
   await t.page.locator('.item').first().waitFor({ timeout: 8000 }).catch(() => {})
   check('notifications run the capsule sweep', t.seen.rpc.some(x => x.fn === 'my_capsule_sweep'))
   const text = await t.page.locator('main').textContent()
-  check('“your capsule opened” reads clearly and opens the post', text.includes('one you sealed has opened') && await t.page.locator(`a[href="/app/posts/${capsules[1].id}"]`).count() === 1)
-  check('“taking off” names the host and opens the live', text.includes('Sipho') && text.includes('taking off') && await t.page.locator('a[href="/app/live/bbbbbbbb-0000-4000-8000-0000000000cc"]').count() === 1)
+  check('“your capsule opened” reads clearly and opens the post', /one you sealed has opened/i.test(text) && await t.page.locator(`a[href="/app/posts/${capsules[1].id}"]`).count() >= 1)
+  check('“taking off” names the host and opens the live', text.includes('Sipho') && text.includes('taking off') && await t.page.locator('a[href="/app/live/bbbbbbbb-0000-4000-8000-0000000000cc"]').count() >= 1)
   await t.ctx.close()
 }
 

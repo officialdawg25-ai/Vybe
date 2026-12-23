@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { BellOff, Clapperboard, Globe2, Lock, Megaphone, Plus, Search } from 'lucide-react'
+import { BellOff, ChevronRight, Clapperboard, Globe2, Lock, Megaphone, Plus, Search } from 'lucide-react'
 import { Collapse } from '../components/Collapse'
 import { Choice, Wizard } from '../components/Wizard'
 import { supabase } from '../lib/supabase'
@@ -8,7 +8,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { useAsync, useSubmit } from '../lib/hooks'
 import { INTERESTS } from '../lib/friends'
 import { artStyle, useArtwork } from '../lib/imgCache'
-import { activities, explore, joinCommunity, leave, mine, needsUpdate, roleLabel, type Card, type MyCard } from '../lib/communities'
+import { MORE_CATEGORY, activities, byCategory, explore, joinCommunity, leave, mine, needsUpdate, roleLabel, type Card, type MyCard } from '../lib/communities'
 import { Empty, ErrorState, Field, Spinner, Tabs, errMsg, toast } from '../ui'
 
 type HubTab = 'explore' | 'mine' | 'activities'
@@ -65,7 +65,16 @@ function Explore() {
       </div>
       {list.loading ? <Spinner /> : list.error ? <ErrorState message={needsUpdate(list.error)} onRetry={list.reload} />
         : !all.length ? <Empty title={query || topic ? 'No communities match' : 'No communities yet'}>{query || topic ? 'Try another word or topic.' : 'Start the first one.'}</Empty>
-        : <div className="cx-grid">{all.map(c => <CommunityCard key={c.id} c={c} />)}</div>}
+        : query || topic ? <div className="cx-grid">{all.map(c => <CommunityCard key={c.id} c={c} />)}</div>
+        : <div className="cx-cats">{byCategory(all).map(g => (
+          <section key={g.category} className="cx-cat" aria-label={g.category}>
+            <div className="cx-cat-h">
+              <h2 className="t-section">{g.category}</h2>
+              <span className="t-meta">{g.rows.length}</span>
+              {g.category !== MORE_CATEGORY && <button type="button" className="cx-cat-all" onClick={() => setTopic(g.category)} aria-label={`See all ${g.category} communities`}>See all <ChevronRight size={16} aria-hidden /></button>}
+            </div>
+            <ul className={`cx-rail${g.rows.length === 1 ? ' one' : ''}`}>{g.rows.map(c => <li key={c.id}><CommunityCard c={c} /></li>)}</ul>
+          </section>))}</div>}
       {!list.loading && more && all.length >= 30 && <button className="btn" disabled={busy} onClick={loadMore}>{busy ? 'Loading…' : 'Show more'}</button>}
     </div>
   )

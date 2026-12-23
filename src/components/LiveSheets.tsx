@@ -7,7 +7,6 @@ import { useAsync, useSubmit } from '../lib/hooks'
 import { createStage } from '../lib/stage'
 import { getCreator } from '../lib/creator'
 import { centsFromRand, myCommercialTerms, pct } from '../lib/commercial'
-import { downloadCalendar } from '../lib/discover'
 import { localTimeZone, zonedLocalToUtc } from '../lib/format'
 import { money } from '../lib/tickets'
 import { PUBLIC_ORIGIN } from '../lib/native'
@@ -17,6 +16,19 @@ import './live-sheets.css'
 /** Going live and scheduling, in one place: start now, or plan a free, ticket-holder or paid (VYBE STAGE) stream.
  *  Everything uses what already exists: live_streams rows, plan tickets, and stage_create for paid passes (the server
  *  sets the commission and refunds every pass if the stage never happens). */
+
+const icsDate = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
+const icsText = (s: string) => s.replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/[,;]/g, m => `\\${m}`)
+/** An .ics "Add to calendar" file (works on Android, iOS, Outlook and Google Calendar without any account link). */
+function downloadCalendar(o: { id: string; title: string; starts_at: string; minutes?: number; url: string; description?: string }) {
+  const start = new Date(o.starts_at), end = new Date(start.getTime() + (o.minutes ?? 60) * 60_000)
+  const body = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//VYBE//Live//EN', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT',
+    `UID:${o.id}@vybe`, `DTSTAMP:${icsDate(new Date())}`, `DTSTART:${icsDate(start)}`, `DTEND:${icsDate(end)}`, `SUMMARY:${icsText(o.title)}`,
+    `DESCRIPTION:${icsText(`${(o.description ?? '').slice(0, 400)}\n${o.url}`.trim())}`, `URL:${o.url}`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n')
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([body], { type: 'text/calendar;charset=utf-8' }))
+  a.download = `${o.title.replace(/[^\w]+/g, '-').slice(0, 40) || 'live'}.ics`
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000)
+}
 
 const IDEAS = ['Q&A', 'Behind the scenes', 'Studio session', 'Just hanging out', 'Performance', 'Teaching something']
 type Vis = 'public' | 'friends'

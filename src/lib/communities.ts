@@ -81,6 +81,15 @@ export interface Activities {
 }
 export interface AuditRow { id: number; action: string; detail: Record<string, unknown>; created_at: string; actor: { id: string; username: string; display_name: string } | null; subject: { id: string; username: string; display_name: string } | null }
 
+/** Communities under their first topic (the category their owner chose first). Biggest category first, those without one last. */
+export function byCategory<T extends { topics: string[] }>(list: T[]): { category: string; rows: T[] }[] {
+  const map = new Map<string, T[]>()
+  for (const c of list) { const k = c.topics?.[0] || MORE_CATEGORY; const rows = map.get(k); if (rows) rows.push(c); else map.set(k, [c]) }
+  return [...map].map(([category, rows]) => ({ category, rows }))
+    .sort((a, b) => Number(a.category === MORE_CATEGORY) - Number(b.category === MORE_CATEGORY) || b.rows.length - a.rows.length || a.category.localeCompare(b.category))
+}
+export const MORE_CATEGORY = 'More communities'
+
 async function rpc<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
   const { data, error } = await supabase.rpc(fn, args)
   if (error) throw new Error(error.message)

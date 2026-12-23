@@ -120,17 +120,6 @@ export function downloadIcs(e: Parameters<typeof eventIcs>[0]) {
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000)
 }
 
-/** The same .ics for anything with a start time and a link (a scheduled live, a stage). */
-export function downloadCalendar(o: { id: string; title: string; starts_at: string; minutes?: number; url: string; description?: string }) {
-  const start = new Date(o.starts_at), end = new Date(start.getTime() + (o.minutes ?? 60) * 60_000)
-  const body = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//VYBE//Live//EN', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT',
-    `UID:${o.id}@vybe`, `DTSTAMP:${icsDate(new Date())}`, `DTSTART:${icsDate(start)}`, `DTEND:${icsDate(end)}`, `SUMMARY:${icsText(o.title)}`,
-    `DESCRIPTION:${icsText(`${(o.description ?? '').slice(0, 400)}\n${o.url}`.trim())}`, `URL:${o.url}`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n')
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([body], { type: 'text/calendar;charset=utf-8' }))
-  a.download = `${o.title.replace(/[^\w]+/g, '-').slice(0, 40) || 'live'}.ics`
-  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000)
-}
-
 /* --------------------------------------------------------------- display helpers */
 export const eventLabel = (e: { category_label?: string | null; format?: string; starts_at: string }) => {
   const past = new Date(e.starts_at).getTime() < Date.now()
