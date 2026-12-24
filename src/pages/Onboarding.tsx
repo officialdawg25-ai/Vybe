@@ -20,6 +20,8 @@ import { playSound } from '../lib/sounds'
 import { Lockup } from '../brand/Logo'
 import type { Community, PublicProfile } from '../lib/types'
 import { acceptLegal, legalPending } from '../lib/legal'
+import { ExperienceChoice } from '../components/ExperienceChoice'
+import { modeOf, withMode } from '../lib/experience'
 
 const INTENTS: [string, string, string][] = [
   ['meet_people', 'Meet new people', 'Find friends who share your interests'],
@@ -118,8 +120,10 @@ export default function Onboarding() {
           <Field id="bd" label="Date of birth" hint="Used only to confirm you’re 13 or older. It is never shown to anyone."><input id="bd" type="date" className="input" value={birth} max={new Date().toISOString().slice(0, 10)} onChange={e => setBirth(e.target.value)} autoComplete="bday" /></Field>
           <div className="field"><span id="why" style={{ fontWeight: 600, fontSize: '.875rem' }}>What brings you to VYBE?</span>
             <div className="choices" role="group" aria-labelledby="why">{INTENTS.map(([id, label, hint]) => (
-              <button key={id} type="button" className={`choice${intents.includes(id) ? ' on' : ''}`} aria-pressed={intents.includes(id)} onClick={() => setIntents(c => c.includes(id) ? c.filter(x => x !== id) : c.length < 8 ? [...c, id] : c)}>
+              <button key={id} type="button" className={`choice${intents.includes(id) ? ' on' : ''}`} aria-pressed={intents.includes(id)} onClick={() => setIntents(c => c.includes(id) ? c.filter(x => x !== id) : c.filter(x => !x.startsWith('mode:')).length < 7 ? [...c, id] : c)}>
                 <span className="t-name">{label}</span><span className="t-meta">{hint}</span>{intents.includes(id) && <Check size={18} aria-hidden className="choice-check" />}</button>))}</div></div>
+          <div className="field"><span id="how" style={{ fontWeight: 600, fontSize: '.875rem' }}>How do you mainly want to use VYBE? (optional)</span>
+            <ExperienceChoice labelledBy="how" value={modeOf(intents)} onChange={m => setIntents(c => withMode(c, m))} /></div>
           <label className="row" style={{ minHeight: 44, alignItems: 'flex-start' }}><input type="checkbox" checked={agree} onChange={e => setAgree(e.target.checked)} style={{ marginTop: 4 }} /> <span>I’m 13 or older (and if I’m under 18, a parent or guardian agrees with me) and I agree to the <a href="/terms" target="_blank" rel="noopener" style={{ textDecoration: 'underline' }}>Terms of Service</a> and the <a href="/privacy" target="_blank" rel="noopener" style={{ textDecoration: 'underline' }}>Privacy Policy</a>.</span></label>
           {err && <p className="error" role="alert">{err}</p>}
           <div className="onb-actions"><button className="btn primary" disabled={busy || name.trim().length < 1 || !/^[a-z0-9_]{3,30}$/.test(uname) || !agree || age == null || age < 13} onClick={() => next(async () => {

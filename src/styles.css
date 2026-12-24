@@ -2324,7 +2324,6 @@ button.reel-music { max-width: 100%; padding: 0; border: 0; background: none; co
 .pf-av-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
 .pf .ig-plus { right: 2px; bottom: 6px; border: 3px solid var(--bg); box-sizing: content-box; width: 24px; height: 24px; }
 .pf-name { margin: 2px 0 0; font-size: 1.55rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; display: inline-flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px; max-width: 100%; overflow-wrap: anywhere; }
-.pf-handle { margin: 0; color: var(--text-3); font-size: .95rem; }
 .pf-bio { margin: 6px 0 0; max-width: 460px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
 .pf-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: 100%; max-width: 460px; margin-top: 10px; }
 .pf-actions .pf-main { flex: 1 1 150px; min-height: 46px; border-radius: 999px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }

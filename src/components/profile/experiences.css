@@ -1,13 +1,12 @@
 /* ---------------------------------------------------------------- profile: experiences (where someone has been) */
-.wx { display: grid; gap: 12px; }
-.wx-head { display: grid; gap: 2px; }
-.wx-head .pw-h { margin: 0; }
 .wx-facts { margin: 0; font-size: .8125rem; }
 .wx-places { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
 .wx-places::-webkit-scrollbar { display: none; }
 .wx-places .chip { flex: none; }
 .wx-n { margin-left: 4px; font-size: .75rem; opacity: .7; font-variant-numeric: tabular-nums; }
 
+.wx-rail { grid-auto-columns: minmax(140px, 42%); }
+@media (min-width: 700px) { .wx-rail { grid-auto-columns: minmax(160px, 26%); } }
 .wx-card { position: relative; isolation: isolate; display: grid; align-content: end; min-width: 0; aspect-ratio: 4 / 5; padding: 12px;
   border-radius: 18px; overflow: hidden; color: #fff; text-decoration: none; background-size: cover; background-position: center;
   background-color: hsl(var(--wx-h) 40% 20%);
@@ -17,24 +16,14 @@
 @keyframes wx-in { from { opacity: .4; } }
 .wx-card::after { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, rgba(0, 0, 0, .25) 0%, transparent 30%, transparent 45%, rgba(0, 0, 0, .82)); }
 .wx-card:active { transform: scale(.98); }
-.wx-card.lead { aspect-ratio: 16 / 10; padding: 16px; border-radius: 22px; }
 .wx-date { position: absolute; top: 10px; left: 10px; display: grid; justify-items: center; min-width: 40px; padding: 4px 6px 5px; border-radius: 12px;
   background: rgba(255, 255, 255, .94); color: #15111d; font-size: .625rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; line-height: 1.1; }
 .wx-date b { font-size: 1.0625rem; letter-spacing: 0; }
 .wx-recap { position: absolute; top: 12px; right: 10px; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px;
   background: rgba(0, 0, 0, .55); backdrop-filter: blur(6px); font-size: .6875rem; font-weight: 700; }
 .wx-initial { position: absolute; inset: 0; z-index: -1; display: grid; place-items: center; font-size: 3.25rem; font-weight: 800; opacity: .28; }
-.wx-card.lead .wx-initial { font-size: 5rem; }
 .wx-copy { display: grid; gap: 3px; min-width: 0; }
 .wx-copy b { font-size: .9375rem; line-height: 1.25; }
-.wx-card.lead .wx-copy b { font-size: 1.25rem; line-height: 1.2; }
 .wx-copy small { font-size: .75rem; opacity: .88; }
-.wx-kicker { font-size: .6875rem !important; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; opacity: .8; }
 
-.wx-group { display: grid; gap: 8px; }
-.wx-month { margin: 4px 0 0; font-size: .75rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); display: flex; align-items: center; gap: 10px; }
-.wx-month::after { content: ''; flex: 1; height: 1px; background: var(--line); }
-.wx-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.wx-all { justify-self: center; }
-@media (min-width: 700px) { .wx-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .wx-card.lead { aspect-ratio: 21 / 9; } }
 @media (prefers-reduced-motion: reduce) { .wx-card, .wx-card.has-art { transition: none; animation: none; } }

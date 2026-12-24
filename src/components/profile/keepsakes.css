@@ -1,7 +1,5 @@
 /* ---------------------------------------------------------------- profile keepsakes: recaps and time capsules */
-.ks-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.ks-head .pw-h { margin: 0; }
-.ks-rail { list-style: none; margin: 10px 0 0; padding: 2px 2px 8px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(136px, 40%); gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; }
+.ks-rail { list-style: none; margin: 0; overscroll-behavior-x: contain; padding: 2px 2px 8px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(136px, 40%); gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; }
 .ks-rail > li { scroll-snap-align: start; min-width: 0; }
 .ks-recap { position: relative; display: grid; align-content: end; aspect-ratio: 4 / 5; padding: 10px; border-radius: 16px; overflow: hidden; color: #fff; text-decoration: none;
   background: linear-gradient(160deg, color-mix(in srgb, var(--brand) 70%, #000), #141018); background-size: cover; background-position: center; isolation: isolate; }
@@ -16,7 +14,7 @@
 .ks-empty { display: grid; gap: 10px; justify-items: start; margin-top: 8px; }
 .ks-empty p { margin: 0; }
 .ks-note { margin: 6px 0 0; font-size: .8125rem; }
-.ks-caps { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.ks-capsrail { grid-auto-columns: minmax(220px, 72%); }
 .ks-cap { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--text); text-decoration: none; min-width: 0; }
 .ks-cap > svg { flex: none; margin-top: 2px; color: var(--brand); }
 .ks-cap.sealed { background: linear-gradient(135deg, var(--brand-soft), var(--surface)); }

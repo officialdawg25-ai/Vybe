@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
+import { useShows } from './lib/useExperience'
 import ConsentGate from './components/ConsentGate'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Bell, Download, Clapperboard, SquarePlay, Wallet, Sparkles, Briefcase, Ticket, CalendarDays, CalendarCheck, Compass, Home, LogOut, MessageCircle, Radio, Search, Settings, Shield, Building2, Users, UsersRound } from 'lucide-react'
@@ -110,6 +111,7 @@ function AccountMenu({ mine }: { mine: string }) {
   const { profile, uid } = useAuth()
   const nav = useNavigate()
   const staff = useStaff()
+  const show = useShows()
   const name = profile?.display_name || profile?.username || 'Account'
   const signOut = async () => { if (await signOutThisTab()) nav('/', { replace: true }) }
   return (
@@ -120,12 +122,11 @@ function AccountMenu({ mine }: { mine: string }) {
       </Link>
       <div className="pop-sep" role="separator" />
       <Link to="/app/tickets" role="menuitem" className="pop-item"><Ticket size={20} aria-hidden /> My tickets</Link>
-      <Link to="/app/hq" role="menuitem" className="pop-item"><Sparkles size={20} aria-hidden /> Creator HQ</Link>
-      <Link to="/app/industry" role="menuitem" className="pop-item"><Briefcase size={20} aria-hidden /> Industry</Link>
-      <Link to="/app/bookings" role="menuitem" className="pop-item"><CalendarCheck size={20} aria-hidden /> Bookings</Link>
+      {show.hq && <Link to="/app/hq" role="menuitem" className="pop-item"><Sparkles size={20} aria-hidden /> Creator HQ</Link>}
+      {show.industry && <Link to="/app/industry" role="menuitem" className="pop-item"><Briefcase size={20} aria-hidden /> Industry</Link>}
+      {show.bookings && <Link to="/app/bookings" role="menuitem" className="pop-item"><CalendarCheck size={20} aria-hidden /> Bookings</Link>}
       <Link to="/app/earnings" role="menuitem" className="pop-item"><Wallet size={20} aria-hidden /> Earnings</Link>
-      <Link to="/app/live" role="menuitem" className="pop-item"><Radio size={20} aria-hidden /> Live</Link>
-      <Link to="/org" role="menuitem" className="pop-item"><Building2 size={20} aria-hidden /> Organization portal</Link>
+      {show.org && <Link to="/org" role="menuitem" className="pop-item"><Building2 size={20} aria-hidden /> Organization portal</Link>}
       <Link to="/app/settings" role="menuitem" className="pop-item"><Settings size={20} aria-hidden /> {t('nav.settings')}</Link>
       <Link to="/download" role="menuitem" className="pop-item"><Download size={20} aria-hidden /> {isNative ? 'App Centre' : 'Get the app'}</Link>
       {staff && <Link to="/admin" role="menuitem" className="pop-item"><Shield size={20} aria-hidden /> Admin portal</Link>}
@@ -201,6 +202,7 @@ export function Shell() {
   usePush(uid, showForegroundPush)
   const { pathname } = useLocation()
   const mine = profile ? `/app/u/${profile.username}` : '/app/settings'
+  const show = useShows()
   const wide = isWideRoute(pathname)
   const nav = useNavCollapse(pathname)
   // Phase 2: remember which screens this member opens (on the device only) and, once idle, load their code ahead of time.
@@ -252,12 +254,12 @@ export function Shell() {
           {NAV.map(n => <NavLink key={n.to} to={n.to} end={'end' in n} className={cls} onClick={n.to === '/app' ? homeTap : undefined}><n.icon size={22} aria-hidden /> {n.label}</NavLink>)}
           <div className="side-sep" role="separator" />
           <NavLink to="/app/tickets" className={cls}><Ticket size={22} aria-hidden /> My tickets</NavLink>
-          <NavLink to="/app/hq" className={cls}><Sparkles size={22} aria-hidden /> Creator HQ</NavLink>
-          <NavLink to="/app/bookings" className={cls}><CalendarCheck size={22} aria-hidden /> Bookings</NavLink>
+          {show.hq && <NavLink to="/app/hq" className={cls}><Sparkles size={22} aria-hidden /> Creator HQ</NavLink>}
+          {show.bookings && <NavLink to="/app/bookings" className={cls}><CalendarCheck size={22} aria-hidden /> Bookings</NavLink>}
           <NavLink to="/app/messages" className={cls}><MessageCircle size={22} aria-hidden /> {t('nav.messages')}{unreadChats > 0 && <span className="badge">{unreadChats > 99 ? '99+' : unreadChats}</span>}</NavLink>
           <NavLink to="/app/notifications" className={cls}><Bell size={22} aria-hidden /> {t('nav.notifications')}{unread > 0 && <span className="badge">{unread > 99 ? '99+' : unread}</span>}</NavLink>
           <NavLink to="/app/live" className={cls}><Radio size={22} aria-hidden /> Live</NavLink>
-          <Link to="/org" className="nav-link"><Building2 size={22} aria-hidden /> Organization portal</Link>
+          {show.org && <Link to="/org" className="nav-link"><Building2 size={22} aria-hidden /> Organization portal</Link>}
           <NavLink to="/app/settings" className={cls}><Settings size={22} aria-hidden /> {t('nav.settings')}</NavLink>
         </nav>
         <main id="main" className={`main${wide ? ' wide' : ''}`} tabIndex={-1}>

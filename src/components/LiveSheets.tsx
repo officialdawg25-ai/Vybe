@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Bell, CalendarClock, CalendarPlus, Check, Globe2, Lock, Radio, Share2, Ticket, Users } from 'lucide-react'
+import { Bell, CalendarClock, CalendarPlus, Check, Globe2, Lock, Radio, Share2, Ticket, Users, Eye } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync, useSubmit } from '../lib/hooks'
@@ -87,6 +87,7 @@ function GoNow({ onClose, onSchedule }: { onClose: () => void; onSchedule: (k: '
           <button type="button" className="gl-more-btn" onClick={() => onSchedule('schedule')}><CalendarClock size={18} aria-hidden /><span><b>Schedule for later</b><small>Pick a time, share the link, add it to calendars</small></span></button>
           <button type="button" className="gl-more-btn" onClick={() => onSchedule('paid')}><Ticket size={18} aria-hidden /><span><b>Sell passes</b><small>A paid live on VYBE STAGE. Refunded if it doesn’t happen</small></span></button>
         </div>
+        <button type="button" className="btn gl-watch" onClick={() => { onClose(); nav('/app/live') }}><Eye size={18} aria-hidden /> Watch live streams</button>
         <button type="button" className="btn ghost gl-cancel" onClick={onClose}>Not now</button>
       </div>
     </Sheet>

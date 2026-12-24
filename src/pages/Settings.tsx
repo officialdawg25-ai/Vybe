@@ -13,7 +13,10 @@ import { useAuth } from '../auth/AuthProvider'
 import { useAsync, useSubmit } from '../lib/hooks'
 import { INTERESTS } from '../lib/friends'
 import { checkAvatarFile, saveAvatar } from '../lib/avatar'
-import { nameHint, nameLockedUntil } from '../lib/profile'
+import { nameHint, nameLockedUntil, updateProfile } from '../lib/profile'
+import { MODES as EXPERIENCES, modeOf, withMode } from '../lib/experience'
+import { useShows } from '../lib/useExperience'
+import { ExperienceChoice } from '../components/ExperienceChoice'
 import { ImageCropper } from '../components/ImageCropper'
 import { setSoundsEnabled, soundsEnabled, playSound } from '../lib/sounds'
 import { setShowActive, showActive } from '../lib/presence'
@@ -34,6 +37,7 @@ export default function Settings() {
   useEffect(() => { supabase.rpc('is_staff').then(({ data }) => setStaff(Boolean(data))) }, [])
   const { uid, profile, refreshProfile, session } = useAuth()
   const nav = useNavigate()
+  const show = useShows()
   const [name, setName] = useState('')
   const [bio, setBio] = useState('')
   const [location, setLocation] = useState('')
@@ -177,6 +181,13 @@ export default function Settings() {
         ))}
         {saveBtn}
       </fieldset>}
+      {screen === 'experience' && <section aria-labelledby="s-exp">
+        <h2 id="s-exp" className="t-section" style={{ marginBottom: 4 }}>How do you mainly want to use VYBE?</h2>
+        <p className="t-support" style={{ marginBottom: 12 }}>This only changes which tools are offered to you. Your account, followers, posts and messages stay as they are, and you can change it any time. Anything you already run stays available.</p>
+        <ExperienceChoice labelledBy="s-exp" disabled={busy} value={modeOf(profile.intents)} onChange={m => submit(async () => {
+          try { await updateProfile(uid!, { intents: withMode(profile.intents, m) }); await refreshProfile(); toast('Saved') } catch (e) { toast(errMsg(e)) }
+        })} />
+      </section>}
       {screen === 'blocked' && <section aria-labelledby="s-blocked">
         <h2 id="s-blocked" className="sr-only">Blocked accounts</h2>
         <p className="t-meta" style={{ marginBottom: 8 }}>Blocked people can’t find your profile, see your posts or message you. They aren’t told.</p>
@@ -218,6 +229,7 @@ export default function Settings() {
       { key: 'profile', icon: UserRound, label: 'Profile', hint: 'Photo, name, bio, city, interests', words: 'avatar picture display name bio city location interests' },
       { to: '/app/profile/settings', icon: Settings2, label: 'Profile settings', hint: 'Follow settings, highlights, archive, tags, verification', words: 'archive highlights tags verified view as' },
       { key: 'status', icon: restricted ? ShieldAlert : ShieldCheck, label: 'Account status', hint: safety.loading ? 'Decisions and appeals' : restricted ? 'Action needed: your account is restricted' : safety.data ? 'In good standing' : 'Decisions and appeals', alert: restricted, words: 'moderation appeal suspended restricted warning safety' },
+      { key: 'experience', icon: Sparkles, label: 'Your experience', hint: EXPERIENCES.find(x => x[0] === modeOf(profile.intents))?.[1] ?? 'Choose the tools you see', words: 'creator professional artist organisation business booking mode' },
       { key: 'account', icon: CircleUser, label: 'Account', hint: 'Export your data, delete your account', words: 'email export delete download data' },
     ] },
     { title: 'How you use VYBE', rows: [
@@ -231,10 +243,10 @@ export default function Settings() {
       { key: 'data', icon: Gauge, label: 'Data & video', hint: `${MODES.find(m => m.id === dataMode)?.label ?? 'Automatic'} · this device`, words: 'data saver quality video hd device' },
     ] },
     { title: 'For creators & organisers', rows: [
-      { to: '/app/hq', icon: LayoutDashboard, label: 'Creator HQ', hint: 'Your work, bookings and earnings', words: 'creator studio bookings' },
-      { to: '/app/industry', icon: Briefcase, label: 'Industry', hint: 'Opportunities and people in the scene', words: 'opportunities jobs' },
+      ...(show.hq ? [{ to: '/app/hq', icon: LayoutDashboard, label: 'Creator HQ', hint: 'Your work, bookings and earnings', words: 'creator studio bookings' }] : []),
+      ...(show.industry ? [{ to: '/app/industry', icon: Briefcase, label: 'Industry', hint: 'Opportunities and people in the scene', words: 'opportunities jobs' }] : []),
       { to: '/app/live', icon: Radio, label: 'Live', hint: 'Go live or watch broadcasts', words: 'broadcast stream' },
-      { to: '/org', icon: Building2, label: 'Organization portal', hint: 'Run a page for your venue, brand or collective', words: 'org organiser organizer business' },
+      ...(show.org ? [{ to: '/org', icon: Building2, label: 'Organization portal', hint: 'Run a page for your venue, brand or collective', words: 'org organiser organizer business' }] : []),
       ...(staff ? [{ to: '/admin', icon: ShieldHalf, label: 'Admin portal', hint: 'Staff tools', words: 'staff moderation' }] : []),
     ] },
     { title: 'Help & legal', rows: [
@@ -273,8 +285,8 @@ export default function Settings() {
   )
 }
 
-type Screen = 'profile' | 'privacy' | 'notifications' | 'blocked' | 'feed' | 'status' | 'appearance' | 'data' | 'account'
-const SCREEN_TITLE: Record<Screen, string> = { profile: 'Profile', privacy: 'Privacy', notifications: 'Notifications', blocked: 'Blocked accounts', feed: 'Your feed', status: 'Account status', appearance: 'Appearance & sound', data: 'Data & video', account: 'Account' }
+type Screen = 'profile' | 'privacy' | 'notifications' | 'blocked' | 'feed' | 'status' | 'appearance' | 'data' | 'account' | 'experience'
+const SCREEN_TITLE: Record<Screen, string> = { profile: 'Profile', privacy: 'Privacy', notifications: 'Notifications', blocked: 'Blocked accounts', feed: 'Your feed', status: 'Account status', appearance: 'Appearance & sound', data: 'Data & video', account: 'Account', experience: 'Your experience' }
 const THEME_WORD = { system: 'System', light: 'Light', dark: 'Dark' } as const
 const NOTIF_GROUPS: { title: string; keys: string[] }[] = [
   { title: 'Friends', keys: ['friend_request', 'friend_accepted'] },

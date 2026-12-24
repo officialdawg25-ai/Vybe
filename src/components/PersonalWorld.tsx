@@ -12,7 +12,7 @@ const month = (iso: string) => new Date(iso).toLocaleDateString(undefined, { mon
 
 /** Personal World: identity, interests, experiences, contributions and opportunities. The server returns only the
  *  sections this viewer may see (profile_world); a missing section is simply not shown. */
-export function PersonalWorld({ userId, username, name, owner, friend = false, mine = [] }: { userId: string; username: string; name: string; owner: boolean; friend?: boolean; mine?: string[] }) {
+export function PersonalWorld({ userId, name, owner, friend = false, mine = [] }: { userId: string; name: string; owner: boolean; friend?: boolean; mine?: string[] }) {
   const w = useAsync(() => loadWorld(userId), [userId])
   const part = useAsync(() => participation(userId).catch(() => null), [userId])
   // Recaps and time capsules are the person's own keepsakes: shown whatever the World settings say (row security still
@@ -31,7 +31,6 @@ export function PersonalWorld({ userId, username, name, owner, friend = false, m
           so they are not listed again), with the next step right there. */}
       {!owner && (
         <CommonGround theirs={Array.isArray(d.interests) ? d.interests : []} mine={mine} name={name} facts={facts}>
-          {d.can?.book && <Link className="btn sm" to={`/app/book/${username}`}><CalendarCheck size={16} aria-hidden /> Book</Link>}
           {friend || d.shared?.friends
             ? <Link className="btn sm primary" to={`/app/plans?new=1&invite=${userId}`}><CalendarPlus size={16} aria-hidden /> Invite to a plan</Link>
             : <Link className="btn sm" to="/app/plans?new=1"><CalendarPlus size={16} aria-hidden /> Plan something</Link>}
@@ -40,13 +39,13 @@ export function PersonalWorld({ userId, username, name, owner, friend = false, m
       )}
 
       {keep}
+      {exp.length > 0 && <ProfileExperiences list={exp} name={name} owner={owner} />}
 
       {creds.length > 0 && (
         <section className="pw-sec" aria-labelledby="pw-cred"><h2 id="pw-cred" className="pw-h"><ShieldCheck size={18} aria-hidden /> Checked by VYBE</h2>
           <ul className="pw-creds">{creds.map(x => <li key={x.id}><ShieldCheck size={16} aria-hidden /><b>{x.label}</b><small className="t-meta">{x.shared ? 'Shared with you · ' : ''}until {month(x.expires_at)}</small></li>)}</ul>
         </section>
       )}
-      {exp.length > 0 && <ProfileExperiences list={exp} name={name} owner={owner} />}
       {c && (c.communities.length > 0 || c.plans_hosted > 0 || c.memories_made > 0) && (
         <section className="pw-sec" aria-labelledby="pw-con"><h2 id="pw-con" className="pw-h"><UsersRound size={18} aria-hidden /> Contributions</h2>
           <p className="t-meta">{[c.plans_hosted ? `Hosted ${c.plans_hosted} public plan${c.plans_hosted === 1 ? '' : 's'}` : '', c.memories_made ? `Made ${c.memories_made} shared memor${c.memories_made === 1 ? 'y' : 'ies'}` : ''].filter(Boolean).join(' · ')}</p>

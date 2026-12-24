@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabase'
 import { useAsync } from '../../lib/hooks'
 import { stateLabel, type State } from '../../lib/recaps'
 import { useSigned } from '../../ui'
+import { Rail } from './Rail'
 import './keepsakes.css'
 
 /** Keepsakes on a profile: the recaps someone made or is part of, and their time capsules.
@@ -82,18 +83,15 @@ export function ProfileRecaps({ userId, name, owner }: { userId: string; name: s
   if (q.loading && !q.data) return null
   if (q.error || (!rows.length && !owner)) return null
   const made = rows.filter(r => r.made).length
+  const meta = rows.length ? [made > 0 && `${made} made`, rows.length - made > 0 && `${rows.length - made} joined`].filter(Boolean).join(' · ') : 'None yet'
   return (
-    <section className="pw-sec ks" aria-labelledby="ks-rc">
-      <div className="ks-head">
-        <h2 id="ks-rc" className="pw-h"><Clapperboard size={18} aria-hidden /> Recaps</h2>
-        {rows.length > 0 && <span className="t-meta">{made > 0 && `${made} made`}{made > 0 && rows.length - made > 0 && ' · '}{rows.length - made > 0 && `${rows.length - made} joined`}</span>}
-      </div>
+    <Rail id="recaps" icon={Clapperboard} title="Recaps" meta={meta}>
       {rows.length > 0
         ? <ul className="ks-rail" aria-label={owner ? 'Your recaps' : `${name}’s recaps you can see`}>{rows.map(r => <RecapCard key={r.id} r={r} />)}
           {owner && <li><Link to="/app/recaps?new=1" className="ks-recap ks-new"><Plus size={22} aria-hidden /><span>Start a recap</span></Link></li>}</ul>
         : <div className="ks-empty"><p className="t-meta">Recaps you make or join show here, so people can relive them with you.</p><Link className="btn sm primary" to="/app/recaps?new=1"><Plus size={16} aria-hidden /> Start a recap</Link></div>}
       {!owner && <p className="t-meta ks-note">Only recaps you’re allowed to open are shown.</p>}
-    </section>
+    </Rail>
   )
 }
 
@@ -106,14 +104,12 @@ export function ProfileCapsules({ userId, owner }: { userId: string; owner: bool
   const sealed = all.filter(c => new Date(c.release_at).getTime() > now)
   const opened = all.filter(c => new Date(c.release_at).getTime() <= now).reverse()
   if (!owner && !opened.length) return null
+  const count = [sealed.length > 0 && owner && `${sealed.length} sealed`, opened.length > 0 && `${opened.length} opened`].filter(Boolean).join(' · ')
   return (
-    <section className="pw-sec ks" aria-labelledby="ks-tc">
-      <div className="ks-head">
-        <h2 id="ks-tc" className="pw-h"><Hourglass size={18} aria-hidden /> Time capsules</h2>
-        {owner && <Link className="btn sm" to="/app/create?capsule=1"><Plus size={16} aria-hidden /> Seal one</Link>}
-      </div>
+    <Rail id="capsules" icon={Hourglass} title="Time capsules" meta={count || 'None yet'}>
+      {owner && <Link className="btn sm" to="/app/create?capsule=1"><Plus size={16} aria-hidden /> Seal one</Link>}
       {owner && sealed.length > 0 && (
-        <ul className="ks-caps" aria-label="Sealed">{sealed.map(c => {
+        <ul className="rail-scroll ks-capsrail" aria-label="Sealed">{sealed.map(c => {
           const p = sealedProgress(c, now)
           return (
             <li key={c.id}><Link to={`/app/posts/${c.id}`} className="ks-cap sealed">
@@ -126,7 +122,7 @@ export function ProfileCapsules({ userId, owner }: { userId: string; owner: bool
         })}</ul>
       )}
       {opened.length > 0 && (
-        <ul className="ks-caps" aria-label="Opened">{opened.map(c => (
+        <ul className="rail-scroll ks-capsrail" aria-label="Opened">{opened.map(c => (
           <li key={c.id}><Link to={`/app/posts/${c.id}`} className="ks-cap open">
             <Sparkles size={18} aria-hidden />
             <span className="ks-cap-copy"><b className="clamp-2">{c.body.trim() || 'A capsule with media'}</b><small>Sealed {day(c.created_at)} · opened {day(c.release_at)}</small></span>
@@ -135,6 +131,6 @@ export function ProfileCapsules({ userId, owner }: { userId: string; owner: bool
       )}
       {owner && !all.length && <div className="ks-empty"><p className="t-meta">Write to your future self: a goal, a promise, a moment. It stays sealed, only you can see it, and it opens on the day you choose.</p></div>}
       {owner && sealed.length > 0 && <p className="t-meta ks-note">Only you can see sealed capsules. Visitors see them once they open.</p>}
-    </section>
+    </Rail>
   )
 }

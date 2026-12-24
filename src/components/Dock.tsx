@@ -21,7 +21,7 @@ const FAN = [
   { id: 'recaps', to: '/app/recaps', icon: Clapperboard, label: () => t('nav.recaps'), x: -0.54, y: 190 },
   { id: 'communities', to: '/app/communities', icon: UsersRound, label: () => t('nav.communities'), x: 0, y: 224 },
   { id: 'plan', to: '/app/plans?new=1', icon: CalendarPlus, label: () => 'New plan', x: 0.54, y: 190 },
-  { id: 'live', to: null, icon: Radio, label: () => 'Go live', x: 1, y: 112 },
+  { id: 'live', to: null, icon: Radio, label: () => 'Live', x: 1, y: 112 },
 ] as const
 type Item = typeof FAN[number]
 
