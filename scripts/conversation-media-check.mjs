@@ -71,9 +71,11 @@ check('viewer: as the video passes a Moment, what was said about it shows on the
 await t.page.screenshot({ path: `${SHOTS}/viewer-moments.png` })
 // ---- 2b. VYBE Pulse: the player's own controls
 check('pulse: no native controls; a Pulse slider instead', await t.page.locator('.pvv video[controls]').count() === 0 && await pvv.locator('.pvl-pulse[role=slider]').count() === 1)
-const hs = await pvv.locator('.pvl-pulse i').evaluateAll(is => is.map(i => parseFloat(i.style.height)))
-const crest = hs.indexOf(Math.max(...hs))
-check('pulse: the bars rise where the comments talk (0:02, two comments, is the crest)', hs.length === 56 && Math.max(...hs) === 100 && Math.min(...hs) < 30 && crest < hs.length / 2, JSON.stringify({ n: hs.length, crest }))
+const line = await pvv.locator('.pvl-pulse .pvl-thread.on').getAttribute('d')
+// Every point of the path as [x, y]; the highest point (smallest y) is the crest.
+const pts = [...line.matchAll(/[ML ]?(-?[\d.]+) (-?[\d.]+)/g)].map(m => [Number(m[1]), Number(m[2])])
+const crest = pts.reduce((a, p) => (p[1] < a[1] ? p : a))
+check('thread: one line that rises where the comments talk (0:02, two comments, is the crest)', await pvv.locator('.pvl-pulse i').count() === 0 && crest[1] < 16 && crest[0] < 500 && Math.max(...pts.map(p => p[1])) > 30, JSON.stringify({ crest, n: pts.length }))
 const pulseBox = await pvv.locator('.pvl-pulse').boundingBox()
 await t.page.mouse.move(pulseBox.x + pulseBox.width * 0.5, pulseBox.y + pulseBox.height / 2)
 await t.page.mouse.down()

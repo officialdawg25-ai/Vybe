@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PULSE_BARS, PULSE_BASE, momentNear, pulseBars } from '../../src/lib/pulse'
+import { PULSE_BARS, PULSE_BASE, momentNear, pulseBars, threadHeights, threadPath, threadY } from '../../src/lib/pulse'
 import { peaksOf } from '../../src/lib/waveform'
 
 describe('VYBE Pulse bars', () => {
@@ -26,6 +26,22 @@ describe('VYBE Pulse bars', () => {
     const ms = [{ s: 5, ids: ['a'] }, { s: 20, ids: ['b'] }]
     expect(momentNear(ms, 6, 2)?.s).toBe(5)
     expect(momentNear(ms, 12, 2)).toBeNull()
+  })
+})
+
+describe('the Thread (the same conversation as one line)', () => {
+  it('is a straight hairline when nobody has talked about a time', () => {
+    const h = threadHeights([], 60)
+    expect(h.every(x => x === 0)).toBe(true)
+    expect(new Set([0, 0.3, 1].map(f => threadY(h, f)))).toEqual(new Set([34]))
+    expect(threadPath(h)).toMatch(/^M0 34.*L1000 34$/)
+  })
+  it('rises only where people talk, highest at the most-discussed moment', () => {
+    const h = threadHeights([{ s: 15, ids: ['a'] }, { s: 45, ids: ['b', 'c'] }], 60)
+    expect(threadY(h, 0)).toBeCloseTo(34, 0)
+    expect(threadY(h, 45 / 60)).toBeLessThan(threadY(h, 15 / 60))
+    expect(threadY(h, 45 / 60)).toBeGreaterThanOrEqual(10)
+    expect(threadY(h, 45 / 60)).toBeLessThan(11)
   })
 })
 

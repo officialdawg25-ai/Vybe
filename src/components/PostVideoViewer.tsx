@@ -9,6 +9,8 @@ import type { CommentAudience } from './Comments'
 import { useBackClose } from '../lib/backClose'
 import { hlsMode, isStreamPath, useHlsAttach, useStreamSource } from '../lib/stream'
 import type { Item } from './PostMedia'
+import { useAuth } from '../auth/AuthProvider'
+import { friendIds } from '../lib/posts'
 import { PulseContext, PulsePlayer, type PulseTalk } from './PulsePlayer'
 import { feedVideo, feedVideos, onFeedVideos } from '../lib/feedVideos'
 
@@ -175,6 +177,9 @@ function TalkLayout({ talk, el, panel, setPanel, videoKey, children }: { talk: V
     el.addEventListener('timeupdate', tick); el.addEventListener('seeked', tick); el.addEventListener('loadedmetadata', meta); el.addEventListener('durationchange', meta)
     return () => { el.removeEventListener('timeupdate', tick); el.removeEventListener('seeked', tick); el.removeEventListener('loadedmetadata', meta); el.removeEventListener('durationchange', meta) }
   }, [el])
+  const { uid } = useAuth()
+  const [friends, setFriends] = useState<Set<string>>(() => new Set())
+  useEffect(() => { if (uid && list.length) friendIds(uid).then(ids => setFriends(new Set(ids))).catch(() => {}) }, [uid, list.length > 0]) // eslint-disable-line react-hooks/exhaustive-deps
   const marks = useMemo(() => (dur > 0 ? moments(list, dur) : []), [list, dur])
   const now = momentNow(marks, t)
   const said = now ? list.find(c => c.id === now.ids[0]) : undefined
@@ -182,8 +187,13 @@ function TalkLayout({ talk, el, panel, setPanel, videoKey, children }: { talk: V
   const seek = useCallback((s: number) => seekTo(el, s), [el])
   const pulse = useMemo<PulseTalk>(() => ({
     marks,
-    about: m => { const c = list.find(x => x.id === m.ids[0]); return c ? { who: c.profiles ? (c.profiles.display_name || c.profiles.username) : 'Someone', body: c.body } : null },
-  }), [marks, list])
+    // A friend's words are the ones shown, when a friend is among those talking about that moment.
+    about: m => {
+      const said = m.ids.map(id => list.find(x => x.id === id)).filter(c => c !== undefined)
+      const c = said.find(x => friends.has(x.author)) ?? said[0]
+      return c ? { who: c.profiles ? (c.profiles.display_name || c.profiles.username) : 'Someone', body: c.body, friend: friends.has(c.author) } : null
+    },
+  }), [marks, list, friends])
   const talkBtn = talk.off ? 'Comments are turned off' : talk.hideCounts ? 'Comments' : `Comments, ${talk.count}`
   return (
     <div className="pvv-wrap">

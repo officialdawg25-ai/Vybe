@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
 import ConsentGate from './components/ConsentGate'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Bell, Download, ChevronDown, ChevronUp, Clapperboard, SquarePlay, Wallet, Sparkles, Briefcase, Ticket, CalendarDays, CalendarCheck, Compass, Home, LogOut, MessageCircle, Radio, Search, Settings, Shield, Building2, Users, UsersRound } from 'lucide-react'
+import { Bell, Download, Clapperboard, SquarePlay, Wallet, Sparkles, Briefcase, Ticket, CalendarDays, CalendarCheck, Compass, Home, LogOut, MessageCircle, Radio, Search, Settings, Shield, Building2, Users, UsersRound } from 'lucide-react'
 import { useAuth } from './auth/AuthProvider'
 import { usePush } from './lib/push'
 import { currentPolicy } from './lib/dataMode'
@@ -17,12 +17,13 @@ import { DeviceLinkApprover } from './components/DeviceLink'
 import { NativeUpdateBanner } from './components/NativeUpdateBanner'
 import { PortalBoundary } from './components/PortalBoundary'
 import { PublishBar } from './components/PublishBar'
+import { Dock } from './components/Dock'
 import { useAnnouncePresence } from './lib/presence'
 import { isNative } from './lib/native'
 import { noteVisit, prefetchScreens, whenIdle } from './lib/velocity/prefetch'
 
-/** Primary destinations: the same set in the header (desktop), sidebar and bottom bar (mobile). The header and bottom bar show
- * icons only (each still has its name for screen readers and as a tooltip); the desktop sidebar keeps the words. */
+/** Primary destinations on desktop: the header (icons, each named for screen readers and as a tooltip) and the sidebar (with
+ * words). Phones use the Dock (components/Dock): four of these and the V, which opens the rest. */
 const NAV = [
   { to: '/app', end: true, icon: Home, label: t('nav.home') },
   { to: '/app/discover', icon: Compass, label: t('nav.discover') },
@@ -142,16 +143,12 @@ function useStaff() {
   return staff
 }
 
-const NAV_PIN = 'vybe:nav-collapsed'
-
 /**
- * Bottom tab bar collapse/expand on phones. Scrolling down tucks it away, scrolling up (or reaching the top or the end
- * of the page) brings it back. Collapsing it by hand with the handle keeps it tucked away, across visits, until the
- * handle is tapped again. Changing page always shows it unless it was collapsed by hand.
+ * The phone's dock tucks down to just the V while scrolling down, and returns on scrolling up (or at the top or the end of
+ * the page). Changing page always brings it back.
  */
 function useNavCollapse(pathname: string) {
-  const [pinned, setPinned] = useState(() => { try { return localStorage.getItem(NAV_PIN) === '1' } catch { return false } })
-  const [auto, setAuto] = useState(false)
+  const [collapsed, setAuto] = useState(false)
   useEffect(() => { setAuto(false) }, [pathname])
   useEffect(() => {
     let last = window.scrollY, frame = 0
@@ -170,19 +167,13 @@ function useNavCollapse(pathname: string) {
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => { window.removeEventListener('scroll', onScroll); cancelAnimationFrame(frame) }
   }, [])
-  const collapsed = pinned || auto
   useEffect(() => {
     document.documentElement.classList.toggle('nav-collapsed', collapsed)
     return () => document.documentElement.classList.remove('nav-collapsed')
   }, [collapsed])
-  const toggle = () => {
-    const next = !collapsed
-    setPinned(next); setAuto(false)
-    try { if (next) localStorage.setItem(NAV_PIN, '1'); else localStorage.removeItem(NAV_PIN) } catch { /* private mode */ }
-  }
-  // Keyboard users tabbing into a tucked-away bar get it back.
+  // Keyboard users tabbing into a tucked-away dock get it back.
   const reveal = () => setAuto(false)
-  return { collapsed, toggle, reveal }
+  return { collapsed, reveal }
 }
 
 /** The screens whose code may be fetched ahead of time (velocity/prefetch). Same modules as the routes, so the same files. */
@@ -277,15 +268,7 @@ export function Shell() {
         </main>
       </div>
 
-      <button type="button" className="bottomnav-handle" onClick={nav.toggle} aria-expanded={!nav.collapsed} aria-controls="bottomnav"
-        aria-label={nav.collapsed ? 'Show the menu' : 'Hide the menu'} title={nav.collapsed ? 'Show the menu' : 'Hide the menu'}>
-        {nav.collapsed ? <ChevronUp size={18} aria-hidden /> : <ChevronDown size={18} aria-hidden />}
-      </button>
-      <nav id="bottomnav" className="bottomnav" aria-label="Primary" onFocus={nav.reveal}>
-        {NAV.map(n => (
-          <NavLink key={n.to} to={n.to} end={'end' in n} className={cls} aria-label={n.label} title={n.label} onClick={n.to === '/app' ? homeTap : undefined}><n.icon size={24} aria-hidden /></NavLink>
-        ))}
-      </nav>
+      <Dock uid={uid} collapsed={nav.collapsed} reveal={nav.reveal} />
       <DeviceLinkApprover />
       <NativeUpdateBanner />
     </div>

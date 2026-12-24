@@ -9,7 +9,7 @@
   --focus: #6a4cff;
   --r-s: 8px; --r-m: 12px; --r-l: 16px; --r-pill: 999px;
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px;
-  --nav-h: 60px; --nav-live: var(--nav-h); --hdr-bar: 56px; --sat: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px)); --sab: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px)); --sal: max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px)); --sar: max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px)); --hdr-h: calc(var(--hdr-bar) + var(--sat)); --side-w: 256px; --col-w: 640px; --aside-w: 320px; --shell-w: 1320px;
+  --nav-h: 72px; --nav-live: var(--nav-h); --hdr-bar: 56px; --sat: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px)); --sab: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px)); --sal: max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px)); --sar: max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px)); --hdr-h: calc(var(--hdr-bar) + var(--sat)); --side-w: 256px; --col-w: 640px; --aside-w: 320px; --shell-w: 1320px;
   --z-hdr: 30; --z-pop: 35; --z-sheet: 40; --z-toast: 50; --z-splash: 100;
   --logo: #9366a9; /* official wordmark purple */
   --font: 'Inter Variable', Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
@@ -174,9 +174,46 @@ main:focus { outline: none; }
 
 .nav-link { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 56px; font-size: .6875rem; font-weight: 600; color: var(--text-3); position: relative; }
 .nav-link.active { color: var(--brand); }
-.bottomnav { position: fixed; bottom: 0; left: 0; right: 0; z-index: var(--z-hdr); display: grid; grid-template-columns: repeat(7, 1fr); background: var(--surface); border-top: 1px solid var(--line); padding-bottom: var(--sab); transform: translateZ(0); backface-visibility: hidden; contain: layout paint; }
-.bottomnav .nav-link span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bottomnav .nav-link.active::before { content: ''; position: absolute; top: 0; left: 22%; right: 22%; height: 3px; border-radius: 0 0 3px 3px; background: var(--brand); }
+/* ---- The Dock (phones): Home, Discover, the V, Circle, Plans --------------------------------------------------------- */
+.bottomnav { position: fixed; z-index: var(--z-hdr); left: calc(10px + var(--sal)); right: calc(10px + var(--sar)); bottom: calc(6px + var(--sab)); max-width: 480px; margin: 0 auto; height: 58px; display: grid; grid-template-columns: 1fr 1fr 76px 1fr 1fr; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 30px; box-shadow: 0 8px 28px rgba(10, 6, 30, .18); transition: background-color .22s ease, border-color .22s ease, box-shadow .22s ease; }   /* solid: a blur over playing video stutters */
+.dock-tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 52px; min-width: 0; font-size: .625rem; font-weight: 500; letter-spacing: .03em; color: var(--text-3); transition: opacity .18s ease, transform .22s ease; }
+.dock-tab span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dock-tab.active { color: var(--text); }
+.dock-v { position: relative; justify-self: center; width: 56px; height: 56px; margin-top: -16px; display: grid; place-items: center; padding: 0; border: 1px solid color-mix(in srgb, var(--brand) 70%, transparent); border-radius: 50%; background: var(--surface); box-shadow: 0 0 0 4px var(--bg), 0 6px 20px color-mix(in srgb, var(--brand) 28%, transparent); cursor: pointer; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: transform .22s ease, background-color .18s ease; }
+.dock-v svg { fill: var(--text); pointer-events: none; }
+.dock-v.within, .dock-v.open { background: color-mix(in srgb, var(--brand) 18%, var(--surface)); border-color: var(--brand); }
+.dock-v:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.bottomnav:has(.dock-v.open) .dock-tab { opacity: .3; pointer-events: none; }   /* a tap there closes the fan */
+.dock-v-dot { position: absolute; top: 5px; right: 5px; width: 9px; height: 9px; border-radius: 50%; background: var(--brand); border: 2px solid var(--surface); }
+/* Scrolling down: the bar fades away and only the V stays, low in the middle. */
+html.nav-collapsed { --nav-live: 56px; }
+html.nav-collapsed .bottomnav { background: transparent; border-color: transparent; box-shadow: none; pointer-events: none; }
+html.nav-collapsed .dock-tab { opacity: 0; transform: translateY(12px); visibility: hidden; transition: opacity .18s ease, transform .22s ease, visibility 0s linear .22s; }
+html.nav-collapsed .dock-v { pointer-events: auto; transform: translateY(6px) scale(.86); }
+/* Screens with their own bar or tools along the bottom (chat, comment box, save and ticket bars, Reels, the composer, the
+   door screen) keep it all out of the way instead. */
+html.nav-collapsed:is(:has(.dm), :has(.cmts.dock), :has(.ep-save), :has(.tix-bar), :has(.reels), :has(.cp), :has(.ve), :has(.ms), :has(.door)) { --nav-live: 0px; }
+html.nav-collapsed:is(:has(.dm), :has(.cmts.dock), :has(.ep-save), :has(.tix-bar), :has(.reels), :has(.cp), :has(.ve), :has(.ms), :has(.door)) .dock-v { transform: translateY(150px); visibility: hidden; }
+.dock-now { position: fixed; z-index: var(--z-hdr); left: 50%; transform: translateX(-50%); bottom: calc(var(--nav-h) + 14px + var(--sab)); width: min(320px, calc(100vw - 32px)); display: flex; align-items: center; background: var(--surface); border: 1px solid color-mix(in srgb, var(--brand) 35%, var(--line)); border-radius: 18px; box-shadow: 0 8px 24px rgba(10, 6, 30, .2); }
+.dock-now a, .dock-fan-now { display: block; flex: 1; min-width: 0; padding: 8px 6px 8px 30px; text-align: center; color: var(--text); }
+.dock-now b, .dock-fan-now b { display: block; font-size: .8125rem; font-weight: 600; }
+.dock-now span, .dock-fan-now span { display: block; font-size: .75rem; color: var(--text-2); }
+.dock-now button { width: 30px; align-self: stretch; display: grid; place-items: center; border: 0; background: none; color: var(--text-3); cursor: pointer; }
+html.nav-collapsed .dock-now { display: none; }
+.dock-fan { position: fixed; inset: 0; z-index: calc(var(--z-hdr) - 1); }
+.dock-dim { position: absolute; inset: 0; background: rgba(4, 3, 10, .88); animation: dock-in .16s ease; }
+.dock-item { position: absolute; width: 72px; margin-left: -36px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: #f4f1ea; font: 500 .6875rem var(--font); letter-spacing: .02em; text-align: center; text-shadow: 0 1px 4px #000; cursor: pointer; animation: dock-rise .2s cubic-bezier(.2,.8,.2,1); }
+.dock-item em { width: 52px; height: 52px; display: grid; place-items: center; border-radius: 50%; border: 1px solid rgba(244,241,234,.28); background: #16141f; transition: transform .14s ease, background-color .14s ease; }
+.dock-item.on em, .dock-item:focus-visible em, .dock-item:hover em { transform: scale(1.14); border-color: #b7a6ff; background: #2a2347; }
+.dock-item:focus-visible { outline: none; }
+.dock-fan-now { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(312px + var(--sab)); width: min(320px, calc(100vw - 32px)); padding: 10px 14px; border: 1px solid #3d356b; border-radius: 18px; background: #1d1a33; color: #fff; }
+.dock-fan-now span { color: #c9bfff; }
+@keyframes dock-in { from { opacity: 0; } }
+@keyframes dock-rise { from { opacity: 0; transform: translateY(24px) scale(.8); } }
+@media (min-width: 900px) { .dock-now, .dock-fan { display: none; } }
+html.wizard-open :is(.dock-now, .dock-fan), html.map-open :is(.dock-now, .dock-fan), html.cs-open :is(.dock-now, .dock-fan) { display: none; }
+@media print { .dock-now, .dock-fan { display: none !important; } }
+@media (prefers-reduced-motion: reduce) { .bottomnav, .dock-tab, .dock-v, .dock-item em { transition: none; } .dock-item, .dock-dim { animation: none; } }
 .side { display: none; }
 .shell-body { max-width: var(--shell-w); margin: 0 auto; }
 .main { padding: var(--s4) var(--s4) calc(var(--nav-h) + var(--s6) + var(--sab)); max-width: var(--col-w); margin: 0 auto; min-width: 0; }
@@ -2547,8 +2584,6 @@ html { -webkit-tap-highlight-color: transparent; }
 @keyframes heart-pop { 0% { transform: scale(.85); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .heart-pop { animation: none; } }
 /* Bottom tab bar: clear of the home indicator and the notch (landscape), a touch tighter on very narrow phones. */
-.bottomnav { padding-left: var(--sal); padding-right: var(--sar); box-shadow: 0 -8px 24px rgba(10, 6, 30, .06); }   /* solid, on its own layer (see above): a blur over playing video stutters */
-@media (max-width: 359px) { .bottomnav .nav-link { font-size: .625rem; } }
 html { scroll-padding-top: calc(var(--hdr-h) + var(--s3)); }
 
 /* ---- Video editor, WhatsApp layout: full-screen video, tools on top, trim strip, caption and send at the bottom ---- */
@@ -2661,35 +2696,15 @@ button.crail-item { border: 0; padding: 0; background: none; text-align: left; f
 .pf-ring .pf-av-media .avatar, .pf-ring.new .pf-av-media .avatar, .pf-ring.seen .pf-av-media .avatar { position: absolute; inset: 0; width: 100%; height: 100%; box-shadow: none; font-size: 2.6rem; }
 .pf-av-plus { position: absolute; right: 2px; bottom: 6px; width: 34px; height: 34px; display: grid; place-items: center; border: 3px solid var(--bg); border-radius: 50%; background: var(--brand); color: var(--on-brand); cursor: pointer; box-sizing: border-box; padding: 0; }
 .pf-grid-top { scroll-margin-top: 12px; }
-/* ---- Bottom tab bar collapse/expand (phones) ----------------------------------------------------------------------
-   Scrolling down slides the bar away, scrolling up brings it back; the handle collapses or expands it by hand. Bars
-   that float above it (comment box, save bar, toasts, ticket bar) follow it down through --nav-live. The page's own
-   bottom padding keeps the full height so the content never jumps while the bar moves. */
-.bottomnav { transition: transform .22s ease, box-shadow .22s ease; }
-html.nav-collapsed { --nav-live: 0px; }
-html.nav-collapsed .bottomnav { transform: translateY(calc(100% + 2px)); box-shadow: none; }
-/* The control is a small floating pill on the right, One UI style: it rides just above the bar and drops to the corner when
-   the bar is tucked away. Its 44px touch area is wider than the pill it draws. */
-.bottomnav-handle { position: fixed; right: calc(12px + var(--sar)); bottom: calc(var(--nav-h) + 10px + var(--sab)); z-index: var(--z-hdr); width: 40px; height: 26px; display: grid; place-items: center; padding: 0; border: 1px solid color-mix(in srgb, var(--text) 10%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--surface) 88%, transparent); -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4); color: var(--text-2); box-shadow: 0 4px 14px rgba(10, 6, 30, .16), 0 1px 2px rgba(10, 6, 30, .1); cursor: pointer; transition: bottom .22s ease, color .2s ease, transform .15s ease; }
-.bottomnav-handle::before { content: ''; position: absolute; inset: -9px -4px; border-radius: 999px; }
-.bottomnav-handle:active { transform: scale(.92); }
-.bottomnav-handle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-html.nav-collapsed .bottomnav-handle { bottom: calc(14px + var(--sab)); color: var(--brand); border-color: color-mix(in srgb, var(--brand) 35%, transparent); }
+/* Bars that float above the dock (comment box, save bar, toasts, ticket bar) follow it down through --nav-live. */
 .cmt-composer, .ep-save, .tix-bar, .cmts.dock .cmt-composer { transition: bottom .22s ease; }
-@media (prefers-reduced-motion: reduce) { .bottomnav, .bottomnav-handle, .cmt-composer, .ep-save, .tix-bar { transition: none; } }
-@media (min-width: 900px) { .bottomnav-handle { display: none; } }
-html.wizard-open .bottomnav-handle, html.map-open .bottomnav-handle, html:has(.lv):not(:has(.stg-embed)) .bottomnav-handle, html:has(.reel-new) .bottomnav-handle { display: none; }
-@media print { .bottomnav-handle { display: none; } }
-/* Screens with their own bar along the bottom (chat, docked comment box, save and ticket bars) keep their send/save buttons clear. */
-html:has(.dm) .bottomnav-handle, html:has(.cmts.dock) .bottomnav-handle, html:has(.ep-save) .bottomnav-handle, html:has(.tix-bar) .bottomnav-handle { display: none; }
+@media (prefers-reduced-motion: reduce) { .cmt-composer, .ep-save, .tix-bar { transition: none; } }
 /* Song volume indicator (media volume keys) */
 .vol-hud { position: fixed; left: 50%; top: calc(var(--sat) + 14px); z-index: 120; display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 999px; background: rgba(20,18,32,.9); color: #fff; box-shadow: 0 8px 24px rgba(0,0,0,.3); transform: translate(-50%, -12px); opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s; }
 .vol-hud.on { opacity: 1; transform: translate(-50%, 0); }
 .vol-hud-bar { width: 120px; height: 4px; border-radius: 3px; background: rgba(255,255,255,.25); overflow: hidden; }
 .vol-hud-bar i { display: block; height: 100%; background: #fff; }
 @media (prefers-reduced-motion: reduce) { .vol-hud { transition: none; } }
-/* The bottom-menu handle never sits on top of full-screen tools (Reels' right-hand buttons, the composer, its video editor and music) */
-html:has(.reels) .bottomnav-handle, html:has(.cp) .bottomnav-handle, html:has(.ve) .bottomnav-handle, html:has(.ms) .bottomnav-handle { display: none; }
 
 /* ---- Event admission (migration 43): the door screen, organiser setup, ticket facts ------------------------------------
    The door answer is readable in sunlight: a big word, an icon and a tone. Colour is never the only signal (the word and the
@@ -2735,7 +2750,6 @@ html:has(.reels) .bottomnav-handle, html:has(.cp) .bottomnav-handle, html:has(.v
 .pass-facts { margin: 0 10px; padding: 10px 14px; display: grid; gap: 4px; background: var(--surface); border: 1px solid var(--line); border-top: 0; font-size: .875rem; }
 .pass-facts > div { display: grid; grid-template-columns: 90px 1fr; gap: 8px; }
 .pass-facts dt { color: var(--text-2); } .pass-facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
-html:has(.door) .bottomnav-handle { display: none; }   /* the door screen keeps its buttons clear; the menu still tucks away on scroll */
 .door-sync { margin: 8px 0 0; display: grid; gap: 4px; font-weight: 700; font-size: .9rem; }
 .sync-pending { color: color-mix(in srgb, var(--warn) 80%, var(--text)); } .sync-conflict { color: color-mix(in srgb, var(--danger) 80%, var(--text)); }
 .door-offline-kit { display: grid; gap: 8px; }
@@ -2846,7 +2860,7 @@ html:has(.door) .bottomnav-handle { display: none; }   /* the door screen keeps 
 .stg-nav { position: fixed; z-index: 45; right: 10px; top: 50%; transform: translateY(-50%); display: grid; justify-items: center; gap: 6px; padding: 6px 4px; border-radius: 999px; background: rgba(0,0,0,.35); font-size: .75rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .stg-nav button { width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: #fff; cursor: pointer; }
 .stg-nav button:disabled { opacity: .35; cursor: default; }
-html:has(.stg:not(.stg-embed)) .bottomnav, html:has(.stg:not(.stg-embed)) .bottomnav-handle { display: none; }
+html:has(.stg:not(.stg-embed)) .bottomnav { display: none; }
 html:has(.stg) { overflow: hidden; }
 .stg .lv-chat, .stg [role="dialog"] { touch-action: pan-y; }
 
@@ -3050,7 +3064,7 @@ html:has(.stg) { overflow: hidden; }
 .rcp-tap { position: absolute; top: 15%; bottom: 20%; width: 30%; z-index: 1; border: 0; background: transparent; color: transparent; cursor: pointer; }
 .rcp-tap:focus-visible { color: #fff; }
 .rcp-tap-l { left: 0; } .rcp-tap-r { right: 0; }
-html:has(.rcp-player) .bottomnav, html:has(.rcp-player) .bottomnav-handle, html:has(.rcp-player) .hdr { display: none; }
+html:has(.rcp-player) .bottomnav, html:has(.rcp-player) .hdr { display: none; }
 .rcp-admin-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 10px; }
 
 /* ---------------------------------------------------------------- Communities (migration 61): hub, home, Spaces, members */
@@ -3681,7 +3695,7 @@ ul.opp-rail > li { flex: none; display: flex; }
 
 /* ── Conversation Space (components/ConversationSpace.tsx) ── */
 html.cs-open body { overflow: hidden; }
-html.cs-open .bottomnav, html.cs-open .bottomnav-handle { display: none; }
+html.cs-open .bottomnav { display: none; }
 .cs-backdrop { position: fixed; inset: 0; z-index: var(--z-sheet); background: rgba(0,0,0,.4); }
 .cs { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--cs-h, 100dvh) - var(--sat) - 10px); display: flex; flex-direction: column;
   background: var(--bg); color: var(--text); border-radius: 18px 18px 0 0; outline: none; transition: transform .2s ease; animation: cs-in .22s ease-out; }
@@ -3790,10 +3804,11 @@ html.cs-open .bottomnav, html.cs-open .bottomnav-handle { display: none; }
 .pvv.has-talk .pvv-stage video { min-height: 0; }
 .pvv.talk-open .pvv-stage { padding-top: 8px; }
 .pvv-under { flex: none; padding: 4px 8px calc(6px + var(--sab, 0px)); }
-.pvv-mark { position: absolute; top: -4px; width: 24px; height: 24px; margin-left: -12px; border: 0; padding: 0; background: none; cursor: pointer; }
-.pvv-mark::after { content: ''; position: absolute; left: 9px; top: 9px; width: 6px; height: 6px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px var(--brand), 0 0 10px var(--brand); transition: transform .15s; }
+.pvv-mark { position: absolute; width: 24px; height: 24px; margin: -12px 0 0 -12px; border: 0; padding: 0; background: none; cursor: pointer; }
+.pvv-mark::after { content: ''; position: absolute; left: 9.5px; top: 9.5px; width: 5px; height: 5px; box-sizing: border-box; border: 1px solid rgba(244,241,234,.85); border-radius: 50%; transition: transform .15s; }
+.pvv-mark.friend::after { border: 0; width: 7px; height: 7px; left: 8.5px; top: 8.5px; background: #b7a6ff; }
 .pvv-mark.on::after, .pvv-mark:hover::after, .pvv-mark:focus-visible::after { transform: scale(1.5); }
-.pvv-mark:focus-visible { outline: 2px solid #fff; border-radius: 50%; }
+.pvv-mark:focus-visible { outline: 1px solid #fff; border-radius: 50%; }
 .pvv-bar { display: flex; align-items: center; gap: 2px; }
 .pvv-act { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; min-width: 44px; padding: 0 10px; border: 0; border-radius: 22px; background: none; color: #fff; font: inherit; font-size: .875rem; font-weight: 600; cursor: pointer; }
 .pvv-act:hover { background: rgba(255,255,255,.1); }
@@ -3827,26 +3842,30 @@ html.cs-open .bottomnav, html.cs-open .bottomnav-handle { display: none; }
 .pvl { position: absolute; inset: 0; z-index: 2; color: #fff; pointer-events: none; }
 .pvl-tap { position: absolute; inset: 0 0 112px; pointer-events: auto; touch-action: none; -webkit-tap-highlight-color: transparent; }
 .pvl-dock { position: absolute; left: 0; right: 0; bottom: 0; padding: 40px 14px calc(8px + var(--sab, 0px)); pointer-events: auto;
-  background: linear-gradient(to top, rgba(0,0,0,.72), rgba(0,0,0,.38) 55%, transparent); transition: opacity .35s ease, transform .35s ease; }
+  background: linear-gradient(to top, rgba(0,0,0,.82) 0, rgba(0,0,0,.66) 45%, rgba(0,0,0,.34) 72%, transparent); transition: opacity .35s ease, transform .35s ease; }
 .pvv.has-talk .pvl-dock { padding-bottom: 6px; }
 .pvl:not(.shown) .pvl-dock { opacity: 0; transform: translateY(8px); }
 .pvl:not(.shown) .pvl-dock * { pointer-events: none; }
-.pvl-scale { position: relative; padding-top: 14px; }
-.pvl-marks { position: absolute; left: 0; right: 0; top: 0; height: 16px; }
-/* The Pulse itself: bars whose height is the conversation about each part; the played part glows. */
-.pvl-pulse { position: relative; height: 30px; display: flex; align-items: flex-end; gap: 2px; cursor: pointer; touch-action: none; outline: none; border-radius: 6px; }
-.pvl-pulse:focus-visible { box-shadow: 0 0 0 2px rgba(255,255,255,.8); }
-.pvl-pulse i { flex: 1; min-width: 1px; border-radius: 2px 2px 1px 1px; background: rgba(255,255,255,.28); transform-origin: bottom; transition: background-color .2s linear, transform .25s cubic-bezier(.2,.8,.2,1); }
-.pvl-pulse i.on { background: linear-gradient(to top, var(--brand), color-mix(in srgb, var(--brand) 45%, #fff)); }
-.pvl.scrubbing .pvl-pulse i { transform: scaleY(1.18); }
-.pvl-pulse::after { content: ''; position: absolute; bottom: -3px; left: calc(var(--pp, 0) * 100%); width: 2px; height: calc(100% + 6px); margin-left: -1px; border-radius: 2px; background: #fff; box-shadow: 0 0 8px rgba(255,255,255,.8); pointer-events: none; }
-.pvl-row { display: flex; align-items: center; gap: 4px; margin-top: 6px; min-height: 40px; }
-.pvl-btn { width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: 999px; background: transparent; color: #fff; cursor: pointer; }
-.pvl-btn:hover, .pvl-btn:focus-visible { background: rgba(255,255,255,.14); }
-.pvl-chip { min-width: 44px; height: 28px; padding: 0 10px; border: 1px solid rgba(255,255,255,.35); border-radius: 999px; background: rgba(255,255,255,.06); color: #fff; font: 700 .75rem var(--font); font-variant-numeric: tabular-nums; cursor: pointer; }
-.pvl-time { padding-left: 4px; font-size: .8125rem; font-variant-numeric: tabular-nums; color: rgba(255,255,255,.75); }
-.pvl-time b { color: #fff; font-weight: 650; }
-/* Tap feedback in the middle of the video; skips show on their own side. */
+.pvl-scale { position: relative; }
+.pvl-marks { position: absolute; left: 0; right: 0; top: 0; height: 0; z-index: 1; }
+.pvl-pulse { position: relative; height: 44px; cursor: pointer; touch-action: none; outline: none; border-radius: 6px; }
+.pvl-pulse:focus-visible { box-shadow: 0 0 0 1px rgba(255,255,255,.8); }
+.pvl-pulse svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 1px 2px rgba(0,0,0,.7)); }
+.pvl-thread { fill: none; stroke: rgba(255,255,255,.45); stroke-width: 1.25px; vector-effect: non-scaling-stroke; }
+.pvl-thread.on { stroke: #f4f1ea; stroke-width: 1.6px; }
+.pvl-head { position: absolute; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 8px rgba(255,255,255,.7); pointer-events: none; transition: transform .15s; }
+.pvl.scrubbing .pvl-head { transform: scale(1.8); box-shadow: 0 0 0 4px rgba(255,255,255,.18), 0 0 12px rgba(255,255,255,.7); }
+.pvl-row { display: flex; align-items: center; gap: 2px; min-height: 36px; }
+.pvl-btn { width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 999px; background: transparent; color: rgba(255,255,255,.8); cursor: pointer; }
+.pvl-btn:hover, .pvl-btn:focus-visible { background: rgba(255,255,255,.12); color: #fff; }
+.pvl-chip { min-width: 40px; height: 36px; padding: 0 6px; border: 0; background: none; color: #fff; font: 600 .75rem var(--font); font-variant-numeric: tabular-nums; letter-spacing: .04em; cursor: pointer; }
+.pvl-chip.quiet { color: rgba(255,255,255,.65); }
+.pvl-time { font-size: .6875rem; letter-spacing: .05em; font-variant-numeric: tabular-nums; color: rgba(255,255,255,.75); text-shadow: 0 1px 3px #000; }
+.pvl-time b { color: #f4f1ea; font-weight: 500; }
+.pvl-play { position: absolute; top: 50%; left: 50%; width: 60px; height: 60px; margin: -86px 0 0 -30px; display: grid; place-items: center; border: 1px solid rgba(244,241,234,.7); border-radius: 50%; background: rgba(0,0,0,.28); color: #fff; opacity: 0; pointer-events: none; cursor: pointer; transition: opacity .18s; }
+.pvl-play svg { margin-left: 3px; }
+.pvl-play.show { opacity: 1; pointer-events: auto; }
+.pvl-play:focus-visible { opacity: 1; outline: 2px solid #fff; outline-offset: 2px; }
 .pvl-flash { position: absolute; top: 50%; left: 50%; width: 72px; height: 72px; margin: -36px 0 0 -36px; display: grid; place-items: center; border-radius: 50%; background: rgba(0,0,0,.42); backdrop-filter: blur(6px); animation: pvl-flash .6s ease-out forwards; }
 .pvl-flash.play svg { margin-left: 4px; }
 .pvl-flash.back { left: 22%; } .pvl-flash.fwd { left: 78%; }
@@ -3855,14 +3874,16 @@ html.cs-open .bottomnav, html.cs-open .bottomnav-handle { display: none; }
 /* The Lens: a round window onto the frame under your finger, with its time and what was said about it. */
 .pvl-lens { position: absolute; bottom: calc(100% - 26px); display: grid; justify-items: center; gap: 6px; width: 140px; margin-left: -70px; pointer-events: none; opacity: 0; transform: translateY(6px) scale(.9); transition: opacity .16s ease, transform .18s ease; }
 .pvl-lens.open { opacity: 1; transform: none; }
-.pvl-lens-o { width: 108px; height: 108px; border-radius: 50%; overflow: hidden; background: #111; box-shadow: 0 0 0 2px #fff, 0 0 0 5px color-mix(in srgb, var(--brand) 55%, transparent), 0 12px 30px rgba(0,0,0,.5); }
+.pvl-lens-o { width: 96px; height: 96px; border-radius: 50%; overflow: hidden; background: #111; border: 1px solid rgba(244,241,234,.8); box-shadow: 0 14px 36px rgba(0,0,0,.55); }
 .pvl-lens-o video { width: 100%; height: 100%; object-fit: cover; }
 .pvl-lens-none { display: block; width: 100%; height: 100%; background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.18), transparent 60%), #151515; }
-.pvl-lens > b { padding: 2px 10px; border-radius: 999px; background: rgba(0,0,0,.6); font-size: .875rem; font-variant-numeric: tabular-nums; }
-.pvl-lens-said { max-width: 200px; padding: 6px 10px; border-radius: 12px; background: rgba(0,0,0,.66); font-size: .75rem; line-height: 1.3; text-align: center; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.pvl-lens-said i { display: block; font-style: normal; font-weight: 700; }
+.pvl-lens > b { font-size: .75rem; font-weight: 500; letter-spacing: .06em; font-variant-numeric: tabular-nums; text-shadow: 0 1px 4px #000; }
+.pvl-lens-rate { font-size: .6875rem; letter-spacing: .06em; color: rgba(255,255,255,.75); text-shadow: 0 1px 4px #000; }
+.pvl-lens-said { max-width: 210px; font-size: .78rem; line-height: 1.35; text-align: center; color: #fff; text-shadow: 0 1px 8px #000, 0 0 3px #000, 0 0 2px #000; overflow-wrap: anywhere; }
+.pvl-lens-said i { display: block; margin-top: 3px; font-style: normal; font-size: .625rem; letter-spacing: .14em; text-transform: uppercase; color: rgba(255,255,255,.65); }
+.pvl-lens-said.friend i { color: #b7a6ff; }
 .pvv-stage:fullscreen { padding: 0; background: #000; }
-@media (prefers-reduced-motion: reduce) { .pvl-flash { animation: none; } .pvl-dock, .pvl-pulse i, .pvl-lens { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .pvl-flash { animation: none; } .pvl-dock, .pvl-head, .pvl-play, .pvl-lens { transition: none; } }
 
 /* Memory viewer, round 3: author, words and counts over the bottom of the memory; back at the top left. */
 .mvw-back { margin-left: -6px; }

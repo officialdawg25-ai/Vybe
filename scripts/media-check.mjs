@@ -168,7 +168,7 @@ const b = {
   await pvv.waitFor({ timeout: 4000 }).catch(() => {})
   check('feed video: single tap opens the post-video viewer in place (no navigation, not Reels)', await pvv.count() === 1 && new URL(t.page.url()).pathname === `/app/posts/${PLAIN}` && await t.page.locator('.reel').count() === 0, t.page.url())
   await t.page.waitForSelector('.pvv video', { timeout: 10000 }).catch(() => {})
-  check('post-video viewer: VYBE Pulse controls (play, position, speed, sound), not the native ones', await t.page.locator('.pvv video[controls]').count() === 0 && await t.page.locator('.pvl-pulse[role=slider]').count() === 1 && await t.page.locator('.pvl-row').getByRole('button', { name: /^(Play|Pause)$/ }).count() === 1 && await t.page.locator('.pvl-chip').count() === 1)
+  check('post-video viewer: VYBE Pulse controls (play, position, speed, sound), not the native ones', await t.page.locator('.pvv video[controls]').count() === 0 && await t.page.locator('.pvl-pulse[role=slider]').count() === 1 && await t.page.locator('.pvl').getByRole('button', { name: /^(Play|Pause)$/ }).count() === 1 && await t.page.locator('.pvl-chip').count() === 1)
   await t.page.waitForFunction(() => { const v = document.querySelector('.pvv video'); return v && !v.paused && v.currentTime > 0 }, null, { timeout: 10000 }).catch(() => {})
   const st = await t.page.evaluate(() => document.querySelector('.pvv video')?.currentTime ?? -1)
   check('post-video viewer: plays, continuing from the moment it was tapped', st > 0 && Math.abs(st - tappedAt) < 3, { tappedAt, now: st })
