@@ -23,7 +23,7 @@ let t = await open(b, '/app/u/thandi?tab=world', { viewport: vp, profile: thandi
 await t.page.locator('.pw').waitFor({ timeout: 10000 }).catch(() => {})
 const pw = await t.page.locator('.pw').innerText().catch(() => '')
 check('the World tab shows what VYBE checked, experiences and contributions', ['Verified professional', 'Lion’s Head sunrise', 'Cape Hikers'].every(x => pw.includes(x)), pw.slice(0, 300))
-check('interests are shown once, in the header’s vibe signature (not repeated in World)', (await t.page.locator('.vsig').innerText()).includes('amapiano') && !pw.includes('\nInto\n'))
+check('interests are shown once, in the header’s line (not repeated in World)', (await t.page.locator('.pid-into').innerText()).toLowerCase().includes('amapiano') && !pw.includes('\nInto\n'))
 check('what you share is stated as facts, with no score', pw.includes('2 mutual friends') && pw.includes('You both went to 1 plan') && !/score|rank|\d+\s?%/i.test(pw))
 check('actions fit what they offer: Book and Plan something', await t.page.locator('.cg-do').getByRole('link', { name: 'Book' }).count() === 1 && await t.page.getByRole('link', { name: 'Plan something' }).count() === 1)
 check('a past plan with a published memory opens the memory', (await t.page.getByRole('link', { name: /Lion’s Head sunrise/ }).getAttribute('href')) === '/app/recaps/abcdefghij')

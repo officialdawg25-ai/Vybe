@@ -249,7 +249,8 @@ const services = [{ id: 'svc-1', creator: ME, title: 'Wedding ceremony set', des
 {
   const t = await open('/app/u/alice', {})
   await t.page.waitForSelector('[role=tablist][aria-label="Profile sections"]', { timeout: 15000 }); await t.page.waitForTimeout(500)
-  check('no Work tab for someone without a creator page', (await t.page.getByRole('tab', { name: 'Work' }).count()) === 0)
+  await t.page.getByRole('tab', { name: 'Work' }).click(); await t.page.waitForTimeout(400)
+  check('Work stays for someone without a creator page, and says there is nothing yet', (await t.page.getByText(/No work here yet|Show your work/).count()) === 1)
   await t.ctx.close()
 }
 

@@ -10,7 +10,7 @@ import { FollowButton } from './discover/FollowButton'
 interface Person { id: string; username: string; display_name: string; avatar_path: string | null; verified_until: string | null; i_follow: boolean }
 
 /** The people behind the Followers / Following counts on a profile. The database applies the owner's privacy choice. */
-export function ConnectionsSheet({ userId, name, kind, me, onClose }: { userId: string; name: string; kind: 'followers' | 'following'; me: string | null; onClose: () => void }) {
+export function ConnectionsSheet({ userId, name, kind, me, onClose, onKind }: { userId: string; name: string; kind: 'followers' | 'following'; me: string | null; onClose: () => void; onKind?: (k: 'followers' | 'following') => void }) {
   const list = useAsync(async () => {
     const { data, error } = await supabase.rpc('profile_connections', { p_user: userId, p_kind: kind, p_limit: 100, p_offset: 0 })
     if (error) { if (isMissingSchema(error)) return 'old' as const; throw error }
@@ -20,6 +20,9 @@ export function ConnectionsSheet({ userId, name, kind, me, onClose }: { userId: 
   return (
     <Sheet title={title} onClose={onClose}>
       <div className="conn">
+        {onKind && <div className="pid-kind" role="group" aria-label="List">
+          {(['followers', 'following'] as const).map(k => <button key={k} type="button" className={`btn sm${k === kind ? ' primary' : ''}`} aria-pressed={k === kind} onClick={() => onKind(k)}>{k === 'followers' ? 'Followers' : 'Following'}</button>)}
+        </div>}
         {list.loading && !list.data ? <Spinner /> : list.error ? <ErrorState message={list.error} onRetry={list.reload} />
           : list.data === 'private' ? <Empty title={`${name} keeps this private`}><Lock size={18} aria-hidden /> Only the people they choose can see who follows them and who they follow.</Empty>
           : list.data === 'old' ? <p className="notice" role="status">This list needs the latest VYBE update on the server.</p>

@@ -1,0 +1,79 @@
+/* The profile: a quiet editorial composition. Space and alignment do the work; no cards around the identity. */
+.pid-top { position: relative; isolation: isolate; height: calc(var(--sat, 0px) + 128px); overflow: hidden; }
+.pid-back { position: absolute; inset: 0; z-index: -1;
+  background: repeating-linear-gradient(118deg, transparent 0 46px, color-mix(in srgb, var(--text) 7%, transparent) 46px 92px, transparent 92px 150px), linear-gradient(180deg, var(--surface-2), var(--bg));
+  -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent); mask-image: linear-gradient(180deg, #000 55%, transparent); }
+.pid-top.has-cover { height: calc(var(--sat, 0px) + 176px); }
+.pid-top.has-cover .pid-back { background: center / cover no-repeat; }
+.pid-bar { display: flex; align-items: center; gap: 4px; padding: calc(var(--sat, 0px) + 8px) var(--s3) 0; }
+.pid-ib { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: var(--text); cursor: pointer; }
+.pid-top.has-cover .pid-ib { background: rgba(10, 8, 20, .45); color: #fff; }
+.pid-top .pf-cam { bottom: 8px; right: 12px; }
+
+.pf .pf-card { margin-top: -56px; gap: 0; padding: 0 var(--s4); }
+.pf .pid-top.has-cover + .pf-card, .pf .pid-top.has-cover ~ .pf-card { margin-top: -88px; }
+.pid-orbit { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; width: 100%; max-width: 420px; }
+.pid-side { justify-self: center; display: grid; justify-items: center; gap: 2px; min-width: 64px; min-height: 48px; margin-top: 24px; padding: 4px; border: 0; background: none; color: var(--text); font: inherit; cursor: pointer; }
+.pid-side b { font-size: 1.25rem; font-weight: 700; letter-spacing: -.01em; line-height: 1.2; min-height: 1.2em; display: grid; place-items: center; }
+.pid-side span { font-size: .75rem; color: var(--text-3); }
+.pid-side:disabled { cursor: default; }
+.pid-portrait { position: relative; padding-bottom: 14px; }
+.pf .pid-portrait .pf-ring { width: 136px; height: 168px; border-radius: 72px; padding: 3px; box-shadow: none; }
+.pf .pid-portrait .pf-ring:not(.new):not(.seen) { background: var(--line); padding: 1px; }
+.pf .pid-portrait .pf-ring .pf-av-media { border-radius: 72px; }
+.pf .pid-portrait .avatar, .pf .pid-portrait .pf-av-video { border-radius: 72px; }
+.pid-portrait .pf-av-plus { right: -4px; bottom: 40px; width: 30px; height: 30px; }
+.pid-switch { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); display: grid; place-items: center; width: 52px; height: 30px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); cursor: pointer; }
+.pid-switch::before { content: ""; position: absolute; inset: -7px -4px; }  /* a full-size touch target */
+
+.pf .pf-name { margin-top: 14px; font-size: 1.6rem; font-weight: 700; letter-spacing: -.015em; }
+.pf .pf-handle { font-size: .875rem; margin-top: 4px; }
+.pf .pf-bio { font-size: .9375rem; color: var(--text-2); margin-top: 8px; max-width: 34ch; }
+.pf .igbio-link { margin-top: 6px; }
+
+.pid-into { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; margin-top: 14px; padding: 6px 0; border: 0; background: none; color: var(--text-2); font: inherit; cursor: pointer; max-width: 100%; }
+.pid-into span { padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: .75rem; white-space: nowrap; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; }
+.pid-into span.you { border-color: color-mix(in srgb, var(--brand) 70%, transparent); color: var(--text); }
+.pid-into .pid-more { border-color: transparent; padding-inline: 4px; }
+.pid-into small { flex-basis: 100%; font-size: .6875rem; color: var(--text-3); }
+
+.pid-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: 100%; max-width: 420px; margin-top: 16px; }
+.pid-act { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 44px; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--text); font: inherit; font-size: .875rem; font-weight: 600; text-decoration: none; white-space: nowrap; cursor: pointer; }
+.pid-act.primary { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
+.pid-act.off { color: var(--text-3); border-style: dashed; }
+.pid-act i { position: absolute; top: 4px; right: 12px; width: 7px; height: 7px; border-radius: 50%; background: var(--brand); }
+@media (max-width: 339px) { .pid-act { font-size: .8125rem; } .pid-act svg { display: none; } }
+
+.pid-context { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; margin-top: 8px; }
+.pid-link { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 4px; border: 0; background: none; color: var(--text-2); font: inherit; font-size: .8125rem; text-decoration: none; cursor: pointer; }
+.pid-link i { width: 6px; height: 6px; border-radius: 50%; background: var(--brand); }
+.pf .knownby { border: 0; background: none; margin-top: 4px; font-size: .8125rem; max-width: min(360px, 100%); }
+
+/* Six destinations, one line, in three groups separated by a hairline. */
+.pid-nav { margin-top: var(--s4); }
+.pf .pid-nav .pf-tabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0; margin-top: 0; padding: 0 var(--s2); border-bottom: 1px solid var(--line); }
+.pf .pid-nav .pf-tab { position: relative; min-height: 56px; min-width: 0; padding: 6px 0; border-radius: 0; background: none; color: var(--text-3); font-size: .6875rem; font-weight: 600; }
+.pf .pid-nav .pf-tab.on { color: var(--text); }
+.pf .pid-nav .pf-tab.on::after { content: ""; position: absolute; left: 20%; right: 20%; bottom: -1px; height: 2px; background: var(--brand); }
+.pf .pid-nav .pf-tab.first::before { content: ""; position: absolute; left: 0; top: 16px; bottom: 16px; width: 1px; background: var(--line); }
+.pid-seg { display: flex; justify-content: center; gap: 4px; padding: 10px var(--s4) 6px; }
+.pid-seg button { min-height: 36px; padding: 0 16px; border: 0; border-radius: 999px; background: none; color: var(--text-3); font: inherit; font-size: .8125rem; font-weight: 600; cursor: pointer; }
+.pid-seg button[aria-pressed="true"] { background: var(--surface-2); color: var(--text); }
+.pid-seg small { font-weight: 500; color: var(--text-3); }
+
+/* One sheet design. */
+.pid-sheet { display: flex; flex-direction: column; gap: 14px; }
+.pid-grab { position: absolute; left: 50%; top: 0; transform: translateX(-50%); width: 120px; height: 28px; touch-action: none; cursor: grab; }
+.pid-grab::after { content: ""; position: absolute; left: 42px; right: 42px; top: 8px; height: 4px; border-radius: 4px; background: var(--line); }
+.pid-x { position: absolute; right: 10px; top: 14px; }
+.sheet:has(.pid-sheet) { position: relative; }
+.pid-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.pid-list li { padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: .875rem; }
+.pid-list li.you { border-color: var(--brand); }
+.pid-sheet h3 { margin: 0; font-size: .75rem; font-weight: 600; color: var(--text-3); }
+.pid-people { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.pid-people a { display: flex; align-items: center; gap: 10px; min-height: 48px; color: inherit; text-decoration: none; }
+.pid-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.pid-two .btn { width: 100%; min-height: 44px; justify-content: center; }
+.pid-kind { display: flex; gap: 4px; margin-bottom: 12px; }
+@media (prefers-reduced-motion: reduce) { .pid-sheet, .sheet:has(.pid-sheet) { animation: none; transition: none; } }
