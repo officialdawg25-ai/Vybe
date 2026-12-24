@@ -10,7 +10,7 @@ const SAID: Record<Recent['kind'], (r: Recent) => string> = {
 }
 
 /** The command surface: what to do now, what needs someone, and what has happened. Performance sits below (OrgOverview). */
-export function Command({ orgId, access, capabilities, go }: { orgId: string; access: Access; capabilities: Capability[] | null; go: (t: Tab) => void }) {
+export function Command({ orgId, access, capabilities, go }: { orgId: string; access: Access; capabilities: Capability[] | null; go: (t: Tab, create?: boolean) => void }) {
   const d = useAsync(async () => {
     const [attention, recent] = await Promise.all([
       optional<Attention>(supabase.rpc('org_attention', { p_org: orgId })).catch(() => null),
@@ -29,7 +29,7 @@ export function Command({ orgId, access, capabilities, go }: { orgId: string; ac
   const todo = d.data ? attentionItems(d.data.attention) : []
   return (
     <>
-      <ul className="os-quick" aria-label="Quick actions">{actions.filter(a => a[0]).map(([, tab, label, Icon]) => <li key={tab}><button type="button" onClick={() => go(tab)}><Icon size={20} aria-hidden /><span>{label}</span></button></li>)}</ul>
+      <ul className="os-quick" aria-label="Quick actions">{actions.filter(a => a[0]).map(([, tab, label, Icon]) => <li key={tab}><button type="button" onClick={() => go(tab, tab === 'listings')}><Icon size={20} aria-hidden /><span>{label}</span></button></li>)}</ul>
       {todo.length > 0 && <section aria-labelledby="os-need"><h2 id="os-need" className="t-section os-sub">Needs your attention</h2>
         <ul className="os-list">{todo.map(t => <li key={t.key}><button type="button" className="os-row need" onClick={() => go(t.tab)}><span className="grow">{t.text}</span><span aria-hidden>›</span></button></li>)}</ul></section>}
       {d.data && d.data.recent.length > 0 && <section aria-labelledby="os-act"><h2 id="os-act" className="t-section os-sub">Recent activity</h2>

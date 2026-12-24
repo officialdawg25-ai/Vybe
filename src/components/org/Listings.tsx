@@ -1,5 +1,6 @@
 import { BackSheet } from './BackSheet'
 import { useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Plus, Star, Trash2, Upload } from 'lucide-react'
 import { useAuth } from '../../auth/AuthProvider'
 import { supabase } from '../../lib/supabase'
@@ -13,7 +14,9 @@ import { NeedsUpdate, Thumb, price } from './shared'
 const STATUS: Record<Listing['status'], string> = { draft: 'Draft', pending: 'Awaiting approval', published: 'Live', archived: 'Archived' }
 
 export function Listings({ orgId, access, capabilities }: { orgId: string; access: Access; capabilities: Capability[] | null }) {
-  const [editing, setEditing] = useState<Listing | 'new' | null>(null)
+  const [params, setParams] = useSearchParams()
+  // The Overview's “Add listing” arrives with ?new=1 and opens straight into the editor.
+  const [editing, setEditing] = useState<Listing | 'new' | null>(params.has('new') ? 'new' : null)
   const [show, setShow] = useState<'active' | 'archived'>('active')
   const list = useAsync(async () => await optional<Listing[]>(supabase.from('org_listings').select(LISTING_COLS).eq('organization_id', orgId).order('created_at', { ascending: false }).limit(200)), [orgId])
   if (list.loading && !list.data) return <Spinner />
@@ -39,7 +42,7 @@ export function Listings({ orgId, access, capabilities }: { orgId: string; acces
             </button></li>))}
         </ul>
       )}
-      {editing && <Editor orgId={orgId} access={access} capabilities={capabilities} listing={editing === 'new' ? null : editing} onClose={changed => { setEditing(null); if (changed) list.reload() }} />}
+      {editing && <Editor orgId={orgId} access={access} capabilities={capabilities} listing={editing === 'new' ? null : editing} onClose={changed => { setEditing(null); if (params.has('new')) setParams({ tab: 'listings' }, { replace: true }); if (changed) list.reload() }} />}
     </section>
   )
 }

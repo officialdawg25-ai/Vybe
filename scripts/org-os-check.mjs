@@ -124,7 +124,7 @@ for (const [tab, name] of [['listings', 'Listings'], ['collections', 'Collection
   await shot(x.page, `w-${tab}`); await x.ctx.close()
 }
 await p.getByRole('list', { name: 'Quick actions' }).getByRole('button', { name: 'Add listing' }).click(); await p.waitForTimeout(500)
-await p.getByRole('button', { name: 'Add listing' }).click()
+check('the quick action opens the new-listing sheet', await p.getByRole('dialog', { name: 'New listing' }).isVisible())
 await p.getByLabel('Title').fill('Tote bag'); await p.getByLabel('Price (R)').fill('2'); await p.getByRole('button', { name: 'Publish', exact: true }).last().click()
 check('a price under R5 is refused', await p.getByText(/R5 to R100 000/).isVisible())
 await p.getByLabel('Price (R)').fill('150'); await shot(p, '2-editor'); await p.getByRole('button', { name: 'Publish', exact: true }).last().click(); await p.waitForTimeout(500)

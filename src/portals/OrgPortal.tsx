@@ -87,7 +87,7 @@ export function OrgDashboard() {
   const tab: Tab = current.id
   const areas = [...new Set(all.map(s => s.area))]
   const inArea = all.filter(s => s.area === current.area)
-  const go = (t: Tab) => { setParams({ tab: t }, { replace: true }); main.current?.scrollIntoView({ block: 'start' }) }
+  const go = (t: Tab, create?: boolean) => { setParams(create ? { tab: t, new: '1' } : { tab: t }, { replace: true }); main.current?.scrollIntoView({ block: 'start' }) }
   return (
     <div className="os">
       <WorkspaceHeader org={o} role={role} />
