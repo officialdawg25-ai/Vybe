@@ -27,12 +27,13 @@ export async function pause(attempt: number, backoff: Kit['backoff']) {
 }
 const stop = (t: Transfer, { UploadError }: Kit) => { if (t.signal?.aborted) throw new UploadError('cancelled', 'Upload cancelled.') }
 
-/** Returns the stored path, or null when the server has no multipart support yet (send it in one piece instead). */
+/** Returns the stored path, or null when sending in parts does not work here (the caller sends it in one piece instead). */
 export async function uploadInParts(file: Blob, type: string, kind: string, name: string | undefined, kit: Kit, t: Transfer = {}, deps: Deps = {}): Promise<string | null> {
   const { UploadError, backoff } = kit
   const call = deps.call ?? callFunction, send = deps.send ?? kit.xhrRequest, wait = deps.pause ?? ((n: number) => pause(n, backoff))
   const key = fingerprint(file)
   let at = recall<{ path: string; uploadId: string; partSize: number }>(key)
+  let moved = false                                                // has any part ever arrived?
   for (let attempt = 0; ; attempt++) {
     stop(t, kit)
     try {
@@ -45,13 +46,14 @@ export async function uploadInParts(file: Blob, type: string, kind: string, name
       const p = await call<{ done: number[]; urls: Record<string, string> }>('media-url', { action: 'multipart-parts', ...ids })
       const size = at.partSize, sizeOf = (n: number) => Math.min(size, file.size - size * (n - 1))
       let sent = p.done.reduce((s, n) => s + sizeOf(n), 0)
+      moved ||= sent > 0
       t.onProgress?.(sent, file.size)
       for (const [n, url] of Object.entries(p.urls)) {
         stop(t, kit)
         const from = size * (Number(n) - 1)
         const res = await send({ method: 'PUT', url, headers: {}, body: file.slice(from, from + size), signal: t.signal, onProgress: x => t.onProgress?.(sent + x, file.size) })
         if (res.status < 200 || res.status >= 300) throw new UploadError(res.status >= 500 || res.status === 403 ? 'server' : 'rejected', `Upload failed (${res.status}).`)
-        sent += sizeOf(Number(n)); attempt = 0                   // progress was made: the next drop starts counting again
+        sent += sizeOf(Number(n)); moved = true; attempt = 0                   // progress was made: the next drop starts counting again
       }
       await call('media-url', { action: 'multipart-complete', ...ids })
       await call('media-url', { action: 'confirm', path: at.path, kind })
@@ -63,6 +65,8 @@ export async function uploadInParts(file: Blob, type: string, kind: string, name
       if (e instanceof UploadError && !e.retryable) { if (e.kind !== 'cancelled') forget(key); throw e }
       if (/expired|not your upload/i.test(msg)) { forget(key); at = null }
       else if (/MB or smaller|Use a|cannot be sent|type it claims/i.test(msg)) { forget(key); throw new UploadError('rejected', msg) }
+      // Three failures with nothing through: stop insisting on parts, the ordinary upload may still work.
+      if (!moved && attempt >= 2) { forget(key); return null }
       if (attempt + 1 >= TRIES) throw e instanceof UploadError ? e : new UploadError('network', 'The connection keeps dropping. Choose the file again to carry on where it stopped.')
       await wait(attempt)
     }

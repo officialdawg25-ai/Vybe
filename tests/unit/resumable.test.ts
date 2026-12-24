@@ -47,6 +47,11 @@ describe('uploads in parts', () => {
     expect(s.sent).toEqual([1, 2, 3])
     expect(s.calls.mock.calls.filter(c => c[1].action === 'multipart-start')).toHaveLength(1)
   })
+  it('falls back to one piece when no part ever gets through', async () => {
+    const s = r2([1, 2, 3])
+    expect(await uploadInParts(file(20), 'application/zip', 'file', 'x.zip', kit, {}, { call: s.call, send: s.send, pause })).toBeNull()
+    expect(store.size).toBe(0)
+  })
   it('an older server without multipart sends it in one piece', async () => {
     const call = (async () => { throw new Error('Unknown action') }) as never
     expect(await uploadInParts(file(11), 'application/zip', 'file', 'x.zip', kit, {}, { call, pause })).toBeNull()
