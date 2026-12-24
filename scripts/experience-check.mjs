@@ -21,6 +21,11 @@ for (const [who, intents, tables, want] of [
   await t.page.getByRole('button', { name: 'Account menu' }).click(); await t.page.waitForTimeout(900)
   const got = (await t.page.getByRole('menuitem').allTextContents()).map(x => x.trim())
   check(`${who}: offered ${want.join(', ') || 'no creator, booking, money or organisation tools'}`, TOOLS.every(x => got.includes(x) === want.includes(x)), got.join(' | '))
+  check(`${who}: ${want.includes('Creator HQ') ? 'no' : 'a'} “Turn on creator tools” entry`, got.includes('Turn on creator tools') === !want.includes('Creator HQ'), got.join(' | '))
+  if (who === 'consumer') {
+    await t.page.getByRole('menuitem', { name: 'Turn on creator tools' }).click(); await t.page.waitForTimeout(700)
+    check('it opens the choice screen', (await t.page.getByRole('radio').count()) === 4 && new URL(t.page.url()).search === '?s=experience', t.page.url())
+  }
   check(`${who}: everyday entries stay, and Live is not repeated in the menu`, ['My tickets', 'Settings', 'Sign out'].every(x => got.includes(x)) && !got.includes('Live'))
   await t.ctx.close()
 }

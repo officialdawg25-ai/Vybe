@@ -6,7 +6,8 @@ import { useAsync } from './hooks'
 import { supabase } from './supabase'
 
 /** Looked up once, and again after visiting the places that can change the answer. A failed lookup shows the entry. */
-export function useShows(): Shows {
+/** `ready` is false until the account has been looked up, so nothing is offered to someone who already has it. */
+export function useShows(): Shows & { ready: boolean } {
   const { uid, profile } = useAuth()
   const { pathname } = useLocation()
   const changing = /^\/(org|app\/(hq|book|organizations))/.test(pathname)
@@ -20,5 +21,5 @@ export function useShows(): Shows {
     ])
     return { creator, organisation: Boolean(org.error || org.data?.length), booking: Boolean(booking.error || booking.data?.length), hosting: Boolean(hosted.error || hosted.data?.length) }
   }, [uid, changing])
-  return shows(modeOf(profile?.intents), has.data ?? { creator: false, organisation: false, booking: false, hosting: false })
+  return { ...shows(modeOf(profile?.intents), has.data ?? { creator: false, organisation: false, booking: false, hosting: false }), ready: Boolean(has.data) }
 }
