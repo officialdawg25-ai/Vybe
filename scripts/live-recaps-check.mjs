@@ -27,6 +27,8 @@ const studio = {
 }
 
 const browser = await launch()
+/** Rails start folded: open each one, as a person would. */
+const openRails = async page => { await page.locator('.rail-h button').first().waitFor({ timeout: 8000 }).catch(() => {}); await page.waitForTimeout(700); const shut = page.locator('.rail-h button[aria-expanded="false"]'); while (await shut.count()) await shut.first().click() }
 
 // ---- your own profile: recaps you made and joined, sealed and opened capsules
 {
@@ -34,6 +36,7 @@ const browser = await launch()
     posts: capsules,
     tables: { experiences: [xp(1, me.id, 'Rocking the Daisies'), xp(2, me.id, 'Kasi braai', 'collecting')], experience_members: [{ role: 'contributor', experiences: xp(3, OTHER, 'Sipho’s birthday') }, { role: 'creator', experiences: xp(1, me.id, 'Rocking the Daisies') }] },
   })
+  await openRails(t.page)
   await t.page.locator('.ks-rail').waitFor({ timeout: 8000 }).catch(() => {})
   check('your profile shows the recaps you made and joined, once each', await t.page.locator('.ks-rail .ks-recap:not(.ks-new)').count() === 3)
   check('…made ones say Made, joined ones say In it', (await t.page.locator('.ks-recap-badge').allTextContents()).filter(x => x === 'Made').length === 2 && (await t.page.locator('.ks-recap-badge').allTextContents()).includes('In it'))
@@ -61,13 +64,13 @@ const browser = await launch()
     tables: { experiences: [xp(4, OTHER, 'Sipho’s birthday')] },
   })
   await t.page.locator('.pw').waitFor({ timeout: 8000 }).catch(() => {})
-  await t.page.waitForTimeout(500)
+  await openRails(t.page)
   check('a visitor sees the public recap', await t.page.locator('.ks-rail .ks-recap').count() === 1 && await t.page.locator('.ks-new').count() === 0)
   check('a visitor never sees a sealed capsule, only opened ones', await t.page.locator('.ks-cap.sealed').count() === 0 && await t.page.locator('.ks-cap.open').count() === 1)
-  const facts = await t.page.locator('.wx-facts').textContent()
+  const facts = `${await t.page.locator('.rail', { hasText: 'Experiences' }).locator('.rail-h small').textContent()} · ${await t.page.locator('.wx-facts').textContent()}`
   check('experiences open with real facts: plans, towns, recaps and the span', /5 plans/.test(facts) && /3 towns/.test(facts) && /1 with a recap/.test(facts), facts)
-  check('the latest experience is a large card, the rest grouped by month', await t.page.locator('.wx-card.lead').count() === 1 && /Road To Pens Down/.test(await t.page.locator('.wx-card.lead').textContent()) && (await t.page.locator('.wx-month').allTextContents()).length === 1)
-  check('one with a recap opens the recap; the others open the plan', await t.page.locator('.wx-card.lead').getAttribute('href') === '/app/recaps/rc0000001' && await t.page.locator('.wx-card', { hasText: 'Braai' }).first().getAttribute('href') === '/app/plans/dddddddd-0000-4000-8000-000000000002')
+  check('experiences are one sideways rail, latest first', await t.page.locator('.wx-rail .wx-card').count() === 5 && /Road To Pens Down/.test(await t.page.locator('.wx-card').first().textContent()))
+  check('one with a recap opens the recap; the others open the plan', await t.page.locator('.wx-card').first().getAttribute('href') === '/app/recaps/rc0000001' && await t.page.locator('.wx-card', { hasText: 'Braai' }).first().getAttribute('href') === '/app/plans/dddddddd-0000-4000-8000-000000000002')
   await t.page.getByRole('group', { name: /experiences by town/ }).getByRole('button', { name: /Durban/ }).click(); await t.page.waitForTimeout(150)
   check('picking a town shows only what happened there', await t.page.locator('.wx-card').count() === 1 && /Sunset beach braai/.test(await t.page.locator('.wx-card').textContent()))
   await t.page.getByRole('group', { name: /experiences by town/ }).getByRole('button', { name: 'Everywhere' }).click()

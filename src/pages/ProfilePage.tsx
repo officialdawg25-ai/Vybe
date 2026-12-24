@@ -27,7 +27,8 @@ import { PersonalWorld } from '../components/PersonalWorld'
 import { CommonGround, KnownBy } from '../components/profile/Orbit'
 import { Portrait, ProfileNav, ProfileSheet, type Tab } from '../components/profile/Identity'
 import { PUBLIC_ORIGIN } from '../lib/native'
-import { modeOf } from '../lib/experience'
+import { inviteToCreate, modeOf } from '../lib/experience'
+import { CreatorInvite } from '../components/profile/CreatorInvite'
 import '../creator.css'
 
 const OPEN_LABEL: Record<string, string> = Object.fromEntries(OPEN_TO.map(([k, l]) => [k, l.toLowerCase()]))
@@ -211,6 +212,7 @@ export default function ProfilePage() {
       <ProfileNav tab={tab} onTab={setTab} posts={s?.posts ?? null} work={hasWork} />
 
       <div ref={gridTop} className="pf-grid-top" />
+      {tab === 'posts' && owner && !creatorPage.loading && inviteToCreate(myMode, Boolean(creatorPage.data), s?.posts ?? 0) && <CreatorInvite />}
       {tab === 'about' && (
         <div className="prof-side igpad" aria-label="About">
           <p className="pid-facts">@{p.username}{s && s.friends > 0 ? ` · ${compactNumber(s.friends)} ${s.friends === 1 ? 'friend' : 'friends'}` : ''}</p>

@@ -54,6 +54,11 @@
 .pid-facts { margin: 0; font-size: .875rem; color: var(--text-3); text-align: center; }
 .pid-seg small { font-weight: 500; color: var(--text-3); }
 
+/* A quiet, declinable offer. */
+.pid-invite { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding: 8px var(--s4); }
+.pid-invite p { margin: 0; flex-basis: 100%; text-align: center; font-size: .8125rem; color: var(--text-2); }
+.pid-invite .btn { min-height: 40px; }
+
 /* One sheet design. */
 .pid-sheet { display: flex; flex-direction: column; gap: 14px; }
 .pid-grab { position: absolute; left: 50%; top: 0; transform: translateX(-50%); width: 120px; height: 28px; touch-action: none; cursor: grab; }

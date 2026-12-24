@@ -11,13 +11,14 @@ export function useShows(): Shows {
   const { pathname } = useLocation()
   const changing = /^\/(org|app\/(hq|book|organizations))/.test(pathname)
   const has = useAsync<Has>(async () => {
-    if (!uid) return { creator: false, organisation: false, booking: false }
-    const [creator, org, booking] = await Promise.all([
+    if (!uid) return { creator: false, organisation: false, booking: false, hosting: false }
+    const [creator, org, booking, hosted] = await Promise.all([
       getCreator(uid).then(Boolean, () => true),
       supabase.from('organization_members').select('organization_id').eq('user_id', uid).limit(1),
       supabase.from('bookings').select('id').or(`client.eq.${uid},creator.eq.${uid}`).limit(1),
+      supabase.from('events').select('id').eq('host', uid).limit(1),
     ])
-    return { creator, organisation: Boolean(org.error || org.data?.length), booking: Boolean(booking.error || booking.data?.length) }
+    return { creator, organisation: Boolean(org.error || org.data?.length), booking: Boolean(booking.error || booking.data?.length), hosting: Boolean(hosted.error || hosted.data?.length) }
   }, [uid, changing])
-  return shows(modeOf(profile?.intents), has.data ?? { creator: false, organisation: false, booking: false })
+  return shows(modeOf(profile?.intents), has.data ?? { creator: false, organisation: false, booking: false, hosting: false })
 }

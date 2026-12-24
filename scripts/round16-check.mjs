@@ -94,7 +94,7 @@ await t.page.locator('input[type=file]').first().setInputFiles({ name: 'me.webm'
 await t.page.waitForTimeout(2500)
 check('a short clip uploads the clip and a still, then points the profile at both in one update', t.seen.uploads.length === 2 && t.seen.patches.some(b => b && 'avatar_motion_path' in b && b.avatar_motion_path && b.avatar_path), JSON.stringify({ u: t.seen.uploads, p: t.seen.patches }))
 check('a photo from a clip is a JPEG still', t.seen.uploads.includes('image/jpeg') || t.seen.uploads.some(x => /jpeg/.test(x ?? '')))
-check('tabs have icons and words', await t.page.locator('.pf-tab span').count() === 6)   // World, Posts, Shots, Tagged, Work, About
+check('tabs have icons and words', await t.page.locator('.pf-tab span').count() === 3)   // World, Content, About
 check('no overflow, no page errors', !(await t.page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) && t.errors.length === 0, t.errors.join(' | '))
 if (process.env.SHOTS) await t.page.screenshot({ path: `${process.env.SHOTS}/profile-owner.png` })
 const v1 = await scan(t.page); check('axe: no violations (own profile)', v1.length === 0, v1.join(' | '))

@@ -14,6 +14,7 @@ export const setShowActive = (on: boolean) => { try { localStorage.setItem(PREF,
 
 /** Announce this member while the tab is visible (and they allow it). Mounted once, in the app shell. */
 export function useAnnouncePresence(uid: string | null) {
+  self = uid   // set while rendering, so it is known before any screen below starts watching
   useEffect(() => {
     if (!uid) return
     let ch: RealtimeChannel | null = null
@@ -32,26 +33,43 @@ export function useAnnouncePresence(uid: string | null) {
 
 /* ---------------------------------------------------------------- watching friends */
 const online = new Set<string>()
-const watching = new Map<string, { ch: RealtimeChannel; n: number }>()
+const watching = new Map<string, { ch: RealtimeChannel | null; n: number }>()
+const closing = new Map<string, Promise<unknown>>()
+let self: string | null = null
 let version = 0
 const subs = new Set<() => void>()
 const emit = () => { version++; subs.forEach(f => f()) }
 const MAX_WATCH = 40
 
-function watch(id: string) {
-  const w = watching.get(id); if (w) { w.n++; return }
-  if (watching.size >= MAX_WATCH) return
+/* One channel exists per topic, and asking for it again returns the same one. Adding listeners to a channel that is
+ * already subscribed throws (and took the whole screen down), so: never our own, and never one that is still closing. */
+function listen(id: string) {
+  const w = watching.get(id); if (!w || w.ch) return
+  const wait = closing.get(id)
+  if (wait) { void wait.then(() => listen(id)); return }
+  if (supabase.getChannels().some(c => c.topic === `realtime:online:${id}`)) return
   const ch = supabase.channel(`online:${id}`, { config: { private: true } })
   ch.on('presence', { event: 'sync' }, () => {
     const here = Object.keys(ch.presenceState()).includes(id)
     if (here !== online.has(id)) { here ? online.add(id) : online.delete(id); emit() }
   }).subscribe()
-  watching.set(id, { ch, n: 1 })
+  w.ch = ch
 }
-function unwatch(id: string) {
+export function watch(id: string) {
+  if (id === self) return
+  const w = watching.get(id); if (w) { w.n++; return }
+  if (watching.size >= MAX_WATCH) return
+  watching.set(id, { ch: null, n: 1 })
+  listen(id)
+}
+export function unwatch(id: string) {
   const w = watching.get(id); if (!w) return
   if (--w.n > 0) return
-  void supabase.removeChannel(w.ch); watching.delete(id)
+  watching.delete(id)
+  if (w.ch) {
+    const done: Promise<unknown> = Promise.resolve(supabase.removeChannel(w.ch)).finally(() => { if (closing.get(id) === done) closing.delete(id) })
+    closing.set(id, done)
+  }
   if (online.delete(id)) emit()
 }
 
