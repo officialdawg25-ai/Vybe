@@ -22,7 +22,7 @@ describe('where a live shows', () => {
   })
   it('shows everything on a database that has no such column yet', async () => {
     let asked = 0
-    const r = await onSurface('home', () => { asked++; return query([], { code: '42703' }) as never })
+    const r: { error: unknown } = await onSurface('home', () => { asked++; return query([], { code: '42703' }) as never })
     expect(asked).toBe(2)
     expect(r.error).toBeNull()
   })
