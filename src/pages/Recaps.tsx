@@ -20,6 +20,7 @@ import { RecapTile } from '../components/discover/DiscoverRails'
 import { supabase } from '../lib/supabase'
 import { Avatar, Empty, ErrorState, Field, Sheet, Spinner, Tabs, errMsg, toast, useSigned, useSignedState } from '../ui'
 import { ui } from '../lib/engagement'
+import '../recaps.css'
 import './recaps-plans.css'
 
 const dateText = (d: string) => new Date(d).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })

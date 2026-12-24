@@ -25,6 +25,7 @@ import type { Profile } from '../lib/types'
 import { PersonalWorld } from '../components/PersonalWorld'
 import { ConnectDock, KnownBy, OrbitCounts, VibeSignature } from '../components/profile/Orbit'
 import { PUBLIC_ORIGIN } from '../lib/native'
+import '../creator.css'
 
 type Tab = 'posts' | 'shots' | 'tagged' | 'about' | 'work' | 'world'
 const OPEN_LABEL: Record<string, string> = Object.fromEntries(OPEN_TO.map(([k, l]) => [k, l.toLowerCase()]))

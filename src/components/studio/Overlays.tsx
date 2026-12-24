@@ -5,6 +5,7 @@ import { supabase } from '../../lib/supabase'
 import { INK, STICKERS, TEXT_STYLES, newId, thinStroke, type DrawOverlay, type Overlay, type Placed, type TextOverlay, type TextStyle } from '../../lib/studio'
 import { Avatar, Spinner } from '../../ui'
 import type { PublicProfile } from '../../lib/types'
+import '../../studio.css'
 
 const pct = (n: number) => `${(n * 100).toFixed(2)}%`
 

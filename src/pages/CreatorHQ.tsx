@@ -15,6 +15,7 @@ import { Music } from '../components/hq/Music'
 import { Bookings } from '../components/hq/Bookings'
 import { Stage } from '../components/hq/Stage'
 import { Career } from '../components/hq/Career'
+import '../creator.css'
 
 const TABS = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard }, { id: 'brand', label: 'Brand Studio', icon: Palette },

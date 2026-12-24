@@ -7,6 +7,7 @@ import { isMissingSchema } from '../../lib/tickets'
 import { compactNumber } from '../../lib/social'
 import { Avatar, Spinner } from '../../ui'
 import { NameTick } from '../VerifiedBadge'
+import '../../orbit.css'
 
 /*
  * VYBE's own profile identity, built from real data only (nothing invented, no scores):

@@ -3,6 +3,7 @@ import { Music2 } from 'lucide-react'
 import { useAsync } from '../../lib/hooks'
 import { newReleases, type Person, type Release } from '../../lib/music'
 import { useSigned } from '../../ui'
+import '../../creator.css'
 
 /** Discover → the newest songs and beats from creators. Hidden when there are none. */
 export function NewMusic() {

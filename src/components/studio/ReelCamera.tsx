@@ -6,6 +6,7 @@ import { TrackArt } from '../../pages/create/pickers'
 import { MusicSheet } from './MusicSheet'
 import { StudioSheet } from './Overlays'
 import { toast } from '../../ui'
+import '../../studio.css'
 
 export interface Take { file: File; speed: number; filter: FilterKey }
 

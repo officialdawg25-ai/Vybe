@@ -1,0 +1,73 @@
+/* Loaded with its own screen, not at start-up (moved out of styles.css). */
+.live-stage .live-video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+/* Full window on every screen. Portrait streams fill a phone; landscape streams (and every stream on a wide screen) are shown
+   whole. The video element is as large as it appears, so adaptive streaming asks for the layer that fits (1080p on a Full HD
+   screen, less on a phone) instead of being capped by a narrow column. */
+/* Stage: one to four people. Alone, the video fills the screen (landscape shown whole); with guests, an even split. */
+.lv-grid { position: absolute; inset: 0; display: grid; gap: 2px; background: #07060d; }
+.lv-tile { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: #110e22; display: grid; place-items: center; }
+.lv-tile-off { width: 88px; height: 88px; border-radius: 50%; display: grid; place-items: center; font-size: 2.2rem; font-weight: 800; background: linear-gradient(150deg, #7a5cff, #1d1550); }
+.lv-tile-name { position: absolute; left: 8px; bottom: 8px; display: inline-flex; align-items: center; gap: 4px; max-width: calc(100% - 16px); padding: 3px 8px; border-radius: 999px; background: rgba(0,0,0,.5); font-size: .75rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; backdrop-filter: blur(6px); }
+.lv-top { position: absolute; top: 0; left: 0; right: 0; z-index: 3; display: flex; align-items: center; gap: 8px; padding: calc(10px + var(--sat)) 12px 10px; }
+.lv-host { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; color: #fff; text-decoration: none; }
+.lv-host-text { display: grid; min-width: 0; line-height: 1.15; text-shadow: 0 1px 6px rgba(0,0,0,.6); }
+.lv-host-text span { font-size: .78rem; opacity: .85; }
+.lv-pill i { width: 7px; height: 7px; border-radius: 50%; background: #fff; animation: live-pulse 1.4s ease-in-out infinite; }
+.lv-viewers { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 5px 9px; border-radius: 8px; background: rgba(0,0,0,.45); font-size: .78rem; font-weight: 700; backdrop-filter: blur(6px); }
+.lv-close { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 50%; background: rgba(0,0,0,.4); color: #fff; cursor: pointer; }
+.lv-center { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; pointer-events: none; padding: 24px; }
+.lv-msg { pointer-events: auto; max-width: 320px; display: grid; gap: 12px; justify-items: center; text-align: center; padding: 18px; border-radius: 18px; background: rgba(0,0,0,.55); backdrop-filter: blur(8px); }
+.lv-msg p { margin: 0; }
+.lv-hearts { position: absolute; right: 70px; bottom: 160px; z-index: 3; width: 60px; height: 50%; pointer-events: none; }
+.lv-hearts span { position: absolute; bottom: 0; left: 50%; font-size: 1.6rem; animation: lv-float 2.2s ease-out forwards; }
+.lv-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 34vh; overflow-y: auto; mask-image: linear-gradient(180deg, transparent, #000 30%); -webkit-mask-image: linear-gradient(180deg, transparent, #000 30%); max-width: 80%; }
+.lv-log li { font-size: .9rem; line-height: 1.3; text-shadow: 0 1px 6px rgba(0,0,0,.7); }
+.lv-log b { margin-right: 6px; }
+.lv-hint { opacity: .7; }
+.lv-remove { margin-left: 8px; padding: 0; border: 0; background: none; color: #fda4af; font: 700 .75rem var(--font); cursor: pointer; }
+.lv-bar { display: flex; align-items: center; gap: 8px; }
+.lv-form { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; padding: 0 4px 0 14px; min-height: 46px; border-radius: 999px; border: 1px solid rgba(255,255,255,.35); background: rgba(0,0,0,.35); backdrop-filter: blur(6px); }
+.lv-form input { flex: 1; min-width: 0; border: 0; background: transparent; color: #fff; font: 500 .95rem var(--font); outline: none; }
+.lv-form input::placeholder { color: rgba(255,255,255,.7); }
+.lv-form button { display: grid; place-items: center; width: 38px; height: 38px; border: 0; border-radius: 50%; background: transparent; color: #fff; cursor: pointer; }
+.lv-form button:disabled { opacity: .4; }
+.lv-btn.end { background: #e11d48; padding: 0 16px; }
+.lv-btn:focus-visible, .lv-close:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .lv-hearts span, .lv-pill i { animation: none; } }
+/* Live: quality choice before going live, weak-connection notice, sound prompt, measured quality sheet */
+.lv-quality { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 4px 0 8px; }
+.lv-fine { font-size: .8rem; opacity: .75; max-width: 34ch; margin: 0 auto 12px; }
+.lv-weak { padding: 3px 9px; border-radius: 999px; background: rgba(224,179,65,.92); color: #1d1500; font-size: .72rem; font-weight: 800; white-space: nowrap; }
+.lv-sound { position: relative; z-index: 3; margin-top: 12px; background: #fff; color: #15102e; border-color: #fff; }
+.lv-stats { display: grid; gap: 0; margin: 0; }
+.lv-stats > div { display: grid; grid-template-columns: 9.5rem 1fr; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.lv-stats dt { color: var(--text-2); font-size: .9rem; }
+.lv-stats dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+/* ---- Live, TikTok-style: host chip with Follow, action rail on the right, comments bottom-left, clean view ---- */
+.lv-host { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 4px; border-radius: 999px; background: rgba(0,0,0,.32); backdrop-filter: blur(8px); max-width: max-content; }
+.lv-host-link { display: flex; align-items: center; gap: 8px; min-width: 0; color: #fff; text-decoration: none; }
+.lv-host-text b { font-size: .9rem; }
+.lv-host-text { max-width: 42vw; }
+@media (max-width: 420px) { .lv-host-text span { display: none; } }
+.lv-top { gap: 6px; }
+.lv-top .lv-pill { margin-left: auto; font-variant-numeric: tabular-nums; }
+.lv-weak { position: absolute; left: 50%; top: calc(64px + var(--sat)); z-index: 3; transform: translateX(-50%); margin: 0; }
+.lv-rail { position: absolute; right: 8px; bottom: calc(96px + var(--sab)); z-index: 4; display: grid; justify-items: center; gap: 12px; }
+.lv-rbtn:disabled { opacity: .45; cursor: default; }
+.lv-rbtn:focus-visible > svg, .lv-rbtn.sm:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.lv-badge { position: absolute; top: -2px; right: 2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: #e11d48; color: #fff; font: 800 .68rem/18px var(--font); font-style: normal; }
+.lv-react { position: relative; display: grid; justify-items: center; gap: 6px; }
+.lv-tray { position: absolute; right: 60px; top: 0; display: flex; gap: 4px; padding: 6px; border-radius: 999px; background: rgba(0,0,0,.55); backdrop-filter: blur(10px); }
+.lv-tray button { width: 40px; height: 40px; border: 0; border-radius: 50%; background: transparent; font-size: 1.4rem; cursor: pointer; }
+@media (hover: hover) { .lv-tray button:hover { background: rgba(255,255,255,.15); } }
+.lv-pinned { display: flex; align-items: center; gap: 6px; margin: 0; max-width: 100%; padding: 7px 10px; border-radius: 12px; background: rgba(140,118,255,.32); border: 1px solid rgba(255,255,255,.18); backdrop-filter: blur(10px); font-size: .85rem; }
+.lv-pinned b { flex: none; }
+.lv-unpin { margin-left: auto; padding: 2px; border: 0; background: none; color: #fff; cursor: pointer; }
+.lv-poll-q { font-size: .95rem; }
+.lv-poll-opt span { position: relative; }
+.lv-poll-opt:disabled { cursor: default; }
+.lv-poll-meta { display: flex; gap: 10px; align-items: center; font-size: .75rem; opacity: .8; }
+.lv-people { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 6px; }
+.lv-people li { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-m); }
+.lv-unclean { position: absolute; right: 12px; top: calc(12px + var(--sat)); z-index: 5; width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(0,0,0,.35); color: #fff; opacity: .7; cursor: pointer; }
+.stg-embed .lv-top { top: calc(44px + var(--sat)); }

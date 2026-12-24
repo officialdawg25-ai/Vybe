@@ -7,6 +7,7 @@ import { CLIP_MS, fmtMs, songUrl, useSongPlayer, type StudioSong } from '../../l
 import { useAsync } from '../../lib/hooks'
 import { TrackArt } from '../../pages/create/pickers'
 import { Spinner, errMsg, toast } from '../../ui'
+import '../../studio.css'
 
 type Tab = 'foryou' | 'trending' | 'saved' | 'device'
 const TABS: [Tab, string][] = [['foryou', 'For you'], ['trending', 'Trending'], ['saved', 'Saved'], ['device', 'From device']]

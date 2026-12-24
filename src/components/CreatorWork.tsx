@@ -16,6 +16,7 @@ import { artStyle, useArtwork } from '../lib/imgCache'
 import { isStreamPath } from '../lib/stream'
 import { PostMedia } from './PostMedia'
 import { Avatar, Empty, ErrorState, Field, Sheet, Spinner, errMsg, toast, useSigned } from '../ui'
+import '../creator.css'
 import './work.css'
 
 /** Does this person have a creator page the viewer may see? (Row security answers; null = none or hidden.) */

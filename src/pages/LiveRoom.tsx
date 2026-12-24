@@ -19,6 +19,7 @@ import { getDataMode, readConditions } from '../lib/dataMode'
 import { record } from '../lib/metrics'
 import { PROFILES, captureSize, chooseProfile, readLiveStats, sizeLabel, type LivePref, type LiveStats, type ProfileId } from '../lib/liveQuality'
 import { PUBLIC_ORIGIN } from '../lib/native'
+import '../live.css'
 
 const PREF_KEY = 'vybe:live-quality'
 const readPref = (): LivePref => { try { const v = localStorage.getItem(PREF_KEY) as LivePref | null; return v && (v === 'auto' || v in PROFILES) ? v : 'auto' } catch { return 'auto' } }

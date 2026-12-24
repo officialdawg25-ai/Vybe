@@ -4,6 +4,7 @@ import { Sheet } from '../../ui'
 import { fileSize } from '../../lib/media'
 import { MIN_CLIP, clampTrim, clock, frameStrip, type VideoEdit } from '../../lib/videoEdit'
 import { type PickedSong } from '../../pages/create/pickers'
+import '../../studio.css'
 
 /**
  * The video editor shown when a video is added to a post (the way WhatsApp's status editor works): drag the two ends of the

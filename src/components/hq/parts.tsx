@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { Check, ChevronDown, Search, X, type LucideIcon } from 'lucide-react'
 import type { Discipline } from '../../lib/creator'
 import { toast } from '../../ui'
+import '../../creator.css'
 
 /** Shared building blocks, so every Creator HQ tab looks and behaves like part of one place. */
 export function Panel({ id, title, sub, action, children, className = '' }: { id: string; title: string; sub?: ReactNode; action?: ReactNode; children?: ReactNode; className?: string }) {

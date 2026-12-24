@@ -17,6 +17,7 @@ import { OrganiserTools } from '../tickets/OrganiserTools'
 import { ComplaintsSection, ReviewsSection } from '../tickets/EventFeedback'
 import { RefundQueue } from '../RefundQueue'
 import { EventRecapLink } from '../EventRecap'
+import '../../console.css'
 
 export type ConsoleTab = 'overview' | 'tickets' | 'door' | 'promote' | 'audience' | 'settings'
 const TABS: { id: ConsoleTab; label: string; icon: typeof Ticket }[] = [

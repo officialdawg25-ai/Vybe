@@ -7,6 +7,7 @@ import { RELEASE_KINDS, fmtDuration, playUrl, publishedReleases, publishedTracks
 import { PUBLIC_ORIGIN } from '../lib/native'
 import { Empty, ErrorState, Spinner, errMsg, toast, useSigned } from '../ui'
 import { shareLink } from '../components/hq/parts'
+import '../creator.css'
 
 /** /app/u/:username/music — all of a creator's published songs and beats, played one after another. */
 export default function ArtistMusic() {
