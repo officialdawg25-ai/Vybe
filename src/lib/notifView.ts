@@ -30,6 +30,7 @@ export const TEXT: Record<string, string> = {
   live_started: 'is live now',
   live_trending: 'is live and it’s taking off. People are joining',
   org_member: 'joined your organisation’s team',
+  org_order: 'placed an order', org_enquiry: 'sent an enquiry', shop_update: 'updated your shop order', enquiry_reply: 'replied to your enquiry',
   ticket_order: 'updated your ticket order',
   refund_update: 'updated a refund on your order',
   sales_review: 'reviewed ticket sales for your event',
@@ -118,7 +119,8 @@ export function href(n: Note & { actor: { username: string } | null }, actor?: {
   if (n.entity_type === 'booking') return `/app/bookings/${n.entity_id}`
   if (n.entity_type === 'stage') return `/app/stage/${n.entity_id}`
   if (n.entity_type === 'artist_booking') return `/app/artist-bookings/${n.entity_id}`
-  if (n.type === 'identity_claim') return '/org'
+  if (n.type === 'identity_claim' || n.type === 'org_order' || n.type === 'org_enquiry') return '/org'
+  if (n.type === 'shop_update' || n.type === 'enquiry_reply') return '/app/tickets#shop'
   if (n.entity_type === 'order') return `/app/orders/${n.entity_id}`
   if (n.type === 'payout_update') return '/app/earnings'
   if (n.type === 'org_member' || n.type === 'org_follow') return '/org'
@@ -142,7 +144,7 @@ export function cta(n: Note): string {
     opportunity_application: 'Review application', application_update: 'Check status', booking_request: 'Respond', booking_update: 'View booking', artist_booking_update: 'Next step',
     artist_booking_payment: 'See payment', artist_booking_dispute: 'Read dispute', split_invite: 'Review offer', release_published: 'Listen',
     recap_invite: 'Open recap', recap_request: 'Review request', recap_activity: 'See new moments', recap_published: 'Watch recap',
-    collab_invite: 'Review invite', plan_decision: 'Answer', plan_task: 'View your job', discussion_invite: 'Join in', stage_pass: 'Open stage', sponsorship: 'See results', campaign: 'Open campaigns',
+    collab_invite: 'Review invite', plan_decision: 'Answer', plan_task: 'View your job', discussion_invite: 'Join in', stage_pass: 'Open stage', sponsorship: 'See results', campaign: 'Open campaigns', org_order: 'See order', org_enquiry: 'Reply', shop_update: 'Track order', enquiry_reply: 'Read reply',
   }
   return by[n.type] ?? 'Open'
 }
@@ -153,7 +155,7 @@ export function kindOf(n: Note): { filter: 'people' | 'events' | 'vybe'; Icon: L
   if (t === 'security' || t === 'moderation' || t === 'account_status' || t === 'appeal_update' || t === 'verification_update' || t === 'verified') return k('vybe', ShieldCheck, 'warn')
   if (t === 'campaign' || t === 'sponsorship' || t === 'identity_claim') return k('vybe', Sparkles, 'vybe')
   if (t === 'payout_update') return k('events', Wallet, 'money')
-  if (['ticket_order', 'refund_update', 'sales_review', 'event_feedback', 'stage_pass', 'stage_update'].includes(t)) return k('events', Ticket, 'money')
+  if (['ticket_order', 'refund_update', 'sales_review', 'event_feedback', 'stage_pass', 'stage_update', 'org_order', 'shop_update'].includes(t)) return k('events', Ticket, 'money')
   if (['event_invite', 'rsvp', 'new_event', 'event_update', 'event_cancelled', 'org_rsvp', 'plan_decision', 'plan_task'].includes(t)) return k('events', CalendarDays, 'event')
   if (t === 'live_started' || t === 'live_trending') return k('events', Radio, 'live')
   if (t === 'capsule_opened') return k('vybe', Hourglass, 'vybe')

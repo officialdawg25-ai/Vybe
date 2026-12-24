@@ -13,6 +13,7 @@ import { downloadIcs } from '../lib/discover'
 import { directionsUrl } from '../lib/cities'
 import { WHEN_TITLE, countdown, eventOver, ticketWhen, type TicketWhen } from '../lib/ticketTime'
 import { TicketPass } from '../components/tickets/TicketPass'
+import MyShop from '../components/org/MyShop'
 import type { TicketDesign, TierKey } from '../lib/tickets'
 
 interface Ev { id: string; title: string; starts_at: string; ends_at?: string | null; entry_closes_at?: string | null; status?: string; timezone: string; venue: string | null; city: string | null }
@@ -55,6 +56,7 @@ export default function MyTickets() {
           </section>))}
       <DoorDuties />
       <OrderHistory />
+      <MyShop />
       {transfer && <TransferSheet t={transfer} onClose={done => { setTransfer(null); if (done) list.reload() }} />}
     </div>
   )

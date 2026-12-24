@@ -11,6 +11,7 @@ import { CategoryRail, type Tile } from '../components/discover/CategoryRail'
 // starts (prefetchBillboard), so it fills in moments later instead of after a second download.
 import { DiscoverHero } from '../components/HomeBillboard'
 import { EventPoster } from '../components/discover/EventPoster'
+import ShopRail from '../components/org/ShopRail'
 import { ResultsView, type Scope } from '../components/discover/ResultsView'
 import { LocationControl, useDiscoverScope } from '../components/discover/Scope'
 import { INTERESTS, loadRelations } from '../lib/friends'
@@ -348,6 +349,7 @@ function ForYou({ scope, topic, placeName, setMode }: { scope: Scope; topic: str
       <OrgRail title="Artists" kinds={ARTISTS} seeAll={() => setMode('artists')} />
       <OrgRail title="Venues" kinds={VENUES} seeAll={() => setMode('artists')} />
       <OrgRail title="Organisers" kinds={ORGANISERS} seeAll={() => setMode('artists')} />
+      <ShopRail />
       {/* People first (who), then what you can do with them (opportunities), then proof of real experiences (recaps). */}
       <OpportunityRail />
       <DiscussionRail />

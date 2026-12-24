@@ -8,7 +8,7 @@ import { Link } from 'react-router-dom'
 /** Categories from the Community Guidelines; the chosen one leads the report so moderators can sort quickly. */
 const KINDS: [string, string][] = [['spam', 'Spam or scam'], ['harassment', 'Bullying or harassment'], ['hate', 'Hate'], ['violence', 'Violence or threats'], ['sexual', 'Sexual content'], ['child_safety', 'A child may be at risk'], ['self_harm', 'Self-harm'], ['impersonation', 'Pretending to be someone'], ['other', 'Something else']]
 
-export type ReportTarget = { type: 'profile' | 'post' | 'comment' | 'message' | 'community' | 'event' | 'stream' | 'opportunity' | 'recap' | 'recap_asset'; id: string }
+export type ReportTarget = { type: 'profile' | 'post' | 'comment' | 'message' | 'community' | 'event' | 'stream' | 'opportunity' | 'recap' | 'recap_asset' | 'listing'; id: string }
 
 export function ReportSheet({ target, onClose }: { target: ReportTarget; onClose: () => void }) {
   const { uid } = useAuth()

@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useAsync } from '../../lib/hooks'
+import AdminShop from '../../components/org/AdminShop'
 import { callFunction } from '../../lib/functions'
 import { REFUND_LABEL, money, processRefund } from '../../lib/finance'
 import { Empty, ErrorState, Field, Sheet, Spinner, Tabs, errMsg, toast } from '../../ui'
@@ -20,7 +21,7 @@ export default function AdminFinance() {
       <h1 className="t-title" style={{ marginBottom: 4 }}>Finance</h1>
       <p className="t-meta" style={{ marginBottom: 12 }}>Money movements are recorded in an append-only ledger. Every action here is written to the audit log.</p>
       <Tabs value={tab} onChange={setTab} items={[{ id: 'overview', label: 'Overview' }, { id: 'refunds', label: 'Refunds' }, { id: 'disputes', label: 'Chargebacks' }, { id: 'payouts', label: 'Payouts' }, { id: 'accounts', label: 'Bank accounts' }, { id: 'settings', label: 'Fees & VAT' }, { id: 'creator', label: 'Creator plans' }, { id: 'bookings', label: 'Bookings' }, { id: 'stage', label: 'Stage passes' }]} />
-      {tab === 'overview' && <Overview />}{tab === 'refunds' && <Refunds />}{tab === 'disputes' && <Disputes />}{tab === 'payouts' && <Payouts />}{tab === 'accounts' && <Accounts />}{tab === 'settings' && <Settings />}{tab === 'creator' && <CreatorPlans />}{tab === 'bookings' && <AdminBookings />}{tab === 'stage' && <AdminStage />}
+      {tab === 'overview' && <><Overview /><AdminShop /></>}{tab === 'refunds' && <Refunds />}{tab === 'disputes' && <Disputes />}{tab === 'payouts' && <Payouts />}{tab === 'accounts' && <Accounts />}{tab === 'settings' && <Settings />}{tab === 'creator' && <CreatorPlans />}{tab === 'bookings' && <AdminBookings />}{tab === 'stage' && <AdminStage />}
     </>
   )
 }

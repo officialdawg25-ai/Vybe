@@ -97,11 +97,13 @@ export function OrgHistory({ orgId }: { orgId: string }) {
 }
 
 
-const PREFS: { key: 'members' | 'rsvps' | 'follows' | 'campaigns'; label: string; managersOnly?: boolean }[] = [
+const PREFS: { key: 'members' | 'rsvps' | 'follows' | 'campaigns' | 'orders' | 'enquiries'; label: string; managersOnly?: boolean }[] = [
   { key: 'rsvps', label: 'Someone is going to one of our events' },
   { key: 'follows', label: 'Someone follows our page' },
   { key: 'members', label: 'Someone joins the team' },
   { key: 'campaigns', label: 'VYBE reviews one of our campaigns', managersOnly: true },
+  { key: 'orders', label: 'Someone orders from us', managersOnly: true },
+  { key: 'enquiries', label: 'Someone sends an enquiry', managersOnly: true },
 ]
 
 /** The signed-in member's own notification choices for this organisation (each member decides for themselves). */

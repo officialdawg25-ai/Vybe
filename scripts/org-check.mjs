@@ -97,7 +97,7 @@ await t.ctx.close()
 t = await open({ url: '/org/beach-co', role: 'editor' })
 const est = await t.page.locator('.org-stats').textContent()
 check('editors do not see sales or campaign figures', !est.includes('Tickets sold') && !est.includes('Live campaigns') && await t.page.getByText('Sales and campaign figures are shown to owners and admins.').isVisible())
-check('editors have no Settings section', await t.page.getByRole('navigation', { name: 'Organization sections' }).getByRole('button', { name: 'Settings' }).count() === 0)
+check('editors have no Manage › Profile section', await t.page.getByRole('navigation', { name: 'Organization sections' }).getByRole('button', { name: 'Manage' }).count() === 1 && await t.page.getByRole('button', { name: 'Profile', exact: true }).count() === 0)
 await t.ctx.close()
 
 // Identity
@@ -126,7 +126,7 @@ await t.ctx.close()
 
 t = await open({ url: '/org/beach-co?tab=settings' })
 await t.page.getByLabel('Choose a logo').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: PNG }); await t.page.waitForTimeout(500)
-await t.page.getByRole('button', { name: /^Publish/ }).click(); await t.page.getByRole('button', { name: 'Events', exact: true }).click(); await t.page.waitForTimeout(500)
+await t.page.getByRole('navigation', { name: 'Organization sections' }).getByRole('button', { name: 'Publish' }).click(); await t.page.getByRole('button', { name: 'Events', exact: true }).click(); await t.page.waitForTimeout(500)
 const discarded = t.seen.fn.filter(([n, b]) => n === 'media-url' && b.action === 'discard').flatMap(([, b]) => b.paths)
 check('leaving settings without saving removes the uploaded logo (no orphan)', discarded.some(p => p.startsWith(`${ME}/r2-`)) || t.seen.deletes.flat().some(p => p.startsWith(`${ME}/`)), JSON.stringify({ discarded, deletes: t.seen.deletes }))
 await t.ctx.close()
@@ -186,7 +186,7 @@ await t.ctx.close()
 
 // Public page
 t = await open({ url: '/app/pages/beach-co' })
-check('the public page shows the cover, location, website and links', await t.page.locator('.org-cover').count() === 1 && await t.page.getByText('Muizenberg').isVisible() && await t.page.getByRole('link', { name: /beach\.example/ }).getAttribute('href') === 'https://beach.example' && await t.page.getByRole('link', { name: 'Instagram' }).getAttribute('href') === 'https://instagram.com/beachco')
+check('the public page shows the cover, location, website and links', await t.page.locator('.os-cover').count() === 1 && await t.page.getByText('Muizenberg').isVisible() && await t.page.getByRole('link', { name: /beach\.example/ }).getAttribute('href') === 'https://beach.example' && await t.page.getByRole('link', { name: 'Instagram' }).getAttribute('href') === 'https://instagram.com/beachco')
 check('outbound links open safely (noopener, nofollow)', (await t.page.getByRole('link', { name: 'Instagram' }).getAttribute('rel'))?.includes('noopener'))
 await t.ctx.close()
 

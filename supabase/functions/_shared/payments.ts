@@ -1,7 +1,7 @@
 import { md5 } from './md5.ts'
 import type { Env } from './http.ts'
 
-export interface OrderRow { id: string; buyer: string; event_id: string | null; status: string; provider: string | null; total_cents: number; expires_at: string; kind?: 'ticket' | 'badge' | 'sponsor' | 'booking' | 'artist_booking' | 'stage' | 'plan'; booking_id?: string; stream_id?: string; plan_kind?: string }
+export interface OrderRow { id: string; buyer: string; event_id: string | null; status: string; provider: string | null; total_cents: number; expires_at: string; kind?: 'ticket' | 'badge' | 'sponsor' | 'booking' | 'artist_booking' | 'stage' | 'plan' | 'shop'; booking_id?: string; stream_id?: string; plan_kind?: string }
 
 /** Where the buyer lands after paying: tickets go to the order page, VYBE Verified and boosts back to their own screens. */
 export const returnUrl = (env: Env, o: OrderRow, suffix = '') =>
@@ -10,6 +10,7 @@ export const returnUrl = (env: Env, o: OrderRow, suffix = '') =>
     : o.kind === 'booking' ? `${env.APP_ORIGIN}/app/bookings/${o.booking_id}?order=${o.id}${suffix ? `&${suffix}` : ''}`
     : o.kind === 'artist_booking' ? `${env.APP_ORIGIN}/app/artist-bookings?order=${o.id}${suffix ? `&${suffix}` : ''}`
     : o.kind === 'stage' ? `${env.APP_ORIGIN}/app/stage/${o.stream_id}?order=${o.id}${suffix ? `&${suffix}` : ''}`
+    : o.kind === 'shop' ? `${env.APP_ORIGIN}/app/tickets?shop=${o.id}${suffix ? `&${suffix}` : ''}`
     : o.kind === 'plan' ? `${env.APP_ORIGIN}/app/checkout/${o.id}${suffix ? `?${suffix}` : ''}`
     : `${env.APP_ORIGIN}/app/orders/${o.id}${suffix ? `?${suffix}` : ''}`
 

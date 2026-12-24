@@ -27,6 +27,7 @@ const TEXT: Record<string, (who: string) => string> = {
   split_invite: w => `${w} invited you to a release split`, split_response: w => `${w} answered your split invite`,
   release_published: w => `${w} released new music`, credit_confirmed: w => `${w} confirmed your credit`,
   stage_pass: w => `${w} got a Stage pass`, stage_update: () => 'Stage update', org_member: () => 'You were added to an organisation',
+  org_order: () => 'Your organisation has a new order', org_enquiry: w => `${w} sent your organisation an enquiry`, shop_update: () => 'Your shop order was updated', enquiry_reply: () => 'Your enquiry has a reply',
   org_rsvp: w => `${w} is going to your organisation's event`, org_follow: w => `${w} followed your organisation`,
   recap_invite: w => `${w} invited you to a recap`, recap_request: w => `${w} asked to join your recap`, recap_joined: w => `${w} joined your recap`,
   recap_activity: w => `${w} added to a recap`, recap_published: w => `${w} published a recap`,

@@ -957,6 +957,16 @@ end $$;`,
       ['only home or stage are accepted', "exists (select 1 from pg_constraint where conname = 'live_streams_surface_check')"],
       ['members can choose it when going live', "has_column_privilege('authenticated', 'public.live_streams', 'surface', 'insert')"],
     ] },
+  { n: 121, file: '20270208000113_organisation_os.sql', title: 'Organisation workspace, storefront, permissions, enquiries and insights',
+    need: ["exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'live_streams' and column_name = 'surface')", 'apply migration 120 (supabase/manual/update-120) first.'],
+    checks: [
+      ['listings, orders, enquiries and drafts exist', "to_regclass('public.org_listings') is not null and to_regclass('public.shop_orders') is not null and to_regclass('public.org_enquiries') is not null and to_regclass('public.org_drafts') is not null"],
+      ['every new table has row security', "(select bool_and(relrowsecurity) from pg_class where oid in ('public.org_listings'::regclass, 'public.org_listing_files'::regclass, 'public.org_collections'::regclass, 'public.org_collection_items'::regclass, 'public.shop_orders'::regclass, 'public.org_enquiries'::regclass, 'public.org_drafts'::regclass, 'public.org_views'::regclass))"],
+      ['members cannot write orders directly', "not has_table_privilege('authenticated', 'public.shop_orders', 'insert') and not has_table_privilege('authenticated', 'public.shop_orders', 'update')"],
+      ['only the payment functions can settle an order', "not has_function_privilege('authenticated', 'public.fulfill_shop_order(uuid,text,text,bigint)', 'execute')"],
+      ['payouts include completed shop sales', "position('shop_settled_cents' in pg_get_functiondef('public.payout_balance(uuid)'::regprocedure)) > 0 and position('shop_settled_cents' in pg_get_functiondef('public.payout_balance_for(uuid,uuid)'::regprocedure)) > 0"],
+      ['paid checkout for listings starts off', "exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'platform_config' and column_name = 'shop_checkout_enabled' and column_default = 'false')"],
+    ] },
 ]
 
 for (const u of UPDATES) {
