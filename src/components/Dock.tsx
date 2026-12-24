@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react'
+import { onSurface } from '../lib/liveSurface'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { CalendarDays, CalendarPlus, Clapperboard, Compass, Home, Radio, SquarePlay, Users, UsersRound, X } from 'lucide-react'
 import { VMark } from '../brand/Logo'
@@ -33,7 +34,7 @@ const REFRESH = 120_000, HOLD_MS = 220
 export async function loadHappening(uid: string, now = new Date()): Promise<Happening | null> {
   const friends = (await friendIds(uid).catch(() => [] as string[])).slice(0, 200)
   if (friends.length) {
-    const { data } = await supabase.from('live_streams').select('id,title,profiles:host(username,display_name)').eq('status', 'live').is('space_id', null).in('host', friends).order('started_at', { ascending: false }).limit(1)
+    const { data } = await onSurface('home', () => supabase.from('live_streams').select('id,title,profiles:host(username,display_name)').eq('status', 'live').is('space_id', null).in('host', friends).order('started_at', { ascending: false }).limit(1))
     const s = (data as unknown as { id: string; title: string; profiles: { username: string; display_name: string | null } | null }[] | null)?.[0]
     if (s) return { key: `live:${s.id}`, to: `/app/live/${s.id}`, title: `${s.profiles?.display_name || s.profiles?.username || 'A friend'} is live`, detail: s.title }
   }

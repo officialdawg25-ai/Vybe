@@ -65,7 +65,7 @@ export function Stage() {
         {open.length ? <ul className="hq-rows">{open.map(row)}</ul> : <Empty icon={Radio} title="Nothing coming up">Schedule a stream or sell passes, and it shows here.</Empty>}
       </Panel>
       {past.length > 0 && <Panel id="cs-past" title="Past"><ul className="hq-rows">{past.map(row)}</ul></Panel>}
-      {sheet && <GoLiveSheet initial={sheet} onClose={() => { setSheet(null); d.reload() }} />}
+      {sheet && <GoLiveSheet surface="stage" initial={sheet} onClose={() => { setSheet(null); d.reload() }} />}
     </div>
   )
 }

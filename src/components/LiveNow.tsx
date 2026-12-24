@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, type ComponentProps } from 'react'
+import { onSurface } from '../lib/liveSurface'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
@@ -15,7 +16,7 @@ interface Row { id: string; host: string; title: string; event_id: string | null
 export function LiveNow() {
   const { uid } = useAuth()
   const list = useAsync(async () => {
-    const { data, error } = await supabase.from('live_streams').select('id,host,title,event_id,profiles:host(username,display_name,avatar_path)').eq('status', 'live').is('space_id', null).order('started_at', { ascending: false }).limit(20)
+    const { data, error } = await onSurface('home', () => supabase.from('live_streams').select('id,host,title,event_id,profiles:host(username,display_name,avatar_path)').eq('status', 'live').is('space_id', null).order('started_at', { ascending: false }).limit(20))
     if (error) return [] as Row[]
     return (data ?? []) as unknown as Row[]
   }, [uid])

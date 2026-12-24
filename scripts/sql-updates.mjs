@@ -950,6 +950,13 @@ end $$;`,
       ['only administrators change sounds', "exists (select 1 from pg_policies where tablename = 'app_sounds' and policyname = 'app_sounds_admin')"],
       ['recommendations are written only through functions', "not has_table_privilege('authenticated', 'public.creator_recommendations', 'insert') and has_function_privilege('authenticated', 'public.creator_trust(uuid)', 'execute')"],
     ] },
+  { n: 120, file: '20270207000112_live_surface.sql', title: 'Casual lives on Home, STAGE shows in STAGE',
+    need: ["to_regclass('public.message_drafts') is not null", 'apply migration 119 (supabase/manual/update-119) first.'],
+    checks: [
+      ['every stream says where it shows', "exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'live_streams' and column_name = 'surface' and is_nullable = 'NO')"],
+      ['only home or stage are accepted', "exists (select 1 from pg_constraint where conname = 'live_streams_surface_check')"],
+      ['members can choose it when going live', "has_column_privilege('authenticated', 'public.live_streams', 'surface', 'insert')"],
+    ] },
 ]
 
 for (const u of UPDATES) {

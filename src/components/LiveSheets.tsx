@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Bell, CalendarClock, CalendarPlus, Check, Globe2, Lock, Radio, Share2, Ticket, Users, Eye } from 'lucide-react'
+import { Bell, CalendarClock, CalendarPlus, Check, Globe2, Lock, Radio, Share2, Ticket, Users, Eye, House, Mic2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync, useSubmit } from '../lib/hooks'
@@ -8,9 +8,10 @@ import { createStage } from '../lib/stage'
 import { getCreator } from '../lib/creator'
 import { centsFromRand, myCommercialTerms, pct } from '../lib/commercial'
 import { localTimeZone, zonedLocalToUtc } from '../lib/format'
-import { money } from '../lib/tickets'
+import { isMissingSchema, money } from '../lib/tickets'
 import { PUBLIC_ORIGIN } from '../lib/native'
 import { Field, Sheet, errMsg, toast } from '../ui'
+import type { Surface } from '../lib/liveSurface'
 import './live-sheets.css'
 
 /** Going live and scheduling, in one place: start now, or plan a free, ticket-holder or paid (VYBE STAGE) stream.
@@ -51,13 +52,35 @@ function Ideas({ onPick, prefix = '' }: { onPick: (t: string) => void; prefix?: 
 }
 
 /** Start broadcasting right away, or switch to scheduling (free or paid) without leaving the sheet. */
-export function GoLiveSheet({ onClose, initial = 'now' }: { onClose: () => void; initial?: 'now' | 'schedule' | 'paid' }) {
+export function GoLiveSheet({ onClose, initial = 'now', surface = 'home' }: { onClose: () => void; initial?: 'now' | 'schedule' | 'paid'; surface?: Surface }) {
   const [mode, setMode] = useState(initial)
-  if (mode !== 'now') return <ScheduleSheet onClose={onClose} initialKind={mode === 'paid' ? 'paid' : 'free'} />
-  return <GoNow onClose={onClose} onSchedule={k => setMode(k)} />
+  if (mode !== 'now') return <ScheduleSheet onClose={onClose} initialKind={mode === 'paid' ? 'paid' : 'free'} surface={surface} />
+  return <GoNow surface={surface} onClose={onClose} onSchedule={k => setMode(k)} />
 }
 
-function GoNow({ onClose, onSchedule }: { onClose: () => void; onSchedule: (k: 'schedule' | 'paid') => void }) {
+/** A casual live (Home) or a STAGE show (Reels). Separate from who may watch. */
+function Where({ value, onChange }: { value: Surface; onChange: (v: Surface) => void }) {
+  return (
+    <div className="gl-aud" role="radiogroup" aria-label="Where it shows">
+      <button type="button" role="radio" aria-checked={value === 'home'} className={`gl-opt${value === 'home' ? ' on' : ''}`} onClick={() => onChange('home')}>
+        <House size={18} aria-hidden /><b>Casual live</b><small>Shows on Home</small>
+      </button>
+      <button type="button" role="radio" aria-checked={value === 'stage'} className={`gl-opt${value === 'stage' ? ' on' : ''}`} onClick={() => onChange('stage')}>
+        <Mic2 size={18} aria-hidden /><b>STAGE show</b><small>Shows in Reels, STAGE</small>
+      </button>
+    </div>
+  )
+}
+
+/** Saves a stream with where it shows; a database without that column yet (before update 120) still takes the rest. */
+async function insertStream(row: Record<string, unknown>, surface: Surface) {
+  const run = (r: Record<string, unknown>) => supabase.from('live_streams').insert(r).select('id').single()
+  const res = await run({ ...row, surface })
+  return res.error && isMissingSchema(res.error) ? run(row) : res
+}
+
+function GoNow({ onClose, onSchedule, surface }: { onClose: () => void; onSchedule: (k: 'schedule' | 'paid') => void; surface: Surface }) {
+  const [where, setWhere] = useState(surface)
   const { uid, profile } = useAuth()
   const nav = useNavigate()
   const me = profile?.display_name || profile?.username
@@ -68,7 +91,7 @@ function GoNow({ onClose, onSchedule }: { onClose: () => void; onSchedule: (k: '
   const go = async () => {
     if (title.trim().length < 2) return setErr('Give your stream a title.')
     setBusy(true); setErr('')
-    const { data, error } = await supabase.from('live_streams').insert({ host: uid, title: title.trim().slice(0, 120), visibility }).select('id').single()
+    const { data, error } = await insertStream({ host: uid, title: title.trim().slice(0, 120), visibility }, where)
     setBusy(false)
     if (error) return setErr(errMsg(error))
     onClose(); nav(`/app/live/${data.id}/host`)
@@ -78,6 +101,8 @@ function GoNow({ onClose, onSchedule }: { onClose: () => void; onSchedule: (k: '
       <div className="gl">
         <Field id="gl-title" label="What’s happening?"><input id="gl-title" className="input" value={title} maxLength={120} onChange={e => setTitle(e.target.value)} /></Field>
         <Ideas onPick={t => setTitle(me ? `${me}: ${t}` : t)} />
+        <span className="t-name gl-lbl">Where it shows</span>
+        <Where value={where} onChange={setWhere} />
         <span className="t-name gl-lbl">Who can watch</span>
         <Audience value={visibility} onChange={setVisibility} />
         <p className="gl-reach"><Bell size={16} aria-hidden /> {visibility === 'public' ? 'Every friend and follower gets a notification the moment you start.' : 'Every friend gets a notification the moment you start.'} You check your camera before anyone sees you.</p>
@@ -108,7 +133,8 @@ function quickTimes(): { label: string; value: string }[] {
 }
 
 /** Schedule a stream: free, for a plan's ticket holders, or with paid passes (VYBE STAGE). */
-export function ScheduleSheet({ onClose, initialKind = 'free' }: { onClose: () => void; initialKind?: Kind }) {
+export function ScheduleSheet({ onClose, initialKind = 'free', surface = 'home' }: { onClose: () => void; initialKind?: Kind; surface?: Surface }) {
+  const [where, setWhere] = useState(surface)
   const { uid } = useAuth()
   const [kind, setKind] = useState<Kind>(initialKind)
   const [title, setTitle] = useState('')
@@ -150,7 +176,7 @@ export function ScheduleSheet({ onClose, initialKind = 'free' }: { onClose: () =
         if (kind === 'tickets' && !eventId) return setErr('Choose the plan whose ticket holders can watch.')
         const row: Record<string, unknown> = { host: uid, title: title.trim(), visibility, scheduled_for: iso, recording_consent: consent }
         if (kind === 'tickets') { row.event_id = eventId; row.access = 'ticket' }
-        const { data, error } = await supabase.from('live_streams').insert(row).select('id').single()
+        const { data, error } = await insertStream(row, kind === 'free' ? where : 'stage')
         if (error) return setErr(errMsg(error))
         setMade({ id: data.id, title: title.trim(), when: iso, kind, price: null })
       }
@@ -204,6 +230,7 @@ export function ScheduleSheet({ onClose, initialKind = 'free' }: { onClose: () =
           <Field id="l-ev" label="Which plan’s ticket holders"><select id="l-ev" className="select" value={eventId} onChange={e => setEventId(e.target.value)}><option value="">Choose a plan</option>{plans.map(e => <option key={e.id} value={e.id}>{e.title}</option>)}</select></Field>
         )}
 
+        {kind === 'free' && <><span className="t-name gl-lbl">Where it shows</span><Where value={where} onChange={setWhere} /></>}
         <span className="t-name gl-lbl">Who can {kind === 'paid' ? 'see it' : 'watch'}</span>
         <Audience value={visibility} onChange={setVisibility} />
         {kind !== 'paid' && <label className="row gl-check"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} /> <span>I’d like this stream recorded for replay <small className="t-meta">(recordings aren’t switched on yet)</small></span></label>}

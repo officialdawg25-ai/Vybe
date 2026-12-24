@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type TouchEvent, type WheelEvent } from 'react'
+import { onSurface } from '../lib/liveSurface'
 import { Link, useNavigate } from 'react-router-dom'
 import { ChevronDown, ChevronUp, Radio, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
@@ -32,7 +33,7 @@ export default function StageLive({ embedded = false }: { embedded?: boolean }) 
   const current = useRef<string | null>(lastWatched)
 
   const load = useCallback(async () => {
-    const { data, error } = await supabase.from('live_streams').select(COLS).eq('status', 'live').is('space_id', null).order('started_at', { ascending: false }).limit(50)
+    const { data, error } = await onSurface('stage', () => supabase.from('live_streams').select(COLS).eq('status', 'live').is('space_id', null).order('started_at', { ascending: false }).limit(50))
     if (error) { setErr(errMsg(error)); return }
     const list = ((data ?? []) as unknown as LiveRow[]).filter(r => r.host !== uid)
     setErr('')
@@ -95,7 +96,7 @@ export default function StageLive({ embedded = false }: { embedded?: boolean }) 
         </div>}>
           When people and pages you can see go live, they show up here: swipe to move from one to the next.
         </Empty>
-        {going && <GoLiveSheet onClose={() => setGoing(false)} />}
+        {going && <GoLiveSheet surface="stage" onClose={() => setGoing(false)} />}
       </div>
     )
   }
