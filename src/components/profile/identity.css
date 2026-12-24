@@ -8,7 +8,6 @@
 .pid-bar { display: flex; align-items: center; gap: 4px; padding: calc(var(--sat, 0px) + 8px) var(--s3) 0; }
 .pid-ib { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: var(--text); cursor: pointer; }
 .pid-top.has-cover .pid-ib { background: rgba(10, 8, 20, .45); color: #fff; }
-.pid-top .pf-cam { bottom: 8px; right: 12px; }
 
 .pf .pf-card { margin-top: -56px; gap: 0; padding: 0 var(--s4); }
 .pf .pid-top.has-cover + .pf-card, .pf .pid-top.has-cover ~ .pf-card { margin-top: -88px; }

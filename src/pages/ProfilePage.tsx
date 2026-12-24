@@ -160,11 +160,11 @@ export default function ProfilePage() {
         <header className="pid-bar">
           <button className="pid-ib" aria-label="Back" onClick={() => (window.history.length > 1 ? nav(-1) : nav('/app'))}><ChevronLeft size={24} /></button><span className="grow" />
           {owner || preview
-            ? <><Link className="pid-ib" to="/app/create" aria-label="Create a post"><SquarePlus size={22} /></Link>
+            ? <>{owner && <button className="pid-ib" aria-label={cover ? 'Change cover photo' : 'Add a cover photo'} title={cover ? 'Change cover photo' : 'Add a cover photo'} onClick={() => coverIn.current?.click()}><Camera size={22} /></button>}
+                <Link className="pid-ib" to="/app/create" aria-label="Create a post"><SquarePlus size={22} /></Link>
                 <Link className="pid-ib" to="/app/profile/settings" aria-label="Profile settings"><Settings2 size={22} /></Link></>
             : <button className="pid-ib" aria-label="More options" onClick={() => setMenu(true)}><EllipsisVertical size={22} /></button>}
         </header>
-        {owner && <button className="pf-cam" aria-label={cover ? 'Change cover photo' : 'Add a cover photo'} onClick={() => coverIn.current?.click()}><Camera size={18} /><span>{cover ? 'Edit cover' : 'Add cover'}</span></button>}
       </div>
       {preview && <div className="notice prof-as" role="status"><span>Viewing your profile as <b>{viewAs === 'public' ? 'the public' : 'a friend'}</b>.</span><button className="btn sm" onClick={() => setParams({}, { replace: true })}>Exit</button></div>}
 
