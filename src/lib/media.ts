@@ -1,6 +1,6 @@
 import { supabase } from './supabase'
 import { callFunction } from './functions'
-import { UploadError, backoff, queued, tracked, uploadObject, xhrRequest } from './upload'
+import { UploadError, backoff, classify, queued, tracked, uploadObject, xhrRequest } from './upload'
 import { noteMedia } from './mediaHealth'
 import { OFFLINE_KEYS, isOffline, readJson, writeJson } from './offlineMode'
 import { uploadToStream } from './stream'
@@ -80,6 +80,10 @@ export async function uploadToR2(uid: string, file: Blob, t: Transfer = {}, kind
   const type = file.type.split(';')[0] || (kind === 'image' ? 'image/webp' : kind === 'audio' ? 'audio/webm' : kind === 'video' ? 'video/mp4' : 'application/octet-stream')
   const label = kind === 'image' ? 'picture' : kind === 'video' ? 'video' : kind === 'audio' ? 'recording' : kind === 'evidence' ? 'evidence file' : 'file'
   return tracked(kind === 'image' ? 'upload_picture' : kind === 'video' ? 'upload_video' : kind === 'audio' ? 'upload_sound' : 'upload_file', queued(async () => {
+    if (file.size > 10 * 1024 * 1024) {
+      const path = await (await import('./resumable')).uploadInParts(file, type, kind, name, { UploadError, backoff, classify, xhrRequest }, t)
+      if (path) return path
+    }
     for (let attempt = 0; ; attempt++) {
       if (t.signal?.aborted) throw new UploadError('cancelled', 'Upload cancelled.')
       let u: { url: string; path: string; headers: Record<string, string> }

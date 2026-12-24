@@ -60,7 +60,7 @@ export default function OrgPage() {
     }
   }, [id])
   useEffect(() => { document.title = org.data ? `${org.data.name} · VYBE` : 'Page · VYBE' }, [org.data])
-  useEffect(() => { if (id) void supabase.rpc('record_org_view', { p_org: id }).then(() => {}, () => {}) }, [id])
+  useEffect(() => { if (id) void supabase.rpc('record_org_view', { p_org: id, p_source: new URLSearchParams(location.search).get('from') === 'discover' ? 'discover' : (window.history.state?.idx ?? 0) === 0 ? 'link' : 'app' }).then(() => {}, () => {}) }, [id])
   const [asking, setAsking] = useState(false)
 
   if (org.loading) return <Spinner />

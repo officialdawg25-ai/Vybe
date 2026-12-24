@@ -20,7 +20,7 @@ beforeAll(async () => {
   db = new PGlite()
   await db.exec(STUBS)
   await db.exec('create role service_role nologin bypassrls; grant usage on schema public, auth, storage to service_role;')
-  for (const f of readdirSync(dir).filter(f => f.endsWith('.sql')).sort()) await db.exec(readFileSync(new URL(f, dir), 'utf8'))
+  for (const f of readdirSync(dir).filter(f => f.endsWith('.sql') && f < '20270209').sort()) await db.exec(readFileSync(new URL(f, dir), 'utf8'))
   for (const n of ['owner', 'editor', 'analyst', 'writer', 'buyer', 'other'] as const)
     id[n] = (await root(`insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id`, [`${n}@example.com`, JSON.stringify({ username: n })]))[0].id
   id.org = (await as(id.owner, `insert into public.organizations (name, slug, kind, created_by) values ('Studio', 'studio', 'business', '${id.owner}') returning id`))[0].id

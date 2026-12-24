@@ -32,6 +32,7 @@ import { Command } from '../components/org/Command'
 import { Listings } from '../components/org/Listings'
 import { Collections } from '../components/org/Collections'
 import { Orders } from '../components/org/Orders'
+import { Calendar } from '../components/org/Slots'
 import { Enquiries, People } from '../components/org/Audience'
 import { Insights } from '../components/org/Insights'
 import { Drafts } from '../components/org/Drafts'
@@ -108,6 +109,7 @@ export function OrgDashboard() {
         {tab === 'listings' && <Listings orgId={o.id} access={access} capabilities={o.capabilities ?? null} />}
         {tab === 'collections' && <Collections orgId={o.id} />}
         {tab === 'orders' && <Orders orgId={o.id} />}
+        {tab === 'calendar' && <Calendar orgId={o.id} />}
         {tab === 'bookings' && <ArtistSetup orgId={o.id} orgName={o.name} />}
         {tab === 'campaigns' && <OrgCampaigns orgId={o.id} orgName={o.name} />}
         {tab === 'finance' && <><FinancePanel orgId={o.id} /><h2 className="t-section" style={{ margin: '24px 0 8px' }}>Refund requests</h2><RefundQueue orgId={o.id} /></>}

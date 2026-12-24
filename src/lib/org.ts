@@ -59,7 +59,7 @@ export const runsEvents = (caps: Capability[] | null | undefined) => !caps?.leng
 export type Area = 'overview' | 'publish' | 'commerce' | 'audience' | 'insights' | 'manage'
 export const AREA_LABEL: Record<Area, string> = { overview: 'Overview', publish: 'Publish', commerce: 'Commerce', audience: 'Audience', insights: 'Insights', manage: 'Manage' }
 export type Tab = 'overview' | 'posts' | 'events' | 'communities' | 'media' | 'checkin' | 'campaigns'
-  | 'listings' | 'collections' | 'orders' | 'finance' | 'bookings'
+  | 'listings' | 'collections' | 'orders' | 'calendar' | 'finance' | 'bookings'
   | 'audience' | 'enquiries' | 'insights'
   | 'settings' | 'members' | 'opportunities' | 'credits'
 export interface Section { id: Tab; label: string; area: Area }
@@ -79,6 +79,7 @@ export function sections(a: Access, o: { kind: string; capabilities?: Capability
     [sells && can(a, 'commerce'), 'listings', 'Listings', 'commerce'],
     [sells && can(a, 'commerce'), 'collections', 'Collections', 'commerce'],
     [sells && can(a, 'commerce'), 'orders', 'Orders', 'commerce'],
+    [sells && can(a, 'commerce') && kindsFor(o.capabilities ?? null).some(k => k === 'service' || k === 'reservation'), 'calendar', 'Calendar', 'commerce'],
     [manage && o.kind === 'artist', 'bookings', 'Artist bookings', 'commerce'],
     [manage, 'finance', 'Finance & refunds', 'commerce'],
     [can(a, 'audience'), 'audience', 'People', 'audience'],

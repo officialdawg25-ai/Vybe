@@ -967,6 +967,16 @@ end $$;`,
       ['payouts include completed shop sales', "position('shop_settled_cents' in pg_get_functiondef('public.payout_balance(uuid)'::regprocedure)) > 0 and position('shop_settled_cents' in pg_get_functiondef('public.payout_balance_for(uuid,uuid)'::regprocedure)) > 0"],
       ['paid checkout for listings starts off', "exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'platform_config' and column_name = 'shop_checkout_enabled' and column_default = 'false')"],
     ] },
+  { n: 122, file: '20270209000114_organisation_depth.sql', title: 'Organisation publications with media and scheduling, booking calendar, behaviour analysis',
+    need: ["to_regclass('public.org_listings') is not null", 'apply migration 121 (supabase/manual/update-121) first.'],
+    checks: [
+      ['time slots exist with row security', "(select relrowsecurity from pg_class where oid = 'public.org_slots'::regclass)"],
+      ['members cannot write slots directly', "not has_table_privilege('authenticated', 'public.org_slots', 'insert')"],
+      ['ordering and enquiring take a time slot', "to_regprocedure('public.create_shop_order(uuid,integer,text,text,jsonb,uuid)') is not null and to_regprocedure('public.submit_enquiry(uuid,text,uuid,timestamptz,uuid)') is not null"],
+      ['the older versions are gone', "to_regprocedure('public.create_shop_order(uuid,integer,text,text,jsonb)') is null and to_regprocedure('public.record_org_view(uuid,uuid)') is null"],
+      ['drafts can be scheduled with media', "exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'org_drafts' and column_name = 'publish_at') and to_regprocedure('public.publish_due_drafts(uuid)') is not null"],
+      ['only the server runs the scheduler', "not has_function_privilege('authenticated', 'public.publish_due_drafts(uuid)', 'execute')"],
+    ] },
 ]
 
 for (const u of UPDATES) {

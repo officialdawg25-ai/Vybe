@@ -11,7 +11,7 @@ import { FULFILMENT_LABEL, ORDER_COLS, optional, type Enquiry, type ShopOrder } 
 import { when } from './shared'
 import './org.css'
 
-type Order = ShopOrder & { expires_at: string; organizations: { name: string; slug: string } | null }
+type Order = ShopOrder & { expires_at: string; organizations: { name: string; slug: string } | null } & { org_slots?: { starts_at: string } | null }
 type Ask = Enquiry & { organizations: { name: string; slug: string } | null }
 
 /** The buyer's side: what they ordered from organisations, their files, and the replies to what they asked. */
@@ -20,7 +20,7 @@ export default function MyShop() {
   const [params] = useSearchParams()
   const back = params.get('shop')
   const d = useAsync(async () => {
-    const orders = await optional<Order[]>(supabase.from('shop_orders').select(`${ORDER_COLS},expires_at,organizations(name,slug)`).eq('buyer', uid!).order('created_at', { ascending: false }).limit(30))
+    const orders = await optional<Order[]>(supabase.from('shop_orders').select(`${ORDER_COLS},expires_at,organizations(name,slug),org_slots(starts_at)`).eq('buyer', uid!).order('created_at', { ascending: false }).limit(30))
     if (!orders) return null
     const asks = (await optional<Ask[]>(supabase.from('org_enquiries').select('id,organization_id,listing_id,from_user,message,preferred_at,status,reply,created_at,organizations(name,slug)').eq('from_user', uid!).order('created_at', { ascending: false }).limit(20))) ?? []
     const digital = orders.filter(o => o.status === 'paid' && o.kind === 'digital').map(o => o.listing_id)
@@ -53,6 +53,7 @@ export default function MyShop() {
         <ul className="os-list">{shown.map(o => (
           <li key={o.id} className="os-enq">
             <p><b>{o.title}{o.qty > 1 && ` × ${o.qty}`}</b></p>
+            {o.org_slots && <p>Booked for {when(o.org_slots.starts_at)}</p>}
             <p className="t-meta">{o.organizations && <Link to={`/app/pages/${o.organizations.slug}`}>{o.organizations.name}</Link>} · {when(o.created_at)} · {o.total_cents ? money(o.total_cents) : 'Free'}</p>
             <span className={`os-state ${o.status === 'paid' ? 'published' : o.status === 'pending' ? 'pending' : 'bad'}`}>{o.status === 'paid' ? (o.refund_requested_at ? 'Refund being arranged' : FULFILMENT_LABEL[o.fulfilment]) : o.status === 'pending' ? 'Not paid yet' : o.status}</span>
             <div className="os-actions">

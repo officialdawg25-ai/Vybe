@@ -8,6 +8,7 @@ import { Field, errMsg, toast } from '../../ui'
 import { ReportSheet } from '../Report'
 import { ProviderLogo } from '../brand/PaymentMarks'
 import { KIND_LABEL, optional, type Listing } from '../../lib/org'
+import { SlotPicker, useSlots } from './Slots'
 import { Thumb, price } from './shared'
 
 export function ListingGrid({ rows, onOpen, rail }: { rows: Listing[]; onOpen: (id: string) => void; rail?: boolean }) {
@@ -33,6 +34,10 @@ export function ItemSheet({ listing: l, orgName, onClose }: { listing: Listing; 
   const [key] = useState(newIdempotencyKey)
   const [err, setErr] = useState('')
   const [busy, submit] = useSubmit()
+  const timed = l.kind === 'service' || l.kind === 'reservation'
+  const slots = useSlots(timed ? l.id : null)
+  const [slot, setSlot] = useState<string | null>(null)
+  const hasTimes = Boolean(slots.data?.length)
   const shop = useAsync(async () => await optional<ShopState>(supabase.rpc('shop_state')).catch(() => null), [])
   const left = useAsync(async () => {
     if (l.stock == null) return null
@@ -51,7 +56,7 @@ export function ItemSheet({ listing: l, orgName, onClose }: { listing: Listing; 
     setErr('')
     if (ships && (!contact.name.trim() || !contact.address.trim())) return setErr('Add your name and where it should go.')
     try {
-      const { data, error } = await supabase.rpc('create_shop_order', { p_listing: l.id, p_qty: qty, p_provider: paid ? provider : null, p_idem: key, p_contact: contact })
+      const { data, error } = await supabase.rpc('create_shop_order', { p_listing: l.id, p_qty: qty, p_provider: paid ? provider : null, p_idem: key, p_contact: contact, ...(slot ? { p_slot: slot } : {}) })
       if (error) throw new Error(error.message)
       const o = data as { id: string; status: string }
       if (o.status === 'pending') submitCheckout(await startPayment(o.id))
@@ -60,7 +65,7 @@ export function ItemSheet({ listing: l, orgName, onClose }: { listing: Listing; 
   })
 
   if (reporting) return <ReportSheet target={{ type: 'listing', id: l.id }} onClose={() => setReporting(false)} />
-  if (asking) return <EnquirySheet orgId={l.organization_id} orgName={orgName} listing={l} onClose={() => setAsking(false)} />
+  if (asking) return <EnquirySheet orgId={l.organization_id} orgName={orgName} listing={l} chosen={slot} onClose={() => setAsking(false)} />
   return (
     <BackSheet title={l.title} onClose={onClose}>
       {l.images.length > 1 ? <ul className="os-highlight" aria-label="Pictures">{l.images.map((p, n) => <li key={p}><Thumb path={p} alt={`${l.title}, picture ${n + 1}`} /></li>)}</ul> : <Thumb path={l.images[0]} alt={l.title} />}
@@ -68,6 +73,7 @@ export function ItemSheet({ listing: l, orgName, onClose }: { listing: Listing; 
       <p className="t-meta">{KIND_LABEL[l.kind]} from {orgName}{left.data != null && ` · ${soldOut ? 'Sold out' : `${left.data} left`}`}</p>
       {l.description && <p style={{ whiteSpace: 'pre-wrap', margin: '10px 0' }}>{l.description}</p>}
       {l.delivery_note && <p className="t-support">{l.delivery_note}</p>}
+      {hasTimes && <SlotPicker slots={slots.data!} value={slot} onChange={setSlot} />}
       {buying && <div className="os-buy">
         {ships && <Field id="by-q" label="Quantity"><input id="by-q" className="input" type="number" min={1} max={Math.min(20, left.data ?? 20)} value={qty} onChange={e => setQty(Math.max(1, Math.min(20, Number(e.target.value) || 1)))} /></Field>}
         {ships && <>
@@ -84,7 +90,7 @@ export function ItemSheet({ listing: l, orgName, onClose }: { listing: Listing; 
       {err && <p className="error" role="alert">{err}</p>}
       <div className="os-actions">
         {open && !soldOut && (buying || !ships && !paid
-          ? <button type="button" className="btn primary" disabled={busy} onClick={order}>{paid ? `Pay ${money(sub + fee)}` : 'Get it free'}</button>
+          ? <button type="button" className="btn primary" disabled={busy || (hasTimes && !slot)} onClick={order}>{paid ? `Pay ${money(sub + fee)}` : 'Get it free'}</button>
           : <button type="button" className="btn primary" onClick={() => setBuying(true)}>{paid ? (l.kind === 'reservation' || l.kind === 'service' ? 'Book and pay' : 'Buy') : 'Order'}</button>)}
         <button type="button" className={open && !soldOut ? 'btn' : 'btn primary'} onClick={() => setAsking(true)}>{l.kind === 'reservation' ? 'Request a time' : l.kind === 'service' ? 'Ask for a commission or quote' : 'Enquire'}</button>
       </div>
@@ -93,7 +99,10 @@ export function ItemSheet({ listing: l, orgName, onClose }: { listing: Listing; 
   )
 }
 
-export function EnquirySheet({ orgId, orgName, listing, onClose }: { orgId: string; orgName: string; listing?: Listing; onClose: () => void }) {
+export function EnquirySheet({ orgId, orgName, listing, chosen = null, onClose }: { orgId: string; orgName: string; listing?: Listing; chosen?: string | null; onClose: () => void }) {
+  const timed = listing?.kind === 'service' || listing?.kind === 'reservation'
+  const slots = useSlots(timed ? listing!.id : null)
+  const [slot, setSlot] = useState(chosen)
   const [message, setMessage] = useState('')
   const [time, setTime] = useState('')
   const [err, setErr] = useState('')
@@ -101,14 +110,15 @@ export function EnquirySheet({ orgId, orgName, listing, onClose }: { orgId: stri
   const send = () => submit(async () => {
     setErr('')
     if (!message.trim()) return setErr('Write your message.')
-    const { error } = await supabase.rpc('submit_enquiry', { p_org: orgId, p_message: message.trim(), p_listing: listing?.id ?? null, p_preferred: time ? new Date(time).toISOString() : null })
+    const { error } = await supabase.rpc('submit_enquiry', { p_org: orgId, p_message: message.trim(), p_listing: listing?.id ?? null, p_preferred: time ? new Date(time).toISOString() : null, ...(slot ? { p_slot: slot } : {}) })
     if (error) return setErr(error.code === 'PGRST202' ? 'Enquiries are not available yet.' : errMsg(error))
     toast('Sent. Replies appear under My Tickets.'); onClose()
   })
   return (
     <BackSheet title={listing ? `About ${listing.title}` : `Message ${orgName}`} onClose={onClose}>
       <Field id="en-m" label="Your message"><textarea id="en-m" className="textarea" rows={4} maxLength={1000} value={message} onChange={e => setMessage(e.target.value)} /></Field>
-      {listing?.kind === 'reservation' && <Field id="en-t" label="Preferred date and time"><input id="en-t" className="input" type="datetime-local" value={time} onChange={e => setTime(e.target.value)} /></Field>}
+      {slots.data?.length ? <SlotPicker slots={slots.data} value={slot} onChange={setSlot} />
+        : listing?.kind === 'reservation' && <Field id="en-t" label="Preferred date and time"><input id="en-t" className="input" type="datetime-local" value={time} onChange={e => setTime(e.target.value)} /></Field>}
       {err && <p className="error" role="alert">{err}</p>}
       <div className="os-actions"><button type="button" className="btn primary" disabled={busy} onClick={send}>Send</button><button type="button" className="btn ghost" onClick={onClose}>Cancel</button></div>
     </BackSheet>

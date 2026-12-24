@@ -70,6 +70,7 @@ export function brandBytesOk(ext: string, first: Uint8Array): boolean {
 }
 const ebml = (b: Uint8Array) => b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3
 const MAX_PATHS = 100
+export const PART_BYTES = 8 * 1024 * 1024
 const STORED_TTL = 3600
 
 /**
@@ -260,7 +261,7 @@ export async function handleMediaUrl(req: Request, deps: Deps): Promise<Response
   const env = deps.env
   const r2 = need(env, ...R2_SECRETS).length === 0
   const streamOn = Boolean(env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_STREAM_API_TOKEN)
-  const body = (await req.json().catch(() => ({}))) as { action?: string; paths?: unknown; path?: unknown; bytes?: number; type?: string; limit?: number; kind?: string; name?: string; on?: boolean }
+  const body = (await req.json().catch(() => ({}))) as { action?: string; paths?: unknown; path?: unknown; bytes?: number; type?: string; limit?: number; kind?: string; name?: string; on?: boolean; uploadId?: unknown }
   const nowMs = deps.now ? deps.now() : Date.now()
   const svc = service(deps)
   const { url: r2url, ensureCors } = r2Kit(deps, nowMs)
@@ -378,7 +379,10 @@ export async function handleMediaUrl(req: Request, deps: Deps): Promise<Response
 
   if (!r2) return json({ error: 'Picture storage is not set up yet.', configured: false }, 503)
 
-  if (body.action === 'upload-url') {
+  // Large files can go up in parts, so a dropped connection costs one part and not the whole file. 'multipart-start'
+  // validates exactly like 'upload-url'; R2 keeps the parts for 7 days; 'multipart-complete' joins them, then 'confirm'.
+  if (body.action === 'upload-url' || body.action === 'multipart-start') {
+    const parts = body.action === 'multipart-start'
     const kind = kindOf(body.kind)
     const bytes = Number(body.bytes)
     const type = String(body.type ?? '')
@@ -404,7 +408,41 @@ export async function handleMediaUrl(req: Request, deps: Deps): Promise<Response
     if (bytes > max) return json({ error: kind === 'image' ? 'Images must be 25 MB or smaller.' : kind === 'video' ? 'Videos must be 200 MB or smaller.' : kind === 'audio' ? 'Sounds must be 50 MB or smaller.' : kind === 'evidence' ? 'Evidence files must be 10 MB or smaller.' : 'Files must be 200 MB or smaller.' }, 413)
     await ensureCors()
     const path = `${me.id}/r2-${crypto.randomUUID()}.${ext}`
+    if (parts) {
+      const r = await deps.fetch(await r2url('POST', keyOf(bucketOf(kind), path), 60, { query: { uploads: '' }, headers: { 'content-type': ctype } }), { method: 'POST', headers: { 'content-type': ctype } })
+      const uploadId = r.ok ? (await r.text()).match(/<UploadId>([^<]+)<\/UploadId>/)?.[1] : undefined
+      return uploadId ? json({ path, uploadId, partSize: PART_BYTES }) : json({ error: 'File storage is unavailable. Try again shortly.' }, 503)
+    }
     return json({ url: await r2url('PUT', keyOf(bucketOf(kind), path), 900, { headers: { 'content-type': ctype } }), path, headers: { 'content-type': ctype } })
+  }
+
+  if (body.action === 'multipart-parts' || body.action === 'multipart-complete') {
+    const path = typeof body.path === 'string' ? body.path : ''
+    const m = R2_PATH.exec(path)
+    const uploadId = typeof body.uploadId === 'string' && /^[A-Za-z0-9+/=_.~-]{8,1024}$/.test(body.uploadId) ? body.uploadId : ''
+    const bytes = Number(body.bytes)
+    if (!m || m[1] !== me.id || !uploadId) return json({ error: 'Not your upload.' }, 403)
+    if (!Number.isFinite(bytes) || bytes <= 0 || bytes > MAX_FILE_BYTES) return json({ error: 'Choose a file first.' }, 400)
+    const key = keyOf(bucketOf(kindOf(body.kind)), path)
+    const listed = await deps.fetch(await r2url('GET', key, 60, { query: { uploadId } }))
+    if (listed.status === 404) return json({ error: 'This upload has expired.', expired: true }, 409)
+    if (!listed.ok) return json({ error: 'File storage is unavailable. Try again shortly.' }, 503)
+    const have = [...(await listed.text()).matchAll(/<Part>([\s\S]*?)<\/Part>/g)].map(x => ({
+      n: Number(x[1].match(/<PartNumber>(\d+)</)?.[1]), size: Number(x[1].match(/<Size>(\d+)</)?.[1]), etag: x[1].match(/<ETag>([\s\S]*?)<\/ETag>/)?.[1] ?? '',
+    }))
+    const total = Math.ceil(bytes / PART_BYTES)
+    const sizeOf = (n: number) => (n === total ? bytes - PART_BYTES * (total - 1) : PART_BYTES)
+    const done = have.filter(p => p.n <= total && p.size === sizeOf(p.n)).sort((a, b) => a.n - b.n)
+    if (body.action === 'multipart-parts') {
+      const urls: Record<number, string> = {}
+      for (let n = 1; n <= total; n++) if (!done.some(p => p.n === n)) urls[n] = await r2url('PUT', key, 900, { query: { partNumber: String(n), uploadId } })
+      return json({ done: done.map(p => p.n), urls })
+    }
+    if (done.length !== total) return json({ error: 'Part of the file is missing. Try again.' }, 409)
+    const xml = `<CompleteMultipartUpload>${done.map(p => `<Part><PartNumber>${p.n}</PartNumber><ETag>${p.etag}</ETag></Part>`).join('')}</CompleteMultipartUpload>`
+    const r = await deps.fetch(await r2url('POST', key, 60, { query: { uploadId } }), { method: 'POST', body: xml })
+    if (!r.ok || (await r.text()).includes('<Error>')) return json({ error: 'Could not finish the upload. Try again.' }, 503)
+    return json({ path })
   }
 
   if (body.action === 'confirm') {

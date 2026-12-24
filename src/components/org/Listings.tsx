@@ -9,6 +9,7 @@ import { listAssets, registerAsset } from '../../lib/library'
 import { uploadAttachment, uploadToR2, validateMedia } from '../../lib/media'
 import { Empty, ErrorState, Field, Spinner, errMsg, toast } from '../../ui'
 import { KIND_LABEL, LISTING_COLS, can, kindsFor, optional, type Access, type Capability, type Listing, type ListingKind } from '../../lib/org'
+import { SlotEditor } from './Slots'
 import { NeedsUpdate, Thumb, price } from './shared'
 
 const STATUS: Record<Listing['status'], string> = { draft: 'Draft', pending: 'Awaiting approval', published: 'Live', archived: 'Archived' }
@@ -132,6 +133,7 @@ function Editor({ orgId, access, capabilities, listing, onClose }: { orgId: stri
         {picking && <Picker orgId={orgId} chosen={images} onPick={p => setImages(x => (x.includes(p) || x.length >= 8 ? x : [...x, p]))} />}
       </fieldset>
       {kind === 'digital' && (id ? <Files listingId={id} /> : <p className="t-meta">Save as a draft to add the file buyers receive.</p>)}
+      {(kind === 'service' || kind === 'reservation') && (id && listing ? <SlotEditor listingId={id} /> : <p className="t-meta">Save it first, then open it to add available times.</p>)}
       <label className="row" style={{ gap: 8, margin: '8px 0' }}><input type="checkbox" checked={featured} onChange={e => setFeatured(e.target.checked)} /> Feature at the top of the page</label>
       {err && <p className="error" role="alert">{err}</p>}
       <div className="os-actions">

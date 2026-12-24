@@ -7,11 +7,11 @@ import { Empty, ErrorState, Spinner, errMsg, toast } from '../../ui'
 import { FULFILMENT_LABEL, ORDER_COLS, nextSteps, optional, profilesById, type ShopOrder } from '../../lib/org'
 import { NeedsUpdate, when } from './shared'
 
-type Row = ShopOrder & { who: string }
+type Row = ShopOrder & { who: string; org_slots?: { starts_at: string } | null }
 export function Orders({ orgId }: { orgId: string }) {
   const [open, setOpen] = useState<Row | null>(null)
   const list = useAsync(async () => {
-    const rows = await optional<ShopOrder[]>(supabase.from('shop_orders').select(ORDER_COLS).eq('organization_id', orgId).in('status', ['paid', 'refunded']).order('created_at', { ascending: false }).limit(100))
+    const rows = await optional<(ShopOrder & { org_slots?: { starts_at: string } | null })[]>(supabase.from('shop_orders').select(`${ORDER_COLS},org_slots(starts_at)`).eq('organization_id', orgId).in('status', ['paid', 'refunded']).order('created_at', { ascending: false }).limit(100))
     if (!rows) return null
     const people = await profilesById(rows.map(r => r.buyer))
     return rows.map(r => ({ ...r, who: people.get(r.buyer)?.username ?? 'someone' }))
@@ -39,6 +39,7 @@ export function Orders({ orgId }: { orgId: string }) {
         <BackSheet title={open.title} onClose={() => setOpen(null)}>
           <dl className="os-dl">
             <dt>Buyer</dt><dd>@{open.who}</dd>
+            {open.org_slots && <><dt>Booked for</dt><dd>{when(open.org_slots.starts_at)}</dd></>}
             {open.contact.name && <><dt>Name</dt><dd>{open.contact.name}</dd></>}
             {open.contact.phone && <><dt>Phone</dt><dd>{open.contact.phone}</dd></>}
             {open.contact.address && <><dt>Deliver to</dt><dd>{open.contact.address}</dd></>}

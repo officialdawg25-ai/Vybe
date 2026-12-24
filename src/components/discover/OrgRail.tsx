@@ -40,7 +40,7 @@ export function OrgTile({ o }: { o: WithArt }) {
   // frame without being cropped. Name, handle and counts sit below the picture, inside the card, so nothing overlaps.
   return (
     <article className="org-tile">
-      <Link to={`/app/pages/${o.slug}`} className="org-tile-card" aria-label={`${o.name}, ${kind}`}>
+      <Link to={`/app/pages/${o.slug}?from=discover`} className="org-tile-card" aria-label={`${o.name}, ${kind}`}>
         <span className="org-tile-cover">
           {art ? <>
             <span className="org-tile-blur" style={{ backgroundImage: `url(${art})` }} aria-hidden />

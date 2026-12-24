@@ -150,7 +150,7 @@ export async function handleStreamVideo(req: Request, deps: Deps): Promise<Respo
   if (!me) return json({ error: 'Sign in' }, 401)
   const env = deps.env
   if (need(env, ...SECRETS).length) return json({ error: 'Video streaming is not set up yet.', configured: false }, 503)
-  const body = (await req.json().catch(() => ({}))) as { action?: string; paths?: unknown; limit?: number; bytes?: number; seconds?: number; path?: unknown; thumb_pct?: number }
+  const body = (await req.json().catch(() => ({}))) as { action?: string; paths?: unknown; limit?: number; bytes?: number; seconds?: number; path?: unknown; thumb_pct?: number; resumable?: boolean }
   const now = deps.now ? deps.now() : Date.now()
   const paths = Array.isArray(body.paths) ? [...new Set(body.paths.filter((p): p is string => typeof p === 'string' && PATH.test(p)))].slice(0, MAX_PATHS) : []
   /** Which of these files the caller may see: the same rule as the storage policy, run with THEIR row security. */
@@ -217,6 +217,20 @@ export async function handleStreamVideo(req: Request, deps: Deps): Promise<Respo
     // The duration is reserved against the account until the file arrives: the phone's reading, rounded up, else 15 min.
     const secs = Number(body.seconds)
     const maxDurationSeconds = Number.isFinite(secs) && secs > 0 ? Math.min(3600, Math.ceil(secs) + 10) : 900
+    // A resumable (tus) address when the app asks for one: a dropped connection carries on where it stopped. If Cloudflare
+    // will not give one, the single-request address below is used, as before.
+    if (body.resumable === true) {
+      const meta = [`maxDurationSeconds ${btoa(String(maxDurationSeconds))}`, 'requiresignedurls', `expiry ${btoa(new Date(now + 6 * 3_600_000).toISOString())}`, `owner ${btoa(me.id)}`].join(',')
+      const t = await cf('?direct_user=true', { method: 'POST', headers: { 'tus-resumable': '1.0.0', 'upload-length': String(bytes), 'upload-metadata': meta, 'upload-creator': me.id } }).catch(() => null)
+      const location = t?.headers.get('location') ?? '', id = t?.headers.get('stream-media-id') ?? ''
+      if (t?.ok && location.startsWith('https://') && /^[0-9a-f]{32}$/.test(id)) {
+        const path = `${me.id}/stream-${id}`
+        const ins = await svc.rest('/rest/v1/stream_videos', { method: 'POST', body: JSON.stringify({ media_path: path, uid: id, owner: me.id, status: 'uploading' }) })
+        if (!ins.ok) { await cf(`/${id}`, { method: 'DELETE' }).catch(() => null); return json({ error: 'Could not start the upload.' }, 500) }
+        return json({ uploadURL: location, path, tus: true })
+      }
+      console.error(`stream tus refused: ${t?.status}`)
+    }
     const d = await cf('/direct_upload', { method: 'POST', body: JSON.stringify({ maxDurationSeconds, requireSignedURLs: true, creator: me.id, expiry: new Date(now + 30 * 60_000).toISOString(), meta: { owner: me.id } }) })
     const out = (await d.json().catch(() => null)) as { success?: boolean; result?: { uploadURL?: string; uid?: string }; errors?: { message?: string }[] } | null
     const uid = out?.result?.uid, uploadURL = out?.result?.uploadURL

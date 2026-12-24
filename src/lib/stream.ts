@@ -3,7 +3,7 @@ import { noteThroughput, snapshot } from './velocity/network'
 import { capIndex, hlsTuning } from './velocity/video'
 import { currentPolicy } from './dataMode'
 import { callFunction } from './functions'
-import { UploadError, backoff, queued, tracked, xhrRequest } from './upload'
+import { UploadError, backoff, classify, queued, tracked, xhrRequest } from './upload'
 
 /**
  * Cloudflare Stream (migration 51, edge function stream-video).
@@ -181,6 +181,14 @@ export async function uploadToStream(file: File, t: { onProgress?: (sent: number
   const viaR2 = async () => ({ path: await (await import('./media')).uploadToR2('', file, t, 'video'), type: 'video' as const })
   if (streamRefused) return viaR2()
   const got = await tracked('upload_video', queued(async () => {
+    // Big videos on a phone: send in resumable pieces; anything that way refuses goes the ordinary way below.
+    if (file.size > 20 * 1024 * 1024) {
+      const path = await (await import('./resumable')).uploadVideoResumable(file, t.seconds, { UploadError, backoff, classify, xhrRequest }, t).catch(e => {
+        if (STREAM_REFUSED.test(String((e as Error).message))) return null
+        throw e
+      })
+      if (path) return { path, type: 'video' as const }
+    }
     for (let attempt = 0; ; attempt++) {
       if (t.signal?.aborted) throw new UploadError('cancelled', 'Upload cancelled.')
       try {

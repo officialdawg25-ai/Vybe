@@ -15,7 +15,7 @@ export default function ShopRail() {
     <section className="d-sec" aria-label="From studios and shops">
       <h2 className="t-section">From studios and shops</h2>
       <ul className="os-highlight">{rows.map(l => (
-        <li key={l.id}><Link className="os-card" to={`/app/pages/${l.organizations!.slug}?tab=showcase&item=${l.id}`}>
+        <li key={l.id}><Link className="os-card" to={`/app/pages/${l.organizations!.slug}?tab=showcase&item=${l.id}&from=discover`}>
           <Thumb path={l.images[0]} alt="" /><span className="os-card-t">{l.title}</span><span className="t-meta clamp-1">{price(l.price_cents)} · {l.organizations!.name}</span>
         </Link></li>))}</ul>
     </section>

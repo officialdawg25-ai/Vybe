@@ -1,4 +1,4 @@
-// Browser checks for the organisation workspace and public page (migration 113) against a MOCKED backend: the Overview shows the server's numbers (and hides
+// Browser checks for the organisation workspace and public page (migrations 113 and 114) against a MOCKED backend: the Overview shows the server's numbers (and hides
 // money from editors), identity changes are written to the organisations row with images uploaded first, links and website
 // are validated, owners change roles through the audited RPC, the history renders, and the public page shows the identity.
 // Verifies behaviour and the exact data sent, not the real database (the database rules are covered by tests/db).
@@ -25,7 +25,14 @@ const SHOP = {
   org_enquiries: [{ id: 'q1', organization_id: 'o1', listing_id: LISTINGS[2].id, from_user: OTHER, message: 'Is the deck free on Saturday?', preferred_at: later, status: 'open', reply: null, created_at: now, org_listings: { title: 'Private deck booking' } }],
   org_drafts: [{ id: 'd1', author: OTHER, body: 'Lineup announcement', status: 'pending', updated_at: now }],
 }
+const at = (days, h) => { const d = new Date(Date.now() + days * 864e5); d.setHours(h, 0, 0, 0); return d.toISOString() }
+const SLOTS = [{ id: 's1', starts_at: at(3, 18), ends_at: at(3, 20), capacity: 1, left: 1 }, { id: 's2', starts_at: at(3, 21), ends_at: at(3, 23), capacity: 1, left: 0 }, { id: 's3', starts_at: at(10, 18), ends_at: at(10, 20), capacity: 4, left: 3 }]
 const SHOPRPC = {
+  publish_due_org_drafts: () => 0, schedule_org_draft: () => null, add_org_slots: () => 4, remove_org_slot: () => null,
+  listing_slots: () => SLOTS,
+  org_calendar: () => [{ ...SLOTS[0], title: 'Private deck booking', people: [{ who: 'bob', kind: 'request' }] }, { ...SLOTS[1], title: 'Private deck booking', people: [{ who: 'cara', kind: 'order' }] }],
+  org_publications: () => [{ id: 'p1', body: 'Doors open at six on Friday', at: now, has_media: true, views: 214, completes: 0, reactions: 31, comments: 6 }],
+  org_behaviour: () => ({ visitors: 84, enough: true, returning: 19, following: 33, looked: 41, asked: 7, bought: 4, sources: { discover: 52, link: 20, app: 61 }, hours: [0, 0, 0, 0, 0, 0, 1, 3, 5, 6, 8, 9, 12, 10, 8, 9, 11, 18, 26, 31, 22, 14, 7, 2], weekdays: [4, 6, 8, 12, 33, 28, 11], interests: [{ name: 'Music', people: 48 }, { name: 'Art', people: 21 }] }),
   org_attention: () => ({ orders_new: 1, enquiries_open: 1, drafts_pending: 1 }),
   org_recent: () => [{ kind: 'order', at: now, what: 'Sunset print', who: 'bob' }, { kind: 'follower', at: now, what: null, who: 'cara' }],
   org_insights: () => ({ page_views: 84, listing_views: 31, followers: 120, new_followers: 6, posts: 4, reactions: 22, comments: 5, enquiries: 3, orders: 2, rsvps: 37, sales_cents: 90000, top_listings: [{ id: LISTINGS[0].id, title: 'Sunset print', views: 20, enquiries: 1, sold: 2 }] }),
@@ -178,6 +185,47 @@ await t.ctx.close()
 for (const width of [320, 1100]) {
   t = await open({ url: '/org/beach-co', width }); check(`workspace fits ${width}px`, !(await wide(t.page))); await shot(t.page, `o-${width}`); await t.ctx.close()
 }
+t = await open({ url: '/org/beach-co?tab=posts' }); p = t.page
+await p.getByLabel('Draft text').fill('Doors open at six')
+await p.getByLabel('Attach photos or a video').setInputFiles({ name: 'flyer.png', mimeType: 'image/png', buffer: PNG }); await p.waitForTimeout(900)
+check('a photo is attached to the draft', await p.getByRole('list', { name: 'Attached' }).getByRole('listitem').count() === 1)
+await p.getByRole('button', { name: 'Preview' }).first().click(); await p.waitForTimeout(400)
+check('preview shows the words and the picture', await p.getByRole('dialog', { name: 'Preview' }).getByText('Doors open at six').isVisible() && await p.getByRole('dialog').getByRole('img').count() === 1)
+await shot(p, '6-preview'); await p.goBack(); await p.waitForTimeout(400)
+await p.getByRole('button', { name: 'Save draft' }).click(); await p.waitForTimeout(400)
+const dr = t.seen.inserts.find(([tb]) => tb === 'org_drafts')?.[1]
+check('the draft is saved with its photo', dr?.media?.length === 1 && dr.media[0].type === 'image', JSON.stringify(dr))
+await p.getByRole('button', { name: 'Schedule' }).click(); await p.getByLabel('Publish on').fill('2030-01-02T18:00'); await p.getByRole('dialog').getByRole('button', { name: 'Schedule' }).click(); await p.waitForTimeout(400)
+check('scheduling goes through the server function', t.seen.rpc.some(([n, a]) => n === 'schedule_org_draft' && a.p_draft === 'd1' && a.p_at))
+await p.getByText('How publications did').click()
+check('each publication shows its performance', await p.getByText(/214 views/).isVisible() && await p.getByRole('button', { name: 'Share link' }).isVisible())
+check('posts: no overflow, no errors', !(await wide(p)) && t.errs.length === 0, t.errs.join(' | '))
+await p.getByText('How publications did').scrollIntoViewIfNeeded(); await shot(p, '7-publications'); await t.ctx.close()
+
+t = await open({ url: `/app/pages/beach-co?tab=showcase&item=${LISTINGS[2].id}&from=discover` }); p = t.page
+const sheet = p.getByRole('dialog')
+check('the calendar offers times and marks full ones', await sheet.getByRole('button', { name: /Full/ }).isDisabled())
+await sheet.getByRole('group', { name: 'Times' }).getByRole('button').first().click(); await shot(p, '8-calendar-buyer')
+await sheet.getByRole('button', { name: 'Request a time' }).click(); await p.waitForTimeout(500)
+await p.getByLabel('Your message').fill('Two of us'); await p.getByRole('button', { name: 'Send' }).click(); await p.waitForTimeout(400)
+check('the request carries the chosen time', t.seen.rpc.some(([n, a]) => n === 'submit_enquiry' && a.p_slot === 's1'), JSON.stringify(t.seen.rpc.filter(([n]) => n === 'submit_enquiry')))
+check('the visit says it came from Discover', t.seen.rpc.some(([n, a]) => n === 'record_org_view' && a.p_source === 'discover'))
+await t.ctx.close()
+
+t = await open({ url: '/org/beach-co?tab=calendar' }); p = t.page
+check('the team calendar lists who is on each time', await p.getByText('@bob (asking)', { exact: false }).isVisible() && await p.getByText('@cara (booked)', { exact: false }).isVisible() && !(await wide(p)) && t.errs.length === 0, t.errs.join(' | '))
+await shot(p, '9-calendar'); await t.ctx.close()
+
+t = await open({ url: '/org/beach-co?tab=listings' }); p = t.page
+await p.getByRole('button', { name: /Private deck booking/ }).click(); await p.waitForTimeout(500)
+await p.getByLabel('Date').fill('2030-03-01'); await p.getByLabel('Repeat weekly for').fill('4'); await p.getByRole('button', { name: 'Add time' }).click(); await p.waitForTimeout(400)
+check('times are added with their repeat', t.seen.rpc.some(([n, a]) => n === 'add_org_slots' && a.p_weeks === 4 && a.p_capacity === 1))
+await p.getByLabel('Date').scrollIntoViewIfNeeded(); await shot(p, '10-slot-editor'); await t.ctx.close()
+
+t = await open({ url: '/org/beach-co?tab=insights' }); p = t.page
+check('behaviour: path, return visits, sources, hours and interests', await p.getByRole('heading', { name: 'From visit to order' }).isVisible() && await p.getByRole('heading', { name: 'When they visit' }).isVisible() && await p.getByText('48 people').isVisible() && !(await wide(p)))
+await p.getByRole('heading', { name: 'Who comes back' }).scrollIntoViewIfNeeded(); await shot(p, '11-behaviour'); await t.ctx.close()
+
 await browser.close()
 console.log(failures ? `\n${failures} check(s) failed` : '\nall organisation workspace checks passed')
 process.exit(failures ? 1 : 0)

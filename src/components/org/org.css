@@ -87,3 +87,20 @@ button.os-row, label.os-row, a.os-row { cursor: pointer; }
 .os-highlight { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(150px, 44%); gap: 12px; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; list-style: none; margin: 0; padding: 0 0 6px; }
 .os-highlight > li { scroll-snap-align: start; display: grid; min-width: 0; }
 .os-buy { display: grid; gap: 4px; }
+
+/* Availability */
+.os-cal { display: grid; gap: 8px; margin: 10px 0; }
+.os-cal .os-head { justify-content: space-between; }
+.os-month { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; }
+.os-month button { min-height: 40px; border: 1px solid var(--line); border-radius: 10px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.os-month button:disabled { border-color: transparent; opacity: .35; cursor: default; }
+.os-month button[aria-pressed='true'] { background: var(--brand); border-color: var(--brand); color: #fff; }
+.os-video { width: 100%; max-height: 60vh; border-radius: 12px; background: #000; }
+
+/* Behaviour */
+.os-bars { display: flex; align-items: flex-end; gap: 2px; height: 56px; margin: 8px 0 4px; }
+.os-bars i { flex: 1; min-height: 2px; border-radius: 2px 2px 0 0; background: var(--brand); }
+.os-row > .btn { flex: none; }
+.os-picker { list-style: none; padding-left: 0; }
+.os-slots { border: 0; padding: 0; margin: 12px 0; min-width: 0; }
+.os-slots legend { font-weight: 700; margin-bottom: 6px; }
