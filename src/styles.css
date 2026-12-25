@@ -894,7 +894,7 @@ input[type='range'] { width: 100%; accent-color: var(--brand); }
 .cmt-input::placeholder { color: var(--text-3); }
 .cmt-tools { display: flex; align-items: center; gap: var(--s2); min-height: 44px; }
 .cmt-tools .voice-rec { background: var(--surface); }
-.cmt-send { width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--brand); cursor: pointer; }
+.cmt-send { min-width: 64px; height: 40px; padding: 0 var(--s4); font-weight: 650; flex: none; display: grid; place-items: center; border: 0; border-radius: 999px; background: transparent; color: var(--brand); cursor: pointer; }
 .cmt-send:disabled { color: var(--text-3); cursor: not-allowed; }
 .cmt-send:not(:disabled) { background: var(--brand); color: var(--on-brand); }
 

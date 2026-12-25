@@ -123,7 +123,7 @@ function AccountMenu({ mine }: { mine: string }) {
       {show.ready && !show.hq && <Link to="/app/settings?s=experience" role="menuitem" className="pop-item"><Sparkles size={20} aria-hidden /> Turn on creator tools</Link>}
       {show.hq && <Link to="/app/hq" role="menuitem" className="pop-item"><Sparkles size={20} aria-hidden /> Creator HQ</Link>}
       {show.industry && <Link to="/app/industry" role="menuitem" className="pop-item"><Briefcase size={20} aria-hidden /> Industry</Link>}
-      {show.bookings && <Link to="/app/bookings" role="menuitem" className="pop-item"><CalendarCheck size={20} aria-hidden /> Bookings</Link>}
+      <Link to="/app/bookings" role="menuitem" className="pop-item"><CalendarCheck size={20} aria-hidden /> Bookings</Link>
       {show.earnings && <Link to="/app/earnings" role="menuitem" className="pop-item"><Wallet size={20} aria-hidden /> Earnings</Link>}
       {show.org && <Link to="/org" role="menuitem" className="pop-item"><Building2 size={20} aria-hidden /> Organization portal</Link>}
       <Link to="/app/settings" role="menuitem" className="pop-item"><Settings size={20} aria-hidden /> {t('nav.settings')}</Link>
@@ -259,7 +259,7 @@ export function Shell() {
           <NavLink to="/app/tickets" className={cls}><Ticket size={22} aria-hidden /> My tickets</NavLink>
           {show.ready && !show.hq && <Link to="/app/settings?s=experience" className="nav-link"><Sparkles size={22} aria-hidden /> Turn on creator tools</Link>}
           {show.hq && <NavLink to="/app/hq" className={cls}><Sparkles size={22} aria-hidden /> Creator HQ</NavLink>}
-          {show.bookings && <NavLink to="/app/bookings" className={cls}><CalendarCheck size={22} aria-hidden /> Bookings</NavLink>}
+          <NavLink to="/app/bookings" className={cls}><CalendarCheck size={22} aria-hidden /> Bookings</NavLink>
           <NavLink to="/app/messages" className={cls}><MessageCircle size={22} aria-hidden /> {t('nav.messages')}{unreadChats > 0 && <span className="badge">{unreadChats > 99 ? '99+' : unreadChats}</span>}</NavLink>
           <NavLink to="/app/notifications" className={cls}><Bell size={22} aria-hidden /> {t('nav.notifications')}{unread > 0 && <span className="badge">{unread > 99 ? '99+' : unread}</span>}</NavLink>
           <NavLink to="/app/live" className={cls}><Radio size={22} aria-hidden /> Live</NavLink>

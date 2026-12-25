@@ -25,7 +25,7 @@ import { useLiveProfiles } from '../lib/liveProfiles'
 import { setFeedClock, useFeedSong } from '../lib/feedSound'
 import { brandUrl } from '../lib/social'
 import { signedUrl, discardUploads } from '../lib/media'
-import { loadExtras, postWhy, reactionOf, setExtras, useExtras, whyText, type ReactionKind, type WhyReason } from '../lib/postExtras'
+import { loadExtras, postWhy, reactionOf, refreshExtras, setExtras, useExtras, whyText, type ReactionKind, type WhyReason } from '../lib/postExtras'
 import { reactionContext } from '../lib/reactionContext'
 import { classify } from '../lib/conversation'
 import { PUBLIC_ORIGIN } from '../lib/native'
@@ -190,14 +190,14 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted, onC
     if (error) return toast(errMsg(error))
     const paths = [...new Set([post.media_path, ...(post.post_media ?? []).flatMap(m => [m.path, m.poster_path, m.display_path])].filter((x): x is string => Boolean(x)))]
     if (paths.length) discardUploads('media', paths)
-    onDeleted(post.id)
+    refreshExtras(); onDeleted(post.id)
   }
   const archive = async () => {
     setMenu(false)
     const { error } = await supabase.rpc('post_archive', { p_post: post.id, p_on: true })
     if (error) return toast(errMsg(error))
     toast('Archived. Restore it in Profile settings')
-    onDeleted(post.id)
+    refreshExtras(); onDeleted(post.id)
   }
   const saveEdit = async () => {
     const body = draft.trim()

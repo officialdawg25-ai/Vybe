@@ -460,7 +460,7 @@ export function Comments({ postId, postAuthor, dock = false, space = false, off 
             {body.trim().length > 3 && <WriteHelp value={body} onChange={setBody} context="comment" max={2000} compact />}
             {extraTools}
             <span className="grow" />
-            <button className="cmt-send" aria-label="Post reply" disabled={busy || (!body.trim() && !pic)} onClick={send}>{busy ? 'Sending…' : 'Reply'}</button>
+            <button className="cmt-send" aria-label="Post reply" onMouseDown={e => e.preventDefault()}   /* keeps the keyboard up: on a phone, losing it moved the button out from under the tap */ disabled={busy || (!body.trim() && !pic)} onClick={send}>{busy ? 'Sending…' : 'Reply'}</button>
           </div>
         </div>
         )}

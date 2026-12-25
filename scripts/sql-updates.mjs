@@ -986,6 +986,15 @@ end $$;`,
       ['archived posts are hidden', "position('archived_at' in pg_get_functiondef('public.can_view_post(public.posts)'::regprocedure)) > 0"],
       ['signed-out visitors cannot archive or list suspensions', "not has_function_privilege('anon', 'public.post_archive(uuid,boolean)', 'execute') and not has_function_privilege('anon', 'public.admin_suspensions()', 'execute')"],
     ] },
+  { n: 124, file: '20270211000116_profile_world.sql', title: 'Matching follower counts, profile likes, collaboration types, lifestyle moments, common ground',
+    need: ["to_regprocedure('public.post_archive(uuid,boolean)') is not null", 'apply migration 123 (supabase/manual/update-123) first.'],
+    checks: [
+      ['profile likes have row security', "(select relrowsecurity from pg_class where oid = 'public.profile_likes'::regclass)"],
+      ['counts include pages that are followed', "position('organizations' in pg_get_functiondef('public.profile_stats(uuid)'::regprocedure)) > 0"],
+      ['creators can name their collaborations', "exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'creator_profiles' and column_name = 'collab_types')"],
+      ['moments are capped by the server', "position('12 moments' in pg_get_functiondef('public.lifestyle_set(uuid,text)'::regprocedure)) > 0"],
+      ['signed-out visitors get none of it', "not has_function_privilege('anon', 'public.common_ground(uuid)', 'execute') and not has_function_privilege('anon', 'public.lifestyle_set(uuid,text)', 'execute') and not has_table_privilege('anon', 'public.profile_likes', 'select')"],
+    ] },
 ]
 
 for (const u of UPDATES) {

@@ -1,3 +1,4 @@
+import { refreshExtras } from '../lib/postExtras'
 import { insights, learn, myAffinity, onScreen, personalise, ui, view } from '../lib/engagement'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { hlsMode, isStreamPath, primeStream, useHlsAttach, useStreamSource } from '../lib/stream'
@@ -630,6 +631,7 @@ function ReelMenu({ post, onClose, onRemoved, onChange, onComments }: { post: Po
   const del = act(async () => {
     const { error } = await supabase.from('posts').delete().eq('id', post.id).eq('author', uid!)
     if (error) throw error
+    refreshExtras()
     toast('Reel deleted'); onRemoved('post')
   })
 

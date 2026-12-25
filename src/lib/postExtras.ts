@@ -76,6 +76,8 @@ export function loadExtras(id: string, force = false) {
   queue.add(id)
   timer ??= setTimeout(() => void flush(), 30)
 }
+/** A post was removed or restored: counts on other posts (ripples, follow-ups) are asked for again. */
+export function refreshExtras() { for (const id of cache.keys()) loadExtras(id, true) }
 export function useExtras(id: string): Extras | undefined {
   const [e, setE] = useState(() => cache.get(id))
   useEffect(() => {

@@ -7,6 +7,7 @@ import { supabase } from '../../lib/supabase'
 import { MEMORY_BG, authorMemories, type Memory } from '../../lib/social'
 import { timeAgo } from '../../lib/format'
 import { useAsync } from '../../lib/hooks'
+import { refreshExtras } from '../../lib/postExtras'
 import { Avatar, Empty, ErrorState, Spinner, errMsg, toast, useSigned } from '../../ui'
 import { sharePost } from '../../lib/posts'
 import { isVerified } from '../../lib/social'
@@ -169,7 +170,7 @@ export function ManagePosts() {
     if (error) return toast(errMsg(error))
     const paths = [...new Set([p.media_path, ...media.flatMap(x => [x.path, x.poster_path, x.display_path])].filter((x): x is string => Boolean(x)))]
     if (paths.length) discardUploads('media', paths)
-    list.reload()
+    refreshExtras(); list.reload()
   }
   const old = useAsync(async () => {
     const { data, error } = await supabase.rpc('my_archived_posts')
@@ -178,7 +179,7 @@ export function ManagePosts() {
   const shelve = async (id: string, on: boolean) => {
     const { error } = await supabase.rpc('post_archive', { p_post: id, p_on: on })
     if (error) return toast(errMsg(error))
-    toast(on ? 'Archived. Only you can see it here' : 'Restored'); list.reload(); old.reload()
+    toast(on ? 'Archived. Only you can see it here' : 'Restored'); refreshExtras(); list.reload(); old.reload()
   }
   return (
     <>
