@@ -23,9 +23,9 @@ export function AdminControl() {
   if (rows.error || !rows.data) return <ErrorState message={rows.error ?? 'Could not load the switches.'} onRetry={rows.reload} />
 
   const on = new Map(rows.data.switches.map(r => [r.key, r.enabled]))
-  // Only switches this database really has; any the app does not know yet still appear, under smart tools.
+  // Only switches this database really has; any the app does not know yet still appear, under smart tools. 'unified_search' is left out: nothing checks it.
   const known = FEATURES.filter(f => on.has(f.key))
-  const extra: Feature[] = rows.data.switches.filter(r => !FEATURES.some(f => f.key === r.key)).map(r => ({ area: 'identity', key: r.key, name: r.key.replace(/_/g, ' '), off: r.note }))
+  const extra: Feature[] = rows.data.switches.filter(r => r.key !== 'unified_search' && !FEATURES.some(f => f.key === r.key)).map(r => ({ area: 'identity', key: r.key, name: r.key.replace(/_/g, ' '), off: r.note }))
   const all = [...known, ...extra]
 
   const set = async (list: Feature[], enabled: boolean) => {
