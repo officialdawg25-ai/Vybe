@@ -51,7 +51,9 @@ async function open(url, w = {}) {
       if (fn === 'event_door_list') return json([{ holder: 'Thandi', ticket_type: 'General', status: 'valid', checked_in_at: null }])
       if (fn === 'declare_material_change') return json(7)
       if (fn === 'my_payout_holds') return json(w.hold ? [{ id: 9, since: now, status: 'open', appealed: false }] : [])
-      if (fn === 'payout_balance') return json({ available_cents: 250000, gross_sales_cents: 300000, refunds_and_chargebacks_cents: 0, paid_out_cents: 0, pending_payout_cents: 0, hold_days: 3, min_payout_cents: 10000, open_disputes_cents: 0 })
+      if (fn === 'payout_balance') return json({ available_cents: w.earn ? 23750 : 250000, gross_sales_cents: w.earn ? 23750 : 300000, balance_cents: w.earn ? 23750 : 300000, refunds_and_chargebacks_cents: 0, paid_out_cents: 0, pending_payout_cents: 0, hold_days: 3, min_payout_cents: 10000, open_disputes_cents: 0 })
+      if (fn === 'payout_earnings') return w.earn ? json({ gross_cents: 25000, fee_cents: 1250, net_cents: 23750, tickets_sold: 5, by_source: [{ source: 'tickets', sales: 2, gross_cents: 25000, fee_cents: 1250, net_cents: 23750 }], by_event: [{ event_id: EV, title: 'Graduation party', orders: 2, tickets: 5, gross_cents: 25000, fee_cents: 1250, net_cents: 23750, min_bps: 500, max_bps: 500 }] }) : json({ code: 'PGRST202', message: 'Could not find the function public.payout_earnings(p_org) in the schema cache' }, 404)
+      if (fn === 'admin_revenue_by_source') return json([{ source: 'tickets', sales: 12, collected_cents: 1605000, commission_cents: 65000, buyer_fee_cents: 105000, kept_cents: 170000, to_sellers_cents: 1435000 }, { source: 'bookings', sales: 3, collected_cents: 300000, commission_cents: 30000, buyer_fee_cents: 0, kept_cents: 30000, to_sellers_cents: 270000 }])
       if (fn === 'my_promoter_earnings') return json([{ link: 'pl1', code: 'AB12CD34', event_id: EV, event: 'Graduation party', commission_bps: 1000, active: true, orders: 2, earned_cents: 3000 }])
       if (fn === 'create_order') return json({ code: 'P0001', message: 'stop here (mock)' }, 400)
       if (fn === 'buyer_fee_terms') return json(w.buyerFee ? { buyer_fee_enabled: true, buyer_fee_bps: 500, buyer_fee_fixed_cents: 300, buyer_fee_per_ticket_cents: 0 } : { buyer_fee_enabled: false, buyer_fee_bps: 0, buyer_fee_fixed_cents: 0, buyer_fee_per_ticket_cents: 0 })
@@ -188,6 +190,35 @@ for (const [buyerFee, want] of [[false, /Booking fee\s*None[\s\S]*Total\s*R\s?15
   check('appeal is sent', JSON.stringify(rpcArgs(t, 'appeal_payout_hold')[0]) === JSON.stringify({ p_case: 9, p_text: 'Headliner cancelled, so we refunded.' }))
   check('promoter earnings listed', /As a promoter/.test(text) && /Code AB12CD34 · 10 % · 2 orders/.test(text) && /R\s?30,00/.test(text.replace(/ /g, ' ')))
   check('no page errors (earnings)', t.errors.length === 0, t.errors.join(' | '))
+  await t.ctx.close()
+}
+
+// 5b. Earnings: what was sold, VYBE's fee and the seller's share (update 124), and the label before that update.
+{
+  const n = s => s.replace(/[\u00a0\u202f]/g, ' ')
+  let t = await open('/app/earnings', { earn: true })
+  await t.page.waitForSelector('text=Where the money went', { timeout: 15000 }); await t.page.waitForTimeout(300); await shot(t.page, '13b-earnings-split')
+  let text = n(await t.page.locator('main').innerText())
+  check('the sold card shows what buyers paid, tickets and VYBE’s fee', /You sold\s*R\s?250,00\s*5 tickets · VYBE fee −R\s?12,50/.test(text), text.slice(0, 400))
+  check('where the money went: sold, fee, your share, available', /Buyers paid for what you sold\s*R\s?250,00\s*VYBE’s fee\s*−R\s?12,50\s*Your share\s*R\s?237,50[\s\S]*Available to pay out\s*R\s?237,50/.test(text))
+  check('each event lists tickets, sold, fee with its rate, and yours', /Graduation party\s*5\s*R\s?250,00\s*−R\s?12,50\s*5 %\s*R\s?237,50/.test(text))
+  check('no page errors (earnings split)', t.errors.length === 0, t.errors.join(' | '))
+  await t.ctx.close()
+  t = await open('/app/earnings', {})
+  await t.page.waitForSelector('text=Available to pay out', { timeout: 15000 }); await t.page.waitForTimeout(400)
+  text = n(await t.page.locator('main').innerText())
+  check('before update 124 the after-fee total is labelled as your share, not as total sales', /Your share of sales\s*R\s?3\s?000,00\s*After VYBE’s fee/.test(text) && !/Total sales/.test(text), text.slice(0, 300))
+  await t.ctx.close()
+}
+
+// 5c. Admin: what VYBE kept, by product.
+{
+  const n = s => s.replace(/[\u00a0\u202f]/g, ' ')
+  const t = await open('/admin/trust?tab=money', { admin: true })
+  await t.page.waitForSelector('text=What VYBE kept, by product', { timeout: 15000 }); await t.page.waitForTimeout(300); await shot(t.page, '13c-admin-revenue')
+  const text = n(await t.page.locator('main').innerText())
+  check('VYBE money lists what VYBE kept per product, with a total', /VYBE money/.test(text) && /Event tickets\s*12\s*R\s?16\s?050,00\s*R\s?14\s?350,00\s*R\s?1\s?700,00/.test(text) && /Bookings\s*3/.test(text) && /Total\s*15\s*R\s?19\s?050,00\s*R\s?17\s?050,00\s*R\s?2\s?000,00/.test(text), text.slice(text.indexOf('What VYBE kept'), text.indexOf('What VYBE kept') + 300))
+  check('no page errors (admin revenue)', t.errors.length === 0, t.errors.join(' | '))
   await t.ctx.close()
 }
 

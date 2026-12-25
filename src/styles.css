@@ -507,6 +507,8 @@ input[type='range'] { width: 100%; accent-color: var(--brand); }
 .fin-big { font-size: 1.75rem; font-weight: 800; letter-spacing: -.02em; }
 .fin-table { width: 100%; border-collapse: collapse; margin-top: var(--s2); font-size: .9375rem; }
 .fin-table th, .fin-table td { text-align: right; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+.fin-table td, .fin-table thead th { white-space: nowrap; }
+.fin-scroll { overflow-x: auto; margin: 0 -4px; padding: 0 4px; }
 .fin-table th[scope=row], .fin-table thead th:first-child { text-align: left; font-weight: 600; }
 @media print { .hdr, .bottomnav, .side, .portal-hdr, .no-print, .skip { display: none !important; } body { background: #fff; color: #000; } .main { max-width: none; padding: 0; } .invoice { border: 0 !important; } }
 .invoice { max-width: 720px; margin: 0 auto; padding: var(--s5); border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); }

@@ -2,6 +2,7 @@ import { supabase } from './supabase'
 import { isMissingSchema } from './tickets'
 import type { Post } from './types'
 import { PUBLIC_ORIGIN } from './native'
+import { openShare, type ShareTarget } from './shareSheet'
 
 export const BASE_SELECT = '*, profiles:author(id,username,display_name,avatar_path), reactions(count), comments!comments_post_id_fkey(count), mine_reaction:reactions(user_id), mine_save:saves(user_id)'
 /** Adds the organization ("page") and shared-plan embeds. Needs migration 6; fetchPosts falls back to BASE_SELECT without it. */
@@ -113,13 +114,9 @@ export async function friendIds(uid: string): Promise<string[]> {
   return (data ?? []).map(r => (r.requester === uid ? r.addressee : r.requester))
 }
 
-export async function sharePost(id: string, text: string) {
-  const url = `${PUBLIC_ORIGIN}/app/posts/${id}`
-  if (navigator.share) {
-    try { await navigator.share({ url, text }); return 'shared' } catch { return 'cancelled' }
-  }
-  await navigator.clipboard.writeText(url)
-  return 'copied'
+/** Opens VYBE's share sheet for a post (chats, groups, communities, pages, copy, other apps). */
+export async function sharePost(id: string, text: string, o: { image?: string | null; kind?: ShareTarget['kind'] } = {}) {
+  return openShare({ url: `${PUBLIC_ORIGIN}/app/posts/${id}`, text: text.trim() || undefined, image: o.image ?? null, kind: o.kind ?? 'post' })
 }
 
 export async function savedIds(): Promise<string[]> {

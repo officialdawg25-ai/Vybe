@@ -54,7 +54,12 @@ export default function CreatePost() {
   const loc = useLocation()
   const communityId = params.get('community') ?? undefined, organizationId = params.get('org') ?? undefined, eventId = params.get('event') ?? undefined
   const [view, setView] = useState<View>('main')
-  const [body, setBody] = useState(() => { try { return localStorage.getItem(DRAFT) ?? '' } catch { return '' } })
+  // ?text= comes from the share sheet ("Post it in"): the shared link is added after any draft already in progress.
+  const [body, setBody] = useState(() => {
+    let d = ''; try { d = localStorage.getItem(DRAFT) ?? '' } catch { /* private mode */ }
+    const t = (params.get('text') ?? '').slice(0, 1000)
+    return t && !d.includes(t) ? (d.trim() ? `${d.trim()}\n\n${t}` : t) : d
+  })
   const [atts, setAtts] = useState<Att[]>([])
   const [visibility, setVisibility] = useState<'public' | 'friends'>('public')
   const [feeling, setFeeling] = useState<string | null>(null)

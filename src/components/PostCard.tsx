@@ -181,7 +181,7 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted, onC
     const { error } = saved ? await supabase.from('saves').delete().eq('post_id', post.id).eq('user_id', uid!) : await supabase.from('saves').insert({ post_id: post.id, user_id: uid })
     if (error && error.code !== '23505') { onChange(prev); toast(errMsg(error)) } else toast(saved ? 'Removed from saved' : 'Saved privately')
   }
-  const share = async () => { const r = await sharePost(post.id, post.body.slice(0, 80)); if (r !== 'cancelled') playSound('share'); if (r === 'copied') toast('Link copied') }
+  const share = async () => { const r = await sharePost(post.id, post.body.slice(0, 120), { kind: isReel ? 'reel' : gallery.length === 1 ? (gallery[0].type === 'video' ? 'video' : 'photo') : 'post' }); playSound('share'); if (r === 'copied') toast('Link copied') }
   const follow = async () => { try { await following.toggle(post.author, true); toast(`Following ${author.display_name || author.username}`) } catch (e) { toast(errMsg(e)) } }
   const remove = async () => {
     setMenu(false)
