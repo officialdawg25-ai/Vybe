@@ -14,7 +14,7 @@ const ICON: Record<TierKey, typeof Ticket> = { general: Ticket, early_bird: Spar
  * perforated stub on the right for whatever the screen needs there (quantity, a status, "preview").
  * Purely visual: prices, stock, entry and playback rules all live on the server.
  *
- * `access` is shown only where the caller knows it applies: a hybrid band is drawn only for events that have a broadcast.
+ * `access` is shown only where the caller knows it applies: events that have a broadcast, and online tickets.
  */
 export function TicketStub({ tier, accent, design = 'aurora', name, eventTitle, price, meta, perks, stub, children, compact, spent, access, admit, className = '' }: {
   tier?: TierKey; accent?: string | null; design?: TicketDesign; name: string; eventTitle?: string; price?: string; meta?: ReactNode
@@ -32,7 +32,7 @@ export function TicketStub({ tier, accent, design = 'aurora', name, eventTitle, 
   const foot = access === 'stream' ? 'Online pass' : admit ? `Admit ${admit === 1 ? 'one' : admit}` : null
   return (
     <div className="tk-sh">
-      <div className={`tk tk-${design}${compact ? ' tk-compact' : ''}${access === 'hybrid' ? ' tk-hybrid' : ''}${spent ? ' tk-spent' : ''} ${className}`} style={style} data-tier={key}>
+      <div className={`tk tk-${design}${compact ? ' tk-compact' : ''}${spent ? ' tk-spent' : ''} ${className}`} style={style} data-tier={key}>
         <span className="tk-edge" aria-hidden />
         <span className="tk-vmark" aria-hidden><VMark size={compact ? 54 : 86} tone={spent ? 'dark' : 'light'} /></span>
         <div className="tk-main">
@@ -54,14 +54,9 @@ export function TicketStub({ tier, accent, design = 'aurora', name, eventTitle, 
   )
 }
 
-/** What the ticket includes, printed across it. A hybrid ticket says both, with its own mark, so it can't be mistaken. */
+/** What the ticket includes, printed across it. Each ticket does one thing; an earlier "venue + online" ticket says so. */
 export function AccessBand({ access }: { access: AccessMode }) {
-  if (access === 'hybrid') return (
-    <div className="tk-access hybrid" role="note" aria-label="Hybrid ticket: get in at the venue, or watch online">
-      <span className="tk-acc-part">Venue <span className="tk-acc-plus" aria-hidden>+</span> Online</span>
-      <span className="tk-acc-tag">Hybrid</span>
-    </div>
-  )
-  if (access === 'stream') return <div className="tk-access stream" role="note"><span className="tk-acc-part"><Radio size={13} aria-hidden />Watch online only</span></div>
-  return <div className="tk-access venue" role="note"><span className="tk-acc-part"><MapPin size={13} aria-hidden />Venue only</span></div>
+  if (access === 'stream') return <div className="tk-access stream" role="note"><span className="tk-acc-part"><Radio size={13} aria-hidden />Online ticket · no door entry</span></div>
+  if (access === 'hybrid') return <div className="tk-access venue" role="note"><span className="tk-acc-part"><MapPin size={13} aria-hidden />Venue · online included</span></div>
+  return <div className="tk-access venue" role="note"><span className="tk-acc-part"><MapPin size={13} aria-hidden />Venue ticket</span></div>
 }

@@ -130,7 +130,7 @@ function Room({ b, ev, on, reload }: { b: BroadcastItem; ev: { id: string; title
         <h2 id="bc-money" className="t-section">What it costs</h2>
         <p className="t-support">No setup or monthly fee. Buyers pay the ticket price you set. VYBE’s usual ticket commission applies to every ticket.
           Each paid online-only ticket also carries a {money(d?.delivery_fee_cents ?? 500)} broadcast delivery charge from your share, which pays for the video delivery.
-          Venue + online and venue-only tickets have no extra charge. Free viewing can have up to {d?.free_viewer_cap ?? 100} viewers at once and has a monthly limit.</p>
+          Venue tickets have no extra charge. Free viewing can have up to {d?.free_viewer_cap ?? 100} viewers at once and has a monthly limit.</p>
         {!over && <CostEstimate eventId={ev.id} free={b.access === 'public'} />}
         <Link to="/legal/broadcasts" className="linklike">Event Broadcast Terms</Link>
       </section>
@@ -197,7 +197,7 @@ function Settings({ b, live, onSaved }: { b: BroadcastItem; live: boolean; onSav
       <Field id="bs-access" label="Who can watch"><select id="bs-access" className="select" value={access} onChange={e => setAccess(e.target.value as 'tickets' | 'public')}>
         <option value="tickets">Ticket holders</option>
         <option value="public">Anyone on VYBE, free</option></select></Field>
-      <p className="t-meta">Ticket holders means {ACCESS_LABEL.hybrid} and {ACCESS_LABEL.stream} tickets. Free broadcasts have a limit on viewers at once.</p>
+      <p className="t-meta">Ticket holders means people with an {ACCESS_LABEL.stream.toLowerCase()} (and anyone who bought a venue + online ticket before tickets were split). Free broadcasts have a limit on viewers at once.</p>
       <label className="row" style={{ gap: 8, margin: '8px 0' }}><input type="checkbox" checked={record} disabled={live} onChange={e => setRecord(e.target.checked)} />
         <span>Record for replay{live ? ' (fixed once live)' : ''}</span></label>
       {record && <Field id="bs-days" label="Replay for (days)" hint="0 to 30. The same people can watch it again."><input id="bs-days" className="input" inputMode="numeric" value={days} onChange={e => setDays(e.target.value.replace(/\D/g, '').slice(0, 2))} /></Field>}

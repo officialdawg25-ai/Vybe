@@ -70,8 +70,8 @@ const STATUS: Record<string, string> = { valid: 'Valid', used: 'Used', void: 'Vo
 
 /** A branded ticket with its QR on the stub side. The QR is a normal QR code with a standalone V (see lib/brandQr). */
 /**
- * `broadcast`: the event has a broadcast, so the ticket's access (hybrid, venue only) means something and is printed on it.
- * Online-only tickets always say so, since they exist only for events that broadcast.
+ * `broadcast`: the event has a broadcast, so what the ticket includes (venue, or an earlier venue + online ticket) is printed
+ * on it. Online tickets always say so, since they exist only for events that broadcast.
  */
 export function TicketPass({ t, eventTitle, when, where, startOpen = false, actions, compact = false, broadcast = false }: { t: PassTicket; eventTitle?: string; when?: string; where?: string; startOpen?: boolean; actions?: React.ReactNode; compact?: boolean; broadcast?: boolean }) {
   const [open, setOpen] = useState(startOpen)

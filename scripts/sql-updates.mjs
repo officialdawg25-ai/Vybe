@@ -1028,6 +1028,14 @@ end $$;`,
       ['both budgets are set', "(select broadcast_settings ? 'free_minutes_organiser' and broadcast_settings ? 'free_minutes_platform' from public.platform_config where id)"],
       ['members can’t read budgets directly or send alerts', "not has_function_privilege('authenticated', 'public.broadcast_budget(uuid)', 'execute') and not has_function_privilege('authenticated', 'public.broadcast_budget_alerts()', 'execute')"],
     ] },
+  { n: 129, file: '20270216000121_separate_venue_online_tickets.sql', title: 'Venue tickets and online tickets kept separate (no more hybrid tickets)',
+    need: ["to_regprocedure('public.broadcast_budget(uuid)') is not null", 'apply migration 128 (supabase/manual/update-128) first.'],
+    checks: [
+      ['new ticket types are venue tickets', "(select column_default from information_schema.columns where table_schema = 'public' and table_name = 'ticket_types' and column_name = 'access_mode') like '%venue%'"],
+      ['hybrid can no longer be chosen', "position('either a venue ticket or an online ticket' in pg_get_functiondef('public.trg_ticket_access_mode()'::regprocedure)) > 0 and exists (select 1 from pg_trigger where tgname = 'ticket_access_mode' and tgenabled <> 'D')"],
+      ['hybrid is left only where it was sold for a broadcast', "not exists (select 1 from public.ticket_types tt where tt.access_mode = 'hybrid' and not (exists (select 1 from public.tickets t where t.ticket_type_id = tt.id) and exists (select 1 from public.event_broadcasts b where b.event_id = tt.event_id and b.status <> 'cancelled')))"],
+      ['plan ticket holder streams open for any ticket again', "position('access_mode' in pg_get_functiondef('public.can_watch_stream(uuid)'::regprocedure)) = 0"],
+    ] },
 ]
 
 for (const u of UPDATES) {

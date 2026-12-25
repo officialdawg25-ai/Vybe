@@ -16,6 +16,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: '2026-12-25', title: 'Venue tickets and online tickets, kept separate', pr: null, delivery: 'live',
+    improvements: [
+      'Every ticket now does one thing: a venue ticket gets you in at the door, and an online ticket plays the event’s broadcast on VYBE. There are no more “Venue + online” tickets, so one ticket can’t be used at the door and online at the same time.',
+      'Organisers who sell both add a venue ticket and an online ticket as two ticket types. New ticket types start as venue tickets.',
+      'Events with a broadcast say above their tickets what each kind is for.',
+      'Tickets already sold as “Venue + online” keep what they were bought with.',
+    ],
+    security: [
+      'VYBE’s servers refuse any ticket that tries to be both. An online ticket is still refused at every door, and a venue ticket never plays the broadcast.',
+    ],
+  },
+  {
     date: '2026-12-25', title: 'Tickets that look like the real thing', pr: null, delivery: 'live',
     features: [
       'Each tier is now printed on its own stock: Early bird on ivory paper, General on VYBE violet card, VIP in black with gold foil, VVIP in obsidian with a holographic strip, Backstage in brushed aluminium, and Student on white card.',

@@ -22,7 +22,7 @@ import { SeatPicker, useCountdown } from './tickets/SeatPicker'
 import { TicketStub } from './tickets/TicketStub'
 import { VMark } from '../brand/Logo'
 import { ProviderLogo, ProviderMethods } from './brand/PaymentMarks'
-import { ACCESS_HINT, ACCESS_LABEL, accessOf, type AccessMode } from '../lib/ticketAccess'
+import { ACCESS_HINT, ACCESS_LABEL, SELLABLE_ACCESS, accessOf, type AccessMode } from '../lib/ticketAccess'
 
 /* ------------------------------------------------------------------ where / route */
 export function WhereCard({ e }: { e: EventRow }) {
@@ -199,6 +199,7 @@ export function TicketsSection({ e, manage }: { e: EventRow; manage: boolean }) 
       <div className="row between"><h2 id="tix-h" className="t-section"><TicketIcon size={16} aria-hidden style={{ verticalAlign: '-2px' }} /> Tickets</h2>
         <Link to="/app/tickets" className="t-meta">My tickets</Link></div>
       {!types.data?.length ? <p className="t-support" style={{ padding: '8px 0' }}>No tickets yet. Add a ticket type to start selling.</p> : (
+        <>{broadcasting && <p className="t-meta tix-kinds"><MapPin size={14} aria-hidden /> Venue tickets get you in at the door. <Radio size={14} aria-hidden /> Online tickets play the broadcast on VYBE. Each ticket does one of these.</p>}
         <ul className="tix tix-branded">{types.data.map(t => {
           const s = saleState(t), soldOut = t.left <= 0, locked = t.price_cents > 0 && paidLocked
           const can = !ended && e.status === 'active' && s === 'on_sale' && !soldOut && !manage && !locked
@@ -220,7 +221,7 @@ export function TicketsSection({ e, manage }: { e: EventRow; manage: boolean }) 
                   </div>) : manage ? <span className="tk-stub-sold"><b>{t.quantity_total - t.left}</b>/{t.quantity_total}<br />sold</span> : <span className="tk-stub-note">{soldOut ? 'SOLD OUT' : locked ? 'SOON' : '—'}</span>} />
               {manage && <ManageType t={t} onChanged={types.reload} />}
             </li>)
-        })}</ul>
+        })}</ul></>
       )}
       {!manage && chosen.length > 0 && (
         <div className="tix-bar">
@@ -390,7 +391,7 @@ function FinishFields({ look, set }: { look: Look; set: (l: Look) => void }) {
     <>
       <div className="tkd-label">Finish</div>
       <div className="tkd-finish">{DESIGNS.map(d => <button key={d.id} type="button" aria-pressed={look.design === d.id} onClick={() => set({ ...look, design: d.id })}><b>{d.label}</b><small>{d.hint}</small></button>)}</div>
-      <div className="tkd-label">Accent <span className="t-meta">(optional: the stripe, perk marks and Hybrid tag)</span></div>
+      <div className="tkd-label">Accent <span className="t-meta">(optional: the stripe and perk marks)</span></div>
       <div className="tkd-swatches">
         <button type="button" className={`tkd-sw none${look.accent ? '' : ' on'}`} aria-label="Use the tier’s own accent" aria-pressed={!look.accent} onClick={() => set({ ...look, accent: null })} />
         {SWATCHES.map(c => <button key={c} type="button" className={`tkd-sw${look.accent === c ? ' on' : ''}`} style={{ background: c }} aria-label={`Accent ${c}`} aria-pressed={look.accent === c} onClick={() => set({ ...look, accent: c })} />)}
@@ -403,16 +404,14 @@ function FinishFields({ look, set }: { look: Look; set: (l: Look) => void }) {
   )
 }
 
-const ACCESS_ICONS: Record<AccessMode, React.ReactNode> = {
-  hybrid: <><MapPin size={18} aria-hidden /><Radio size={18} aria-hidden /></>, venue: <MapPin size={18} aria-hidden />, stream: <Radio size={18} aria-hidden />,
-}
-/** What the ticket includes, as three clear choices; Hybrid is marked as both. */
+const ACCESS_ICONS: Record<AccessMode, React.ReactNode> = { venue: <MapPin size={18} aria-hidden />, stream: <Radio size={18} aria-hidden />, hybrid: <MapPin size={18} aria-hidden /> }
+/** Venue ticket or online ticket: each does one thing, so one person can't use a single ticket in two places at once. */
 function AccessPicker({ value, set }: { value: AccessMode; set: (a: AccessMode) => void }) {
   return (
-    <div className="tka" role="radiogroup" aria-label="What this ticket includes">{(['hybrid', 'venue', 'stream'] as const).map(m => (
+    <div className="tka" role="radiogroup" aria-label="What this ticket includes">{SELLABLE_ACCESS.map(m => (
       <button key={m} type="button" role="radio" aria-checked={value === m} className="tka-opt" onClick={() => set(m)}>
         <span className="tka-ico">{ACCESS_ICONS[m]}</span>
-        <b>{ACCESS_LABEL[m]}{m === 'hybrid' && <span className="tka-tag">Hybrid</span>}</b>
+        <b>{ACCESS_LABEL[m]}</b>
         <small>{ACCESS_HINT[m]}{m === 'stream' ? ' A paid online ticket carries a small delivery charge from your share (see the Broadcast tab).' : ''}</small>
       </button>))}</div>
   )
@@ -439,7 +438,7 @@ function DesignSheet({ t, onClose }: { t: TicketType; onClose: (changed?: boolea
 }
 
 function NewTicketType({ eventId, next, onClose, broadcasting }: { eventId: string; next: number; onClose: () => void; broadcasting: boolean }) {
-  const [access, setAccess] = useState<AccessMode>('hybrid')
+  const [access, setAccess] = useState<AccessMode>('venue')
   const [name, setName] = useState(''), [desc, setDesc] = useState(''), [kind, setKind] = useState<'single' | 'group'>('single')
   const [size, setSize] = useState('4'), [price, setPrice] = useState(''), [qty, setQty] = useState('100'), [max, setMax] = useState('6')
   const [look, setLook] = useState<Look>(lookOf({}, ''))
@@ -475,7 +474,7 @@ function NewTicketType({ eventId, next, onClose, broadcasting }: { eventId: stri
           <Field id="t-desc" label="Description (optional)"><input id="t-desc" className="input" value={desc} maxLength={300} onChange={e => setDesc(e.target.value)} placeholder="What’s included, the dress code, the entrance…" /></Field>
         </section>
         <section className="tkd-sec" aria-labelledby="ti-h"><h3 id="ti-h">What it includes</h3>
-          {broadcasting ? <AccessPicker value={access} set={setAccess} />
+          {broadcasting ? <><AccessPicker value={access} set={setAccess} /><p className="t-meta" style={{ margin: 0 }}>Selling both? Add a venue ticket and an online ticket as two ticket types.</p></>
             : <p className="t-meta" style={{ margin: 0 }}>Entry at the venue. Want to sell tickets that also include watching online? Set up a broadcast in the Broadcast tab first, then come back here.</p>}
         </section>
         <section className="tkd-sec" aria-labelledby="tp-h"><h3 id="tp-h">Price and quantity</h3>

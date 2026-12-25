@@ -107,16 +107,11 @@
 .tk-perks li { font-size: .74rem; font-weight: 700; color: var(--tk-ink); display: inline-flex; align-items: center; gap: 6px; }
 .tk-perks li::before { content: ''; width: 5px; height: 5px; transform: rotate(45deg); background: var(--tk-accent); flex: none; }
 
-/* what the ticket includes: a printed band; hybrid has both halves and its own tag */
 .tk-access { display: inline-flex; flex-wrap: wrap; align-items: stretch; justify-self: start; max-width: 100%; margin-top: 3px; border-radius: 6px; overflow: hidden;
   font: 800 .66rem/1 var(--font); letter-spacing: .05em; text-transform: uppercase; border: 1px solid var(--tk-line); color: var(--tk-ink); }
 .tk-access > * { flex: none; white-space: nowrap; overflow-wrap: normal; word-break: keep-all; }
 .tk-acc-part { display: inline-flex; align-items: center; gap: 4px; padding: 6px 6px; }
 .tk-acc-part svg { flex: none; }
-.tk-acc-plus { padding: 0 3px; font-size: .8rem; color: var(--tk-ink-2); }
-.tk-access.hybrid { border-color: var(--tk-accent); }
-/* the Hybrid tag leads, filled in the accent, so it reads first */
-.tk-access.hybrid .tk-acc-tag { order: -1; display: inline-flex; align-items: center; padding: 6px 7px; background: var(--tk-accent); color: var(--tk-band-ink); letter-spacing: .1em; }
 .tk-access.stream { border-style: dashed; }
 
 .tk-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; padding-top: 7px; border-top: 1px solid var(--tk-line);
@@ -157,11 +152,7 @@
 .tk-minimal { --tk-base: var(--surface); --tk-ink: var(--text); --tk-ink-2: var(--text-2); --tk-line: var(--line); --tk-foil: linear-gradient(var(--text), var(--text)); box-shadow: inset 0 0 0 1px var(--line); }
 .tk-minimal::before { display: none; }
 .tk-minimal .tk-name { text-shadow: none; }
-.tk-minimal .tk-access.hybrid .tk-acc-tag { color: #fff; background: var(--brand); }
-.tk-minimal .tk-access.hybrid { border-color: var(--brand); }
 
-/* hybrid: the stub carries a second accent rule so the ticket reads as two-in-one from a distance */
-.tk-hybrid .tk-stub { background: linear-gradient(90deg, transparent 0 calc(100% - 4px), var(--tk-accent) calc(100% - 4px)); }
 
 .tk-compact { --notch: 9px; min-height: 0; }
 .tk-compact .tk-name { font-size: 1.05rem; }
@@ -193,14 +184,12 @@
 .tkd-mat[data-tier='backstage'] .tkd-mat-chip { background: repeating-linear-gradient(0deg, rgba(255, 255, 255, .35) 0 1px, rgba(0, 0, 0, .04) 1px 2px), var(--tk-base); }
 .tkd-mat b { font-size: .84rem; line-height: 1.1; padding: 0 2px; }
 .tkd-mat small { font-size: .7rem; color: var(--text-2); line-height: 1.2; padding: 0 2px; }
-/* includes: three clear choices; hybrid marked as both */
 .tka { display: grid; gap: 8px; }
 .tka-opt { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; align-items: center; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--text); text-align: left; cursor: pointer; font: inherit; }
 .tka-opt[aria-checked='true'] { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); background: color-mix(in srgb, var(--brand) 7%, var(--surface)); }
 .tka-ico { grid-row: span 2; display: inline-flex; gap: 2px; align-items: center; color: var(--brand); }
 .tka-opt b { display: flex; align-items: center; gap: 8px; font-size: .92rem; }
 .tka-opt small { color: var(--text-2); font-size: .78rem; line-height: 1.35; }
-.tka-tag { font: 800 .62rem/1 var(--font); letter-spacing: .12em; text-transform: uppercase; padding: 4px 6px; border-radius: 5px; background: var(--brand); color: #fff; }
 /* finish and accent */
 .tkd-finish { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .tkd-finish button { display: grid; gap: 3px; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--text); text-align: left; cursor: pointer; font: inherit; }
@@ -214,3 +203,7 @@
 .tkd-sw.custom { background: conic-gradient(#6a4cff, #0ea5e9, #10b981, #d9b45a, #e11d48, #6a4cff); }
 .tkd-sw.custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .tkd-perks { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* above an event's tickets when it has a broadcast: what each kind is for */
+.tix-kinds { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 4px 0 10px; }
+.tix-kinds svg { color: var(--brand); flex: none; }

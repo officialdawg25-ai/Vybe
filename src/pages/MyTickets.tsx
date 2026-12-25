@@ -32,7 +32,7 @@ export default function MyTickets() {
     if (error) { if (/does not exist|schema cache/i.test(error.message)) return [] as T[]; throw error }
     return (data ?? []) as unknown as T[]
   }, [uid])
-  // Events with a broadcast that isn't cancelled: only there does a hybrid ticket's "Venue + online" mean anything.
+  // Events with a broadcast that isn't cancelled: only there is it worth printing "Venue ticket" on a ticket.
   const eventIds = useMemo(() => [...new Set((list.data ?? []).map(t => t.event_id))].sort().join(','), [list.data])
   const casting = useAsync(async () => {
     if (!eventIds) return new Set<string>()
@@ -81,7 +81,7 @@ function TicketCard({ t, onSend, broadcast }: { t: T; onSend: () => void; broadc
       <div className="mt-card-top"><span className={`mt-count${cancelled ? ' off' : ''}`}>{countdown(e)}</span></div>
       <TicketPass t={t} compact broadcast={broadcast} eventTitle={e.title} when={formatEventTime(e.starts_at, e.timezone)} where={where || undefined} />
       {cancelled && <p className="notice err">This event was cancelled. Open your order to see the refund.</p>}
-      {!cancelled && t.ticket_types?.access_mode === 'stream' && <p className="notice">Watch online only: this ticket plays the event’s broadcast and isn’t valid at the door.</p>}
+      {!cancelled && t.ticket_types?.access_mode === 'stream' && <p className="notice">Online ticket: it plays the event’s broadcast on VYBE and isn’t valid at the door.</p>}
       <div className="mt-actions">
         {!cancelled && directions && <a href={directions} target="_blank" rel="noopener noreferrer"><Navigation size={18} aria-hidden /><span>Directions</span></a>}
         {!cancelled && <button type="button" onClick={() => downloadIcs({ id: e.id, title: e.title, starts_at: e.starts_at, ends_at: e.ends_at ?? null, venue: e.venue, city: e.city })}><CalendarPlus size={18} aria-hidden /><span>Calendar</span></button>}

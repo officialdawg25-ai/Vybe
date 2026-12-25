@@ -17,7 +17,7 @@ const event = { id: EV, host: AUTHOR, title: 'Summer Festival', description: '',
   capacity: null, community_id: null, organization_id: null, price_cents: 0, currency: null, ticket_url: null, plan_kind: 'event', format: 'hybrid', city: 'Cape Town', venue: 'The Park', lat: null, lng: null, profiles: host, created_at: now, sales_review: 'approved' }
 const bc = (o = {}) => ({ id: BID, title: 'Main stage', access: 'tickets', status: 'ready', scheduled_start: soon, scheduled_end: null, went_live_at: null, ended_at: null, record: true, replay_days: 7, replay: false, replay_until: null, entitlement: 'paid', ...o })
 const types = [
-  { id: 't1', event_id: EV, name: 'General', description: '', kind: 'single', group_size: 1, price_cents: 20000, quantity_total: 100, max_per_order: 6, sales_start: null, sales_end: null, status: 'active', sort: 1, access_mode: 'hybrid' },
+  { id: 't1', event_id: EV, name: 'General', description: '', kind: 'single', group_size: 1, price_cents: 20000, quantity_total: 100, max_per_order: 6, sales_start: null, sales_end: null, status: 'active', sort: 1, access_mode: 'venue' },
   { id: 't2', event_id: EV, name: 'Online', description: '', kind: 'single', group_size: 1, price_cents: 8000, quantity_total: 500, max_per_order: 6, sales_start: null, sales_end: null, status: 'active', sort: 2, access_mode: 'stream' },
   { id: 't3', event_id: EV, name: 'Door only', description: '', kind: 'single', group_size: 1, price_cents: 15000, quantity_total: 50, max_per_order: 6, sales_start: null, sales_end: null, status: 'active', sort: 3, access_mode: 'venue' },
 ]
@@ -33,15 +33,15 @@ const tables = (o = {}) => ({ events: [event], event_broadcasts: [{ id: BID, eve
   check('without a ticket that includes it, it says so and points to tickets', txt.includes('Get a ticket to watch'))
   await t.page.locator('.tix-item').first().waitFor({ timeout: 8000 }).catch(() => {})
   const tix = await t.page.locator('.tk-access').evaluateAll(n => n.map(x => x.className.replace('tk-access', '').trim()))
-  check('each ticket says what it includes', JSON.stringify(tix) === JSON.stringify(['hybrid', 'stream', 'venue']), JSON.stringify(tix))
-  const hy = (await t.page.locator('.tk-access.hybrid').innerText().catch(() => '')).toLowerCase()
-  check('a hybrid ticket is printed as both, with its own Hybrid tag', /venue[\s\S]*online[\s\S]*hybrid/.test(hy) && await t.page.locator('.tk.tk-hybrid').count() === 1, hy)
-  check('…and screen readers hear what it means', await t.page.getByRole('note', { name: 'Hybrid ticket: get in at the venue, or watch online' }).count() === 1)
+  check('each ticket says what it includes: venue or online, never both', JSON.stringify(tix) === JSON.stringify(['venue', 'stream', 'venue']), JSON.stringify(tix))
+  const kinds = await t.page.locator('.tix-kinds').innerText().catch(() => '')
+  check('the list says what each kind of ticket is for', /Venue tickets get you in at the door[\s\S]*Online tickets play the broadcast/.test(kinds), kinds)
+  check('nothing is sold as hybrid', !/hybrid/i.test(await t.page.locator('section[aria-labelledby="tix-h"]').innerText().catch(() => '')))
   check('no page errors (event page)', t.errors.length === 0, t.errors.join(' | '))
   await t.ctx.close()
 }
 
-// 1b. The ticket form: the live preview stays on top, Includes is three clear choices, and Hybrid is printed on the ticket.
+// 1b. The ticket form: the live preview stays on top, and a ticket is either a venue ticket or an online ticket.
 {
   const t = await open(b, `/app/plans/${EV}`, { tables: tables(), viewport: { width: 390, height: 844 }, rpc: { can_manage_event: () => true, event_broadcasts_for: () => [bc({ entitlement: 'manager' })], ticket_units_taken: () => 0 } })
   await t.page.getByRole('tab', { name: 'Tickets' }).click({ timeout: 12000 }).catch(() => {})
@@ -49,14 +49,13 @@ const tables = (o = {}) => ({ events: [event], event_broadcasts: [{ id: BID, eve
   const dlg = t.page.getByRole('dialog'); await dlg.waitFor({ timeout: 8000 }).catch(() => {})
   await dlg.getByLabel('Name').fill('Weekend pass').catch(() => {})
   const choices = await dlg.getByRole('radiogroup', { name: 'What this ticket includes' }).getByRole('radio').allInnerTexts().catch(() => [])
-  check('Includes offers Venue + online (marked Hybrid), Venue only and Watch online only', choices.length === 3 && /Venue \+ online[\s\S]*Hybrid/i.test(choices[0]) && /Venue only/.test(choices[1]) && /Watch online only/.test(choices[2]), JSON.stringify(choices))
-  check('the preview prints a hybrid ticket as both', await dlg.locator('.tkd-preview .tk-access.hybrid').count() === 1)
+  check('Includes offers a venue ticket or an online ticket, and nothing that is both', choices.length === 2 && /^Venue ticket/.test(choices[0]) && /^Online ticket/.test(choices[1]) && !choices.some(c => /hybrid|venue \+ online/i.test(c)), JSON.stringify(choices))
+  check('a new ticket starts as a venue ticket', await dlg.getByRole('radio', { name: /^Venue ticket/ }).getAttribute('aria-checked') === 'true' && await dlg.locator('.tkd-preview .tk-access.venue').count() === 1)
   const tiers = await dlg.getByRole('radiogroup', { name: 'Ticket tier' }).getByRole('radio').evaluateAll(n => n.map(x => x.getAttribute('aria-label')))
   check('organisers pick from Early bird, General, VIP, VVIP, Backstage and Student', JSON.stringify(tiers) === JSON.stringify(['Early bird', 'General', 'VIP', 'VVIP', 'Backstage', 'Student']), JSON.stringify(tiers))
   if (SHOTS) await t.page.screenshot({ path: `${SHOTS}/ticket-form-top.png` }).catch(() => {})
-  await dlg.getByRole('radio', { name: /Watch online only/ }).click().catch(() => {})
+  await dlg.getByRole('radio', { name: /^Online ticket/ }).click().catch(() => {})
   check('choosing online only reprints the preview as an online pass', await dlg.locator('.tkd-preview .tk-access.stream').count() === 1 && /online pass/i.test(await dlg.locator('.tkd-preview .tk-foot').innerText().catch(() => '')))
-  await dlg.getByRole('radio', { name: /Venue \+ online/ }).click().catch(() => {})
   await dlg.getByRole('radio', { name: 'VVIP' }).click().catch(() => {})
   await dlg.getByLabel('Price (R)').fill('950').catch(() => {})
   await dlg.locator('.tkd-sec').nth(2).scrollIntoViewIfNeeded().catch(() => {})
@@ -67,7 +66,7 @@ const tables = (o = {}) => ({ events: [event], event_broadcasts: [{ id: BID, eve
   await dlg.getByRole('button', { name: 'Add', exact: true }).last().click().catch(() => {})
   await t.page.waitForTimeout(500)
   const ins = (t.seen.tableWrites ?? []).find(x => x.path === '/rest/v1/ticket_types' && x.method === 'POST')
-  check('saving sends the access mode and tier', ins?.body?.access_mode === 'hybrid' && ins?.body?.tier === 'vvip', JSON.stringify(ins?.body))
+  check('saving sends the access mode and tier', ins?.body?.access_mode === 'stream' && ins?.body?.tier === 'vvip', JSON.stringify(ins?.body))
   check('no page errors (ticket form)', t.errors.length === 0, t.errors.join(' | '))
   await t.ctx.close()
 }
@@ -90,7 +89,7 @@ const tables = (o = {}) => ({ events: [event], event_broadcasts: [{ id: BID, eve
 {
   const t = await open(b, `/app/broadcast/${BID}`, { tables: tables(), rpc: { event_broadcasts_for: () => [bc({ status: 'live', entitlement: null })] }, fn: { broadcast: () => [{}] } })
   await t.page.getByText('You need a ticket that includes the broadcast').waitFor({ timeout: 12000 }).catch(() => {})
-  check('a member without the right ticket is told which tickets include it', await t.page.getByText('Venue + online and Watch online only tickets include it').count() === 1)
+  check('a member without the right ticket is told which tickets include it', await t.page.getByText('Online tickets include it. Venue tickets are for the door.').count() === 1)
   check('no playback link is asked for without an entitlement', !(t.seen.fn ?? []).some(f => f.body?.op === 'play'))
   await t.ctx.close()
 }

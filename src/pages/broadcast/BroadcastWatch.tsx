@@ -122,7 +122,7 @@ function Watch({ b, ev }: { b: BroadcastItem; ev: Ev }) {
             {phase === 'waiting' && <><Radio size={34} aria-hidden /><b>{status === 'interrupted' ? 'The signal dropped. It comes back by itself.' : 'The broadcast hasn’t started yet'}</b>
               <span>{b.scheduled_start ? `Planned for ${formatEventTime(b.scheduled_start, ev.timezone)}. ` : ''}This page starts playing as soon as it does.</span></>}
             {phase === 'no_access' && <><Ticket size={34} aria-hidden /><b>{err || 'You need a ticket that includes the broadcast'}</b>
-              <span>Venue + online and Watch online only tickets include it.</span>
+              <span>Online tickets include it. Venue tickets are for the door.</span>
               <Link className="btn primary" to={`/app/plans/${ev.id}#tickets-anchor`}>See tickets</Link></>}
             {phase === 'replaced' && <><PlayIcon size={34} aria-hidden /><b>Playing on another device</b>
               <span>Each ticket plays on one screen at a time.</span>

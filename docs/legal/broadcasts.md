@@ -12,10 +12,11 @@ These terms apply when an organiser broadcasts an event on VYBE and when members
 
 ## 2. Tickets and what they include
 
-2.1 Each ticket type says what it includes:
-- **Venue + broadcast:** entry at the venue, and the broadcast (for example if you can’t make it on the night).
-- **Venue only:** entry at the venue. It does not include the broadcast.
-- **Watch online only:** the broadcast only. It is refused at the door.
+2.1 Each ticket does one thing, and says which:
+- **Venue ticket:** entry at the venue. It does not include the broadcast.
+- **Online ticket:** the broadcast on VYBE. It is refused at the door.
+
+If you want both, buy one of each. A ticket bought before 26 December 2026 as **Venue + broadcast** keeps what it was sold with: entry at the venue, and the broadcast.
 
 2.2 A ticket plays the broadcast on one device at a time (a group ticket on as many devices as people in the group). Starting it on another device stops it on the first.
 
@@ -25,11 +26,11 @@ These terms apply when an organiser broadcasts an event on VYBE and when members
 
 ## 3. If a broadcast doesn't happen or fails
 
-3.1 If a broadcast you bought a Watch online only ticket for is cancelled or never starts, the ticket is refunded under the Payments, Tickets and Refunds Policy, as for a cancelled event.
+3.1 If a broadcast you bought an online ticket for is cancelled or never starts, the ticket is refunded under the Payments, Tickets and Refunds Policy, as for a cancelled event.
 
-3.2 Live video depends on the organiser's internet connection and equipment. Short interruptions can happen. If a broadcast fails for most of its planned length, buyers of Watch online only tickets may ask the organiser for a refund. VYBE helps with the request. [Counsel to confirm the standard and the process.]
+3.2 Live video depends on the organiser's internet connection and equipment. Short interruptions can happen. If a broadcast fails for most of its planned length, buyers of online tickets may ask the organiser for a refund. VYBE helps with the request. [Counsel to confirm the standard and the process.]
 
-3.3 Venue + broadcast tickets are, first, venue tickets. The broadcast is an extra. If the event takes place but the broadcast does not, that alone does not entitle you to a refund. [Counsel to confirm.]
+3.3 Venue + broadcast tickets (sold before 26 December 2026) are, first, venue tickets. The broadcast is an extra. If the event takes place but the broadcast does not, that alone does not entitle you to a refund. [Counsel to confirm.]
 
 ## 4. Organisers
 
@@ -51,7 +52,7 @@ These terms apply when an organiser broadcasts an event on VYBE and when members
 
 5.2 VYBE's usual ticket commission applies to every ticket, as shown in the organiser console.
 
-5.3 Each **paid** Watch online only ticket also carries a **broadcast delivery charge** (currently R5.00 a ticket). It is taken from the organiser's share, not added to the buyer's price. It pays for delivering the video. Venue + broadcast and venue tickets have no extra charge. VYBE may change this charge with 30 days' notice. A change does not apply to tickets already sold.
+5.3 Each **paid** online ticket also carries a **broadcast delivery charge** (currently R5.00 a ticket). It is taken from the organiser's share, not added to the buyer's price. It pays for delivering the video. Venue + broadcast and venue tickets have no extra charge. VYBE may change this charge with 30 days' notice. A change does not apply to tickets already sold.
 
 5.4 Free broadcasts (open to anyone on VYBE) can have a limited number of free viewers at once (currently 100). Free viewing, including replays, also has a monthly limit of minutes for each organiser and across VYBE; when it is used up, new free viewers are turned away until the next month. Viewers with a paid ticket are never limited.
 
