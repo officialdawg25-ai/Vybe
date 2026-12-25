@@ -142,7 +142,9 @@ function Connections({ uid, received, sent, onChanged }: { uid: string; received
   const rows = (list.data ?? []).filter(r => !gone.has(r.id))
   return (
     <section className="fr-intro" aria-labelledby="fr-conn">
+      <p className="fr-kicker">Your requests</p>
       <h2 className="fr-display" id="fr-conn">New people,<span>new possibilities.</span></h2>
+      <p className="fr-lead">Accept the people you know. Nothing is shared with them until you do.</p>
       <div className="fr-pills" role="radiogroup" aria-label="Requests">
         <button type="button" role="radio" aria-checked={dir === 'received'} className="fr-pill" onClick={() => setDir('received')}>Received · {received}</button>
         <button type="button" role="radio" aria-checked={dir === 'sent'} className="fr-pill" onClick={() => setDir('sent')}>Sent · {sent}</button>

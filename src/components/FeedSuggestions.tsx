@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { CalendarDays, Play, Radio, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
@@ -169,7 +169,7 @@ function Rail({ title, seeAll, label, hide, children }: { title: string; seeAll?
         {seeAll && <Link to={seeAll} className="fsug-all">See all</Link>}
         <button className="fsug-hide" aria-label={`Hide ${title.toLowerCase()} for a week`} title="Hide for a week" onClick={hide}><X size={16} /></button>
       </div>
-      <ul className="fsug-list">{children}</ul>
+      <MotionList>{children}</MotionList>
     </section>
   )
 }
@@ -447,4 +447,31 @@ function SurpriseTile({ post }: { post: Post }) {
       <span className="pc by-only"><span className="pc-by clamp-1">by @{post.profiles.username}</span></span>
     </Link>
   )
+}
+
+/**
+ * A rail that moves by itself: every few seconds it glides one card to the left, and back to the start after the last one.
+ * It only moves while on screen, holds still while someone touches, hovers or tabs into it, and never moves for people who
+ * asked their device for less motion.
+ */
+function MotionList({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLUListElement>(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof IntersectionObserver !== 'function' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    let seen = false, held = false, until = 0
+    const io = new IntersectionObserver(([e]) => { seen = e.intersectionRatio > 0.6 }, { threshold: [0, 0.6, 1] })
+    io.observe(el)
+    const hold = () => { held = true }, release = () => { held = false; until = Date.now() + 5000 }
+    const on: [string, () => void][] = [['pointerenter', hold], ['pointerdown', hold], ['focusin', hold], ['touchstart', hold], ['pointerleave', release], ['pointercancel', release], ['focusout', release], ['touchend', release]]
+    on.forEach(([n, f]) => el.addEventListener(n, f, { passive: true }))
+    const t = window.setInterval(() => {
+      if (!seen || held || document.hidden || Date.now() < until || el.scrollWidth <= el.clientWidth + 4) return
+      const card = el.firstElementChild as HTMLElement | null
+      const step = card ? card.getBoundingClientRect().width + 10 : el.clientWidth * 0.6
+      el.scrollTo({ left: el.scrollLeft + el.clientWidth >= el.scrollWidth - 4 ? 0 : el.scrollLeft + step, behavior: 'smooth' })
+    }, 3000)
+    return () => { window.clearInterval(t); io.disconnect(); on.forEach(([n, f]) => el.removeEventListener(n, f)) }
+  }, [])
+  return <ul ref={ref} className="fsug-list">{children}</ul>
 }

@@ -118,7 +118,7 @@ for (const [w, h] of [[320, 640], [360, 780], [390, 844], [768, 1024], [1280, 80
   })
   await t.page.getByRole('button', { name: /Go live now/ }).first().click()
   await t.page.locator('.gl').waitFor({ timeout: 6000 })
-  check('Go live: title ideas, audience choice and the reach line are there', await t.page.locator('.gl-ideas .chip').count() >= 6 && await t.page.getByRole('radio', { name: /Everyone/ }).count() === 1 && (await t.page.locator('.gl-reach').textContent()).includes('Every friend and follower'))
+  check('Go live: title ideas, audience choice and the reach line are there', await t.page.locator('select.gl-ideas option').count() >= 7 && await t.page.getByRole('radio', { name: /Everyone/ }).count() === 1 && (await t.page.locator('.gl-reach').textContent()).includes('Every friend and follower'))
   await t.page.getByRole('radio', { name: /Friends only/ }).click()
   check('…friends only changes who is told', (await t.page.locator('.gl-reach').textContent()).startsWith(' Every friend gets'))
   check('…offers scheduling and selling passes', await t.page.getByRole('button', { name: /Schedule for later/ }).count() === 1 && await t.page.getByRole('button', { name: /Sell passes/ }).count() === 1)

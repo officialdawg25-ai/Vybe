@@ -48,7 +48,8 @@ function Audience({ value, onChange }: { value: Vis; onChange: (v: Vis) => void 
 }
 
 function Ideas({ onPick, prefix = '' }: { onPick: (t: string) => void; prefix?: string }) {
-  return <div className="gl-ideas" role="group" aria-label="Ideas for a title">{IDEAS.map(i => <button key={i} type="button" className="chip" onClick={() => onPick(prefix ? `${prefix}: ${i}` : i)}>{i}</button>)}</div>
+  return <select className="input gl-ideas" aria-label="Ideas for a title" value="" onChange={e => { if (e.target.value) onPick(prefix ? `${prefix}: ${e.target.value}` : e.target.value) }}>
+    <option value="">Need a title? Pick an idea</option>{IDEAS.map(i => <option key={i} value={i}>{i}</option>)}</select>
 }
 
 /** Start broadcasting right away, or switch to scheduling (free or paid) without leaving the sheet. */
