@@ -86,7 +86,7 @@ button.pf-likes { cursor: pointer; }
 .pf-like small { opacity: .7; }
 /* Availability and work: one quiet two-cell bar. */
 .pf-strip { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%; max-width: 420px; margin-top: 12px; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
-.pf-cell { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; min-height: 52px; padding: 6px 12px; border: 0; background: none; color: var(--text); font: inherit; font-size: .8125rem; cursor: pointer; }
+.pf-cell { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; min-height: 52px; padding: 8px 10px; border: 0; background: none; color: var(--text); font: inherit; font-size: .78rem; line-height: 1.3; overflow-wrap: anywhere; cursor: pointer; }
 .pf-cell + .pf-cell { border-left: 1px solid var(--line); }
 .pf-cell b { font-weight: 650; min-width: 0; }
 .pf .pf-strip .pf-open { flex-direction: column; gap: 1px; margin: 0; text-align: center; }

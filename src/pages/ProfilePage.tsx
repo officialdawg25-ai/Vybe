@@ -212,9 +212,9 @@ export default function ProfilePage() {
         {(openTo.length > 0 || work) && (
           <div className="pf-strip">
             {openTo.length > 0 && <button type="button" className="pf-cell pf-open" onClick={() => setSheet('open')} aria-haspopup="dialog">
-              <small><i aria-hidden /> Open to</small><b className="clamp-1">{openTo.map(o => OPEN_LABEL[o] ?? o).join(', ')}</b></button>}
+              <small><i aria-hidden /> Open to</small><b className="clamp-2">{openTo.map(o => OPEN_LABEL[o] ?? o).join(', ')}</b></button>}
             {work && <button type="button" className="pf-cell pf-work" onClick={() => setSheet('work')} aria-haspopup="dialog">
-              <Sparkles size={16} aria-hidden /><b className="clamp-1">{work}</b><ChevronRight size={16} aria-hidden /></button>}
+              <Sparkles size={16} aria-hidden /><b className="clamp-2">{work}</b><ChevronRight size={16} aria-hidden /></button>}
           </div>
         )}
       </section>

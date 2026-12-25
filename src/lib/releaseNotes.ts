@@ -16,6 +16,27 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: '2026-12-25', title: 'Profile likes, a day in your life, a better booking page and consent at every checkout', pr: null, delivery: 'live',
+    features: [
+      'Like a profile with the heart, and see how many likes it has.',
+      'Lifestyle: show your morning, day, evening and night with a few short videos and pictures.',
+      'World and Work are now tabs, and Common ground shows you both, with mutual friends, plans together and “Invite to a plan”.',
+      'Choose the kinds of collaboration you’re open to. Asking to collaborate starts with a message ready to send.',
+      'Booking is four clear steps, with places suggested as you type.',
+      'Every purchase asks you to agree to what applies to it, with the full text a tap away.',
+    ],
+    improvements: [
+      'Suggestion rails move by themselves and stop while you touch them.',
+      'Music releases sit on sideways rails. Connection requests are more compact.',
+    ],
+    fixes: [
+      'Follower and following counts now match the lists, including pages you follow.',
+      'Deleting a ripple updates the original post’s count.',
+      'Replying to a moment in a video now sends on the first tap.',
+      'Bookings is back in the account menu.',
+    ],
+  },
+  {
     date: '2026-12-23', title: 'A Work tab you can be booked from, experiences you want to look through, Discover that stays put', pr: null, delivery: 'live',
     features: [
       'Work is now a real portfolio: your work leads with its pictures and videos (tap to see it large, filter by discipline), next to proof from VYBE’s records: bookings delivered, credits a page confirmed, checks by VYBE.',
