@@ -127,7 +127,11 @@ export function Drafts({ orgId, publisher, onPublished }: { orgId: string; publi
         <ul className="os-list">{pubs.data!.map(p => <li key={p.id} className="os-enq">
           <p className="clamp-2"><Link to={`/app/posts/${p.id}`}>{p.body || (p.has_media ? 'Photo or video' : 'Publication')}</Link></p>
           <p className="t-meta">{when(p.at)} · {p.views} {p.views === 1 ? 'view' : 'views'}{p.completes > 0 && ` · ${p.completes} watched through`} · {p.reactions} reactions · {p.comments} comments</p>
-          <div className="os-actions"><button type="button" className="btn sm ghost" onClick={() => void share(p.id)}>Share link</button></div>
+          <div className="os-actions"><button type="button" className="btn sm ghost" onClick={() => void share(p.id)}>Share link</button><button type="button" className="btn sm ghost" onClick={async () => {
+            const { error } = await supabase.rpc('post_archive', { p_post: p.id, p_on: true })
+            if (error) return toast(errMsg(error))
+            toast('Archived. Restore it from your Profile settings › Manage posts'); pubs.reload()
+          }}>Archive</button></div>
         </li>)}</ul>
         <p className="t-meta">The latest 20. A view counts once per person per day.</p>
       </details>}

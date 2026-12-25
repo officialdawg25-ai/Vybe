@@ -184,6 +184,11 @@ export default {
     if (url.pathname === '/app' || url.pathname.startsWith('/app/')) {
       try { return await appPage(req, env) } catch { return env.ASSETS.fetch(req) }
     }
-    return env.ASSETS.fetch(req)
+    const res = await env.ASSETS.fetch(req)
+    // A built file that a newer release removed must be "not found", never the home page saved under its name.
+    if (url.pathname.startsWith('/assets/') && (res.headers.get('content-type') ?? '').includes('text/html')) {
+      return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain', 'cache-control': 'no-store' } })
+    }
+    return res
   },
 }

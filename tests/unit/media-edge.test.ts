@@ -110,3 +110,14 @@ describe('app pages without the landing page (worker/index.ts appShell)', async 
     expect(html.length - out.length).toBeGreaterThan(5000)
   })
 })
+
+describe('a built file that a release removed', () => {
+  const env = (type: string) => ({ ASSETS: { fetch: async () => new Response('<html>', { headers: { 'content-type': type } }) } }) as unknown as Env
+  it('is not found, never the home page under its name', async () => {
+    const res = await worker.fetch(new Request('https://vybe.test/assets/Reels-old.js'), env('text/html; charset=utf-8'))
+    expect([res.status, res.headers.get('cache-control')]).toEqual([404, 'no-store'])
+  })
+  it('is served as it is when it exists', async () => {
+    expect((await worker.fetch(new Request('https://vybe.test/assets/Reels-new.js'), env('text/javascript'))).status).toBe(200)
+  })
+})

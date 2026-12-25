@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
 import { useShows } from './lib/useExperience'
 import ConsentGate from './components/ConsentGate'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
@@ -6,7 +6,6 @@ import { Bell, Download, Clapperboard, SquarePlay, Wallet, Sparkles, Briefcase, 
 import { useAuth } from './auth/AuthProvider'
 import { usePush } from './lib/push'
 import { currentPolicy } from './lib/dataMode'
-import { PushPrompt } from './components/PushPrompt'
 import { configProblem, configured, supabase } from './lib/supabase'
 import { signOutThisTab } from './lib/session'
 import { t } from './lib/i18n'
@@ -14,8 +13,7 @@ import { Lockup } from './brand/Logo'
 import { playSound } from './lib/sounds'
 import { Avatar, Popover, ThemeButton, toast } from './ui'
 import { CallProvider } from './components/CallProvider'
-import { DeviceLinkApprover } from './components/DeviceLink'
-import { NativeUpdateBanner } from './components/NativeUpdateBanner'
+import { PushPrompt } from './components/PushPrompt'
 import { PortalBoundary } from './components/PortalBoundary'
 import { PublishBar } from './components/PublishBar'
 import { Dock } from './components/Dock'
@@ -178,6 +176,10 @@ function useNavCollapse(pathname: string) {
   return { collapsed, reveal }
 }
 
+const NativeUpdateBanner = lazy(() => import('./components/NativeUpdateBanner').then(m => ({ default: m.NativeUpdateBanner })))
+const DeviceLinkApprover = lazy(() => import('./components/DeviceLink').then(m => ({ default: m.DeviceLinkApprover })))
+const FeatureGate = lazy(() => import('./components/FeatureGate').then(m => ({ default: m.FeatureGate })))
+
 /** The screens whose code may be fetched ahead of time (velocity/prefetch). Same modules as the routes, so the same files. */
 const SCREENS: Record<string, () => Promise<unknown>> = {
   reels: () => import('./pages/Reels'),
@@ -266,6 +268,7 @@ export function Shell() {
         </nav>
         <main id="main" className={`main${wide ? ' wide' : ''}`} tabIndex={-1}>
           {!configured && <div className="notice err" role="alert">{configProblem()}</div>}
+          <Suspense fallback={null}><FeatureGate /><NativeUpdateBanner /><DeviceLinkApprover /></Suspense>
           <PublishBar />
           <PushPrompt />
           <ConsentGate source="app" title="Our terms" intro="VYBE has terms of service and a privacy policy. Please read and agree to them to keep using VYBE."><PortalBoundary key={pathname} area="This page" compact><Outlet /></PortalBoundary></ConsentGate>
@@ -273,8 +276,6 @@ export function Shell() {
       </div>
 
       <Dock uid={uid} collapsed={nav.collapsed} reveal={nav.reveal} />
-      <DeviceLinkApprover />
-      <NativeUpdateBanner />
     </div>
     </CallProvider>
   )

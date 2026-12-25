@@ -1,0 +1,27 @@
+.ct{display:flex;flex-direction:column;gap:14px}
+.ct ul{list-style:none;margin:0;padding:0}
+.ct-find{display:flex;align-items:center;gap:8px;padding:0 12px;border:1px solid var(--line);border-radius:999px;min-height:44px}
+.ct-find input{flex:1;min-width:0;background:none;border:0;outline:0;color:inherit;font:inherit}
+.ct-find:focus-within{border-color:var(--accent,currentColor)}
+.ct-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media (min-width:760px){.ct-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.ct-grid li:last-child:nth-child(odd){grid-column:1/-1}
+.ct-tile{width:100%;height:100%;display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:14px;text-align:left;color:inherit;font:inherit;background:var(--surface,transparent);border:1px solid var(--line);border-radius:18px;cursor:pointer}
+.ct-tile.some{border-color:#b7791f}
+.ct small{display:block;opacity:.68;font-size:.78rem;line-height:1.35}
+.ct-dots{display:flex;flex-wrap:wrap;gap:4px;margin-top:auto;padding-top:6px}
+.ct-dots i{width:6px;height:6px;border-radius:50%;border:1px solid currentColor;opacity:.45}
+.ct-dots i.on{background:currentColor;opacity:.9}
+.ct-count{display:flex;align-items:center;gap:4px;font-size:.8rem;font-weight:600}
+.ct-list li+li{border-top:1px solid var(--line)}
+.ct-list{list-style:none;margin:0;padding:0}
+.ct-sw{width:100%;display:flex;align-items:center;gap:12px;justify-content:space-between;padding:12px 0;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;min-height:56px}
+.ct-sw small,.ct-who small{display:block;opacity:.68;font-size:.78rem;margin-top:2px}
+.ct-sw em{font-style:normal;font-size:.68rem;margin-left:8px;padding:1px 7px;border:1px solid #b7791f;border-radius:999px;white-space:nowrap}
+.ct-sw i{flex:none;width:42px;height:24px;border-radius:999px;border:1px solid var(--line);position:relative;transition:background .15s}
+.ct-sw i::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:currentColor;opacity:.55;transition:transform .15s}
+.ct-sw[aria-checked="true"] i{background:var(--accent,#2f855a);border-color:transparent}
+.ct-sw[aria-checked="true"] i::after{transform:translateX(18px);background:#fff;opacity:1}
+.ct-held{border-top:1px solid var(--line);padding-top:14px}
+.ct-who{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0}
+@media (prefers-reduced-motion:reduce){.ct-sw i,.ct-sw i::after{transition:none}}

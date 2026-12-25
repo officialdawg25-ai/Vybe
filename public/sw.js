@@ -12,10 +12,10 @@
  *   photos, so a long scroll never pushes a face or a cover out. Looked up first, by path, so an expired address still paints.
  * - On sign-out the app sends {type: 'clear-media'} and both picture caches are deleted.
  */
-const VERSION = 'v1'
-const SHELL = `vybe-shell-${VERSION}`
-const MEDIA = `vybe-media-${VERSION}`
-const PINNED = `vybe-pinned-${VERSION}`
+// The shell is versioned on its own: v2 drops copies where a missing built file had been saved as the home page.
+const SHELL = 'vybe-shell-v2'
+const MEDIA = 'vybe-media-v1'
+const PINNED = 'vybe-pinned-v1'
 const PINNED_MAX = 1500
 const SHELL_KEY = '/__vybe_shell'
 const MEDIA_MAX = 400
@@ -95,6 +95,24 @@ async function cacheFirst(req, name, key, max) {
   return res
 }
 
+// A built file is never a web page. A host that answers a missing one with index.html must not have that kept, or the screen
+// that needs it fails on every reload.
+const isPage = res => (res.headers.get('content-type') || '').includes('text/html')
+async function asset(req) {
+  const c = await caches.open(SHELL)
+  const hit = await c.match(req)
+  if (hit && !isPage(hit)) return hit
+  if (hit) await c.delete(req)
+  let res = await fetch(req)
+  if (isPage(res)) res = await fetch(req, { cache: 'reload' })          // the browser's own copy may be the bad one
+  if (isPage(res)) return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } })
+  if (res.ok && res.type !== 'opaque' && Number(res.headers.get('content-length') || 0) <= MAX_BYTES) {
+    await c.put(req, res.clone())
+    if (++puts % 20 === 0) void trim(SHELL, SHELL_MAX)
+  }
+  return res
+}
+
 async function picture(req, url) {
   const key = url.origin + url.pathname
   const kept = await (await caches.open(PINNED)).match(key)
@@ -114,7 +132,7 @@ self.addEventListener('fetch', e => {
   const url = new URL(req.url)
   if (req.mode === 'navigate' && url.origin === self.location.origin) { e.respondWith(page(req)); return }
   if (url.origin === self.location.origin && (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/brand/') || url.pathname.startsWith('/icons/'))) {
-    e.respondWith(cacheFirst(req, SHELL, req, SHELL_MAX).catch(() => fetch(req))); return
+    e.respondWith(asset(req).catch(() => fetch(req))); return
   }
   if (isPicture(req, url)) e.respondWith(picture(req, url))
 })

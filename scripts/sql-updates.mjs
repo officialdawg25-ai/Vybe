@@ -977,6 +977,15 @@ end $$;`,
       ['drafts can be scheduled with media', "exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'org_drafts' and column_name = 'publish_at') and to_regprocedure('public.publish_due_drafts(uuid)') is not null"],
       ['only the server runs the scheduler', "not has_function_privilege('authenticated', 'public.publish_due_drafts(uuid)', 'execute')"],
     ] },
+  { n: 123, file: '20270210000115_control_centre_archive.sql', title: 'Feature control centre, human review before suspension, archiving posts',
+    need: ["to_regclass('public.org_slots') is not null", 'apply migration 122 (supabase/manual/update-122) first.'],
+    checks: [
+      ['every area has a switch', "(select count(*) from public.feature_switches where key in ('posting','reels','messaging','live','stage_live','shop','ticket_sales','payouts','ai_tools','auto_suspend')) = 10"],
+      ['switches are enforced on the server', "(select count(*) from pg_trigger where tgname like 'zz_switch_%' and not tgisinternal) >= 32"],
+      ['automatic suspension respects its switch', "position('auto_suspend' in pg_get_functiondef('public.mod_verdict(text,jsonb)'::regprocedure)) > 0"],
+      ['archived posts are hidden', "position('archived_at' in pg_get_functiondef('public.can_view_post(public.posts)'::regprocedure)) > 0"],
+      ['signed-out visitors cannot archive or list suspensions', "not has_function_privilege('anon', 'public.post_archive(uuid,boolean)', 'execute') and not has_function_privilege('anon', 'public.admin_suspensions()', 'execute')"],
+    ] },
 ]
 
 for (const u of UPDATES) {

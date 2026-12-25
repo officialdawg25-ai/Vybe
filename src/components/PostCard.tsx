@@ -1,7 +1,7 @@
 import type { CommentAudience } from './Comments'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as RMouseEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Bookmark, CalendarDays, Compass, ExternalLink, EyeOff, Flag, GitBranch, Heart, Link2, ListOrdered, Maximize2, Megaphone, Globe, HelpCircle, Pencil, ThumbsDown, ThumbsUp, Trash2, MapPin, MessageCircle, MoreHorizontal, Music2, Send, UserPlus, Users, UsersRound, VolumeX, type LucideIcon } from 'lucide-react'
+import { Archive, Bookmark, CalendarDays, Compass, ExternalLink, EyeOff, Flag, GitBranch, Heart, Link2, ListOrdered, Maximize2, Megaphone, Globe, HelpCircle, Pencil, ThumbsDown, ThumbsUp, Trash2, MapPin, MessageCircle, MoreHorizontal, Music2, Send, UserPlus, Users, UsersRound, VolumeX, type LucideIcon } from 'lucide-react'
 import type { Post } from '../lib/types'
 import { isMissingSchema } from '../lib/tickets'
 import { supabase } from '../lib/supabase'
@@ -192,6 +192,13 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted, onC
     if (paths.length) discardUploads('media', paths)
     onDeleted(post.id)
   }
+  const archive = async () => {
+    setMenu(false)
+    const { error } = await supabase.rpc('post_archive', { p_post: post.id, p_on: true })
+    if (error) return toast(errMsg(error))
+    toast('Archived. Restore it in Profile settings')
+    onDeleted(post.id)
+  }
   const saveEdit = async () => {
     const body = draft.trim()
     if (!body && !post.media_path && !post.post_media?.length) return
@@ -376,6 +383,7 @@ export function PostCard({ post, onChange, onDeleted, ad, onHidden, onMuted, onC
             <div className="pox-foot">
               {!mine && !post.org && <button className="pox-chip" onClick={() => { setMenu(false); void follow() }} disabled={!canFollow}><UserPlus size={15} aria-hidden /> {following.has(post.author) ? 'Following' : 'Follow'}</button>}
               {!mine && <button className="pox-chip warn" onClick={() => { setMenu(false); setReport(true) }}><Flag size={15} aria-hidden /> {ad ? 'Report ad' : 'Report post'}</button>}
+              {mine && <button className="pox-chip" onClick={archive}><Archive size={15} aria-hidden /> Archive</button>}
               {mine && <button className="pox-chip danger" onClick={remove}><Trash2 size={15} aria-hidden /> Delete post</button>}
               <button className="pox-chip ghost" onClick={() => setMenu(false)}>Close</button>
             </div>

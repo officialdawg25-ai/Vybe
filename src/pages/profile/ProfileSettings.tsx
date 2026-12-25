@@ -35,7 +35,7 @@ export default function ProfileSettings() {
     { to: '/app/profile/settings/highlights', icon: Sparkles, label: 'Highlights', hint: 'Memories pinned to your profile' },
     { to: '/app/profile/settings/archive', icon: Archive, label: 'Archive', hint: 'All your memories, including expired ones' },
     { to: '/app/profile/settings/view-as', icon: Eye, label: 'View as', hint: 'See your profile as the public or a friend' },
-    { to: '/app/profile/settings/posts', icon: FileText, label: 'Manage posts', hint: 'Change who sees a post, or delete it' },
+    { to: '/app/profile/settings/posts', icon: FileText, label: 'Manage posts', hint: 'Change who sees a post, archive or delete it' },
     { to: '/app/media', icon: Images, label: 'Media library', hint: 'Your photos and videos, and their upload checks' },
     { to: '/app/profile/settings/tags', icon: Tag, label: 'Review tags', hint: 'Posts you’re tagged in' },
     { to: '/app/profile/settings/privacy', icon: Lock, label: 'Privacy Center', hint: 'Messages, followers, blocked accounts' },
@@ -171,16 +171,35 @@ export function ManagePosts() {
     if (paths.length) discardUploads('media', paths)
     list.reload()
   }
+  const old = useAsync(async () => {
+    const { data, error } = await supabase.rpc('my_archived_posts')
+    return error ? [] : (data ?? []) as (MyPost & { organisation: string | null })[]   // empty until database update 123
+  }, [uid])
+  const shelve = async (id: string, on: boolean) => {
+    const { error } = await supabase.rpc('post_archive', { p_post: id, p_on: on })
+    if (error) return toast(errMsg(error))
+    toast(on ? 'Archived. Only you can see it here' : 'Restored'); list.reload(); old.reload()
+  }
   return (
     <>
       <Back title="Manage posts" />
       {list.loading ? <Spinner /> : list.error ? <ErrorState message={list.error} onRetry={list.reload} /> : !list.data?.length ? <Empty title="No posts yet" action={<Link className="btn primary" to="/app/create">Create a post</Link>}>Your posts appear here.</Empty> : (
         <ul className="arc">{list.data.map(p => (
-          <li key={p.id} className="arc-row" style={{ alignItems: 'flex-start' }}>
-            <Link to={`/app/posts/${p.id}`} className="grow" style={{ minWidth: 0 }}><span className="t-name clamp-2" style={{ display: 'block' }}>{p.body || (p.media_type === 'video' ? 'Video' : 'Photo')}</span><span className="t-meta">{timeAgo(p.created_at)}</span></Link>
+          <li key={p.id} className="arc-row" style={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            <Link to={`/app/posts/${p.id}`} style={{ flex: '1 0 100%', minWidth: 0 }}><span className="t-name clamp-2" style={{ display: 'block' }}>{p.body || (p.media_type === 'video' ? 'Video' : 'Photo')}</span><span className="t-meta">{timeAgo(p.created_at)}</span></Link>
             {p.visibility === 'community' ? <span className="t-meta">Community</span> : <select className="select" style={{ width: 'auto', minHeight: 36 }} aria-label="Audience" value={p.visibility} onChange={e => setVis(p, e.target.value as 'public' | 'friends')}><option value="public">Public</option><option value="friends">Friends</option></select>}
+            <button className="btn sm ghost" onClick={() => void shelve(p.id, true)}>Archive</button>
             <button className="btn sm danger" onClick={() => del(p)}>Delete</button>
           </li>))}</ul>)}
+      {(old.data?.length ?? 0) > 0 && <section aria-label="Archived posts">
+        <h2 className="t-name" style={{ margin: '20px 0 8px' }}>Archived · {old.data!.length}</h2>
+        <p className="t-meta">Out of sight for everyone else until you restore it.</p>
+        <ul className="arc">{old.data!.map(p => (
+          <li key={p.id} className="arc-row" style={{ alignItems: 'flex-start' }}>
+            <span className="grow" style={{ minWidth: 0 }}><span className="t-name clamp-2" style={{ display: 'block' }}>{p.body || 'Photo or video'}</span><span className="t-meta">{p.organisation ? `${p.organisation} · ` : ''}{new Date(p.created_at).toLocaleDateString()}</span></span>
+            <button className="btn sm" onClick={() => void shelve(p.id, false)}>Restore</button>
+          </li>))}</ul>
+      </section>}
     </>
   )
 }

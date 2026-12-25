@@ -71,6 +71,7 @@ const FollowSettings = lazy(() => import('./pages/profile/ProfileSettings').then
 const HighlightsPage = lazy(() => import('./pages/profile/ProfileSettings').then(m => ({ default: m.HighlightsPage })))
 const ArchivePage = lazy(() => import('./pages/profile/ProfileSettings').then(m => ({ default: m.ArchivePage })))
 const ViewAsPage = lazy(() => import('./pages/profile/ProfileSettings').then(m => ({ default: m.ViewAsPage })))
+const AdminControlPage = lazy(() => import('./pages/admin/Control').then(m => ({ default: m.AdminControl })))
 const ManagePosts = lazy(() => import('./pages/profile/ProfileSettings').then(m => ({ default: m.ManagePosts })))
 const ReviewTags = lazy(() => import('./pages/profile/ProfileSettings').then(m => ({ default: m.ReviewTags })))
 const PrivacyCenter = lazy(() => import('./pages/profile/ProfileSettings').then(m => ({ default: m.PrivacyCenter })))
@@ -329,6 +330,7 @@ export function App() {
         <Route path="/admin" element={<PortalBoundary area="The admin portal"><Suspense fallback={<Spinner />}><RequireAuth><AdminPortal /></RequireAuth></Suspense></PortalBoundary>}>
           <Route index element={<Moderation />} />
           <Route path="resolution" element={<AdminResolutionPage />} />
+          <Route path="control" element={<AdminOnly><AdminControlPage /></AdminOnly>} />
           <Route path="bookings" element={<AdminOnly><AdminBookingsPage /></AdminOnly>} />
           <Route path="brand" element={<AdminOnly><BrandPage /></AdminOnly>} />
           <Route path="discover" element={<AdminOnly><DiscoverAdminPage /></AdminOnly>} />

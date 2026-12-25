@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useAsync } from '../../lib/hooks'
@@ -55,27 +56,12 @@ export function VerificationQueue() {
   )
 }
 
-/** Kill switches for the plans, identity and trust areas (feature_switches). */
+/** The switches live in the control centre; the event outbox stays here. */
 export function FeatureSwitches() {
-  const s = useAsync(async () => {
-    const { data, error } = await supabase.from('feature_switches').select('key,enabled,note').order('key')
-    if (error) throw error
-    return (data ?? []) as { key: string; enabled: boolean; note: string }[]
-  }, [])
-  const flip = async (key: string, enabled: boolean) => {
-    const { error } = await supabase.rpc('admin_set_feature', { p_key: key, p_enabled: enabled })
-    if (error) return toast(errMsg(error))
-    toast(enabled ? 'Switched on' : 'Switched off'); s.reload()
-  }
-  if (!s.data?.length) return null
   return (
     <section className="card" aria-labelledby="fs-h">
       <h2 id="fs-h" className="t-section">Switches</h2>
-      <ul className="list">{s.data.map(x => (
-        <li key={x.key} className="item row" style={{ alignItems: 'center' }}>
-          <span className="grow"><b>{x.note || x.key}</b><span className="t-meta" style={{ display: 'block' }}>{x.key}</span></span>
-          <label className="row" style={{ gap: 6 }}><input type="checkbox" checked={x.enabled} onChange={e => void flip(x.key, e.target.checked)} /> {x.enabled ? 'On' : 'Off'}</label>
-        </li>))}</ul>
+      <p><Link to="/admin/control">Turn features on and off in the Control centre</Link></p>
       <OutboxHealth />
     </section>
   )
