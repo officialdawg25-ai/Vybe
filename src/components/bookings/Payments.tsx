@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { PayConsent } from '../PayConsent'
 import { CreditCard } from 'lucide-react'
 import { POLICY_TEXT, canCancel, feePercent, money, relative, rpc, when, type Allocation, type Booking, type Party } from '../../lib/booking'
 import { newIdempotencyKey, startPayment, submitCheckout } from '../../lib/tickets'
@@ -11,6 +12,7 @@ const STATE: Record<Allocation['status'], string> = { pending: 'Due', secured: '
 /** The money: what was agreed, what is due and when, what VYBE is holding, and the cancellation terms that apply. */
 export function Payments({ b, party, allocs, onChange }: { b: Booking; party: Party; allocs: Allocation[]; onChange: () => void }) {
   const [busy, setBusy] = useState(''), [keys, setKeys] = useState<Record<string, string>>({}), [confirm, setConfirm] = useState(false), [err, setErr] = useState('')
+  const [agreed, setAgreed] = useState(false)
   const fee = Math.round(b.fee_cents * b.buyer_fee_bps / 10000)
   const depositPaid = allocs.some(a => a.kind === 'deposit' && a.status === 'secured')
   const pay = async (a: Allocation) => {
@@ -40,9 +42,10 @@ export function Payments({ b, party, allocs, onChange }: { b: Booking; party: Pa
             <div className="row between" style={{ gap: 8 }}><span className="t-name">{a.kind === 'deposit' ? 'Deposit' : 'Balance'} · {money(a.total_cents)}</span><span className={`bk-chip bk-${a.status === 'secured' || a.status === 'released' ? 'ok' : a.status === 'pending' ? 'warn' : 'idle'}`}>{STATE[a.status]}</span></div>
             <div className="t-meta">{money(a.amount_cents)} for the artist + {money(a.fee_cents)} booking fee{a.status === 'pending' ? ` · due ${when(a.due_at)} (${relative(a.due_at)})` : ''}</div>
             {party === 'client' && a.status === 'pending' && (a.kind === 'deposit' || depositPaid) && ['accepted', 'deposit_secured'].includes(b.status) &&
-              <button className="btn primary" style={{ marginTop: 8 }} disabled={Boolean(busy)} onClick={() => void pay(a)}><CreditCard size={16} aria-hidden /> {busy === a.id ? 'Opening PayFast…' : `Pay ${money(a.total_cents)} with PayFast`}</button>}
+              <button className="btn primary" style={{ marginTop: 8 }} disabled={Boolean(busy) || !agreed} onClick={() => void pay(a)}><CreditCard size={16} aria-hidden /> {busy === a.id ? 'Opening PayFast…' : `Pay ${money(a.total_cents)} with PayFast`}</button>}
           </div>))}
       </div>
+      {party === 'client' && allocs.some(a => a.status === 'pending') && ['accepted', 'deposit_secured'].includes(b.status) && <PayConsent kind="booking" agreed={agreed} onAgreed={setAgreed} />}
       {err && <p className="error" role="alert">{err}</p>}
       {b.held_cents > 0 && <p className="notice ok" role="status"><b>{money(b.held_cents + b.held_fee_cents)}</b> is held by VYBE for this booking.</p>}
       {b.refund_due_cents > 0 && (

@@ -163,12 +163,31 @@ end $$;
 revoke execute on function public.lifestyle_set(uuid, text) from public, anon;
 grant execute on function public.lifestyle_set(uuid, text) to authenticated;
 
+-- ---------------------------------------------------------------- 5. the box ticked at checkout
+-- What a member agreed to each time they set out to pay. Insert and read your own; nothing is changed or removed.
+create table if not exists public.purchase_consents (
+  id bigint generated always as identity primary key,
+  user_id uuid not null default auth.uid() references public.profiles(id) on delete cascade,
+  kind text not null check (kind in ('ticket', 'booking', 'pass', 'plan', 'badge', 'boost', 'shop')),
+  docs text[] not null check (cardinality(docs) between 1 and 6),
+  created_at timestamptz not null default now()
+);
+create index if not exists purchase_consents_user_idx on public.purchase_consents (user_id, created_at desc);
+alter table public.purchase_consents enable row level security;
+drop policy if exists purchase_consents_own on public.purchase_consents;
+create policy purchase_consents_own on public.purchase_consents for select to authenticated using (user_id = (select auth.uid()));
+drop policy if exists purchase_consents_ins on public.purchase_consents;
+create policy purchase_consents_ins on public.purchase_consents for insert to authenticated with check (user_id = (select auth.uid()));
+revoke all on public.purchase_consents from anon, authenticated;
+grant select, insert on public.purchase_consents to authenticated;
+
 commit;
 
 select item, ok from (values
   ('profile likes have row security', (select relrowsecurity from pg_class where oid = 'public.profile_likes'::regclass)),
   ('counts include pages that are followed', position('organizations' in pg_get_functiondef('public.profile_stats(uuid)'::regprocedure)) > 0),
   ('creators can name their collaborations', exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'creator_profiles' and column_name = 'collab_types')),
+  ('checkout agreements cannot be changed or removed', has_table_privilege('authenticated', 'public.purchase_consents', 'insert') and not has_table_privilege('authenticated', 'public.purchase_consents', 'update') and not has_table_privilege('authenticated', 'public.purchase_consents', 'delete')),
   ('moments are capped by the server', position('12 moments' in pg_get_functiondef('public.lifestyle_set(uuid,text)'::regprocedure)) > 0),
   ('signed-out visitors get none of it', not has_function_privilege('anon', 'public.common_ground(uuid)', 'execute') and not has_function_privilege('anon', 'public.lifestyle_set(uuid,text)', 'execute') and not has_table_privilege('anon', 'public.profile_likes', 'select'))
 ) as v(item, ok);

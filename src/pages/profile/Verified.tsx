@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { PayConsent } from '../../components/PayConsent'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, BadgeCheck, ShieldCheck } from 'lucide-react'
 import { useAuth } from '../../auth/AuthProvider'
@@ -19,6 +20,7 @@ export default function VerifiedPage() {
   const [params, setParams] = useSearchParams()
   const orderId = params.get('order'), cancelled = params.get('cancelled') === '1', failed = params.get('failed') === '1'
   const [plan, setPlan] = useState('monthly'), [provider, setProvider] = useState<Provider>('payfast'), [busy, setBusy] = useState(false), [err, setErr] = useState('')
+  const [agreed, setAgreed] = useState(false)
   const [key, setKey] = useState(newIdempotencyKey)
   const plans = useAsync(loadPlans, [])
   const orders = useAsync(async () => {
@@ -100,7 +102,8 @@ export default function VerifiedPage() {
               <div className="chips" role="group" aria-label="Payment method">{(['payfast', 'ozow'] as Provider[]).map(p => <button key={p} className="chip" aria-pressed={provider === p} onClick={() => setProvider(p)}>{p === 'payfast' ? 'PayFast (card, instant EFT)' : 'Ozow (instant EFT)'}</button>)}</div></div>
             {!ready && <p className="notice" role="status" style={{ margin: '8px 0' }}>Add a profile photo and your name first. <Link to="/app/profile/edit" style={{ textDecoration: 'underline' }}>Edit profile</Link></p>}
             {err && <p className="error" role="alert">{err}</p>}
-            <button className="btn primary" style={{ width: '100%', marginTop: 8 }} disabled={busy || !ready || !chosen} onClick={buy}>{busy ? 'Opening payment…' : `Pay ${chosen ? money(chosen.price_cents) : ''}`}</button>
+            <PayConsent kind="badge" agreed={agreed} onAgreed={setAgreed} disabled={busy} />
+            <button className="btn primary" style={{ width: '100%', marginTop: 8 }} disabled={busy || !ready || !chosen || !agreed} onClick={buy}>{busy ? 'Opening payment…' : `Pay ${chosen ? money(chosen.price_cents) : ''}`}</button>
             <p className="t-meta" style={{ marginTop: 8 }}>You’ll be taken to the payment provider’s page. Your card or bank details never touch VYBE.</p>
           </>
         )}

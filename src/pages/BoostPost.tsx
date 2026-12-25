@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { PayConsent } from '../components/PayConsent'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, ExternalLink, Megaphone, ShieldCheck } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
@@ -29,6 +30,7 @@ export default function BoostPost() {
   const [audience, setAudience] = useState<'all' | 'city'>('all')
   const [city, setCity] = useState(''), [interests, setInterests] = useState<string[]>([])
   const [pkg, setPkg] = useState(''), [provider, setProvider] = useState<Provider>('payfast')
+  const [terms, setTerms] = useState(false)
   const [agree, setAgree] = useState(false), [busy, setBusy] = useState(false), [err, setErr] = useState('')
   const [key, setKey] = useState(newIdempotencyKey)
   useEffect(() => { document.title = 'Boost post · VYBE' }, [])
@@ -44,7 +46,7 @@ export default function BoostPost() {
   const eligible = p.visibility === 'public' && !p.community_id
   const needsPlan = goal === 'plan' && !p.event_id
   const linkOk = goal !== 'link' || isSecureLink(url)
-  const ready = eligible && Boolean(chosen) && linkOk && !needsPlan && agree && (audience === 'all' || city.trim().length >= 2)
+  const ready = eligible && Boolean(chosen) && linkOk && !needsPlan && agree && terms && (audience === 'all' || city.trim().length >= 2)
   const ad: AdInfo = { id: 'preview', post_id: p.id, goal, cta_label: label.trim() || null, cta_url: goal === 'link' ? url.trim() : null, sponsor: p.author }
 
   const pay = async () => {
@@ -130,6 +132,7 @@ export default function BoostPost() {
           <li>It runs for the days you chose once approved. You can pause it (paused time is given back) or stop it any time; days already delivered aren’t refunded.</li>
           <li>You’ll see real insights: people reached, views and taps. Boosting shows your post to more people; it doesn’t guarantee a number of results.</li>
         </ul>
+        <PayConsent kind="boost" agreed={terms} onAgreed={setTerms} disabled={busy} />
         <label className="row" style={{ alignItems: 'flex-start', gap: 10, margin: '12px 0' }}>
           <input type="checkbox" checked={agree} onChange={e => setAgree(e.target.checked)} style={{ accentColor: 'var(--brand)', width: 20, height: 20, marginTop: 2 }} />
           <span>I confirm this post follows the <Link to="/legal/terms#ad-rules-sponsored-posts" style={{ textDecoration: 'underline' }}>VYBE ad rules <ExternalLink size={12} aria-hidden /></Link>: it’s honest, I have the right to use everything in it, and it doesn’t promote anything illegal or harmful.</span>

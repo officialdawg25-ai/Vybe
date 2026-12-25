@@ -1,4 +1,5 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import { PayConsent } from '../PayConsent'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Download } from 'lucide-react'
 import { useAuth } from '../../auth/AuthProvider'
@@ -19,6 +20,7 @@ export default function MyShop() {
   const { uid } = useAuth()
   const [params] = useSearchParams()
   const back = params.get('shop')
+  const [agreed, setAgreed] = useState(false)
   const d = useAsync(async () => {
     const orders = await optional<Order[]>(supabase.from('shop_orders').select(`${ORDER_COLS},expires_at,organizations(name,slug),org_slots(starts_at)`).eq('buyer', uid!).order('created_at', { ascending: false }).limit(30))
     if (!orders) return null
@@ -50,6 +52,7 @@ export default function MyShop() {
     <section id="shop" aria-label="Shop orders and enquiries">
       {shown.length > 0 && <><h2 className="t-section os-sub">Shop orders</h2>
         {waiting && <p className="notice" role="status">Waiting for the payment provider to confirm…</p>}
+        {shown.some(o => o.status === 'pending' && new Date(o.expires_at).getTime() > Date.now()) && <PayConsent kind="shop" agreed={agreed} onAgreed={setAgreed} />}
         <ul className="os-list">{shown.map(o => (
           <li key={o.id} className="os-enq">
             <p><b>{o.title}{o.qty > 1 && ` × ${o.qty}`}</b></p>
@@ -57,7 +60,7 @@ export default function MyShop() {
             <p className="t-meta">{o.organizations && <Link to={`/app/pages/${o.organizations.slug}`}>{o.organizations.name}</Link>} · {when(o.created_at)} · {o.total_cents ? money(o.total_cents) : 'Free'}</p>
             <span className={`os-state ${o.status === 'paid' ? 'published' : o.status === 'pending' ? 'pending' : 'bad'}`}>{o.status === 'paid' ? (o.refund_requested_at ? 'Refund being arranged' : FULFILMENT_LABEL[o.fulfilment]) : o.status === 'pending' ? 'Not paid yet' : o.status}</span>
             <div className="os-actions">
-              {o.status === 'pending' && new Date(o.expires_at).getTime() > Date.now() && <button type="button" className="btn sm primary" onClick={() => void pay(o.id)}>Pay now</button>}
+              {o.status === 'pending' && new Date(o.expires_at).getTime() > Date.now() && <button type="button" className="btn sm primary" disabled={!agreed} onClick={() => void pay(o.id)}>Pay now</button>}
               {files.filter(f => f.listing_id === o.listing_id && o.status === 'paid').map(f => <button key={f.id} type="button" className="btn sm" onClick={() => void download(f.path, f.name)}><Download size={14} aria-hidden /> {f.name}</button>)}
               {o.status === 'paid' && o.fulfilment !== 'completed' && !o.refund_requested_at && <>
                 {o.kind !== 'digital' && <button type="button" className="btn sm" onClick={() => { if (confirm('Confirm you received this order? The seller can then be paid.')) void act('shop_confirm_received', { p_order: o.id }, 'Thank you') }}>I received it</button>}

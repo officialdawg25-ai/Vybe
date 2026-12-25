@@ -29,7 +29,7 @@ beforeAll(async () => {
 describe('the packaged update', () => {
   it('runs again safely and every check is true', async () => {
     const rows = (await db.exec(update)).at(-1)!.rows as { item: string; ok: boolean }[]
-    expect(rows).toHaveLength(5)
+    expect(rows).toHaveLength(6)
     expect(rows.filter(r => !r.ok)).toEqual([])
   })
 })

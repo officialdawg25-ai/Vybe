@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { PayConsent } from '../components/PayConsent'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Radio, Ticket } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
@@ -60,6 +61,7 @@ function FanPanel({ s, passes, returned, order, checks, cancelled, reload, reche
   const [issue, setIssue] = useState('')
   const [open, setOpen] = useState(false)
   const key = useMemo(() => newIdempotencyKey(), [])
+  const [agreed, setAgreed] = useState(false)
   const held = passes.find(p => p.status === 'active' || p.status === 'disputed')
   const past = passes.filter(p => p !== held)
   const running = s.status === 'scheduled' || s.status === 'live'
@@ -91,7 +93,8 @@ function FanPanel({ s, passes, returned, order, checks, cancelled, reload, reche
           <div className="chips" role="radiogroup" aria-label="Payment method">
             {(['payfast', 'ozow'] as Provider[]).map(p => <button key={p} type="button" role="radio" aria-checked={provider === p} className={`chip${provider === p ? ' on' : ''}`} onClick={() => setProvider(p)}>{p === 'payfast' ? 'Card (PayFast)' : 'Instant EFT (Ozow)'}</button>)}
           </div>
-          <button className="btn primary" disabled={busy} onClick={pay}>Pay securely</button>
+          <PayConsent kind="pass" agreed={agreed} onAgreed={setAgreed} disabled={busy} />
+          <button className="btn primary" disabled={busy || !agreed} onClick={pay}>Pay securely</button>
           <span className="t-meta">No fee is added: VYBE’s commission comes out of the host’s share. If the stage is cancelled, or the host never goes live, you get a full refund.</span>
         </section>
       )}

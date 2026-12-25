@@ -1,4 +1,5 @@
 import { BackSheet } from './BackSheet'
+import { PayConsent } from '../PayConsent'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
@@ -27,6 +28,7 @@ export function ItemSheet({ listing: l, orgName, onClose }: { listing: Listing; 
   const nav = useNavigate()
   const [asking, setAsking] = useState(false)
   const [buying, setBuying] = useState(false)
+  const [agreed, setAgreed] = useState(false)
   const [reporting, setReporting] = useState(false)
   const [qty, setQty] = useState(1)
   const [contact, setContact] = useState({ name: '', phone: '', address: '', note: '' })
@@ -87,10 +89,11 @@ export function ItemSheet({ listing: l, orgName, onClose }: { listing: Listing; 
           <div className="os-actions" role="radiogroup" aria-label="Pay with">{(['payfast', 'ozow'] as const).map(p => <button key={p} type="button" role="radio" aria-checked={provider === p} className={`chip${provider === p ? ' on' : ''}`} onClick={() => setProvider(p)}><ProviderLogo provider={p} /></button>)}</div>
         </>}
       </div>}
+      {open && !soldOut && (buying || !ships && !paid) && <PayConsent kind="shop" agreed={agreed} onAgreed={setAgreed} disabled={busy} />}
       {err && <p className="error" role="alert">{err}</p>}
       <div className="os-actions">
         {open && !soldOut && (buying || !ships && !paid
-          ? <button type="button" className="btn primary" disabled={busy || (hasTimes && !slot)} onClick={order}>{paid ? `Pay ${money(sub + fee)}` : 'Get it free'}</button>
+          ? <button type="button" className="btn primary" disabled={busy || !agreed || (hasTimes && !slot)} onClick={order}>{paid ? `Pay ${money(sub + fee)}` : 'Get it free'}</button>
           : <button type="button" className="btn primary" onClick={() => setBuying(true)}>{paid ? (l.kind === 'reservation' || l.kind === 'service' ? 'Book and pay' : 'Buy') : 'Order'}</button>)}
         <button type="button" className={open && !soldOut ? 'btn' : 'btn primary'} onClick={() => setAsking(true)}>{l.kind === 'reservation' ? 'Request a time' : l.kind === 'service' ? 'Ask for a commission or quote' : 'Enquire'}</button>
       </div>

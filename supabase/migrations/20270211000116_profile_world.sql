@@ -149,3 +149,21 @@ begin
 end $$;
 revoke execute on function public.lifestyle_set(uuid, text) from public, anon;
 grant execute on function public.lifestyle_set(uuid, text) to authenticated;
+
+-- ---------------------------------------------------------------- 5. the box ticked at checkout
+-- What a member agreed to each time they set out to pay. Insert and read your own; nothing is changed or removed.
+create table if not exists public.purchase_consents (
+  id bigint generated always as identity primary key,
+  user_id uuid not null default auth.uid() references public.profiles(id) on delete cascade,
+  kind text not null check (kind in ('ticket', 'booking', 'pass', 'plan', 'badge', 'boost', 'shop')),
+  docs text[] not null check (cardinality(docs) between 1 and 6),
+  created_at timestamptz not null default now()
+);
+create index if not exists purchase_consents_user_idx on public.purchase_consents (user_id, created_at desc);
+alter table public.purchase_consents enable row level security;
+drop policy if exists purchase_consents_own on public.purchase_consents;
+create policy purchase_consents_own on public.purchase_consents for select to authenticated using (user_id = (select auth.uid()));
+drop policy if exists purchase_consents_ins on public.purchase_consents;
+create policy purchase_consents_ins on public.purchase_consents for insert to authenticated with check (user_id = (select auth.uid()));
+revoke all on public.purchase_consents from anon, authenticated;
+grant select, insert on public.purchase_consents to authenticated;

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { PayConsent } from '../components/PayConsent'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync, useSubmit } from '../lib/hooks'
@@ -87,6 +88,7 @@ function Actions({ b, isCreator, due, reload }: { b: BookingView; isCreator: boo
   const [price, setPrice] = useState('')
   const [note, setNote] = useState('')
   const [provider, setProvider] = useState<Provider>('payfast')
+  const [agreed, setAgreed] = useState(false)
   const [reason, setReason] = useState('')
   const [issue, setIssue] = useState('')
   const [open, setOpen] = useState<null | 'cancel' | 'issue'>(null)
@@ -124,7 +126,8 @@ function Actions({ b, isCreator, due, reload }: { b: BookingView; isCreator: boo
           <div className="chips" role="radiogroup" aria-label="Payment method">
             {(['payfast', 'ozow'] as Provider[]).map(p => <button key={p} type="button" role="radio" aria-checked={provider === p} className={`chip${provider === p ? ' on' : ''}`} onClick={() => setProvider(p)}>{p === 'payfast' ? 'Card (PayFast)' : 'Instant EFT (Ozow)'}</button>)}
           </div>
-          <button className="btn primary" disabled={busy} onClick={pay}>Pay securely</button>
+          <PayConsent kind="booking" agreed={agreed} onAgreed={setAgreed} disabled={busy} />
+          <button className="btn primary" disabled={busy || !agreed} onClick={pay}>Pay securely</button>
           <span className="t-meta">Your booking is confirmed when the payment provider confirms the payment to VYBE.</span>
         </section>
       )}
@@ -190,6 +193,7 @@ function MyShare({ b, share, reload }: { b: BookingView; share: SplitView['rows'
   const [provider, setProvider] = useState<Provider>('payfast')
   const key = useMemo(() => newIdempotencyKey(), [])
   const who = b.clientP?.display_name ?? 'A friend'
+  const [agreed, setAgreed] = useState(false)
   const answer = (yes: boolean) => submit(async () => { try { await respondShare(share.id, yes); toast(yes ? 'Accepted. You can pay your share now.' : 'Declined. You won’t be charged.'); reload() } catch (e) { toast(errMsg(e)) } })
   const pay = () => submit(async () => { try { const c = await payForBooking(b.id, provider, key); submitCheckout(c) } catch (e) { toast(errMsg(e)) } })
   if (b.status !== 'awaiting_payment' && share.status !== 'paid') return <p className="notice">This booking is no longer waiting for payment.</p>
@@ -204,7 +208,8 @@ function MyShare({ b, share, reload }: { b: BookingView; share: SplitView['rows'
         <div className="chips" role="radiogroup" aria-label="Payment method">
           {(['payfast', 'ozow'] as Provider[]).map(p => <button key={p} type="button" role="radio" aria-checked={provider === p} className={`chip${provider === p ? ' on' : ''}`} onClick={() => setProvider(p)}>{p === 'payfast' ? 'Card (PayFast)' : 'Instant EFT (Ozow)'}</button>)}
         </div>
-        <div className="row" style={{ gap: 8 }}><button className="btn primary" disabled={busy} onClick={pay}>Pay {money(share.cents)}</button><button className="btn ghost" disabled={busy} onClick={() => answer(false)}>Decline</button></div>
+        <PayConsent kind="booking" agreed={agreed} onAgreed={setAgreed} disabled={busy} />
+        <div className="row" style={{ gap: 8 }}><button className="btn primary" disabled={busy || !agreed} onClick={pay}>Pay {money(share.cents)}</button><button className="btn ghost" disabled={busy} onClick={() => answer(false)}>Decline</button></div>
         <span className="t-meta">Your share counts once the payment provider confirms it to VYBE.</span>
       </>}
       {share.status === 'paid' && <p className="t-support" style={{ margin: 0 }}>Paid. {b.status === 'confirmed' ? 'The booking is confirmed.' : 'The booking is confirmed once everyone has paid.'}</p>}

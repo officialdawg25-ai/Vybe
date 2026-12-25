@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { PayConsent } from '../components/PayConsent'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Check, CircleAlert, Clock } from 'lucide-react'
 import { useAsync } from '../lib/hooks'
@@ -16,6 +17,7 @@ export function PlanCheckout() {
   const { kind = 'studio', id = '' } = useParams() as { kind: PlanKind; id: string }
   const offer = useAsync(() => planOffer(kind, id), [kind, id])
   const [provider, setProvider] = useState<Provider>('payfast')
+  const [agreed, setAgreed] = useState(false)
   const [key, setKey] = useState(newIdempotencyKey)
   const [busy, setBusy] = useState(false), [err, setErr] = useState('')
   const pay = async () => {
@@ -51,7 +53,8 @@ export function PlanCheckout() {
                   </label>))}
               </div>
               {err && <p className="error" role="alert">{err}</p>}
-              <button className="btn primary block" disabled={busy} onClick={pay}>{busy ? 'Opening payment…' : `Pay ${money(o.price_cents)}`}</button>
+              <PayConsent kind="plan" agreed={agreed} onAgreed={setAgreed} disabled={busy} />
+              <button className="btn primary block" disabled={busy || !agreed} onClick={pay}>{busy ? 'Opening payment…' : `Pay ${money(o.price_cents)}`}</button>
               <p className="t-meta">You’ll be taken to the payment provider’s page. Your card or bank details never touch VYBE.</p>
             </section>
           )}

@@ -1,4 +1,5 @@
 import { screenNow } from '../lib/intelligence'
+import { PayConsent } from './PayConsent'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Check, ExternalLink, Lock, MapPin, Minus, Navigation, Palette, Plus, Share2, ShieldCheck, Ticket as TicketIcon, Trash2, Users, Zap } from 'lucide-react'
@@ -250,6 +251,7 @@ function CheckoutSheet({ e, items, subtotal, units, onClose }: { e: EventRow; it
   const [provider, setProvider] = useState<Provider>('payfast')
   const [err, setErr] = useState('')
   const [step, setStep] = useState<0 | 1 | 2 | 3>(0)          // 0 review · 1 reserving · 2 opening provider · 3 leaving
+  const [agreed, setAgreed] = useState(false)
   const key = useRef(newIdempotencyKey())
   const busy = step > 0
   const pay = async () => {
@@ -302,7 +304,8 @@ function CheckoutSheet({ e, items, subtotal, units, onClose }: { e: EventRow; it
           <li><ShieldCheck size={14} aria-hidden /> Unused tickets can be refunded up to 48 hours before; in full if the event is cancelled or moved</li>
         </ul>
         {err && <p className="error" role="alert">{err}</p>}
-        <button className="btn primary co-cta" onClick={pay} disabled={busy || (subtotal > 0 && terms.loading)}>
+        <PayConsent kind="ticket" agreed={agreed} onAgreed={setAgreed} disabled={busy} />
+        <button className="btn primary co-cta" onClick={pay} disabled={busy || !agreed || (subtotal > 0 && terms.loading)}>
           {subtotal ? <><Lock size={16} aria-hidden /> Pay {money(total)} securely</> : 'Confirm free tickets'}
         </button>
         <button className="btn ghost co-back" onClick={onClose} disabled={busy}>Back to the event</button>
