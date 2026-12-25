@@ -32,6 +32,13 @@ export default function MyTickets() {
     if (error) { if (/does not exist|schema cache/i.test(error.message)) return [] as T[]; throw error }
     return (data ?? []) as unknown as T[]
   }, [uid])
+  // Events with a broadcast that isn't cancelled: only there does a hybrid ticket's "Venue + online" mean anything.
+  const eventIds = useMemo(() => [...new Set((list.data ?? []).map(t => t.event_id))].sort().join(','), [list.data])
+  const casting = useAsync(async () => {
+    if (!eventIds) return new Set<string>()
+    const { data, error } = await supabase.from('event_broadcasts').select('event_id').in('event_id', eventIds.split(',')).neq('status', 'cancelled')
+    return new Set(error ? [] : (data ?? []).map(r => r.event_id as string))       // before update 127: no broadcasts
+  }, [eventIds])
   // A ticket leaves this screen when its event is over, used or not (orders and receipts below keep the history).
   // Refunded and void tickets admit nobody, so they are not shown either.
   const live = useMemo(() => (list.data ?? []).filter(t => t.events && !eventOver(t.events) && t.status !== 'refunded' && t.status !== 'void')
@@ -53,7 +60,7 @@ export default function MyTickets() {
           <section key={g.w} aria-labelledby={`mt-${g.w}`} className="mt-group">
             <div className="mt-group-h"><h2 id={`mt-${g.w}`} className="t-section">{WHEN_TITLE[g.w]}</h2>
               <span className="t-meta">{g.rows.length > 1 ? `${g.rows.length} tickets · swipe` : '1 ticket'}</span></div>
-            <ul className={`mt-rail${g.rows.length === 1 ? ' one' : ''}`}>{g.rows.map(t => <TicketCard key={t.id} t={t} onSend={() => setTransfer(t)} />)}</ul>
+            <ul className={`mt-rail${g.rows.length === 1 ? ' one' : ''}`}>{g.rows.map(t => <TicketCard key={t.id} t={t} broadcast={casting.data?.has(t.event_id) ?? false} onSend={() => setTransfer(t)} />)}</ul>
           </section>))}
       <DoorDuties />
       <OrderHistory />
@@ -64,7 +71,7 @@ export default function MyTickets() {
 }
 
 /** One ticket in the rail: the pass with its QR, then what the holder might need before the night. */
-function TicketCard({ t, onSend }: { t: T; onSend: () => void }) {
+function TicketCard({ t, onSend, broadcast }: { t: T; onSend: () => void; broadcast: boolean }) {
   const e = t.events!
   const where = [e.venue, e.city].filter(Boolean).join(', ')
   const directions = directionsUrl({ venue: e.venue, city: e.city })
@@ -72,7 +79,7 @@ function TicketCard({ t, onSend }: { t: T; onSend: () => void }) {
   return (
     <li className="mt-card" aria-label={`Ticket for ${e.title}`}>
       <div className="mt-card-top"><span className={`mt-count${cancelled ? ' off' : ''}`}>{countdown(e)}</span></div>
-      <TicketPass t={t} compact eventTitle={e.title} when={formatEventTime(e.starts_at, e.timezone)} where={where || undefined} />
+      <TicketPass t={t} compact broadcast={broadcast} eventTitle={e.title} when={formatEventTime(e.starts_at, e.timezone)} where={where || undefined} />
       {cancelled && <p className="notice err">This event was cancelled. Open your order to see the refund.</p>}
       {!cancelled && t.ticket_types?.access_mode === 'stream' && <p className="notice">Watch online only: this ticket plays the event’s broadcast and isn’t valid at the door.</p>}
       <div className="mt-actions">

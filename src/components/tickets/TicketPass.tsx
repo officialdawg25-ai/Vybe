@@ -12,7 +12,7 @@ import { TicketStub } from './TicketStub'
 
 export interface PassTicket {
   id: string; status: string
-  ticket_types: { name: string; kind?: string; tier?: TierKey; accent?: string | null; design?: TicketDesign; perks?: string[] } | null
+  ticket_types: { name: string; kind?: string; tier?: TierKey; accent?: string | null; design?: TicketDesign; perks?: string[]; access_mode?: 'hybrid' | 'venue' | 'stream' } | null
 }
 
 /** The holder's code, fetched only when they open it (organisers and door staff never read codes). */
@@ -69,7 +69,11 @@ export function useRotatingQr(ticketId: string, active: boolean, version = 0) {
 const STATUS: Record<string, string> = { valid: 'Valid', used: 'Used', void: 'Void', refunded: 'Refunded' }
 
 /** A branded ticket with its QR on the stub side. The QR is a normal QR code with a standalone V (see lib/brandQr). */
-export function TicketPass({ t, eventTitle, when, where, startOpen = false, actions, compact = false }: { t: PassTicket; eventTitle?: string; when?: string; where?: string; startOpen?: boolean; actions?: React.ReactNode; compact?: boolean }) {
+/**
+ * `broadcast`: the event has a broadcast, so the ticket's access (hybrid, venue only) means something and is printed on it.
+ * Online-only tickets always say so, since they exist only for events that broadcast.
+ */
+export function TicketPass({ t, eventTitle, when, where, startOpen = false, actions, compact = false, broadcast = false }: { t: PassTicket; eventTitle?: string; when?: string; where?: string; startOpen?: boolean; actions?: React.ReactNode; compact?: boolean; broadcast?: boolean }) {
   const [open, setOpen] = useState(startOpen)
   const [details, setDetails] = useState<TicketDetails | null>(null)
   const [version, setVersion] = useState(0)
@@ -89,7 +93,7 @@ export function TicketPass({ t, eventTitle, when, where, startOpen = false, acti
   const tt = t.ticket_types
   return (
     <div className={`pass${open && valid ? ' open' : ''}${valid ? '' : ' spent'}`}>
-      <TicketStub spent={!valid} tier={tt?.tier ?? guessTier(tt?.name ?? '', tt?.kind)} accent={tt?.accent} design={tt?.design} name={tt?.name ?? 'Ticket'} eventTitle={eventTitle}
+      <TicketStub spent={!valid} access={tt?.access_mode === 'stream' ? 'stream' : broadcast && tt?.access_mode ? tt.access_mode : undefined} admit={1} tier={tt?.tier ?? guessTier(tt?.name ?? '', tt?.kind)} accent={tt?.accent} design={tt?.design} name={tt?.name ?? 'Ticket'} eventTitle={eventTitle}
         meta={<>{when && <span>{when}</span>}{where && <span>{where}</span>}</>} perks={tt?.perks}
         stub={<span className={`pass-status s-${t.status}`}>{STATUS[t.status] ?? t.status}</span>} />
       {details && (compact ? <details className="pass-more"><summary>Seat, entrance and entry times</summary><TicketFacts d={details} /></details> : <TicketFacts d={details} />)}
