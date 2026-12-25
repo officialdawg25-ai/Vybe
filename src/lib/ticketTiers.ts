@@ -4,23 +4,36 @@ import type { TicketDesign, TierKey } from './tickets'
  * How each ticket tier looks. Organisers pick the tier (and optionally their own accent colour, a design and perks) on
  * the ticket type; buyers see the same branded stub in the event, at checkout, on the success screen and in My tickets.
  */
-export interface TierLook { label: string; short: string; from: string; to: string; ink: string; glow: string }
+export interface TierLook {
+  label: string; short: string
+  /** The stock the ticket is printed on, shown to organisers when they pick a tier. */
+  material: string
+  /** The tier's own accent: the stripe, the access band and the perforation marks. */
+  accent: string
+}
+/** Each tier is a different physical stock, not just a colour; the look itself lives in components/tickets/ticket.css. */
 export const TIERS: Record<TierKey, TierLook> = {
-  general:    { label: 'General',    short: 'GA',    from: '#6a4cff', to: '#9d7bff', ink: '#ffffff', glow: 'rgba(106,76,255,.35)' },
-  early_bird: { label: 'Early bird', short: 'EARLY', from: '#0f9d8a', to: '#45d3b8', ink: '#ffffff', glow: 'rgba(15,157,138,.35)' },
-  vip:        { label: 'VIP',        short: 'VIP',   from: '#1a1408', to: '#4a3a12', ink: '#f3d27a', glow: 'rgba(201,162,39,.4)' },
-  vvip:       { label: 'VVIP',       short: 'VVIP',  from: '#0b0b0f', to: '#2a2238', ink: '#e9d8ff', glow: 'rgba(176,132,255,.45)' },
-  backstage:  { label: 'Backstage',  short: 'BACK',  from: '#b3122e', to: '#ff4d6d', ink: '#ffffff', glow: 'rgba(255,77,109,.35)' },
-  student:    { label: 'Student',    short: 'STU',   from: '#1d63c9', to: '#5aa2ff', ink: '#ffffff', glow: 'rgba(29,99,201,.35)' },
-  table:      { label: 'Table',      short: 'TABLE', from: '#0e6b3d', to: '#2fbf71', ink: '#ffffff', glow: 'rgba(47,191,113,.35)' },
-  group:      { label: 'Group',      short: 'GROUP', from: '#c2410c', to: '#fb923c', ink: '#ffffff', glow: 'rgba(251,146,60,.35)' },
+  early_bird: { label: 'Early bird', short: 'EARLY', material: 'Ivory paper',      accent: '#6a4cff' },
+  general:    { label: 'General',    short: 'GA',    material: 'VYBE violet card', accent: '#c9bcff' },
+  vip:        { label: 'VIP',        short: 'VIP',   material: 'Black, gold foil', accent: '#d9b45a' },
+  vvip:       { label: 'VVIP',       short: 'VVIP',  material: 'Obsidian, holographic', accent: '#b9a8ff' },
+  backstage:  { label: 'Backstage',  short: 'BACK',  material: 'Brushed aluminium', accent: '#6a4cff' },
+  student:    { label: 'Student',    short: 'STU',   material: 'White card',       accent: '#4a35c9' },
+  table:      { label: 'Table',      short: 'TABLE', material: 'Graphite card',    accent: '#c0c4cc' },
+  group:      { label: 'Group',      short: 'GROUP', material: 'Deep violet card', accent: '#c9bcff' },
 }
 export const TIER_KEYS = Object.keys(TIERS) as TierKey[]
-export const DESIGNS: { id: TicketDesign; label: string }[] = [
-  { id: 'aurora', label: 'Aurora' }, { id: 'foil', label: 'Foil' }, { id: 'mesh', label: 'Mesh' }, { id: 'minimal', label: 'Minimal' },
+/** The tiers organisers choose from; Table and Group are offered for group bundles (and kept for tickets that use them). */
+export const MAIN_TIERS: TierKey[] = ['early_bird', 'general', 'vip', 'vvip', 'backstage', 'student']
+export const GROUP_TIERS: TierKey[] = ['table', 'group']
+export const DESIGNS: { id: TicketDesign; label: string; hint: string }[] = [
+  { id: 'aurora', label: 'Classic', hint: 'The tier’s own stock, nothing added.' },
+  { id: 'foil', label: 'Foil shine', hint: 'A slow light catches the ticket, like real foil.' },
+  { id: 'mesh', label: 'Security print', hint: 'Fine line-work, as on banknotes and printed tickets.' },
+  { id: 'minimal', label: 'Plain', hint: 'Plain card in the app’s colours, with the tier stripe.' },
 ]
 /** Accent swatches offered to organisers (any #rrggbb is accepted by the database). */
-export const SWATCHES = ['#6a4cff', '#c9a227', '#e11d48', '#0ea5e9', '#10b981', '#f97316', '#111827', '#ec4899']
+export const SWATCHES = ['#6a4cff', '#c9bcff', '#d9b45a', '#c0c4cc', '#e11d48', '#10b981', '#0ea5e9', '#f4efe4']
 
 export const isHex = (s: string | null | undefined): s is string => Boolean(s && /^#[0-9a-fA-F]{6}$/.test(s))
 /** A lighter companion for an organiser's accent, for the gradient's second stop. */
@@ -35,11 +48,10 @@ export function luminance(hex: string) {
   const ch = (v: number) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }
   return 0.2126 * ch(n >> 16) + 0.7152 * ch((n >> 8) & 255) + 0.0722 * ch(n & 255)
 }
-export function tierStyle(tier: TierKey | undefined, accent?: string | null) {
+/** The tier's look, with the organiser's accent (if a valid colour) in place of the tier's own. */
+export function tierStyle(tier: TierKey | undefined, accent?: string | null): TierLook {
   const t = TIERS[tier ?? 'general'] ?? TIERS.general
-  if (!isHex(accent)) return t
-  const from = accent, to = lighten(accent, 0.28)
-  return { ...t, from, to, ink: luminance(from) > 0.45 ? '#120c24' : '#ffffff', glow: `${accent}59` }
+  return isHex(accent) ? { ...t, accent } : t
 }
 /** Best guess of a tier from a ticket name, for servers before migration 32 and for new ticket forms. */
 export function guessTier(name: string, kind?: string): TierKey {

@@ -1,0 +1,216 @@
+/* ---- VYBE tickets: printed stock, finishes, perforated stub ---------------------------------------------------------
+   Each tier is a different physical stock (see lib/ticketTiers). Everything is CSS: gradients for the stock, one small
+   inline SVG for paper grain, no images or WebGL, so tickets stay light on entry-level Android phones.
+   Layers: .tk background = the stock; ::before = texture (grain, brushing, security print); ::after = finish (foil light).
+------------------------------------------------------------------------------------------------------------------------ */
+
+.tk-sh { position: relative; filter: drop-shadow(0 14px 16px rgba(10, 6, 24, .28)) drop-shadow(0 2px 3px rgba(10, 6, 24, .22)); }
+
+[data-tier] {
+  /* defaults: VYBE violet card */
+  --tk-base: linear-gradient(158deg, #261a6b 0%, #3d2bb0 52%, #4c39cc 100%);
+  --tk-ink: #ffffff; --tk-ink-2: #ddd5ff; --tk-line: rgba(255, 255, 255, .5);
+  --tk-foil: linear-gradient(100deg, #ffffff 0%, #e4dcff 45%, #ffffff 60%, #cfc2ff 100%);
+  --tk-grain: .32; --tk-grain-blend: soft-light;
+  --tk-sheen: rgba(255, 255, 255, .22);
+  --tk-band-ink: #1a1033;
+}
+[data-tier='early_bird'] {
+  --tk-base: linear-gradient(172deg, #fbf7ee 0%, #f3ecdc 60%, #ece3cf 100%);
+  --tk-ink: #1a1525; --tk-ink-2: #4d4559; --tk-line: rgba(26, 21, 37, .35);
+  --tk-foil: linear-gradient(100deg, #2a1d80, #4a35c9 50%, #2a1d80);
+  --tk-grain: .13; --tk-grain-blend: multiply; --tk-sheen: rgba(255, 255, 255, .55); --tk-band-ink: #ffffff;
+}
+[data-tier='vip'] {
+  --tk-base: linear-gradient(160deg, #15120d 0%, #0b0a08 55%, #1a1610 100%);
+  --tk-ink: #f4e8c8; --tk-ink-2: #cdbd94; --tk-line: rgba(217, 180, 90, .55);
+  --tk-foil: linear-gradient(100deg, #8a6a1f 0%, #e9c769 28%, #fff1c2 46%, #d9b45a 62%, #8f6d22 100%);
+  --tk-grain: .4; --tk-sheen: rgba(255, 232, 170, .2); --tk-band-ink: #17120a;
+}
+[data-tier='vvip'] {
+  --tk-base: radial-gradient(120% 140% at 100% 0%, #241a3f 0%, transparent 55%), linear-gradient(160deg, #0c0a14 0%, #06050a 60%, #110d1d 100%);
+  --tk-ink: #f1ecff; --tk-ink-2: #c9bfe6; --tk-line: rgba(201, 188, 255, .5);
+  --tk-foil: linear-gradient(100deg, #c9b8ff 0%, #9ee7ff 22%, #ffd1f0 44%, #fff3b0 62%, #b9a8ff 82%, #9ee7ff 100%);
+  --tk-grain: .36; --tk-sheen: rgba(210, 230, 255, .2); --tk-band-ink: #120c24;
+}
+[data-tier='backstage'] {
+  --tk-base: linear-gradient(180deg, #e4e6eb 0%, #c4c8d0 46%, #d6d9df 54%, #b8bcc5 100%);
+  --tk-ink: #121019; --tk-ink-2: #3c3a46; --tk-line: rgba(18, 16, 25, .35);
+  --tk-foil: linear-gradient(100deg, #121019, #3d2bb0 50%, #121019);
+  --tk-grain: .18; --tk-grain-blend: multiply; --tk-sheen: rgba(255, 255, 255, .6); --tk-band-ink: #ffffff;
+}
+[data-tier='student'] {
+  --tk-base: linear-gradient(170deg, #ffffff 0%, #f3f2f8 70%, #ebeaf3 100%);
+  --tk-ink: #15121f; --tk-ink-2: #48445a; --tk-line: rgba(21, 18, 31, .3);
+  --tk-foil: linear-gradient(100deg, #261a6b, #4a35c9 50%, #261a6b);
+  --tk-grain: .07; --tk-grain-blend: multiply; --tk-sheen: rgba(255, 255, 255, .7); --tk-band-ink: #ffffff;
+}
+[data-tier='table'] {
+  --tk-base: linear-gradient(160deg, #22242a 0%, #15161a 60%, #1d1f24 100%);
+  --tk-ink: #eef0f4; --tk-ink-2: #b9bdc7; --tk-line: rgba(192, 196, 204, .45);
+  --tk-foil: linear-gradient(100deg, #9aa0aa, #f4f6f9 45%, #c0c4cc 60%, #8c929c);
+  --tk-band-ink: #15161a;
+}
+[data-tier='group'] {
+  --tk-base: linear-gradient(160deg, #1d1538 0%, #120d24 60%, #22194a 100%);
+  --tk-ink: #f1ecff; --tk-ink-2: #cfc6ee;
+}
+
+/* ---- the ticket -------------------------------------------------------------------------------------------------- */
+.tk { --notch: 11px; --stub: 92px;
+  position: relative; display: flex; isolation: isolate; overflow: hidden; border-radius: 14px; color: var(--tk-ink);
+  background: var(--tk-base); min-height: 132px;
+  /* the two half-circle notches where the stub tears off */
+  -webkit-mask: radial-gradient(circle var(--notch) at calc(100% - var(--stub)) 0, #0000 98%, #000) top/100% 51% no-repeat, radial-gradient(circle var(--notch) at calc(100% - var(--stub)) 100%, #0000 98%, #000) bottom/100% 51% no-repeat;
+          mask: radial-gradient(circle var(--notch) at calc(100% - var(--stub)) 0, #0000 98%, #000) top/100% 51% no-repeat, radial-gradient(circle var(--notch) at calc(100% - var(--stub)) 100%, #0000 98%, #000) bottom/100% 51% no-repeat; }
+.tk:not(:has(.tk-stub)) { -webkit-mask: none; mask: none; }
+
+/* texture: paper grain (one tiny SVG noise tile) over the stock, plus a soft light from the top left */
+.tk::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(120% 80% at 0% 0%, rgba(255, 255, 255, .12), transparent 55%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .7 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: var(--tk-grain); mix-blend-mode: var(--tk-grain-blend, soft-light); }
+/* brushed aluminium: fine horizontal brushing instead of paper */
+.tk[data-tier='backstage']::before { opacity: 1; mix-blend-mode: normal;
+  background:
+    linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .55) 46%, transparent 60%),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, .35) 0 1px, rgba(0, 0, 0, .035) 1px 2px, rgba(255, 255, 255, .12) 2px 3px); }
+
+/* the tier stripe down the left edge, in the accent; VVIP's is a holographic foil strip */
+.tk-edge { position: absolute; inset: 0 auto 0 0; width: 5px; background: var(--tk-accent); pointer-events: none; }
+.tk[data-tier='vvip'] .tk-edge { width: 7px; background: var(--tk-foil); background-size: 100% 300%; }
+.tk[data-tier='vip'] .tk-edge { background: var(--tk-foil); }
+/* foil hairline frame on the premium stocks */
+.tk[data-tier='vip'], .tk[data-tier='vvip'] { box-shadow: inset 0 0 0 1px var(--tk-line); }
+
+.tk-vmark { position: absolute; right: calc(var(--stub) + 8px); bottom: -14px; opacity: .08; pointer-events: none; transform: rotate(-8deg); z-index: -1; }
+.tk:not(:has(.tk-stub)) .tk-vmark { right: 12px; }
+
+.tk-main { flex: 1; min-width: 0; padding: 14px 14px 12px 20px; display: grid; gap: 5px; align-content: start; }
+.tk-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+/* the tier, printed as foil-stamped small caps */
+.tk-class { display: inline-flex; align-items: center; gap: 6px; font: 800 .72rem/1 var(--font); letter-spacing: .2em; text-transform: uppercase; color: var(--tk-ink); }
+.tk-class svg { flex: none; }
+.tk-class-t { background: var(--tk-foil); -webkit-background-clip: text; background-clip: text; color: transparent; padding: 2px 0; }
+@supports not ((-webkit-background-clip: text) or (background-clip: text)) { .tk-class-t { color: var(--tk-ink); background: none; } }
+.tk-price { font: 800 1.05rem/1 var(--font); letter-spacing: -.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* the type's name, debossed into the stock */
+.tk-name { font: 800 1.3rem/1.12 var(--font); letter-spacing: -.02em; overflow-wrap: anywhere;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, .1), 0 -1px 0 rgba(0, 0, 0, .45); }
+.tk[data-tier='early_bird'] .tk-name, .tk[data-tier='backstage'] .tk-name, .tk[data-tier='student'] .tk-name { text-shadow: 0 1px 0 rgba(255, 255, 255, .85), 0 -1px 0 rgba(0, 0, 0, .12); }
+.tk-event { font-size: .82rem; font-weight: 600; color: var(--tk-ink-2); }
+.tk-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: .8rem; color: var(--tk-ink-2); }
+.tk-desc { width: 100%; }
+.tk-left.hot { font-weight: 800; color: var(--tk-ink); }
+.tk-perks { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.tk-perks li { font-size: .74rem; font-weight: 700; color: var(--tk-ink); display: inline-flex; align-items: center; gap: 6px; }
+.tk-perks li::before { content: ''; width: 5px; height: 5px; transform: rotate(45deg); background: var(--tk-accent); flex: none; }
+
+/* what the ticket includes: a printed band; hybrid has both halves and its own tag */
+.tk-access { display: inline-flex; flex-wrap: wrap; align-items: stretch; justify-self: start; max-width: 100%; margin-top: 3px; border-radius: 6px; overflow: hidden;
+  font: 800 .66rem/1 var(--font); letter-spacing: .05em; text-transform: uppercase; border: 1px solid var(--tk-line); color: var(--tk-ink); }
+.tk-access > * { flex: none; white-space: nowrap; overflow-wrap: normal; word-break: keep-all; }
+.tk-acc-part { display: inline-flex; align-items: center; gap: 4px; padding: 6px 6px; }
+.tk-acc-part svg { flex: none; }
+.tk-acc-plus { padding: 0 3px; font-size: .8rem; color: var(--tk-ink-2); }
+.tk-access.hybrid { border-color: var(--tk-accent); }
+/* the Hybrid tag leads, filled in the accent, so it reads first */
+.tk-access.hybrid .tk-acc-tag { order: -1; display: inline-flex; align-items: center; padding: 6px 7px; background: var(--tk-accent); color: var(--tk-band-ink); letter-spacing: .1em; }
+.tk-access.stream { border-style: dashed; }
+
+.tk-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; padding-top: 7px; border-top: 1px solid var(--tk-line);
+  font: 800 .64rem/1 var(--font); letter-spacing: .22em; text-transform: uppercase; color: var(--tk-ink-2); }
+.tk-brand { letter-spacing: .32em; }
+
+/* the stub: real perforation (a column of punched holes), then whatever the screen puts there */
+.tk-stub { position: relative; width: var(--stub); flex: none; display: grid; place-items: center; padding: 10px 6px; }
+.tk-stub::before { content: ''; position: absolute; left: -2px; top: calc(var(--notch) + 4px); bottom: calc(var(--notch) + 4px); width: 4px;
+  background: radial-gradient(circle, var(--tk-line) 1.4px, transparent 1.8px) 0 0 / 4px 8px repeat-y; }
+.tk-stub-note { font: 800 .68rem/1 var(--font); letter-spacing: .24em; color: var(--tk-ink-2); writing-mode: vertical-rl; transform: rotate(180deg); }
+.tk-stub-qty { font: 800 1.4rem/1 var(--font); }
+.tk-stub-sold { font-size: .72rem; text-align: center; line-height: 1.3; color: var(--tk-ink-2); }
+.tk-stub-sold b { font-size: 1.1rem; color: var(--tk-ink); }
+.tk-qty { display: grid; justify-items: center; gap: 4px; }
+.tk-qty output { font: 800 1.35rem/1 var(--font); min-width: 2ch; text-align: center; }
+.tk-qbtn { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--tk-line); display: grid; place-items: center; cursor: pointer; background: transparent; color: inherit; transition: transform .12s, background .12s; }
+@media (hover: hover) { .tk-qbtn:hover:not(:disabled) { background: color-mix(in srgb, var(--tk-ink) 12%, transparent); } }
+.tk-qbtn:active:not(:disabled) { transform: scale(.9); }
+.tk-qbtn:disabled { opacity: .35; cursor: default; }
+.tk-manage { display: flex; justify-content: flex-end; padding: 6px 4px 0; }
+
+/* ---- finishes (ticket_types.design) ---------------------------------------------------------------------------- */
+/* Foil shine: one slow band of light crosses the ticket; still under reduced motion */
+.tk-foil::after { content: ''; position: absolute; inset: 0; z-index: 0; pointer-events: none;
+  background: linear-gradient(112deg, transparent 32%, var(--tk-sheen) 44%, transparent 56%) 0 0 / 260% 100%; mix-blend-mode: screen;
+  animation: tk-shine 7s ease-in-out infinite; }
+.tk-foil .tk-class-t, .tk-foil .tk-edge { background-size: 220% 100%; animation: tk-foil 7s ease-in-out infinite; }
+@keyframes tk-shine { 0%, 15% { background-position: 110% 0; } 65%, 100% { background-position: -60% 0; } }
+@keyframes tk-foil { 0%, 100% { background-position: 0% 0; } 50% { background-position: 100% 0; } }
+/* Security print: two interfering ring fields, like guilloché on banknotes and printed tickets */
+.tk-mesh::after { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: .5;
+  background:
+    repeating-radial-gradient(circle at 0% 120%, transparent 0 9px, color-mix(in srgb, var(--tk-ink) 16%, transparent) 9px 10px),
+    repeating-radial-gradient(circle at 70% -40%, transparent 0 9px, color-mix(in srgb, var(--tk-accent) 22%, transparent) 9px 10px);
+  -webkit-mask: linear-gradient(100deg, #000 0 55%, #0000 85%); mask: linear-gradient(100deg, #000 0 55%, #0000 85%); }
+/* Plain: the app's own surface with the tier stripe */
+.tk-minimal { --tk-base: var(--surface); --tk-ink: var(--text); --tk-ink-2: var(--text-2); --tk-line: var(--line); --tk-foil: linear-gradient(var(--text), var(--text)); box-shadow: inset 0 0 0 1px var(--line); }
+.tk-minimal::before { display: none; }
+.tk-minimal .tk-name { text-shadow: none; }
+.tk-minimal .tk-access.hybrid .tk-acc-tag { color: #fff; background: var(--brand); }
+.tk-minimal .tk-access.hybrid { border-color: var(--brand); }
+
+/* hybrid: the stub carries a second accent rule so the ticket reads as two-in-one from a distance */
+.tk-hybrid .tk-stub { background: linear-gradient(90deg, transparent 0 calc(100% - 4px), var(--tk-accent) calc(100% - 4px)); }
+
+.tk-compact { --notch: 9px; min-height: 0; }
+.tk-compact .tk-name { font-size: 1.05rem; }
+.tk-compact .tk-main { padding: 10px 12px 10px 18px; }
+
+/* used or no longer valid */
+.tk-spent, .pass.spent .tk { filter: grayscale(1); opacity: .75; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tk-foil::after, .tk-foil .tk-class-t, .tk-foil .tk-edge { animation: none; }
+  .tk-foil::after { background-position: 30% 0; }
+}
+
+/* ---- ticket designer (organisers) ---------------------------------------------------------------------------- */
+.tkd { display: grid; gap: 10px; }
+.tkd-preview { position: sticky; top: -1px; z-index: 2; padding: 10px 0 14px; margin: -6px 0 2px; background: linear-gradient(var(--surface) 82%, transparent); }
+.tkd-sec { display: grid; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+.tkd-sec:first-of-type { border-top: 0; padding-top: 0; }
+.tkd-sec > h3 { margin: 0; font: 800 .74rem/1 var(--font); letter-spacing: .14em; text-transform: uppercase; color: var(--text-2); }
+.tkd-label { font-weight: 700; font-size: .85rem; }
+.tkd-label .t-meta { font-weight: 500; }
+/* tier picker: each tier shown as a swatch of its actual stock */
+.tkd-tiers { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; }
+.tkd-mat { display: grid; gap: 6px; padding: 6px 6px 8px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--text); cursor: pointer; text-align: left; font: inherit; }
+.tkd-mat[aria-checked='true'] { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); }
+.tkd-mat-chip { position: relative; height: 40px; border-radius: 7px; background: var(--tk-base); overflow: hidden; box-shadow: inset 0 0 0 1px var(--tk-line); }
+.tkd-mat-chip::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--tk-accent, var(--tk-foil)); }
+.tkd-mat[data-tier='vip'] .tkd-mat-chip::before, .tkd-mat[data-tier='vvip'] .tkd-mat-chip::before { background: var(--tk-foil); }
+.tkd-mat[data-tier='backstage'] .tkd-mat-chip { background: repeating-linear-gradient(0deg, rgba(255, 255, 255, .35) 0 1px, rgba(0, 0, 0, .04) 1px 2px), var(--tk-base); }
+.tkd-mat b { font-size: .84rem; line-height: 1.1; padding: 0 2px; }
+.tkd-mat small { font-size: .7rem; color: var(--text-2); line-height: 1.2; padding: 0 2px; }
+/* includes: three clear choices; hybrid marked as both */
+.tka { display: grid; gap: 8px; }
+.tka-opt { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; align-items: center; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+.tka-opt[aria-checked='true'] { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); background: color-mix(in srgb, var(--brand) 7%, var(--surface)); }
+.tka-ico { grid-row: span 2; display: inline-flex; gap: 2px; align-items: center; color: var(--brand); }
+.tka-opt b { display: flex; align-items: center; gap: 8px; font-size: .92rem; }
+.tka-opt small { color: var(--text-2); font-size: .78rem; line-height: 1.35; }
+.tka-tag { font: 800 .62rem/1 var(--font); letter-spacing: .12em; text-transform: uppercase; padding: 4px 6px; border-radius: 5px; background: var(--brand); color: #fff; }
+/* finish and accent */
+.tkd-finish { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.tkd-finish button { display: grid; gap: 3px; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+.tkd-finish button[aria-pressed='true'] { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); }
+.tkd-finish b { font-size: .86rem; }
+.tkd-finish small { font-size: .72rem; color: var(--text-2); line-height: 1.3; }
+.tkd-swatches { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tkd-sw { width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--line); cursor: pointer; padding: 0; position: relative; overflow: hidden; }
+.tkd-sw.on { box-shadow: 0 0 0 2px var(--text); }
+.tkd-sw.none { background: linear-gradient(135deg, var(--surface-2) 45%, var(--line) 45% 55%, var(--surface-2) 55%); }
+.tkd-sw.custom { background: conic-gradient(#6a4cff, #0ea5e9, #10b981, #d9b45a, #e11d48, #6a4cff); }
+.tkd-sw.custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.tkd-perks { display: flex; flex-wrap: wrap; gap: 6px; }

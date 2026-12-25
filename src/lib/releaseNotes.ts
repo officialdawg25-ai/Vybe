@@ -16,6 +16,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: '2026-12-25', title: 'Tickets that look like the real thing', pr: null, delivery: 'live',
+    features: [
+      'Each tier is now printed on its own stock: Early bird on ivory paper, General on VYBE violet card, VIP in black with gold foil, VVIP in obsidian with a holographic strip, Backstage in brushed aluminium, and Student on white card.',
+      'Hybrid tickets are printed with a Hybrid tag and “Venue + online”, so you can see at a glance that a ticket gets you in at the door or lets you watch the broadcast. Online-only tickets say “Watch online only” and carry an online pass line.',
+    ],
+    improvements: [
+      'Tickets have a real perforated stub, a foil-stamped tier name, an “Admit one” line and printed perk marks.',
+      'Organisers choose a finish (Classic, Foil shine, Security print or Plain) and an optional accent for the stripe. The stock always stays the tier’s own.',
+      'The New ticket type form is grouped into The ticket, What it includes, Price and quantity, and Look, with the live preview pinned at the top while you scroll. What it includes is now three clear choices instead of a dropdown.',
+      'Lighter on phones: ticket styles load only on screens that show tickets, with no images or 3D.',
+    ],
+  },
+  {
     date: '2026-12-25', title: 'Broadcast spending limits', pr: null, delivery: 'live',
     features: ['Organisers see a cost estimate and the free viewing left this month before and during a broadcast.'],
     improvements: ['Free viewing, including replays, has monthly limits with alerts. Paid ticket holders are never limited.'],

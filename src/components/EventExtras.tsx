@@ -2,7 +2,7 @@ import { screenNow } from '../lib/intelligence'
 import { PayConsent } from './PayConsent'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Check, ExternalLink, Lock, MapPin, Minus, Navigation, Palette, Plus, Share2, ShieldCheck, Ticket as TicketIcon, Trash2, Users, Zap } from 'lucide-react'
+import { Check, ExternalLink, Lock, MapPin, Minus, Navigation, Palette, Plus, Radio, Share2, ShieldCheck, Ticket as TicketIcon, Trash2, Users, Zap } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync, useSubmit } from '../lib/hooks'
@@ -17,7 +17,7 @@ import { playSound } from '../lib/sounds'
 import type { EventRow } from '../lib/types'
 import { referralFor } from '../lib/reputation'
 import { priceOrder, type FeeTerms } from '../lib/pricing'
-import { DESIGNS, SWATCHES, TIER_KEYS, TIERS, guessTier } from '../lib/ticketTiers'
+import { DESIGNS, GROUP_TIERS, MAIN_TIERS, SWATCHES, TIERS, guessTier } from '../lib/ticketTiers'
 import { SeatPicker, useCountdown } from './tickets/SeatPicker'
 import { TicketStub } from './tickets/TicketStub'
 import { VMark } from '../brand/Logo'
@@ -164,7 +164,6 @@ function AddAct({ eventId, next, onClose }: { eventId: string; next: number; onC
 }
 
 /* ------------------------------------------------------------------ tickets */
-const TK_ACCESS: React.CSSProperties = { display: 'inline-block', fontSize: '.72rem', fontWeight: 800, padding: '2px 8px', borderRadius: 999, background: 'rgba(255,255,255,.18)', border: '1px solid rgba(255,255,255,.28)' }
 
 export function TicketsSection({ e, manage }: { e: EventRow; manage: boolean }) {
   const types = useAsync(() => loadTicketTypes(e.id), [e.id])
@@ -208,7 +207,8 @@ export function TicketsSection({ e, manage }: { e: EventRow; manage: boolean }) 
           return (
             <li key={t.id} className={`tix-item${n ? ' picked' : ''}${!can && !manage ? ' off' : ''}`}>
               <TicketStub tier={t.tier ?? guessTier(t.name, t.kind)} accent={t.accent} design={t.design} name={t.name} price={t.price_cents ? money(t.price_cents) + (t.kind === 'group' ? ' / group' : '') : 'Free'}
-                meta={<>{broadcasting && <span className={`tk-access ${accessOf(t)}`} style={TK_ACCESS} title={ACCESS_HINT[accessOf(t)]}>{ACCESS_LABEL[accessOf(t)]}</span>}{t.description && <span className="tk-desc">{t.description}</span>}<span className={`tk-left${soldOut || t.left <= 10 ? ' hot' : ''}`}>{t.kind === 'group' ? `Group of ${t.group_size} · ` : ''}{state}</span></>}
+                access={broadcasting ? accessOf(t) : undefined} admit={t.kind === 'group' ? t.group_size : 1}
+                meta={<>{t.description && <span className="tk-desc">{t.description}</span>}<span className={`tk-left${soldOut || t.left <= 10 ? ' hot' : ''}`}>{t.kind === 'group' ? `Group of ${t.group_size} · ` : ''}{state}</span></>}
                 perks={t.perks}
                 stub={can && buyerSeats(t) ? (
                   <button className="btn sm tk-seats" onClick={() => setPicking(t)}>{held[t.id] ? `${held[t.id].seats.length} seat${held[t.id].seats.length === 1 ? '' : 's'} · change` : 'Choose seats'}</button>
@@ -230,7 +230,7 @@ export function TicketsSection({ e, manage }: { e: EventRow; manage: boolean }) 
       )}
       {!manage && e.ticket_url && <p className="t-meta" style={{ marginTop: 8 }}>Also sold externally: <a href={e.ticket_url} target="_blank" rel="noopener noreferrer nofollow ugc" style={{ color: 'var(--brand)', fontWeight: 600 }}>ticket link <ExternalLink size={12} aria-hidden /></a></p>}
       {manage && <div style={{ marginTop: 12 }}><button className="btn sm" onClick={() => setCreating(true)}><Plus size={16} aria-hidden /> Add ticket type</button><SalesSummary eventId={e.id} /></div>}
-      {checkout && <CheckoutSheet e={e} broadcast={broadcasting && chosen.some(t => accessOf(t) !== 'venue')} items={chosen.map(t => ({ ticket_type_id: t.id, qty: qty[t.id] ?? 0, name: t.name, price: t.price_cents, tier: t.tier ?? guessTier(t.name, t.kind), accent: t.accent, design: t.design, seats: held[t.id]?.seats }))} subtotal={subtotal} units={count} onClose={() => setCheckout(false)} />}
+      {checkout && <CheckoutSheet e={e} broadcast={broadcasting && chosen.some(t => accessOf(t) !== 'venue')} items={chosen.map(t => ({ ticket_type_id: t.id, qty: qty[t.id] ?? 0, name: t.name, price: t.price_cents, tier: t.tier ?? guessTier(t.name, t.kind), accent: t.accent, design: t.design, seats: held[t.id]?.seats, access: broadcasting ? accessOf(t) : undefined }))} subtotal={subtotal} units={count} onClose={() => setCheckout(false)} />}
       {picking && <SeatPicker eventId={e.id} type={picking} onClose={() => setPicking(null)}
         onHeld={h => { const id = picking.id; setHeld(x => ({ ...Object.fromEntries(Object.entries(x).filter(([k]) => k !== id)), [id]: h })); setQty(q => ({ ...q, [id]: h.seats.length })); setPicking(null) }} />}
       {creating && <NewTicketType eventId={e.id} broadcasting={broadcasting} next={(types.data?.length ?? 0) + 1} onClose={() => { setCreating(false); types.reload() }} />}
@@ -238,7 +238,7 @@ export function TicketsSection({ e, manage }: { e: EventRow; manage: boolean }) 
   )
 }
 
-type CheckoutItem = { ticket_type_id: string; qty: number; name: string; price: number; tier: TierKey; accent?: string | null; design?: TicketDesign; seats?: string[] }
+type CheckoutItem = { ticket_type_id: string; qty: number; name: string; price: number; tier: TierKey; accent?: string | null; design?: TicketDesign; seats?: string[]; access?: AccessMode }
 /**
  * VYBE checkout: the tickets as they will look, the full price (any buyer fee shown before paying), the payment provider
  * with its official mark, and a branded hand-over while the order is reserved and the provider's secure page opens.
@@ -286,7 +286,7 @@ function CheckoutSheet({ e, items, subtotal, units, onClose, broadcast }: { e: E
       <div className="co">
         <div className="co-event"><span className="co-badge"><TicketIcon size={16} aria-hidden /></span><span className="grow"><b>{e.title}</b><span className="t-meta">{when}{e.venue ? ` · ${e.venue}` : ''}</span></span></div>
         <div className="co-tickets">{items.map(i => (
-          <TicketStub key={i.ticket_type_id} compact tier={i.tier} accent={i.accent} design={i.design} name={i.name} eventTitle={e.title} price={i.price ? money(i.price) : 'Free'}
+          <TicketStub key={i.ticket_type_id} compact tier={i.tier} accent={i.accent} design={i.design} access={i.access} name={i.name} eventTitle={e.title} price={i.price ? money(i.price) : 'Free'}
             stub={<span className="tk-stub-qty">×{i.qty}</span>} meta={i.seats?.length ? <span>{i.seats.join(' · ')}</span> : undefined} />))}</div>
         <dl className="co-sum">
           <div><dt>Tickets</dt><dd>{subtotal ? money(subtotal) : 'Free'}</dd></div>
@@ -361,28 +361,60 @@ function SalesSummary({ eventId }: { eventId: string }) {
 interface Look { tier: TierKey; accent: string | null; design: TicketDesign; perks: string[] }
 const lookOf = (t: Partial<TicketType>, name = ''): Look => ({ tier: t.tier ?? guessTier(name || t.name || '', t.kind), accent: t.accent ?? null, design: t.design ?? 'aurora', perks: t.perks ?? [] })
 
-/** Tier, colour, design and perks, with a live preview of the ticket buyers will see. */
-function DesignFields({ look, set, name, price }: { look: Look; set: (l: Look) => void; name: string; price: string }) {
+/** The live ticket, pinned at the top of the form while the organiser scrolls through the choices. */
+function Preview({ look, name, price, access, admit }: { look: Look; name: string; price: string; access?: AccessMode; admit?: number }) {
+  return (
+    <div className="tkd-preview" aria-label="Preview of the ticket buyers will see">
+      <TicketStub tier={look.tier} accent={look.accent} design={look.design} name={name || 'Ticket name'} price={price} perks={look.perks} access={access} admit={admit}
+        stub={<span className="tk-stub-note">PREVIEW</span>} />
+    </div>
+  )
+}
+
+/** Tier, shown as the real stock each one is printed on. Table and Group are offered for group bundles. */
+function TierPicker({ look, set, group }: { look: Look; set: (l: Look) => void; group?: boolean }) {
+  const keys = [...MAIN_TIERS, ...(group || GROUP_TIERS.includes(look.tier) ? GROUP_TIERS : [])]
+  return (
+    <div className="tkd-tiers" role="radiogroup" aria-label="Ticket tier">{keys.map(k => (
+      <button key={k} type="button" role="radio" aria-checked={look.tier === k} aria-label={TIERS[k].label} data-tier={k} className="tkd-mat" onClick={() => set({ ...look, tier: k })}>
+        <span className="tkd-mat-chip" aria-hidden /><b>{TIERS[k].label}</b><small aria-hidden>{TIERS[k].material}</small>
+      </button>))}</div>
+  )
+}
+
+/** Finish, accent and perks. */
+function FinishFields({ look, set }: { look: Look; set: (l: Look) => void }) {
   const [perk, setPerk] = useState('')
   const addPerk = () => { const p = perk.trim().slice(0, 40); if (!p || look.perks.length >= 6 || look.perks.includes(p)) return; set({ ...look, perks: [...look.perks, p] }); setPerk('') }
   return (
-    <div className="tkd">
-      <TicketStub tier={look.tier} accent={look.accent} design={look.design} name={name || 'Ticket name'} price={price} perks={look.perks} stub={<span className="tk-stub-note">PREVIEW</span>} />
-      <div className="tkd-label">Tier</div>
-      <div className="tkd-tiers" role="radiogroup" aria-label="Ticket tier">{TIER_KEYS.map(k => (
-        <button key={k} type="button" role="radio" aria-checked={look.tier === k} className="tkd-tier" style={{ '--tk-from': TIERS[k].from, '--tk-to': TIERS[k].to, '--tk-ink': TIERS[k].ink } as React.CSSProperties} onClick={() => set({ ...look, tier: k })}>{TIERS[k].label}</button>))}</div>
-      <div className="tkd-label">Your colour <span className="t-meta">(optional, overrides the tier colour)</span></div>
+    <>
+      <div className="tkd-label">Finish</div>
+      <div className="tkd-finish">{DESIGNS.map(d => <button key={d.id} type="button" aria-pressed={look.design === d.id} onClick={() => set({ ...look, design: d.id })}><b>{d.label}</b><small>{d.hint}</small></button>)}</div>
+      <div className="tkd-label">Accent <span className="t-meta">(optional: the stripe, perk marks and Hybrid tag)</span></div>
       <div className="tkd-swatches">
-        <button type="button" className={`tkd-sw none${look.accent ? '' : ' on'}`} aria-label="Use the tier colour" aria-pressed={!look.accent} onClick={() => set({ ...look, accent: null })} />
-        {SWATCHES.map(c => <button key={c} type="button" className={`tkd-sw${look.accent === c ? ' on' : ''}`} style={{ background: c }} aria-label={`Colour ${c}`} aria-pressed={look.accent === c} onClick={() => set({ ...look, accent: c })} />)}
-        <label className="tkd-sw custom" aria-label="Pick any colour"><input type="color" value={look.accent ?? '#6a4cff'} onChange={e => set({ ...look, accent: e.target.value })} /></label>
+        <button type="button" className={`tkd-sw none${look.accent ? '' : ' on'}`} aria-label="Use the tier’s own accent" aria-pressed={!look.accent} onClick={() => set({ ...look, accent: null })} />
+        {SWATCHES.map(c => <button key={c} type="button" className={`tkd-sw${look.accent === c ? ' on' : ''}`} style={{ background: c }} aria-label={`Accent ${c}`} aria-pressed={look.accent === c} onClick={() => set({ ...look, accent: c })} />)}
+        <label className="tkd-sw custom" aria-label="Pick any accent colour"><input type="color" value={look.accent ?? '#6a4cff'} onChange={e => set({ ...look, accent: e.target.value })} /></label>
       </div>
-      <div className="tkd-label">Design</div>
-      <div className="seg">{DESIGNS.map(d => <button key={d.id} type="button" className="chip" aria-pressed={look.design === d.id} onClick={() => set({ ...look, design: d.id })}>{d.label}</button>)}</div>
       <div className="tkd-label">Perks <span className="t-meta">(up to 6, e.g. Fast lane, Free drink, Meet & greet)</span></div>
-      <div className="tkd-perks">{look.perks.map(p => <button key={p} type="button" className="chip" onClick={() => set({ ...look, perks: look.perks.filter(x => x !== p) })} aria-label={`Remove ${p}`}>{p} ×</button>)}</div>
-      {look.perks.length < 6 && <div className="row" style={{ gap: 6 }}><input className="input grow" aria-label="Add a perk" maxLength={40} value={perk} onChange={e => setPerk(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addPerk() } }} placeholder="Add a perk" /><button type="button" className="btn sm" onClick={addPerk} disabled={!perk.trim()}>Add</button></div>}
-    </div>
+      {look.perks.length > 0 && <div className="tkd-perks">{look.perks.map(p => <button key={p} type="button" className="chip" onClick={() => set({ ...look, perks: look.perks.filter(x => x !== p) })} aria-label={`Remove ${p}`}>{p} ×</button>)}</div>}
+      {look.perks.length < 6 && <div className="row" style={{ gap: 6 }}><input className="input grow" aria-label="Add a perk" maxLength={40} value={perk} onChange={e => setPerk(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addPerk() } }} placeholder="Add a perk" /><button type="button" className="btn" onClick={addPerk}>Add</button></div>}
+    </>
+  )
+}
+
+const ACCESS_ICONS: Record<AccessMode, React.ReactNode> = {
+  hybrid: <><MapPin size={18} aria-hidden /><Radio size={18} aria-hidden /></>, venue: <MapPin size={18} aria-hidden />, stream: <Radio size={18} aria-hidden />,
+}
+/** What the ticket includes, as three clear choices; Hybrid is marked as both. */
+function AccessPicker({ value, set }: { value: AccessMode; set: (a: AccessMode) => void }) {
+  return (
+    <div className="tka" role="radiogroup" aria-label="What this ticket includes">{(['hybrid', 'venue', 'stream'] as const).map(m => (
+      <button key={m} type="button" role="radio" aria-checked={value === m} className="tka-opt" onClick={() => set(m)}>
+        <span className="tka-ico">{ACCESS_ICONS[m]}</span>
+        <b>{ACCESS_LABEL[m]}{m === 'hybrid' && <span className="tka-tag">Hybrid</span>}</b>
+        <small>{ACCESS_HINT[m]}{m === 'stream' ? ' A paid online ticket carries a small delivery charge from your share (see the Broadcast tab).' : ''}</small>
+      </button>))}</div>
   )
 }
 
@@ -396,7 +428,11 @@ function DesignSheet({ t, onClose }: { t: TicketType; onClose: (changed?: boolea
   })
   return (
     <Sheet title={`Design: ${t.name}`} onClose={() => onClose()}>
-      <DesignFields look={look} set={setLook} name={t.name} price={t.price_cents ? money(t.price_cents) : 'Free'} />
+      <div className="tkd">
+        <Preview look={look} name={t.name} price={t.price_cents ? money(t.price_cents) : 'Free'} admit={t.kind === 'group' ? t.group_size : 1} />
+        <section className="tkd-sec"><h3>Tier</h3><TierPicker look={look} set={setLook} group={t.kind === 'group'} /></section>
+        <section className="tkd-sec"><h3>Look</h3><FinishFields look={look} set={setLook} /></section>
+      </div>
       <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12 }}><button className="btn" onClick={() => onClose()}>Cancel</button><button className="btn primary" disabled={busy} onClick={save}>Save design</button></div>
     </Sheet>
   )
@@ -428,18 +464,27 @@ function NewTicketType({ eventId, next, onClose, broadcasting }: { eventId: stri
   })
   return (
     <Sheet title="New ticket type" onClose={onClose}>
-      <Field id="t-name" label="Name"><input id="t-name" className="input" value={name} maxLength={60} onChange={e => setName(e.target.value)} placeholder="General, VIP, VVIP, Early bird…" /></Field>
-      <Field id="t-desc" label="Description (optional)"><input id="t-desc" className="input" value={desc} maxLength={300} onChange={e => setDesc(e.target.value)} /></Field>
-      <Field id="t-kind" label="Type"><select id="t-kind" className="select" value={kind} onChange={e => setKind(e.target.value as 'single' | 'group')}><option value="single">Individual ticket</option><option value="group">Group bundle (one purchase, several tickets)</option></select></Field>
-      {kind === 'group' && <Field id="t-size" label="Tickets per bundle"><input id="t-size" inputMode="numeric" className="input" value={size} onChange={e => setSize(e.target.value.replace(/\D/g, ''))} /></Field>}
-      {broadcasting ? <Field id="t-access" label="Includes" hint={access === 'stream' ? `${ACCESS_HINT.stream} A paid online ticket carries a small broadcast delivery charge from your share (see the Broadcast tab).` : ACCESS_HINT[access]}>
-        <select id="t-access" className="select" value={access} onChange={ev => setAccess(ev.target.value as AccessMode)}>
-          {(['hybrid', 'venue', 'stream'] as const).map(m => <option key={m} value={m}>{ACCESS_LABEL[m]}</option>)}</select></Field>
-        : <p className="t-meta" style={{ margin: '4px 0 8px' }}>Want to sell tickets to watch online? Set up a broadcast in the Broadcast tab first.</p>}
-      <Field id="t-price" label={kind === 'group' ? 'Price per bundle (R)' : 'Price (R)'} hint="0 for free. VYBE’s commission comes out of ticket sales; buyers pay the price you set."><input id="t-price" inputMode="decimal" className="input" value={price} onChange={e => setPrice(e.target.value)} /></Field>
-      <div className="row"><div className="grow"><Field id="t-qty" label={kind === 'group' ? 'Bundles for sale' : 'Quantity for sale'}><input id="t-qty" inputMode="numeric" className="input" value={qty} onChange={e => setQty(e.target.value.replace(/\D/g, ''))} /></Field></div>
-        <div className="grow"><Field id="t-max" label="Max per order"><input id="t-max" inputMode="numeric" className="input" value={max} onChange={e => setMax(e.target.value.replace(/\D/g, ''))} /></Field></div></div>
-      <DesignFields look={shown} set={l => { setTouched(true); setLook(l) }} name={name} price={price && parseFloat(price) > 0 ? money(Math.round(parseFloat(price) * 100)) : 'Free'} />
+      <div className="tkd">
+        <Preview look={shown} name={name} price={price && parseFloat(price) > 0 ? money(Math.round(parseFloat(price) * 100)) : 'Free'} access={broadcasting ? access : undefined} admit={kind === 'group' ? Math.max(2, parseInt(size, 10) || 2) : 1} />
+        <section className="tkd-sec" aria-labelledby="tn-h"><h3 id="tn-h">The ticket</h3>
+          <Field id="t-name" label="Name"><input id="t-name" className="input" value={name} maxLength={60} onChange={e => setName(e.target.value)} placeholder="General, VIP, VVIP, Early bird…" /></Field>
+          <div className="tkd-label">Tier</div>
+          <TierPicker look={shown} set={l => { setTouched(true); setLook(l) }} group={kind === 'group'} />
+          <Field id="t-kind" label="Sold as"><select id="t-kind" className="select" value={kind} onChange={e => setKind(e.target.value as 'single' | 'group')}><option value="single">Individual ticket</option><option value="group">Group bundle (one purchase, several tickets)</option></select></Field>
+          {kind === 'group' && <Field id="t-size" label="Tickets per bundle"><input id="t-size" inputMode="numeric" className="input" value={size} onChange={e => setSize(e.target.value.replace(/\D/g, ''))} /></Field>}
+          <Field id="t-desc" label="Description (optional)"><input id="t-desc" className="input" value={desc} maxLength={300} onChange={e => setDesc(e.target.value)} placeholder="What’s included, the dress code, the entrance…" /></Field>
+        </section>
+        <section className="tkd-sec" aria-labelledby="ti-h"><h3 id="ti-h">What it includes</h3>
+          {broadcasting ? <AccessPicker value={access} set={setAccess} />
+            : <p className="t-meta" style={{ margin: 0 }}>Entry at the venue. Want to sell tickets that also include watching online? Set up a broadcast in the Broadcast tab first, then come back here.</p>}
+        </section>
+        <section className="tkd-sec" aria-labelledby="tp-h"><h3 id="tp-h">Price and quantity</h3>
+          <Field id="t-price" label={kind === 'group' ? 'Price per bundle (R)' : 'Price (R)'} hint="0 for free. VYBE’s commission comes out of ticket sales; buyers pay the price you set."><input id="t-price" inputMode="decimal" className="input" value={price} onChange={e => setPrice(e.target.value)} /></Field>
+          <div className="row"><div className="grow"><Field id="t-qty" label={kind === 'group' ? 'Bundles for sale' : 'Quantity for sale'}><input id="t-qty" inputMode="numeric" className="input" value={qty} onChange={e => setQty(e.target.value.replace(/\D/g, ''))} /></Field></div>
+            <div className="grow"><Field id="t-max" label="Max per order"><input id="t-max" inputMode="numeric" className="input" value={max} onChange={e => setMax(e.target.value.replace(/\D/g, ''))} /></Field></div></div>
+        </section>
+        <section className="tkd-sec" aria-labelledby="tl-h"><h3 id="tl-h">Look</h3><FinishFields look={shown} set={l => { setTouched(true); setLook(l) }} /></section>
+      </div>
       {err && <p className="error" role="alert">{err}</p>}
       <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12 }}><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy} onClick={save}>Add</button></div>
     </Sheet>

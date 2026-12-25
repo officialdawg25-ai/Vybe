@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { guessTier, isHex, lighten, luminance, tierStyle, TIERS } from '../../src/lib/ticketTiers'
+import { DESIGNS, GROUP_TIERS, MAIN_TIERS, guessTier, isHex, lighten, luminance, tierStyle, TIERS } from '../../src/lib/ticketTiers'
 import { brandedQrSvg, holeSize, qrMatrix } from '../../src/lib/brandQr'
 
 describe('ticket tiers', () => {
@@ -8,12 +8,17 @@ describe('ticket tiers', () => {
     expect(guessTier('Student pass')).toBe('student'); expect(guessTier('Squad of 4', 'group')).toBe('group'); expect(guessTier('General')).toBe('general')
     expect(guessTier('Vipers night')).toBe('general')                                     // whole words only
   })
-  it('an organiser accent replaces the tier colours and keeps the ink readable', () => {
+  it('an organiser accent replaces only the tier accent; the stock stays the tier’s', () => {
     expect(tierStyle('vip')).toBe(TIERS.vip)
-    expect(tierStyle('vip', '#ffffff').ink).toBe('#120c24'); expect(tierStyle('vip', '#111111').ink).toBe('#ffffff')
+    expect(tierStyle('vip', '#e11d48')).toEqual({ ...TIERS.vip, accent: '#e11d48' }); expect(tierStyle('vip', '#e11d48').material).toBe(TIERS.vip.material)
+    expect(tierStyle(undefined)).toBe(TIERS.general)
     expect(tierStyle('general', 'red')).toBe(TIERS.general)                               // invalid colours are ignored
     expect(isHex('#a1b2c3')).toBe(true); expect(isHex('#abc')).toBe(false)
     expect(lighten('#000000', 0.5)).toBe('#808080'); expect(luminance('#ffffff')).toBeCloseTo(1)
+  })
+  it('organisers choose from the six main tiers; Table and Group stay for group bundles', () => {
+    expect(MAIN_TIERS).toEqual(['early_bird', 'general', 'vip', 'vvip', 'backstage', 'student'])
+    expect(GROUP_TIERS.every(k => TIERS[k])).toBe(true); expect(DESIGNS.map(d => d.id)).toEqual(['aurora', 'foil', 'mesh', 'minimal'])
   })
 })
 
