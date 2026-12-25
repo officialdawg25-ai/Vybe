@@ -29,7 +29,7 @@ import { feedSoundPref, setFeedSoundPref } from '../lib/feedSound'
 const NOTIF_TYPES: [string, string][] = [
   ['friend_request', 'Friend requests'], ['friend_accepted', 'Accepted friend requests'], ['reaction', 'Likes on my posts'],
   ['comment', 'Comments on my posts'], ['comment_reply', 'Replies to my comments'], ['comment_mention', 'Mentions of me in comments'], ['discussion_invite', 'Invitations into conversations'], ['event_invite', 'Plan invitations'], ['rsvp', 'RSVPs to my plans'], ['community_join', 'Community join activity'],
-  ['new_event', 'New events from people, pages and communities I follow'], ['event_update', 'Changes or cancellations to events I’m going to'], ['live_started', 'Event broadcasts going live'],
+  ['new_event', 'New events from people, pages and communities I follow'], ['event_update', 'Changes or cancellations to events I’m going to'], ['live_started', 'People I follow going live'], ['broadcast_live', 'Broadcasts of events I have tickets for going live'],
 ]
 
 export default function Settings() {
@@ -291,7 +291,7 @@ const THEME_WORD = { system: 'System', light: 'Light', dark: 'Dark' } as const
 const NOTIF_GROUPS: { title: string; keys: string[] }[] = [
   { title: 'Friends', keys: ['friend_request', 'friend_accepted'] },
   { title: 'Posts & comments', keys: ['reaction', 'comment', 'comment_reply', 'comment_mention', 'discussion_invite'] },
-  { title: 'Plans & events', keys: ['event_invite', 'rsvp', 'new_event', 'event_update', 'live_started'] },
+  { title: 'Plans & events', keys: ['event_invite', 'rsvp', 'new_event', 'event_update', 'live_started', 'broadcast_live'] },
   { title: 'Communities', keys: ['community_join'] },
 ]
 const blockedHint = (d: PublicProfile[] | undefined | null) => d == null ? 'People you blocked' : d.length ? `${d.length} blocked` : 'Nobody blocked'

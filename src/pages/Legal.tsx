@@ -4,7 +4,8 @@ import { FileText } from 'lucide-react'
 import { Lockup } from '../brand/Logo'
 import Markdown from '../components/Markdown'
 import { useAuth } from '../auth/AuthProvider'
-import { LEGAL_DOCS, LEGAL_TITLES, acceptLegal, legalHref, legalPending, legalText, type LegalDoc, type Pending } from '../lib/legal'
+import { LEGAL_DOCS, LEGAL_TITLES, acceptLegal, legalHref, legalPending, type LegalDoc, type Pending } from '../lib/legal'
+import { legalText } from '../lib/legalText'
 import { Spinner, errMsg } from '../ui'
 
 /** The legal centre (/legal) and each document (/terms, /privacy, /legal/:doc), with Agree and continue when it is owed. */

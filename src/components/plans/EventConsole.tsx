@@ -1,7 +1,7 @@
-import type { ReactNode } from 'react'
+import { Suspense, lazy, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  BarChart3, Check, ChevronRight, CircleDollarSign, DoorOpen, Eye, ImagePlus, Megaphone, Pencil, ScanLine, Settings2, Share2, Sparkles,
+  BarChart3, Check, Radio, ChevronRight, CircleDollarSign, DoorOpen, Eye, ImagePlus, Megaphone, Pencil, ScanLine, Settings2, Share2, Sparkles,
   Ticket, UserPlus, UsersRound,
 } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
@@ -20,10 +20,13 @@ import { EventRecapLink } from '../EventRecap'
 import MeetingPointsEditor from '../livemap/MeetingPointsEditor'
 import '../../console.css'
 
-export type ConsoleTab = 'overview' | 'tickets' | 'door' | 'promote' | 'audience' | 'settings'
+const BroadcastTab = lazy(() => import('../broadcast/EventBroadcasts').then(m => ({ default: m.BroadcastTab })))
+
+export type ConsoleTab = 'overview' | 'tickets' | 'door' | 'promote' | 'audience' | 'broadcast' | 'settings'
 const TABS: { id: ConsoleTab; label: string; icon: typeof Ticket }[] = [
   { id: 'overview', label: 'Overview', icon: BarChart3 }, { id: 'tickets', label: 'Tickets', icon: Ticket }, { id: 'door', label: 'Door', icon: DoorOpen },
-  { id: 'promote', label: 'Promote', icon: Megaphone }, { id: 'audience', label: 'Audience', icon: UsersRound }, { id: 'settings', label: 'Settings', icon: Settings2 },
+  { id: 'promote', label: 'Promote', icon: Megaphone }, { id: 'audience', label: 'Audience', icon: UsersRound },
+  { id: 'broadcast', label: 'Broadcast', icon: Radio }, { id: 'settings', label: 'Settings', icon: Settings2 },
 ]
 
 export interface ConsoleActions {
@@ -169,6 +172,9 @@ export function EventConsole({ e, isHost, going, interested, busy, act, tab, set
           {e.status !== 'draft' && <ComplaintsSection eventId={e.id} manage holder={false} />}
           <section aria-labelledby="rq-h" style={{ marginBottom: 20 }}><h2 id="rq-h" className="t-section">Refund requests</h2><RefundQueue eventId={e.id} /></section>
         </>}
+
+        {tab === 'broadcast' && (e.status === 'cancelled' ? <p className="t-meta">This event was cancelled.</p>
+          : <Suspense fallback={<p className="t-meta">Loading…</p>}><BroadcastTab eventId={e.id} /></Suspense>)}
 
         {tab === 'settings' && <div className="ec-settings">
           {e.status === 'draft' && <div className="ec-row static"><span className="grow"><b>Draft</b><span className="t-meta">Only you and your editors can see it.</span></span><button className="btn primary sm" disabled={busy} onClick={act.publish}>Publish</button></div>}

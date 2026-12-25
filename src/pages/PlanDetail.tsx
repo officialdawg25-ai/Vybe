@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { EventRecapLink } from '../components/EventRecap'
 import { ArrowLeft, Bookmark, BookmarkCheck, CalendarPlus, ExternalLink, Eye, Globe, ImagePlus, MapPin, Share2, Ticket, UsersRound } from 'lucide-react'
@@ -27,6 +27,8 @@ import { PUBLIC_ORIGIN } from '../lib/native'
 import { PlanPulse } from '../components/PlanPulse'
 import { EventConsole, type ConsoleTab } from '../components/plans/EventConsole'
 import CircleCard from '../components/livemap/CircleCard'
+
+const BroadcastCard = lazy(() => import('../components/broadcast/EventBroadcasts').then(m => ({ default: m.BroadcastCard })))
 import { kindLabel } from '../lib/plans'
 
 type Status = 'going' | 'maybe' | 'declined'
@@ -245,6 +247,7 @@ export default function PlanDetail() {
       <WhereCard e={e} />
       {!isDraft && !cancelled && format !== 'online' && <CircleCard eventId={e.id} reloadKey={mineStatus} />}
       <LineupSection eventId={e.id} manage={false} />
+      {!isDraft && <Suspense fallback={null}><BroadcastCard eventId={e.id} reloadKey={mineStatus} /></Suspense>}
       <LiveCard eventId={e.id} />
       {/* The guest view: organisers previewing see exactly what guests see (their tools live in the console). */}
       <div id="tickets-anchor">{!cancelled && !isDraft && <TicketsSection e={e} manage={false} />}</div>

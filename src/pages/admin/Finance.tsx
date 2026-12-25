@@ -9,8 +9,9 @@ import { Empty, ErrorState, Field, Sheet, Spinner, Tabs, errMsg, toast } from '.
 import { CreatorPlans } from './CreatorPlans'
 import { AdminBookings } from './AdminBookings'
 import { AdminStage } from './AdminStage'
+import { AdminBroadcasts } from './AdminBroadcasts'
 
-type Tab = 'overview' | 'refunds' | 'disputes' | 'payouts' | 'accounts' | 'settings' | 'creator' | 'bookings' | 'stage'
+type Tab = 'overview' | 'refunds' | 'disputes' | 'payouts' | 'accounts' | 'settings' | 'creator' | 'bookings' | 'stage' | 'broadcasts'
 const rpc = async (fn: string, args: Record<string, unknown>) => { const { data, error } = await supabase.rpc(fn, args); if (error) throw new Error(error.message); return data }
 
 /** Finance console (administrators only; every function re-checks the role in the database). */
@@ -20,8 +21,8 @@ export default function AdminFinance() {
     <>
       <h1 className="t-title" style={{ marginBottom: 4 }}>Finance</h1>
       <p className="t-meta" style={{ marginBottom: 12 }}>Money movements are recorded in an append-only ledger. Every action here is written to the audit log.</p>
-      <Tabs value={tab} onChange={setTab} items={[{ id: 'overview', label: 'Overview' }, { id: 'refunds', label: 'Refunds' }, { id: 'disputes', label: 'Chargebacks' }, { id: 'payouts', label: 'Payouts' }, { id: 'accounts', label: 'Bank accounts' }, { id: 'settings', label: 'Fees & VAT' }, { id: 'creator', label: 'Creator plans' }, { id: 'bookings', label: 'Bookings' }, { id: 'stage', label: 'Stage passes' }]} />
-      {tab === 'overview' && <><Overview /><AdminShop /></>}{tab === 'refunds' && <Refunds />}{tab === 'disputes' && <Disputes />}{tab === 'payouts' && <Payouts />}{tab === 'accounts' && <Accounts />}{tab === 'settings' && <Settings />}{tab === 'creator' && <CreatorPlans />}{tab === 'bookings' && <AdminBookings />}{tab === 'stage' && <AdminStage />}
+      <Tabs value={tab} onChange={setTab} items={[{ id: 'overview', label: 'Overview' }, { id: 'refunds', label: 'Refunds' }, { id: 'disputes', label: 'Chargebacks' }, { id: 'payouts', label: 'Payouts' }, { id: 'accounts', label: 'Bank accounts' }, { id: 'settings', label: 'Fees & VAT' }, { id: 'creator', label: 'Creator plans' }, { id: 'bookings', label: 'Bookings' }, { id: 'stage', label: 'Stage passes' }, { id: 'broadcasts', label: 'Broadcasts' }]} />
+      {tab === 'overview' && <><Overview /><AdminShop /></>}{tab === 'refunds' && <Refunds />}{tab === 'disputes' && <Disputes />}{tab === 'payouts' && <Payouts />}{tab === 'accounts' && <Accounts />}{tab === 'settings' && <Settings />}{tab === 'creator' && <CreatorPlans />}{tab === 'bookings' && <AdminBookings />}{tab === 'stage' && <AdminStage />}{tab === 'broadcasts' && <AdminBroadcasts />}
     </>
   )
 }

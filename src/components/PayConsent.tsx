@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
-import { LEGAL_TITLES, acceptLegal, legalPending, legalText, type LegalDoc } from '../lib/legal'
+import { LEGAL_TITLES, acceptLegal, legalPending, type LegalDoc } from '../lib/legal'
+import { legalText } from '../lib/legalText'
 import Markdown from './Markdown'
 import { Sheet, Spinner } from '../ui'
 import './payconsent.css'
@@ -24,11 +25,14 @@ const POINTS: Record<PayKind, string[]> = {
 const href = (d: LegalDoc) => (d === 'guidelines' ? '/guidelines' : `/legal/${d}`)
 
 /** The box every purchase needs ticked, with what applies to this one and the whole text a tap away. */
-export function PayConsent({ kind, agreed, onAgreed, disabled }: { kind: PayKind; agreed: boolean; onAgreed: (v: boolean) => void; disabled?: boolean }) {
+/** Tickets that include an event broadcast also carry the broadcast terms. */
+const BROADCAST_POINTS = ['The broadcast plays on one device at a time per ticket. Recording or restreaming it isn’t allowed.', 'If the broadcast is cancelled or never starts, Watch online tickets are refunded.']
+export function PayConsent({ kind, agreed, onAgreed, disabled, broadcast }: { kind: PayKind; agreed: boolean; onAgreed: (v: boolean) => void; disabled?: boolean; broadcast?: boolean }) {
   const { uid } = useAuth()
   const [read, setRead] = useState<LegalDoc | null>(null)
   const [text, setText] = useState<string | null>(null)
-  const docs = DOCS[kind]
+  const docs: LegalDoc[] = broadcast ? [...DOCS[kind], 'broadcasts'] : DOCS[kind]
+  const points = broadcast ? [...POINTS[kind], ...BROADCAST_POINTS] : POINTS[kind]
   const open = (d: LegalDoc) => {
     setRead(d); setText(null)
     if (d !== 'guidelines') void legalText(d).then(setText)
@@ -46,7 +50,7 @@ export function PayConsent({ kind, agreed, onAgreed, disabled }: { kind: PayKind
         <span>I agree to the {docs.map(d => LEGAL_TITLES[d]).join(', ').replace(/, ([^,]*)$/, ' and $1')}.</span></label>
       <button type="button" className="linklike" onClick={() => open(docs[0])} aria-haspopup="dialog">Read before you agree</button>
       {read && <Sheet title="What you’re agreeing to" onClose={() => setRead(null)}>
-        <ul className="pcs-points">{POINTS[kind].map(p => <li key={p}>{p}</li>)}</ul>
+        <ul className="pcs-points">{points.map(p => <li key={p}>{p}</li>)}</ul>
         <div className="pcs-tabs" role="tablist" aria-label="Documents">{docs.map(d => <button key={d} type="button" role="tab" aria-selected={read === d} className="chip" onClick={() => open(d)}>{LEGAL_TITLES[d]}</button>)}</div>
         <div className="pcs-doc md">{read === 'guidelines' ? <p><a href={href(read)} target="_blank" rel="noopener">Open the Community Guidelines</a></p> : text === null ? <Spinner /> : <Markdown text={text} />}</div>
         <button type="button" className="btn primary" onClick={() => { tick(true); setRead(null) }}>I agree</button>

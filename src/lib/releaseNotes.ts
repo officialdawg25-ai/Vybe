@@ -16,6 +16,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: '2026-12-25', title: 'Event broadcasts and hybrid tickets: watch an event online with your ticket', pr: null, delivery: 'live',
+    features: [
+      'Organisers can broadcast their event from OBS, vMix, Wirecast, a phone (Larix) or a production desk such as an ATEM, over RTMPS or SRT, from the new Broadcast tab and control room.',
+      'Tickets now say what they include: Venue + broadcast, Venue only, or Watch online only. Online-only tickets are refused at the door, and venue-only tickets don’t unlock the broadcast.',
+      'A separate broadcast screen plays the event in adaptive quality, waits for the stream to start, reconnects by itself, and offers a replay for up to 30 days when the organiser records it.',
+      'Ticket holders get one notification when the broadcast goes live. Each ticket plays on one device at a time.',
+      'Organisers see who’s watching now, the most at once and minutes watched, can make a new stream key, and can restream to YouTube, Facebook or any RTMP server.',
+    ],
+    improvements: [
+      'Broadcasting has no setup or monthly fee: the usual ticket commission applies, plus a small delivery charge on paid online-only tickets, taken from the organiser’s share. Buyers pay the ticket price only.',
+    ],
+  },
+  {
     date: '2026-12-25', title: 'Search any place when choosing where to explore', pr: null, delivery: 'live',
     improvements: ['The town box suggests suburbs, streets and venues as you type, when Google Maps is switched on. The city list is still there.'],
   },

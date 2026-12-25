@@ -28,7 +28,7 @@ export const TEXT: Record<string, string> = {
   event_update: 'changed the details of an event you’re going to',
   event_cancelled: 'cancelled an event you were going to',
   live_started: 'is live now',
-  circle_invite: 'invited you to their trusted circle', circle_accepted: 'joined your trusted circle', location_shared: 'is sharing their location with you',
+  circle_invite: 'invited you to their trusted circle', circle_accepted: 'joined your trusted circle', location_shared: 'is sharing their location with you', broadcast_live: 'is broadcasting their event live now',
   live_trending: 'is live and it’s taking off. People are joining',
   org_member: 'joined your organisation’s team',
   org_order: 'placed an order', org_enquiry: 'sent an enquiry', shop_update: 'updated your shop order', enquiry_reply: 'replied to your enquiry',
@@ -141,7 +141,7 @@ export function cta(n: Note): string {
     recommendation_request: 'Write it', recommendation_received: 'Review it',
     friend_accepted: 'View profile', reaction: 'View post', comment: 'Reply', comment_reply: 'Reply', comment_mention: 'Reply', post_tag: 'View post',
     event_invite: 'View plan', rsvp: 'See who’s going', new_event: 'Get tickets or RSVP', event_update: 'See what changed', event_cancelled: 'See details',
-    live_started: 'Watch live', live_trending: 'Join the live', circle_invite: 'Answer', circle_accepted: 'See your circle', location_shared: 'See where they are', capsule_opened: 'Read it', ticket_order: 'View order', refund_update: 'Track refund', sales_review: 'See the decision', payout_update: 'View payout',
+    live_started: 'Watch live', broadcast_live: 'Watch the broadcast', live_trending: 'Join the live', circle_invite: 'Answer', circle_accepted: 'See your circle', location_shared: 'See where they are', capsule_opened: 'Read it', ticket_order: 'View order', refund_update: 'Track refund', sales_review: 'See the decision', payout_update: 'View payout',
     community_join: 'Open community', community_invite: 'Open invitation', community_request: 'Review request', community_approved: 'Say hello', community_announcement: 'Read announcement',
     opportunity_application: 'Review application', application_update: 'Check status', booking_request: 'Respond', booking_update: 'View booking', artist_booking_update: 'Next step',
     artist_booking_payment: 'See payment', artist_booking_dispute: 'Read dispute', split_invite: 'Review offer', release_published: 'Listen',
@@ -159,7 +159,7 @@ export function kindOf(n: Note): { filter: 'people' | 'events' | 'vybe'; Icon: L
   if (t === 'payout_update') return k('events', Wallet, 'money')
   if (['ticket_order', 'refund_update', 'sales_review', 'event_feedback', 'stage_pass', 'stage_update', 'org_order', 'shop_update'].includes(t)) return k('events', Ticket, 'money')
   if (['event_invite', 'rsvp', 'new_event', 'event_update', 'event_cancelled', 'org_rsvp', 'plan_decision', 'plan_task'].includes(t)) return k('events', CalendarDays, 'event')
-  if (t === 'live_started' || t === 'live_trending') return k('events', Radio, 'live')
+  if (t === 'live_started' || t === 'live_trending' || t === 'broadcast_live') return k('events', Radio, 'live')
   if (t === 'capsule_opened') return k('vybe', Hourglass, 'vybe')
   if (t === 'circle_invite' || t === 'circle_accepted' || t === 'location_shared') return k('people', ShieldCheck, 'people')
   if (t === 'reaction' || t === 'memory_reaction' || t === 'post_ripple') return k('people', Heart, 'like')

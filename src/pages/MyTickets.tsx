@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CalendarDays, CalendarPlus, Compass, Navigation, Send } from 'lucide-react'
+import { CalendarDays, CalendarPlus, Compass, Play, Navigation, Send } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
@@ -17,7 +17,7 @@ import MyShop from '../components/org/MyShop'
 import type { TicketDesign, TierKey } from '../lib/tickets'
 
 interface Ev { id: string; title: string; starts_at: string; ends_at?: string | null; entry_closes_at?: string | null; status?: string; timezone: string; venue: string | null; city: string | null }
-interface T { id: string; status: string; transfers: number; event_id: string; events: Ev | null; ticket_types: { name: string; kind?: string; tier?: TierKey; accent?: string | null; design?: TicketDesign; perks?: string[] } | null }
+interface T { id: string; status: string; transfers: number; event_id: string; events: Ev | null; ticket_types: { name: string; kind?: string; tier?: TierKey; accent?: string | null; design?: TicketDesign; access_mode?: 'hybrid' | 'venue' | 'stream'; perks?: string[] } | null }
 
 export default function MyTickets() {
   const { uid } = useAuth()
@@ -26,7 +26,8 @@ export default function MyTickets() {
   const list = useAsync(async () => {
     const q = (cols: string, ev: string) => supabase.from('tickets').select(`id,status,transfers,event_id,events(${ev}),ticket_types(${cols})`).eq('owner', uid!).order('created_at', { ascending: false }).limit(200)
     const EV = 'id,title,starts_at,ends_at,entry_closes_at,status,timezone,venue,city', OLD_EV = 'id,title,starts_at,ends_at,status,timezone,venue,city'
-    let { data, error } = await q('name,kind,tier,accent,design,perks', EV)
+    let { data, error } = await q('name,kind,tier,accent,design,perks,access_mode', EV)
+    if (error && /access_mode/.test(error.message)) ({ data, error } = await q('name,kind,tier,accent,design,perks', EV))   // before migration 119
     if (error && /does not exist|schema cache/i.test(error.message)) ({ data, error } = await q('name', OLD_EV))     // before migrations 32 and 43
     if (error) { if (/does not exist|schema cache/i.test(error.message)) return [] as T[]; throw error }
     return (data ?? []) as unknown as T[]
@@ -73,9 +74,11 @@ function TicketCard({ t, onSend }: { t: T; onSend: () => void }) {
       <div className="mt-card-top"><span className={`mt-count${cancelled ? ' off' : ''}`}>{countdown(e)}</span></div>
       <TicketPass t={t} compact eventTitle={e.title} when={formatEventTime(e.starts_at, e.timezone)} where={where || undefined} />
       {cancelled && <p className="notice err">This event was cancelled. Open your order to see the refund.</p>}
+      {!cancelled && t.ticket_types?.access_mode === 'stream' && <p className="notice">Watch online only: this ticket plays the event’s broadcast and isn’t valid at the door.</p>}
       <div className="mt-actions">
         {!cancelled && directions && <a href={directions} target="_blank" rel="noopener noreferrer"><Navigation size={18} aria-hidden /><span>Directions</span></a>}
         {!cancelled && <button type="button" onClick={() => downloadIcs({ id: e.id, title: e.title, starts_at: e.starts_at, ends_at: e.ends_at ?? null, venue: e.venue, city: e.city })}><CalendarPlus size={18} aria-hidden /><span>Calendar</span></button>}
+        {!cancelled && t.ticket_types?.access_mode === 'stream' && <Link to={`/app/plans/${e.id}#bc-event-h`}><Play size={18} aria-hidden /><span>Watch</span></Link>}
         <Link to={`/app/plans/${e.id}`}><CalendarDays size={18} aria-hidden /><span>Event</span></Link>
         {!cancelled && t.transfers < 1 && t.status === 'valid' && <button type="button" onClick={onSend}><Send size={18} aria-hidden /><span>Send to a friend</span></button>}
       </div>

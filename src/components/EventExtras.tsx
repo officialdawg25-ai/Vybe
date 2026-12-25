@@ -22,6 +22,7 @@ import { SeatPicker, useCountdown } from './tickets/SeatPicker'
 import { TicketStub } from './tickets/TicketStub'
 import { VMark } from '../brand/Logo'
 import { ProviderLogo, ProviderMethods } from './brand/PaymentMarks'
+import { ACCESS_HINT, ACCESS_LABEL, accessOf, type AccessMode } from '../lib/ticketAccess'
 
 /* ------------------------------------------------------------------ where / route */
 export function WhereCard({ e }: { e: EventRow }) {
@@ -163,8 +164,13 @@ function AddAct({ eventId, next, onClose }: { eventId: string; next: number; onC
 }
 
 /* ------------------------------------------------------------------ tickets */
+const TK_ACCESS: React.CSSProperties = { display: 'inline-block', fontSize: '.72rem', fontWeight: 800, padding: '2px 8px', borderRadius: 999, background: 'rgba(255,255,255,.18)', border: '1px solid rgba(255,255,255,.28)' }
+
 export function TicketsSection({ e, manage }: { e: EventRow; manage: boolean }) {
   const types = useAsync(() => loadTicketTypes(e.id), [e.id])
+  // With a broadcast set up, each ticket says what it includes (venue, broadcast or both). Older servers: none.
+  const bc = useAsync(async () => { const { data, error } = await supabase.rpc('event_broadcasts_for', { p_event: e.id }); return !error && Array.isArray(data) && data.some((b: { status: string }) => b.status !== 'cancelled') }, [e.id])
+  const broadcasting = Boolean(bc.data)
   const [qty, setQty] = useState<Record<string, number>>({})
   // Seats the buyer picked and the server is holding (migration 44), per ticket type.
   const [held, setHeld] = useState<Record<string, { seats: string[]; expires_at: string }>>({})
@@ -202,7 +208,7 @@ export function TicketsSection({ e, manage }: { e: EventRow; manage: boolean }) 
           return (
             <li key={t.id} className={`tix-item${n ? ' picked' : ''}${!can && !manage ? ' off' : ''}`}>
               <TicketStub tier={t.tier ?? guessTier(t.name, t.kind)} accent={t.accent} design={t.design} name={t.name} price={t.price_cents ? money(t.price_cents) + (t.kind === 'group' ? ' / group' : '') : 'Free'}
-                meta={<>{t.description && <span className="tk-desc">{t.description}</span>}<span className={`tk-left${soldOut || t.left <= 10 ? ' hot' : ''}`}>{t.kind === 'group' ? `Group of ${t.group_size} · ` : ''}{state}</span></>}
+                meta={<>{broadcasting && <span className={`tk-access ${accessOf(t)}`} style={TK_ACCESS} title={ACCESS_HINT[accessOf(t)]}>{ACCESS_LABEL[accessOf(t)]}</span>}{t.description && <span className="tk-desc">{t.description}</span>}<span className={`tk-left${soldOut || t.left <= 10 ? ' hot' : ''}`}>{t.kind === 'group' ? `Group of ${t.group_size} · ` : ''}{state}</span></>}
                 perks={t.perks}
                 stub={can && buyerSeats(t) ? (
                   <button className="btn sm tk-seats" onClick={() => setPicking(t)}>{held[t.id] ? `${held[t.id].seats.length} seat${held[t.id].seats.length === 1 ? '' : 's'} · change` : 'Choose seats'}</button>
@@ -224,10 +230,10 @@ export function TicketsSection({ e, manage }: { e: EventRow; manage: boolean }) 
       )}
       {!manage && e.ticket_url && <p className="t-meta" style={{ marginTop: 8 }}>Also sold externally: <a href={e.ticket_url} target="_blank" rel="noopener noreferrer nofollow ugc" style={{ color: 'var(--brand)', fontWeight: 600 }}>ticket link <ExternalLink size={12} aria-hidden /></a></p>}
       {manage && <div style={{ marginTop: 12 }}><button className="btn sm" onClick={() => setCreating(true)}><Plus size={16} aria-hidden /> Add ticket type</button><SalesSummary eventId={e.id} /></div>}
-      {checkout && <CheckoutSheet e={e} items={chosen.map(t => ({ ticket_type_id: t.id, qty: qty[t.id] ?? 0, name: t.name, price: t.price_cents, tier: t.tier ?? guessTier(t.name, t.kind), accent: t.accent, design: t.design, seats: held[t.id]?.seats }))} subtotal={subtotal} units={count} onClose={() => setCheckout(false)} />}
+      {checkout && <CheckoutSheet e={e} broadcast={broadcasting && chosen.some(t => accessOf(t) !== 'venue')} items={chosen.map(t => ({ ticket_type_id: t.id, qty: qty[t.id] ?? 0, name: t.name, price: t.price_cents, tier: t.tier ?? guessTier(t.name, t.kind), accent: t.accent, design: t.design, seats: held[t.id]?.seats }))} subtotal={subtotal} units={count} onClose={() => setCheckout(false)} />}
       {picking && <SeatPicker eventId={e.id} type={picking} onClose={() => setPicking(null)}
         onHeld={h => { const id = picking.id; setHeld(x => ({ ...Object.fromEntries(Object.entries(x).filter(([k]) => k !== id)), [id]: h })); setQty(q => ({ ...q, [id]: h.seats.length })); setPicking(null) }} />}
-      {creating && <NewTicketType eventId={e.id} next={(types.data?.length ?? 0) + 1} onClose={() => { setCreating(false); types.reload() }} />}
+      {creating && <NewTicketType eventId={e.id} broadcasting={broadcasting} next={(types.data?.length ?? 0) + 1} onClose={() => { setCreating(false); types.reload() }} />}
     </section>
   )
 }
@@ -238,7 +244,7 @@ type CheckoutItem = { ticket_type_id: string; qty: number; name: string; price: 
  * with its official mark, and a branded hand-over while the order is reserved and the provider's secure page opens.
  * The provider's own page (card or bank details) is theirs; VYBE never sees those details.
  */
-function CheckoutSheet({ e, items, subtotal, units, onClose }: { e: EventRow; items: CheckoutItem[]; subtotal: number; units: number; onClose: () => void }) {
+function CheckoutSheet({ e, items, subtotal, units, onClose, broadcast }: { e: EventRow; items: CheckoutItem[]; subtotal: number; units: number; onClose: () => void; broadcast?: boolean }) {
   // What the buyer pays on top, from the same terms the server prices with (migration 30). Older servers: unknown (null).
   const terms = useAsync(async () => {
     if (!subtotal) return null
@@ -304,7 +310,7 @@ function CheckoutSheet({ e, items, subtotal, units, onClose }: { e: EventRow; it
           <li><ShieldCheck size={14} aria-hidden /> Unused tickets can be refunded up to 48 hours before; in full if the event is cancelled or moved</li>
         </ul>
         {err && <p className="error" role="alert">{err}</p>}
-        <PayConsent kind="ticket" agreed={agreed} onAgreed={setAgreed} disabled={busy} />
+        <PayConsent kind="ticket" broadcast={broadcast} agreed={agreed} onAgreed={setAgreed} disabled={busy} />
         <button className="btn primary co-cta" onClick={pay} disabled={busy || !agreed || (subtotal > 0 && terms.loading)}>
           {subtotal ? <><Lock size={16} aria-hidden /> Pay {money(total)} securely</> : 'Confirm free tickets'}
         </button>
@@ -396,7 +402,8 @@ function DesignSheet({ t, onClose }: { t: TicketType; onClose: (changed?: boolea
   )
 }
 
-function NewTicketType({ eventId, next, onClose }: { eventId: string; next: number; onClose: () => void }) {
+function NewTicketType({ eventId, next, onClose, broadcasting }: { eventId: string; next: number; onClose: () => void; broadcasting: boolean }) {
+  const [access, setAccess] = useState<AccessMode>('hybrid')
   const [name, setName] = useState(''), [desc, setDesc] = useState(''), [kind, setKind] = useState<'single' | 'group'>('single')
   const [size, setSize] = useState('4'), [price, setPrice] = useState(''), [qty, setQty] = useState('100'), [max, setMax] = useState('6')
   const [look, setLook] = useState<Look>(lookOf({}, ''))
@@ -412,6 +419,7 @@ function NewTicketType({ eventId, next, onClose }: { eventId: string; next: numb
     const row = {
       event_id: eventId, name: name.trim(), description: desc.trim(), kind, group_size: kind === 'group' ? Math.min(20, Math.max(2, parseInt(size, 10) || 2)) : 1,
       price_cents: cents, quantity_total: Math.max(1, parseInt(qty, 10) || 1), max_per_order: Math.min(20, Math.max(1, parseInt(max, 10) || 1)), sort: next,
+      ...(broadcasting ? { access_mode: access } : {}),
     }
     let { error } = await supabase.from('ticket_types').insert({ ...row, tier: shown.tier, accent: shown.accent, design: shown.design, perks: shown.perks })
     if (error && isMissingSchema(error)) ({ error } = await supabase.from('ticket_types').insert(row))        // server before migration 32
@@ -424,6 +432,10 @@ function NewTicketType({ eventId, next, onClose }: { eventId: string; next: numb
       <Field id="t-desc" label="Description (optional)"><input id="t-desc" className="input" value={desc} maxLength={300} onChange={e => setDesc(e.target.value)} /></Field>
       <Field id="t-kind" label="Type"><select id="t-kind" className="select" value={kind} onChange={e => setKind(e.target.value as 'single' | 'group')}><option value="single">Individual ticket</option><option value="group">Group bundle (one purchase, several tickets)</option></select></Field>
       {kind === 'group' && <Field id="t-size" label="Tickets per bundle"><input id="t-size" inputMode="numeric" className="input" value={size} onChange={e => setSize(e.target.value.replace(/\D/g, ''))} /></Field>}
+      {broadcasting ? <Field id="t-access" label="Includes" hint={access === 'stream' ? `${ACCESS_HINT.stream} A paid online ticket carries a small broadcast delivery charge from your share (see the Broadcast tab).` : ACCESS_HINT[access]}>
+        <select id="t-access" className="select" value={access} onChange={ev => setAccess(ev.target.value as AccessMode)}>
+          {(['hybrid', 'venue', 'stream'] as const).map(m => <option key={m} value={m}>{ACCESS_LABEL[m]}</option>)}</select></Field>
+        : <p className="t-meta" style={{ margin: '4px 0 8px' }}>Want to sell tickets to watch online? Set up a broadcast in the Broadcast tab first.</p>}
       <Field id="t-price" label={kind === 'group' ? 'Price per bundle (R)' : 'Price (R)'} hint="0 for free. VYBE’s commission comes out of ticket sales; buyers pay the price you set."><input id="t-price" inputMode="decimal" className="input" value={price} onChange={e => setPrice(e.target.value)} /></Field>
       <div className="row"><div className="grow"><Field id="t-qty" label={kind === 'group' ? 'Bundles for sale' : 'Quantity for sale'}><input id="t-qty" inputMode="numeric" className="input" value={qty} onChange={e => setQty(e.target.value.replace(/\D/g, ''))} /></Field></div>
         <div className="grow"><Field id="t-max" label="Max per order"><input id="t-max" inputMode="numeric" className="input" value={max} onChange={e => setMax(e.target.value.replace(/\D/g, ''))} /></Field></div></div>

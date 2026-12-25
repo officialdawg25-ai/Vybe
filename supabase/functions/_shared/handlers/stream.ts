@@ -39,11 +39,11 @@ const b64url = (b: Uint8Array | string) => {
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
-/** A Stream playback token: RS256 JWT with the video id as subject. `exp` is the end of the NEXT hour (stable for an hour). */
-export async function signToken(uid: string, keyId: string, jwkB64: string, nowMs: number): Promise<string> {
+/** A Stream playback token: RS256 JWT with the video (or live input) id as subject. `exp` defaults to the end of the NEXT hour (stable for an hour). */
+export async function signToken(uid: string, keyId: string, jwkB64: string, nowMs: number, expSec?: number): Promise<string> {
   const jwk = JSON.parse(atob(jwkB64)) as JsonWebKey
   const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign'])
-  const exp = (Math.floor(nowMs / 3_600_000) + 2) * 3600
+  const exp = expSec ?? (Math.floor(nowMs / 3_600_000) + 2) * 3600
   const head = b64url(JSON.stringify({ alg: 'RS256', kid: keyId, typ: 'JWT' }))
   const body = b64url(JSON.stringify({ sub: uid, kid: keyId, exp }))
   const sig = new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(`${head}.${body}`)))

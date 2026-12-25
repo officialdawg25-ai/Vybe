@@ -8,6 +8,8 @@ export interface TicketType {
   tier?: TierKey; accent?: string | null; design?: TicketDesign; perks?: string[]
   /** Seating (migrations 43/44); absent on older servers. 'buyer' means the buyer picks seats on a map before checkout. */
   seating?: 'none' | 'reserved'; seat_selection?: 'auto' | 'buyer'
+  /** What the ticket includes (migration 119): venue + broadcast (default), venue only, or the broadcast only. */
+  access_mode?: 'hybrid' | 'venue' | 'stream'
 }
 export type TierKey = 'general' | 'early_bird' | 'vip' | 'vvip' | 'backstage' | 'student' | 'table' | 'group'
 export type TicketDesign = 'aurora' | 'foil' | 'mesh' | 'minimal'
