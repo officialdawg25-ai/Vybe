@@ -41,12 +41,13 @@
 .wk-h { margin: 0; font-size: 1rem; font-weight: 700; }
 
 /* services */
-.wk-svcs { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.wk-svc { display: flex; gap: 12px; justify-content: space-between; align-items: center; padding: 12px 14px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); min-width: 0; }
+.wk-svcs { list-style: none; margin: 0; padding: 0 0 4px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(210px, 72%); gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+@media (min-width: 640px) { .wk-svcs { grid-auto-columns: minmax(240px, 40%); } }
+.wk-svc { display: flex; flex-direction: column; gap: 10px; justify-content: space-between; scroll-snap-align: start; padding: 12px 14px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); min-width: 0; }
 .wk-svc-copy { display: grid; gap: 2px; min-width: 0; }
 .wk-svc-copy p { margin: 0; font-size: .8125rem; color: var(--text-2); }
 .wk-svc-copy small { font-size: .75rem; color: var(--text-3); }
-.wk-svc-side { display: grid; gap: 6px; justify-items: end; flex: none; text-align: right; }
+.wk-svc-side { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .wk-price { font-size: .9375rem; font-variant-numeric: tabular-nums; }
 
 /* work grid */
@@ -103,3 +104,13 @@
   .wk-tile.feature .wk-art { aspect-ratio: 21 / 9; }
 }
 @media (prefers-reduced-motion: reduce) { .wk-tile:active .wk-art { transform: none; } }
+
+.wk-views { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.wk-views button { display: grid; grid-template-columns: auto auto; justify-content: center; align-content: center; align-items: center; column-gap: 6px; min-height: 64px; padding: 8px 4px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--text-2); font: inherit; cursor: pointer; }
+.wk-views button + button { border-left: 1px solid var(--line); }
+.wk-views b { font-size: 1.125rem; font-variant-numeric: tabular-nums; }
+.wk-views span { grid-column: 1 / -1; font-size: .75rem; line-height: 1.2; }
+.wk-views button[aria-selected="true"] { background: var(--surface-2); color: var(--text); border-bottom-color: var(--brand); }
+.wk-collabs { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.wk-collabs .chip { flex: none; min-height: 40px; }
+.wk-collabs .chip[aria-pressed="true"] { background: var(--brand); color: var(--on-brand); }

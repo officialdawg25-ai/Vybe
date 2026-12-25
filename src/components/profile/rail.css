@@ -15,3 +15,6 @@
 .rail-scroll::-webkit-scrollbar { display: none; }
 .rail-scroll > li { scroll-snap-align: start; min-width: 0; display: grid; }
 @media (prefers-reduced-motion: reduce) { .rail-chev { transition: none; } }
+
+.rail-h.flat { margin: 0 0 10px; font-size: 1rem; }
+.rail-h.flat .rail-t { flex: 1; }

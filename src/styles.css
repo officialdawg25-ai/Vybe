@@ -3830,8 +3830,6 @@ details[open] > summary .ac-chev { transform: rotate(180deg); }
 @keyframes vsig-pop { from { opacity: 0; transform: translateY(6px) scale(.92); } }
 
 /* Followed by: one tappable line, avatars never overlap the text. */
-.knownby { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; max-width: 460px; margin: 6px auto 0; padding: 8px 10px 8px 8px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--text-2); font: inherit; font-size: .875rem; text-align: left; cursor: pointer; }
-.knownby-stack .avatar { width: 26px; height: 26px; font-size: .7rem; border: 2px solid var(--surface); }
 
 /* Connect dock: split capsule (follow | friend) and two docked satellites; a fixed grid, so nothing overlaps at any width. */
 .cdock { width: 100%; max-width: 460px; margin: 12px auto 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; container-type: inline-size; }
@@ -3844,7 +3842,7 @@ details[open] > summary .ac-chev { transform: rotate(180deg); }
 .orbit-person .avatar { width: 56px; height: 56px; box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px color-mix(in srgb, var(--brand) 45%, transparent); }
 .pf-card { grid-template-columns: minmax(0, 1fr); }
 .pf-card > * { max-width: 100%; }
-.pf-card > .vsig, .pf-card > .knownby, .pf-card > .cdock, .pf-card > .orbit { max-width: min(460px, 100%); }
+.pf-card > .vsig, .pf-card > .cdock, .pf-card > .orbit { max-width: min(460px, 100%); }
 
 /* ---------------------------------------------------------------- Notifications: grouped by day, one clear next step per row */
 .ntf { display: flex; flex-direction: column; gap: var(--s3); }

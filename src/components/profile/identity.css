@@ -21,6 +21,8 @@
 .pf .pid-portrait .pf-ring:not(.new):not(.seen) { background: var(--line); padding: 1px; }
 .pf .pid-portrait .pf-ring .pf-av-media { border-radius: 72px; }
 .pf .pid-portrait .avatar, .pf .pid-portrait .pf-av-video { border-radius: 72px; }
+.pf .pid-portrait .avatar-img { border-radius: inherit; }              /* the picture fills the whole frame, corners and sides */
+.pf .pid-portrait .avatar.has-pic { background: transparent; }
 .pid-portrait .pf-av-plus { right: -4px; bottom: 40px; width: 30px; height: 30px; }
 .pid-switch { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); display: grid; place-items: center; width: 52px; height: 30px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); cursor: pointer; }
 .pid-switch::before { content: ""; position: absolute; inset: -7px -4px; }  /* a full-size touch target */
@@ -37,10 +39,6 @@
 .pid-act i { position: absolute; top: 4px; right: 12px; width: 7px; height: 7px; border-radius: 50%; background: var(--brand); }
 @media (max-width: 339px) { .pid-act { font-size: .8125rem; padding: 0 12px; } .pid-act svg { display: none; } .pid-actions > .pid-act { min-width: 88px; } }
 
-.pid-context { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; margin-top: 8px; }
-.pid-link { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 4px; border: 0; background: none; color: var(--text-2); font: inherit; font-size: .8125rem; text-decoration: none; cursor: pointer; }
-.pid-link i { width: 6px; height: 6px; border-radius: 50%; background: var(--brand); }
-.pf .knownby { border: 0; background: none; margin-top: 4px; font-size: .8125rem; max-width: min(360px, 100%); }
 
 /* World, Content, About. */
 .pid-nav { margin-top: var(--s4); }
@@ -75,3 +73,23 @@
 .pid-two .btn { width: 100%; min-height: 44px; justify-content: center; }
 .pid-kind { display: flex; gap: 4px; margin-bottom: 12px; }
 @media (prefers-reduced-motion: reduce) { .pid-sheet, .sheet:has(.pid-sheet) { animation: none; transition: none; } }
+
+/* The heart: an outline until you like the profile, then solid. */
+.pid-actions > .pid-act.pf-heart { min-width: 44px; width: 44px; padding: 0; }
+.pf-heart svg { fill: none; }
+.pf-heart.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.pid-act.pf-heart.on svg { fill: #fff; }
+.pf .pf-likes { display: inline-flex; align-items: center; justify-content: center; gap: 5px; margin: 4px 0 0; min-height: 28px; padding: 0 8px; border: 0; background: none; color: var(--text-2); font: inherit; font-size: .8125rem; font-weight: 600; }
+button.pf-likes { cursor: pointer; }
+.pf-like { justify-content: center; }
+.pf-like.on { border-color: var(--brand); color: var(--brand); }
+.pf-like small { opacity: .7; }
+/* Availability and work: one quiet two-cell bar. */
+.pf-strip { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%; max-width: 420px; margin-top: 12px; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.pf-cell { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; min-height: 52px; padding: 6px 12px; border: 0; background: none; color: var(--text); font: inherit; font-size: .8125rem; cursor: pointer; }
+.pf-cell + .pf-cell { border-left: 1px solid var(--line); }
+.pf-cell b { font-weight: 650; min-width: 0; }
+.pf .pf-strip .pf-open { flex-direction: column; gap: 1px; margin: 0; text-align: center; }
+.pf-open small { display: inline-flex; align-items: center; gap: 5px; font-size: .6875rem; letter-spacing: .1em; text-transform: uppercase; color: var(--text-2); }
+.pf-open i { width: 6px; height: 6px; border-radius: 50%; background: var(--brand); }
+.pf-open b { max-width: 100%; text-transform: capitalize; }

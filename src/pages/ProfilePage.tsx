@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Ban, CalendarCheck, Camera, ChevronLeft, EllipsisVertical, Heart, Images, Link2, MessageCircle, Pencil, Play, Settings2, Share2, SquarePlus, Headphones } from 'lucide-react'
+import { Ban, CalendarCheck, Camera, ChevronLeft, EllipsisVertical, Heart, Images, Link2, MessageCircle, Pencil, Play, Settings2, Share2, SquarePlus, Sparkles, ChevronRight } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync } from '../lib/hooks'
 import { useChromeless } from '../lib/chrome'
 import { loadRelations } from '../lib/friends'
-import { loadWorld, sharedFacts } from '../lib/verify'
 import { MOTION_MAX_SECONDS, checkAvatarFile, readClip, saveAvatar, saveCover, saveMotionAvatar } from '../lib/avatar'
 import { compactNumber, getProfileDetails, isVerified, profileStats } from '../lib/social'
 import { isMissingSchema } from '../lib/tickets'
@@ -20,13 +19,18 @@ import { DetailsCard } from '../components/ProfileDetails'
 import { VerifiedBadge } from '../components/VerifiedBadge'
 import { CreatorWork, useCreatorPage } from '../components/CreatorWork'
 import { publishedReleases } from '../lib/music'
-import { OPEN_TO } from '../lib/creator'
-import { Avatar, Empty, ErrorState, Sheet, Spinner, errMsg, toast, useSigned, useSignedState } from '../ui'
+import { OPEN_TO, getCreatorDisciplines, listPortfolio } from '../lib/creator'
+import CollabSheet from '../components/profile/CollabSheet'
+import WorkSheet from '../components/profile/WorkSheet'
+import MoreSheet from '../components/profile/MoreSheet'
+import { workLabel } from '../components/profile/workKinds'
+import type { CollabType } from '../lib/collab'
+import { Avatar, Empty, ErrorState, Spinner, errMsg, toast, useSigned, useSignedState } from '../ui'
 import type { Profile } from '../lib/types'
 import { PersonalWorld } from '../components/PersonalWorld'
-import { CommonGround, KnownBy } from '../components/profile/Orbit'
 import { Portrait, ProfileNav, ProfileSheet, type Tab } from '../components/profile/Identity'
 import { PUBLIC_ORIGIN } from '../lib/native'
+import { playSound } from '../lib/sounds'
 import { inviteToCreate, modeOf } from '../lib/experience'
 import { CreatorInvite } from '../components/profile/CreatorInvite'
 import '../creator.css'
@@ -45,8 +49,9 @@ export default function ProfilePage() {
   useChromeless()
   const [report, setReport] = useState(false)
   const [blocking, setBlocking] = useState(false)
-  const [people, setPeople] = useState<'followers' | 'following' | null>(null)
-  const [sheet, setSheet] = useState<'interest' | 'open' | 'known' | null>(null)
+  const [people, setPeople] = useState<'followers' | 'following' | 'friends' | null>(null)
+  const [sheet, setSheet] = useState<'interest' | 'open' | 'work' | null>(null)
+  const [collab, setCollab] = useState<{ start?: CollabType } | null>(null)
   const gridTop = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = useState(false)
   // A profile opens on the person's world. The section is in the address (?tab=), so links keep working and coming back
@@ -71,15 +76,12 @@ export default function ProfilePage() {
   const stats = useAsync(() => (p ? profileStats(p.id) : Promise.resolve(null)), [p?.id])
   const details = useAsync(() => (p ? getProfileDetails(p.id, p.id === uid ? viewAs : null) : Promise.resolve(null)), [p?.id, viewAs])
   const creatorPage = useCreatorPage(p?.id)
-  // A "Listen" button only when there is something this viewer can actually play.
-  const hasMusic = useAsync(async () => (p && creatorPage.data ? (await publishedReleases(p.id).catch(() => [])).length > 0 : false), [p?.id, Boolean(creatorPage.data)])
-  const fby = useAsync(async () => {
-    if (!p || p.id === uid) return null
-    const { data, error } = await supabase.rpc('profile_followed_by', { p_user: p.id })
-    return error ? null : (data as { count: number; people: { username: string; display_name: string; avatar_path: string | null }[] })
-  }, [p?.id])
-  // Facts for the Interest sheet (friends, mutual friends, plans, communities), asked for only when it is opened.
-  const common = useAsync(async () => (p && sheet === 'interest' ? loadWorld(p.id).catch(() => null) : null), [p?.id, sheet === 'interest'])
+  // What the one "work" button can open. Only what this viewer may actually see is counted.
+  const facts = useAsync(async () => {
+    if (!p || !creatorPage.data) return null
+    const [releases, mine, pieces] = await Promise.all([publishedReleases(p.id).catch(() => []), getCreatorDisciplines(p.id).catch(() => []), listPortfolio(p.id).catch(() => [])])
+    return { releases: releases.length, disciplines: mine.map(m => m.discipline), pieces: pieces.length }
+  }, [p?.id, Boolean(creatorPage.data)])
   const memories = useAsync(async () => {
     if (!p) return { live: [] as { id: string; seen: boolean }[], hl: [] as { id: string; kind: string; media_path: string | null; text_body: string; bg: string; highlight_title: string | null }[] }
     const [live, hl] = await Promise.all([supabase.rpc('author_memories', { p_author: p.id, p_highlights: false }), supabase.rpc('author_memories', { p_author: p.id, p_highlights: true })])
@@ -89,6 +91,7 @@ export default function ProfilePage() {
   const motion = useSigned(p?.avatar_motion_path)
   const art = useSigned(p?.avatar_path)
   const [busy, setBusy] = useState(false)
+  const [liking, setLiking] = useState(false)
   useEffect(() => { document.title = p ? `${p.display_name || p.username} · VYBE` : 'Profile · VYBE' }, [p])
 
   if (prof.loading) return <Spinner />
@@ -103,6 +106,13 @@ export default function ProfilePage() {
   const hasStory = live.length > 0
   const link = details.data?.links?.[0]
 
+  const like = async (on: boolean) => {
+    setLiking(true)
+    const { error } = on ? await supabase.from('profile_likes').insert({ user_id: uid, profile_id: p.id })
+      : await supabase.from('profile_likes').delete().eq('user_id', uid!).eq('profile_id', p.id)
+    if (error && error.code !== '23505') toast(errMsg(error)); else playSound(on ? 'like' : 'unlike')
+    stats.reload(); setLiking(false)
+  }
   const message = async () => {
     const { data, error } = await supabase.rpc('start_dm', { other: p.id })
     if (error) return toast(errMsg(error))
@@ -148,12 +158,12 @@ export default function ProfilePage() {
     </span>
   )
   const mineInterests = Array.isArray(me?.interests) ? me.interests : []
-  const interests = Array.isArray(p.interests) ? p.interests : []
   const openTo = creatorPage.data?.open_to ?? []
   const bookable = openTo.includes('bookings')
   const asking = rel.data?.status === 'pending' && !rel.data.outgoing
   const first = name.split(' ')[0]
   const myMode = modeOf(me?.intents)
+  const work = facts.data ? workLabel(facts.data, first, mine) : null
   // Work belongs to people with a creator page, and to an owner who chose to build one.
   const hasWork = Boolean(creatorPage.data) || (owner && (myMode === 'share' || myMode === 'pro'))
   const openPeople = (k: 'followers' | 'following') => setPeople(k)
@@ -181,6 +191,9 @@ export default function ProfilePage() {
         </Portrait>
         <h1 className="pf-name">{name}<VerifiedBadge profile={p} size={20} /></h1>
         {isVerified(p) && <p className="pf-paid">Blue tick: paid, identity not checked</p>}
+        {s?.likes != null && (s.likes > 0 || !mine) && (mine
+          ? <p className="pf-likes"><Heart size={13} aria-hidden /> {compactNumber(s.likes)} {s.likes === 1 ? 'like' : 'likes'}</p>
+          : <button type="button" className="pf-likes" onClick={() => setSheet('interest')} aria-haspopup="dialog"><Heart size={13} aria-hidden /> {compactNumber(s.likes)} {s.likes === 1 ? 'like' : 'likes'}</button>)}
         {p.bio && <p className="pf-bio">{p.bio}</p>}
         {link && <a className="igbio-link" href={link.url} target="_blank" rel="noopener noreferrer nofollow ugc"><Link2 size={14} aria-hidden /> {link.label || link.url.replace(/^https:\/\//, '')}</a>}
         {!preview && (mine
@@ -191,18 +204,19 @@ export default function ProfilePage() {
           : <div className="pid-actions" role="group" aria-label={`Connect with ${name}`}>
               {bookable && <Link className="pid-act primary" to={`/app/book/${p.username}`} aria-label={`Book ${name}`}><CalendarCheck size={16} aria-hidden /> Book</Link>}
               <span className="pid-right">
-                <button className="pid-act" onClick={() => setSheet('interest')} aria-haspopup="dialog" aria-label={asking ? `Interest. ${name} sent you a friend request` : 'Interest'}>
-                  <Heart size={16} aria-hidden fill={s?.i_follow || rel.data?.status === 'accepted' ? 'currentColor' : 'none'} /> Interest{asking && <i aria-hidden />}</button>
                 <button className={`pid-act${bookable ? '' : ' primary'}`} onClick={message} aria-label={`Chat with ${name}`}><MessageCircle size={16} aria-hidden /> Chat</button>
+                <button className={`pid-act pf-heart${s?.i_like ? ' on' : ''}`} onClick={() => setSheet('interest')} aria-haspopup="dialog" aria-label={asking ? `Interest. ${name} sent you a friend request` : 'Interest'}>
+                  <Heart size={20} aria-hidden />{asking && <i aria-hidden />}</button>
               </span>
             </div>)}
-        {(openTo.length > 0 || hasMusic.data) && (
-          <div className="pid-context">
-            {openTo.length > 0 && <button className="pid-link pf-open" onClick={() => setSheet('open')} aria-haspopup="dialog"><i aria-hidden /> Open to {openTo.map(o => OPEN_LABEL[o] ?? o).join(', ')}</button>}
-            {hasMusic.data && <Link className="pid-link pf-listen" to={`/app/u/${p.username}/music`}><Headphones size={16} aria-hidden /> {mine ? 'Your music' : `Listen to ${first}`}</Link>}
+        {(openTo.length > 0 || work) && (
+          <div className="pf-strip">
+            {openTo.length > 0 && <button type="button" className="pf-cell pf-open" onClick={() => setSheet('open')} aria-haspopup="dialog">
+              <small><i aria-hidden /> Open to</small><b className="clamp-1">{openTo.map(o => OPEN_LABEL[o] ?? o).join(', ')}</b></button>}
+            {work && <button type="button" className="pf-cell pf-work" onClick={() => setSheet('work')} aria-haspopup="dialog">
+              <Sparkles size={16} aria-hidden /><b className="clamp-1">{work}</b><ChevronRight size={16} aria-hidden /></button>}
           </div>
         )}
-        {fby.data && <KnownBy count={fby.data.count} people={fby.data.people} onOpen={() => setSheet('known')} />}
       </section>
 
       {(memories.data?.hl.length ?? 0) > 0 && (
@@ -222,18 +236,21 @@ export default function ProfilePage() {
       )}
       {tab === 'work' && (creatorPage.loading ? <Spinner /> : creatorPage.data ? <CreatorWork userId={p.id} name={name} owner={owner} username={p.username} />
         : <Empty title={owner ? 'Show your work' : 'No work here yet'} action={owner ? <Link className="btn primary" to="/app/hq">Open Creator HQ</Link> : undefined}>{owner ? 'Set up your creator page to add projects and services.' : `${name} hasn’t shared work you can see.`}</Empty>)}
-      {tab === 'world' && <PersonalWorld userId={p.id} name={name} owner={owner} mine={mineInterests} friend={rel.data?.status === 'accepted'} />}
+      {tab === 'world' && <PersonalWorld userId={p.id} username={p.username} name={name} avatar={p.avatar_path} owner={owner} mine={mineInterests}
+        sells={facts.data && (facts.data.disciplines.some(x => x === 'photographer' || x === 'visual-artist' || x === 'illustrator')) ? `/app/u/${p.username}?tab=work` : null} />}
       {tab !== 'about' && tab !== 'work' && tab !== 'world' && <Grid authorId={p.id} kind={tab} publicOnly={Boolean(preview && viewAs === 'public')} owner={owner} name={name} />}
 
       {sheet === 'interest' && !mine && (
         <ProfileSheet title={`You and ${first}`} onClose={() => setSheet(null)}>
+          {s?.likes != null && <button type="button" className={`btn pf-like${s.i_like ? ' on' : ''}`} aria-pressed={Boolean(s.i_like)} disabled={liking} onClick={() => void like(!s.i_like)}>
+            <Heart size={18} aria-hidden fill={s.i_like ? 'currentColor' : 'none'} /> {s.i_like ? 'You like this profile' : `Like ${first}’s profile`} <small>{compactNumber(s.likes)}</small></button>}
           {s?.follows_me && <p className="t-meta">{first} follows you.</p>}
           {asking && <p className="t-meta" role="status">{name} sent you a friend request.</p>}
           <div className="pid-two">
             <FollowButton type="profile" id={p.id} following={Boolean(s?.i_follow)} onChange={() => stats.reload()} label={name} size="md" idleText={s?.follows_me ? 'Follow back' : 'Follow'} />
             <FriendButton name={name} other={p.id} rel={rel.data ?? undefined} onChanged={() => { rel.reload(); stats.reload() }} />
           </div>
-          {common.loading ? <Spinner /> : <CommonGround theirs={interests} mine={mineInterests} name={name} facts={common.data ? sharedFacts(common.data.shared, name) : []} />}
+          <Link className="btn" to={`/app/u/${p.username}?w=common`}>See your common ground</Link>
           <Link className="btn" to={rel.data?.status === 'accepted' ? `/app/plans?new=1&invite=${p.id}` : '/app/plans?new=1'}>{rel.data?.status === 'accepted' ? 'Invite to a plan' : 'Plan something'}</Link>
         </ProfileSheet>
       )}
@@ -245,24 +262,11 @@ export default function ProfilePage() {
           {creatorPage.data && <Link className="btn" to={`/app/u/${p.username}?tab=work`}>See their work</Link>}
         </ProfileSheet>
       )}
-      {sheet === 'known' && fby.data && (
-        <ProfileSheet title="Followed by people you know" onClose={() => setSheet(null)}>
-          <ul className="pid-people">{fby.data.people.map(x => <li key={x.username}><Link to={`/app/u/${x.username}`}><Avatar size="sm" path={x.avatar_path} name={x.display_name || x.username} /><span>{x.display_name || x.username}</span></Link></li>)}</ul>
-          {fby.data.count > fby.data.people.length && <p className="t-meta">And {fby.data.count - fby.data.people.length} more you know.</p>}
-          {s?.followers != null && <button className="btn" onClick={() => { setSheet(null); setPeople('followers') }}>All followers</button>}
-        </ProfileSheet>
-      )}
-
-      {menu && (
-        <Sheet title={name} onClose={() => setMenu(false)}>
-          <div className="stack" style={{ gap: 8 }}>
-            <button className="btn" onClick={() => { setMenu(false); void share() }}>Share profile</button>
-            <button className="btn" onClick={() => { setMenu(false); setReport(true) }}>Report</button>
-            <button className="btn danger" onClick={() => { setMenu(false); setBlocking(true) }}>Block</button>
-            <button className="btn ghost" onClick={() => setMenu(false)}>Close</button>
-          </div>
-        </Sheet>
-      )}
+      {sheet === 'work' && facts.data && <WorkSheet userId={p.id} username={p.username} name={name} mine={mine} bookable={bookable} facts={facts.data}
+        onCollab={start => { setSheet(null); window.setTimeout(() => setCollab({ start }), 60) }} onClose={() => setSheet(null)} />}
+      {menu && <MoreSheet userId={p.id} username={p.username} name={name} friend={rel.data?.status === 'accepted'} bookable={bookable} hasWork={Boolean(creatorPage.data)} onClose={() => setMenu(false)}
+        onCollab={() => { setMenu(false); window.setTimeout(() => setCollab({}), 60) }} onReport={() => { setMenu(false); window.setTimeout(() => setReport(true), 60) }} onBlock={() => { setMenu(false); window.setTimeout(() => setBlocking(true), 60) }} />}
+      {collab && <CollabSheet userId={p.id} name={name} types={creatorPage.data?.collab_types ?? []} start={collab.start} onClose={() => setCollab(null)} />}
       {people && <ConnectionsSheet userId={p.id} name={name} kind={people} me={uid ?? null} onKind={setPeople} onClose={() => setPeople(null)} />}
       {report && <ReportSheet target={{ type: 'profile', id: p.id }} onClose={() => setReport(false)} />}
       {blocking && <ConfirmSheet title="Block" icon={<Ban size={26} />} lead={`Block @${p.username}?`} confirmLabel={`Block @${p.username}`} onClose={() => setBlocking(false)} onConfirm={block}

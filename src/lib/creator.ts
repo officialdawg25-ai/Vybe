@@ -1,3 +1,4 @@
+import { isMissingSchema } from './tickets'
 import { supabase } from './supabase'
 
 /** Creator HQ (migration 45): one creator identity on top of the existing profile. Every rule is enforced in the
@@ -19,7 +20,7 @@ export const FONT_STACK: Record<Font, string> = {
 export const VISIBILITY: [Visibility, string][] = [['public', 'Everyone'], ['followers', 'Followers'], ['private', 'Only me']]
 
 export interface Discipline { slug: string; label: string; category: string }
-export interface CreatorProfile { user_id: string; headline: string; about: string; open_to: OpenTo[]; visibility: Visibility }
+export interface CreatorProfile { user_id: string; headline: string; about: string; open_to: OpenTo[]; visibility: Visibility; collab_types?: string[] }
 export interface CreatorDiscipline { discipline: string; is_primary: boolean; since_year: number | null }
 export interface BrandKit { user_id: string; palette: string[]; heading_font: Font; body_font: Font; logo_path: string | null; tagline: string; tone: string[] }
 export interface PortfolioItem {
@@ -38,8 +39,12 @@ const must = <T,>(r: { data: T; error: { message: string } | null }): T => { if 
 export const listDisciplines = async () =>
   must(await supabase.from('creator_disciplines').select('slug,label,category').eq('active', true).order('sort')) as Discipline[]
 
-export const getCreator = async (uid: string) =>
-  must(await supabase.from('creator_profiles').select('user_id,headline,about,open_to,visibility').eq('user_id', uid).maybeSingle()) as CreatorProfile | null
+export const getCreator = async (uid: string) => {
+  const run = (cols: string) => supabase.from('creator_profiles').select(cols).eq('user_id', uid).maybeSingle()
+  let r = await run('user_id,headline,about,open_to,visibility,collab_types')
+  if (r.error && isMissingSchema(r.error)) r = await run('user_id,headline,about,open_to,visibility')   // before database update 124
+  return must(r) as unknown as CreatorProfile | null
+}
 
 export const getCreatorDisciplines = async (uid: string) =>
   must(await supabase.from('creator_profile_disciplines').select('discipline,is_primary,since_year').eq('user_id', uid).order('is_primary', { ascending: false })) as CreatorDiscipline[]

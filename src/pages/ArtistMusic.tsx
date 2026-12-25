@@ -26,6 +26,7 @@ export default function ArtistMusic() {
   const [at, setAt] = useState<number | null>(null)
   const [playing, setPlaying] = useState(false)
   const wanted = useRef(0)
+  const [pick, setPick] = useState<string | null>(null)
   const tracks = d.data?.tracks ?? []
   const play = async (i: number) => {
     const el = audio.current
@@ -44,6 +45,7 @@ export default function ArtistMusic() {
   if (!d.data) return <Empty title="Profile not found">This person doesn’t exist or isn’t available to you.</Empty>
   const { releases } = d.data
   const current = at == null ? null : tracks[at]
+  const opened = releases.find(r => r.id === pick) ?? releases.find(r => r.id === current?.release.id) ?? releases[0]
 
   return (
     <div className="stack am" style={{ gap: 20 }}>
@@ -54,7 +56,12 @@ export default function ArtistMusic() {
         <button className="icon-btn" aria-label="Share this music page" onClick={() => void shareLink(`Listen to ${name} on VYBE`, `${PUBLIC_ORIGIN}/app/u/${d.data!.person.username}/music`)}><Share2 size={18} /></button>
       </header>
       {releases.length === 0 && <Empty title="No music yet">When {name} publishes songs or beats, they play here.</Empty>}
-      {releases.map(r => <ReleaseBlock key={r.id} r={r} tracks={tracks} at={at} playing={playing} play={i => void play(i)} />)}
+      {RELEASE_KINDS.filter(([k]) => releases.some(r => r.kind === k)).map(([k, label]) => (
+        <section key={k} className="am-shelf" aria-label={label}>
+          <h2 className="t-section">{label}</h2>
+          <ul className="am-rail">{releases.filter(r => r.kind === k).map(r => <li key={r.id}><ReleaseCover r={r} on={r.id === opened?.id} onOpen={() => setPick(r.id)} /></li>)}</ul>
+        </section>))}
+      {opened && <ReleaseBlock r={opened} tracks={tracks} at={at} playing={playing} play={i => void play(i)} />}
       <audio ref={audio} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => { if (at != null && at + 1 < tracks.length) void play(at + 1) }} />
       {current && (
         <div className="am-bar card" role="region" aria-label="Now playing">
@@ -65,6 +72,16 @@ export default function ArtistMusic() {
         </div>
       )}
     </div>
+  )
+}
+
+function ReleaseCover({ r, on, onOpen }: { r: Release; on: boolean; onOpen: () => void }) {
+  const art = useSigned(r.artwork_path)
+  return (
+    <button type="button" className="am-cover" aria-pressed={on} onClick={onOpen}>
+      <span className="am-cover-art">{art ? <img src={art} alt="" loading="lazy" /> : <Music2 size={28} aria-hidden />}</span>
+      <b className="clamp-1">{r.title}</b><small>{r.release_date ? new Date(r.release_date).getFullYear() : r.genre ?? ''}</small>
+    </button>
   )
 }
 

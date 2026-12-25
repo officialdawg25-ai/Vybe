@@ -58,9 +58,12 @@ export default function Plans() {
     // plan's Invite friends sheet sends; the database only lets hosts invite their friends).
     const invite = params.get('invite')
     const saved = async (id: string) => {
-      if (invite && /^[0-9a-f-]{36}$/.test(invite)) {
-        const { error } = await supabase.from('event_rsvps').insert({ event_id: id, user_id: invite, status: 'invited' })
-        toast(error ? 'The plan is saved, but the invite didn’t go through. Use Invite friends on the plan.' : 'Plan saved and your friend is invited')
+      const ids = (invite ?? '').split(',').filter(x => /^[0-9a-f-]{36}$/.test(x)).slice(0, 50)
+      if (ids.length) {
+        let sent = 0                                     // one at a time, so one that is refused does not stop the rest
+        for (const user_id of ids) if (!(await supabase.from('event_rsvps').insert({ event_id: id, user_id, status: 'invited' })).error) sent++
+        toast(sent === ids.length ? (sent === 1 ? 'Plan saved and your friend is invited' : `Plan saved and ${sent} friends are invited`)
+          : sent ? `Plan saved. ${sent} of ${ids.length} invited` : 'The plan is saved, but the invite didn’t go through. Use Invite friends on the plan.')
       }
       nav(`/app/plans/${id}`, { replace: true })
     }

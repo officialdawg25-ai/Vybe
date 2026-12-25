@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { BadgeCheck, CalendarCheck, CheckCircle2, Circle, ExternalLink, FileText, Image as ImageIcon, Link2, MessageCircle, Music2, Play, Plus, Quote, Radio, Share2, ShieldCheck, Video } from 'lucide-react'
 import { useAsync, useSubmit } from '../lib/hooks'
 import { useAuth } from '../auth/AuthProvider'
+import CollabSheet from './profile/CollabSheet'
+import { COLLAB_TYPES, type CollabType } from '../lib/collab'
 import { HIGHLIGHTS, creatorTrust, listHighlights, listRecommendations, writeRecommendation, years, type Recommendation } from '../lib/career'
 import { fmtStageWhen, myStreams, type Stage as Stream } from '../lib/stage'
 import { FONT_STACK, OPEN_TO, getBrandKit, getCreator, type CareerCredit, type PortfolioItem, getCreatorDisciplines, listCredits, listDisciplines, listPortfolio } from '../lib/creator'
@@ -10,7 +12,7 @@ import { publishedReleases, RELEASE_KINDS, type Release } from '../lib/music'
 import { fmtLength, listServices, type Service } from '../lib/bookings'
 import { participation } from '../lib/network'
 import { loadWorld } from '../lib/verify'
-import { money } from '../lib/tickets'
+import { isMissingSchema, money } from '../lib/tickets'
 import { supabase } from '../lib/supabase'
 import { artStyle, useArtwork } from '../lib/imgCache'
 import { isStreamPath } from '../lib/stream'
@@ -42,7 +44,6 @@ function mediaOf(it: Shown): { path: string | null; type: 'image' | 'video' | nu
  * Everything is what row security lets this viewer see; a part with nothing in it is not shown.
  */
 export function CreatorWork({ userId, name, owner, username }: { userId: string; name: string; owner: boolean; username?: string }) {
-  const nav = useNavigate()
   const d = useAsync(async () => {
     const [c, mine, all, kit, items, credits, releases, services, facts, world] = await Promise.all([
       getCreator(userId), getCreatorDisciplines(userId), listDisciplines(), getBrandKit(userId), listPortfolio(userId), listCredits(userId), publishedReleases(userId),
@@ -62,7 +63,12 @@ export function CreatorWork({ userId, name, owner, username }: { userId: string;
   }, [userId])
   const { profile } = useAuth()
   const logo = useSigned(d.data?.kit?.logo_path)
-  const [disc, setDisc] = useState('')
+  const [params, setParams] = useSearchParams()
+  const [disc, setDisc] = useState(() => params.get('d') ?? '')
+  const view = params.get('v') === 'music' ? 'music' : params.get('v') === 'stage' ? 'stage' : 'work'
+  const setView = (v: string) => setParams(q => { const n = new URLSearchParams(q); if (v === 'work') n.delete('v'); else n.set('v', v); return n }, { replace: true })
+  const [collabAt, setCollabAt] = useState<{ start?: CollabType } | null>(null)
+  const [types, setTypes] = useState<string[] | null>(null)
   const [open, setOpen] = useState<Shown | null>(null)
   const label = (s: string) => d.data?.all.find(x => x.slug === s)?.label ?? s
 
@@ -83,7 +89,6 @@ export function CreatorWork({ userId, name, owner, username }: { userId: string;
   const confirmed = credits.filter(x => x.confirmed_at)
   const partners = [...new Map(confirmed.filter(x => x.organizations).map(x => [x.organizations!.slug, x.organizations!])).values()]
   const takesBookings = c.open_to.includes('bookings')
-  const collab = c.open_to.find(o => o === 'collaborations' || o === 'commissions' || o === 'teaching')
   const disciplinesInWork = [...new Set(items.map(i => i.discipline).filter((x): x is string => !!x))]
   // Pieces the creator featured lead; the rest keep their order.
   const work = (disc ? items.filter(i => i.discipline === disc) : [...items]).sort((a, b) => Number(!!b.featured) - Number(!!a.featured))
@@ -95,17 +100,23 @@ export function CreatorWork({ userId, name, owner, username }: { userId: string;
     facts?.bookings_delivered ? { n: facts.bookings_delivered, t: facts.bookings_delivered === 1 ? 'booking delivered' : 'bookings delivered', i: CalendarCheck } : null,
     confirmed.length ? { n: confirmed.length, t: confirmed.length === 1 ? 'credit confirmed' : 'credits confirmed', i: BadgeCheck } : null,
     creds.length ? { n: creds.length, t: creds.length === 1 ? 'check by VYBE' : 'checks by VYBE', i: ShieldCheck } : null,
-    items.length ? { n: items.length, t: items.length === 1 ? 'piece of work' : 'pieces of work', i: ImageIcon } : null,
-    releases.length ? { n: releases.length, t: releases.length === 1 ? 'release' : 'releases', i: Music2 } : null,
-    trust?.stages_held ? { n: trust.stages_held, t: trust.stages_held === 1 ? 'stage held' : 'stages held', i: Radio } : null,
     published.length ? { n: published.length, t: published.length === 1 ? 'recommendation' : 'recommendations', i: Quote } : null,
   ].filter(Boolean) as { n: number; t: string; i: typeof CalendarCheck }[]
-
-  const message = async () => {
-    const { data, error } = await supabase.rpc('start_dm', { other: userId })
-    if (error) return toast(errMsg(error))
-    nav(`/app/messages/${data}`)
+  const held = trust?.stages_held ?? 0
+  const views = [
+    ['work', items.length, items.length === 1 ? 'piece of work' : 'pieces of work', ImageIcon],
+    ['music', releases.length, releases.length === 1 ? 'release' : 'releases', Music2],
+    ['stage', held, held === 1 ? 'stage held' : 'stages held', Radio],
+  ] as const
+  const chosenTypes: string[] = types ?? c.collab_types ?? []
+  const toggleType = async (k: string) => {
+    const next = chosenTypes.includes(k) ? chosenTypes.filter(x => x !== k) : [...chosenTypes, k]
+    setTypes(next)
+    const open_to = next.length && !c.open_to.includes('collaborations') ? [...c.open_to, 'collaborations'] : c.open_to
+    const { error } = await supabase.from('creator_profiles').update({ collab_types: next, open_to }).eq('user_id', userId)
+    if (error) { setTypes(chosenTypes); toast(isMissingSchema(error) ? 'This needs the latest VYBE update on the server.' : errMsg(error)) }
   }
+
   const share = async () => {
     const url = `${location.origin}/app/u/${username ?? ''}?tab=work`
     try {
@@ -153,7 +164,7 @@ export function CreatorWork({ userId, name, owner, username }: { userId: string;
       ) : (
         <div className="wk-cta">
           {takesBookings && username && <Link className="btn primary" to={`/app/book/${username}`}><CalendarCheck size={16} aria-hidden /> Book {fromPrice ? `· from ${money(fromPrice)}` : ''}</Link>}
-          <button type="button" className={`btn${takesBookings ? '' : ' primary'}`} onClick={message}><MessageCircle size={16} aria-hidden /> {collab === 'collaborations' ? 'Talk about a collab' : collab === 'commissions' ? 'Ask about a commission' : collab === 'teaching' ? 'Ask about lessons' : 'Message'}</button>
+          <button type="button" className={`btn${takesBookings ? '' : ' primary'}`} onClick={() => setCollabAt({})}><MessageCircle size={16} aria-hidden /> Collaborate</button>
           <button type="button" className="btn icon-only" onClick={share} aria-label={`Share ${name}’s portfolio`}><Share2 size={18} aria-hidden /></button>
         </div>
       )}
@@ -165,7 +176,37 @@ export function CreatorWork({ userId, name, owner, username }: { userId: string;
         </section>
       )}
 
-      {lives.length > 0 && (
+      {/* Services with real prices: one tap into booking that service. */}
+      {services.length > 0 && (
+        <section className="wk-sec" aria-labelledby="wk-svc">
+          <h3 id="wk-svc" className="wk-h">What {owner ? 'you offer' : `${name.split(' ')[0]} offers`}</h3>
+          <ul className="wk-svcs" aria-label="Services">{services.map(s => (
+            <li key={s.id} className="wk-svc">
+              <div className="wk-svc-copy"><b>{s.title}</b>{s.description && <p className="clamp-2">{s.description}</p>}<small>{fmtLength(s.duration_minutes)}</small></div>
+              <div className="wk-svc-side">
+                <b className="wk-price">{s.price_cents != null && s.price_cents > 0 ? money(s.price_cents) : 'Ask for a quote'}</b>
+                {!owner && takesBookings && username && <Link className="btn sm" to={`/app/book/${username}?service=${s.id}`}>Book this</Link>}
+              </div>
+            </li>))}</ul>
+        </section>
+      )}
+
+      {(owner || chosenTypes.length > 0) && (
+        <section className="wk-sec" aria-labelledby="wk-collab">
+          <h3 id="wk-collab" className="wk-h">{owner ? 'Collaborations you’re open to' : 'Collaborate on'}</h3>
+          <div className="wk-collabs">{COLLAB_TYPES.filter(t => owner || chosenTypes.includes(t[0])).map(([k, l]) => owner
+            ? <button key={k} type="button" className="chip" aria-pressed={chosenTypes.includes(k)} onClick={() => void toggleType(k)}>{l}</button>
+            : <button key={k} type="button" className="chip" onClick={() => setCollabAt({ start: k })}>{l}</button>)}</div>
+          {owner && <p className="t-meta">Visitors tap one and get a message ready to send you.</p>}
+        </section>
+      )}
+
+      <div className="wk-views" role="tablist" aria-label="Work, music and stages">
+        {views.map(([k, n, l, Ico]) => <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)}><Ico size={16} aria-hidden /><b>{n}</b><span>{l}</span></button>)}
+      </div>
+
+      {view === 'stage' && lives.length === 0 && <p className="t-meta">{held ? `${held} ${held === 1 ? 'stage' : 'stages'} held so far. Nothing coming up right now.` : owner ? 'Your stages show here once you hold one.' : 'No stages yet.'}</p>}
+      {view === 'stage' && lives.length > 0 && (
         <section className="wk-sec" aria-labelledby="wk-lv">
           <h3 id="wk-lv" className="wk-h">Live and coming up</h3>
           <ul className="hq-rows">{lives.map(l => {
@@ -179,23 +220,8 @@ export function CreatorWork({ userId, name, owner, username }: { userId: string;
         </section>
       )}
 
-      {/* Services with real prices: one tap into booking that service. */}
-      {services.length > 0 && (
-        <section className="wk-sec" aria-labelledby="wk-svc">
-          <h3 id="wk-svc" className="wk-h">What {owner ? 'you offer' : `${name.split(' ')[0]} offers`}</h3>
-          <ul className="wk-svcs">{services.map(s => (
-            <li key={s.id} className="wk-svc">
-              <div className="wk-svc-copy"><b>{s.title}</b>{s.description && <p className="clamp-2">{s.description}</p>}<small>{fmtLength(s.duration_minutes)}</small></div>
-              <div className="wk-svc-side">
-                <b className="wk-price">{s.price_cents != null && s.price_cents > 0 ? money(s.price_cents) : 'Ask for a quote'}</b>
-                {!owner && takesBookings && username && <Link className="btn sm" to={`/app/book/${username}?service=${s.id}`}>Book this</Link>}
-              </div>
-            </li>))}</ul>
-        </section>
-      )}
-
       {/* 4. The work, media first. */}
-      <section className="wk-sec" aria-labelledby="wk-pf">
+      {view === 'work' && <section className="wk-sec" aria-labelledby="wk-pf">
         <div className="wk-sec-head"><h3 id="wk-pf" className="wk-h">Selected work</h3>{items.length > 0 && <span className="t-meta">{items.length}</span>}</div>
         {disciplinesInWork.length > 1 && (
           <div className="wk-filter" role="group" aria-label="Filter work by discipline">
@@ -213,12 +239,14 @@ export function CreatorWork({ userId, name, owner, username }: { userId: string;
             {more.length > 0 && <ul className="wk-grid">{more.map(it => <li key={it.id}><WorkTile it={it} label={label} onOpen={setOpen} /></li>)}</ul>}
           </>
         )}
-      </section>
+      </section>}
 
-      {releases.length > 0 && (
+      {view === 'music' && releases.length === 0 && <p className="t-meta">{owner ? 'Publish a release in Creator HQ and it plays here.' : 'No releases yet.'}</p>}
+      {view === 'music' && releases.length > 0 && (
         <section className="wk-sec" aria-labelledby="wk-mu">
           <div className="wk-sec-head"><h3 id="wk-mu" className="wk-h">Music</h3>{username ? <Link className="btn sm" to={`/app/u/${username}/music`}>Listen to all</Link> : <span className="t-meta">{releases.length}</span>}</div>
-          <ul className="wk-rail">{releases.map(r => <ReleaseCard key={r.id} r={r} />)}</ul>
+          {RELEASE_KINDS.filter(([k]) => releases.some(r => r.kind === k)).map(([k, l]) => (
+            <div key={k}><p className="t-meta">{l}</p><ul className="wk-rail" aria-label={l}>{releases.filter(r => r.kind === k).map(r => <ReleaseCard key={r.id} r={r} />)}</ul></div>))}
         </section>
       )}
 
@@ -261,6 +289,7 @@ export function CreatorWork({ userId, name, owner, username }: { userId: string;
 
       {c.about && <About text={c.about} name={owner ? 'you' : name.split(' ')[0]} />}
 
+      {collabAt && <CollabSheet userId={userId} name={name} types={chosenTypes} start={collabAt.start} onClose={() => setCollabAt(null)} />}
       {open && <PieceSheet it={open} label={label} onClose={() => setOpen(null)} />}
     </div>
   )
