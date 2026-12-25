@@ -25,7 +25,7 @@ export const RELEASE_NOTES: ReleaseNote[] = [
     ],
   },
   {
-    date: '2026-12-25', title: 'Event broadcasts and hybrid tickets: watch an event online with your ticket', pr: null, delivery: 'live',
+    date: '2026-12-25', title: 'Event broadcasts and hybrid tickets: watch an event online with your ticket', pr: 123, delivery: 'live',
     features: [
       'Organisers can broadcast their event from OBS, vMix, Wirecast, a phone (Larix) or a production desk such as an ATEM, over RTMPS or SRT, from the new Broadcast tab and control room.',
       'Tickets now say what they include: Venue + broadcast, Venue only, or Watch online only. Online-only tickets are refused at the door, and venue-only tickets don’t unlock the broadcast.',
@@ -34,7 +34,13 @@ export const RELEASE_NOTES: ReleaseNote[] = [
       'Organisers see who’s watching now, the most at once and minutes watched, can make a new stream key, and can restream to YouTube, Facebook or any RTMP server.',
     ],
     improvements: [
-      'Broadcasting has no setup or monthly fee: the usual ticket commission applies, plus a small delivery charge on paid online-only tickets, taken from the organiser’s share. Buyers pay the ticket price only.',
+      'Broadcasting has no setup or monthly fee. The usual ticket commission applies, plus a R5 delivery charge on each paid online-only ticket, taken from the organiser’s share. Buyers pay the ticket price only.',
+      'Free broadcasts, open to anyone on VYBE, can have up to 100 free viewers at once. Ticket holders are never limited.',
+      'Organisers agree to the new Event Broadcast Terms before setting up a broadcast, and buyers see them at checkout for tickets that include one.',
+    ],
+    security: [
+      'Every viewer’s ticket is checked on VYBE’s servers before playback, and each playback link is personal and expires within 45 minutes.',
+      'Stream keys are never stored by VYBE: they’re shown only to the event’s organisers, and a new key can be made at any time.',
     ],
   },
   {
