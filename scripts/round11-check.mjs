@@ -138,6 +138,7 @@ const OTHER = 'bbbbbbbb-0000-4000-8000-000000000002'
   check('official PayFast logo loads', pf.ok, JSON.stringify(pf))
   check('card network marks are shown', await dlg.getByRole('img', { name: 'Visa' }).isVisible() && await dlg.getByRole('img', { name: 'Mastercard' }).isVisible())
   check('Ozow falls back to its name when no logo file is present', await dlg.locator('.pm-word').count() === 1 || await dlg.locator('img[alt="Ozow"]').count() === 1)
+  await dlg.locator('.pcs input').check()
   await dlg.getByRole('button', { name: /Pay R\s?500,00 securely/ }).click()
   await t.page.waitForSelector('.co-hand', { timeout: 5000 }); await shot(t.page, '23-handover')
   check('branded hand-over shows while the order is reserved', /Securing your tickets|Opening PayFast/.test(await t.page.locator('.co-hand').innerText()))

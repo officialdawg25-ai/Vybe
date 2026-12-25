@@ -32,7 +32,7 @@ const openRails = async page => { await page.locator('.rail-h button').first().w
 
 // ---- your own profile: recaps you made and joined, sealed and opened capsules
 {
-  const t = await open(browser, `/app/u/${me.username}`, {
+  const t = await open(browser, `/app/u/${me.username}?w=recaps`, {
     posts: capsules,
     tables: { experiences: [xp(1, me.id, 'Rocking the Daisies'), xp(2, me.id, 'Kasi braai', 'collecting')], experience_members: [{ role: 'contributor', experiences: xp(3, OTHER, 'Sipho’s birthday') }, { role: 'creator', experiences: xp(1, me.id, 'Rocking the Daisies') }] },
   })
@@ -52,7 +52,7 @@ const openRails = async page => { await page.locator('.rail-h button').first().w
 
 // ---- someone else's profile: only opened capsules, only recaps the viewer may open
 {
-  const t = await open(browser, '/app/u/sipho', {
+  const t = await open(browser, '/app/u/sipho?w=recaps', {
     profile: prof, rpc: { profile_world: () => ({ enabled: true, interests: [], shared: {}, can: {}, experiences: [
       { id: 'dddddddd-0000-4000-8000-000000000001', title: 'Road To Pens Down', starts_at: '2026-11-14T18:00:00Z', city: 'Pretoria', plan_kind: 'party', cover_path: null, recap: 'rc0000001' },
       { id: 'dddddddd-0000-4000-8000-000000000002', title: 'Braai', starts_at: '2026-10-25T12:00:00Z', city: 'Pretoria', plan_kind: 'experience', cover_path: null, recap: null },
@@ -67,6 +67,8 @@ const openRails = async page => { await page.locator('.rail-h button').first().w
   await openRails(t.page)
   check('a visitor sees the public recap', await t.page.locator('.ks-rail .ks-recap').count() === 1 && await t.page.locator('.ks-new').count() === 0)
   check('a visitor never sees a sealed capsule, only opened ones', await t.page.locator('.ks-cap.sealed').count() === 0 && await t.page.locator('.ks-cap.open').count() === 1)
+  await t.page.locator('.wt-tabs').getByRole('tab', { name: 'Took part' }).click(); await t.page.waitForTimeout(500)
+  await openRails(t.page)
   const facts = `${await t.page.locator('.rail', { hasText: 'Experiences' }).locator('.rail-h small').textContent()} · ${await t.page.locator('.wx-facts').textContent()}`
   check('experiences open with real facts: plans, towns, recaps and the span', /5 plans/.test(facts) && /3 towns/.test(facts) && /1 with a recap/.test(facts), facts)
   check('experiences are one sideways rail, latest first', await t.page.locator('.wx-rail .wx-card').count() === 5 && /Road To Pens Down/.test(await t.page.locator('.wx-card').first().textContent()))

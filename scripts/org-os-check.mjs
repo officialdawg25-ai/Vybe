@@ -165,7 +165,7 @@ await p.locator('.os-grid .os-card').first().click(); await p.waitForTimeout(500
 check('item sheet shows price, stock left and Buy', await p.getByRole('dialog').getByText('R450.00').first().isVisible().catch(() => false) || await p.getByRole('dialog').getByText(/2 left/).isVisible())
 await shot(p, '5-item')
 await p.getByRole('dialog').getByRole('button', { name: 'Buy' }).click()
-await p.getByRole('dialog').getByRole('button', { name: /^Pay/ }).click(); await p.waitForTimeout(300)
+await p.locator('.pcs input').last().check(); await p.getByRole('dialog').getByRole('button', { name: /^Pay/ }).click(); await p.waitForTimeout(300)
 check('delivery details are required before paying', await p.getByText(/Add your name and where/).isVisible() && !t.seen.rpc.some(([n]) => n === 'create_shop_order'))
 await p.goBack(); await p.waitForTimeout(500)
 check('Back closes the item and stays on the page', await p.getByRole('dialog').count() === 0 && p.url().includes('/app/pages/beach-co') && !p.url().includes('item='), p.url())

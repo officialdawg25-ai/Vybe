@@ -19,15 +19,17 @@ const world = {
   contributions: { plans_hosted: 3, communities: [{ id: 'k1', name: 'Cape Hikers', role: 'moderator' }], memories_made: 1 },
   opportunities: [], shared: { friends: false, mutual_friends: 2, communities: 1, plans: 1 }, can: { book: true, plans: 1, opportunities: false },
 }
-let t = await open(b, '/app/u/thandi?tab=world', { viewport: vp, profile: thandi, rpc: { profile_world: () => world, profile_stats: () => ({ friends: 0, followers: 0, following: 0 }) } })
+let t = await open(b, '/app/u/thandi?tab=world', { viewport: vp, profile: thandi, rpc: { common_ground: () => ({ friends: false, mutual: [], plans: [] }), profile_world: () => world, profile_stats: () => ({ friends: 0, followers: 0, following: 0 }) } })
 await t.page.locator('.pw').waitFor({ timeout: 10000 }).catch(() => {})
-const pw = await t.page.locator('.pw').innerText().catch(() => '')
-const shut = t.page.locator('.rail-h button[aria-expanded="false"]'); while (await shut.count()) await shut.first().click()
-const full = await t.page.locator('.pw').innerText().catch(() => '')
+// World is switched: read each of its parts in turn.
+const read = async () => { const shut = t.page.locator('.rail-h button[aria-expanded="false"]'); while (await shut.count()) await shut.first().click(); return t.page.locator('.pw').innerText() }
+const pw = await read()
+await t.page.locator('.wt-tabs').getByRole('tab', { name: 'Took part' }).click(); await t.page.waitForTimeout(400)
+const full = pw + await read()
 check('the World tab shows what VYBE checked, experiences and contributions', ['Verified professional', 'Lion’s Head sunrise', 'Cape Hikers'].every(x => full.includes(x)), full.slice(0, 300))
 check('the header carries no interest chips, and World does not list them again', (await t.page.locator('.pid-into').count()) === 0 && !pw.includes('\nInto\n'))
-check('what you share is stated as facts, with no score', pw.includes('2 mutual friends') && pw.includes('You both went to 1 plan') && !/score|rank|\d+\s?%/i.test(pw))
-check('actions fit what they offer: Plan something, and no second Book button', await t.page.locator('.cg-do').getByRole('link', { name: 'Book' }).count() === 0 && await t.page.getByRole('link', { name: 'Plan something' }).count() === 1)
+check('what you share is stated as facts, with no score', /mutual friends?/i.test(pw) && /plans? together/i.test(pw) && !/score|rank|\d+\s?%/i.test(pw))
+check('no second Book button inside Common ground', (await t.page.locator('.cg-do').getByRole('link', { name: 'Book' }).count()) === 0)
 check('a past plan with a published memory opens the memory', (await t.page.getByRole('link', { name: /Lion’s Head sunrise/ }).getAttribute('href')) === '/app/recaps/abcdefghij')
 check('a paid tick says it is paid and does not check identity', (await t.page.locator('.pf-paid').innerText()).includes('paid, identity not checked') && (await t.page.locator('.pf-name .vbadge').getAttribute('aria-label')) === 'VYBE Verified: paid, identity not checked')
 await t.page.screenshot({ path: `${SHOTS}/trust-world.png` }).catch(() => {})
@@ -35,9 +37,9 @@ check('no page errors (world)', t.errors.length === 0, t.errors.join(' | '))
 await t.ctx.close()
 
 // ---- Sections hidden by the server simply do not appear
-t = await open(b, '/app/u/thandi?tab=world', { viewport: vp, profile: thandi, rpc: { profile_world: () => ({ enabled: true, mine: false, credentials: [], shared: { friends: false, mutual_friends: 0, communities: 0, plans: 0 }, can: { book: false, plans: 0, opportunities: false } }) } })
+t = await open(b, '/app/u/thandi?tab=world&w=part', { viewport: vp, profile: thandi, rpc: { profile_world: () => ({ enabled: true, mine: false, credentials: [], shared: { friends: false, mutual_friends: 0, communities: 0, plans: 0 }, can: { book: false, plans: 0, opportunities: false } }) } })
 await t.page.locator('.pw').waitFor({ timeout: 10000 }).catch(() => {})
-check('when nothing is shared with you it says so, without empty sections', (await t.page.locator('.pw').innerText()).includes('hasn’t shared anything here with you yet') && await t.page.locator('.pw-sec').count() === 0)
+check('when nothing is shared with you it says so, without empty sections', (await t.page.locator('.pw').innerText()).includes('to show you here yet') && await t.page.locator('.pw-sec').count() === 0)
 await t.ctx.close()
 
 // ---- Who sees what

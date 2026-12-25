@@ -233,14 +233,14 @@ async function ctxWith({ signedIn = true, profile = me(), width = 1280, pay = 'o
   await page.getByRole('button', { name: /^Checkout/ }).click()
   await page.locator('label.co-opt').nth(1).click()   // PayFast, then Ozow (shown by their official marks)
   const navP = page.waitForRequest(r => r.url().startsWith('https://pay.ozow.com'), { timeout: 5000 }).catch(() => null)
-  await page.getByRole('button', { name: /^Pay .* securely/ }).click()
+  await page.locator('.pcs input').last().check(); await page.getByRole('button', { name: /^Pay .* securely/ }).click()
   const req = await navP
   check('tickets: order is created server-side with ids and quantities only (no prices sent)', state.orders.length === 1 && JSON.stringify(state.orders[0].p_items) === JSON.stringify([{ ticket_type_id: 't1', qty: 2 }]) && state.orders[0].p_provider === 'ozow' && /^co-/.test(state.orders[0].p_idem))
   check('tickets: browser is handed to the provider with a form POST', Boolean(req) && req.method() === 'POST' && (req.postData() ?? '').includes('HashCheck=abc'))
   await ctx.close()
   const f = await ctxWith({ pay: 'down' }); const p2 = await f.ctx.newPage()
   await p2.goto(BASE + '/app/plans/e1'); await p2.waitForTimeout(800)
-  await p2.getByRole('button', { name: 'More General' }).click(); await p2.getByRole('button', { name: /^Checkout/ }).click(); await p2.getByRole('button', { name: /^Pay .* securely/ }).click(); await p2.waitForTimeout(700)
+  await p2.getByRole('button', { name: 'More General' }).click(); await p2.getByRole('button', { name: /^Checkout/ }).click(); await p2.locator('.pcs input').last().check(); await p2.getByRole('button', { name: /^Pay .* securely/ }).click(); await p2.waitForTimeout(700)
   check('tickets: if payment cannot start, the error is shown and the held order is cancelled', await p2.getByRole('alert').filter({ hasText: /not configured/ }).isVisible() && f.state.calls.includes('rpc cancel_my_order'))
   await f.ctx.close()
 }

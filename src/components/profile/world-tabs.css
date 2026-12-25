@@ -1,5 +1,5 @@
 .wt-tabs { display: flex; gap: 4px; margin: 0 0 14px; padding: 4px; border: 1px solid var(--line); border-radius: 999px; overflow-x: auto; scrollbar-width: none; }
-.wt-tabs button { flex: 1 0 auto; min-height: 36px; padding: 0 12px; border: 0; border-radius: 999px; background: none; color: var(--text-3); font: inherit; font-size: .8125rem; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.wt-tabs button { flex: 1 0 auto; min-height: 36px; padding: 0 8px; border: 0; border-radius: 999px; background: none; color: var(--text-3); font: inherit; font-size: .75rem; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .wt-tabs button[aria-selected="true"] { background: var(--surface-2); color: var(--text); }
 .rail-h.flat { display: flex; align-items: center; gap: 8px; }
 .cg-pair { display: flex; justify-content: center; align-items: center; height: 124px; }

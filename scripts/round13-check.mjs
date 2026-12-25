@@ -138,6 +138,7 @@ const scan = async page => { await page.evaluate(axe); const r = await page.eval
   await t.page.getByLabel('Website link').fill('https://tickets.example.com/summer'); await t.page.getByLabel('Button text').fill('Get tickets')
   await t.page.getByRole('button', { name: 'People in a city' }).click(); await t.page.getByRole('button', { name: 'Music' }).click()
   await t.page.getByText('14 days').click()
+  await t.page.locator('.pcs input').check()
   check('the price shown is the server’s package price', /R\s?349/.test(await pay.innerText()), await pay.innerText())
   check('the wizard has no accessibility violations', (await scan(t.page)).length === 0, (await scan(t.page)).join(' ; '))
   await pay.click(); await t.page.waitForTimeout(900)

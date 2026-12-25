@@ -114,7 +114,7 @@ const text = async page => (await page.locator('main, #root').first().innerText(
   check('detail: the signed terms, both signatures and the fingerprint are visible', /VYBE PROTECTED BOOKING TERMS/.test(t) && /aaaaaaaaaaaaaaaa/.test(t) && (t.match(/Signed by/g) ?? []).length === 2)
   check('detail: money is explained: R5 499,45 deposit due, "Payment held by VYBE", the cancellation terms', /5\s?499,45/.test(t) && /Payment held by VYBE/.test(t) && /Moderate/.test(t))
   await axeRun(page, 'detail (deposit due)')
-  await page.getByRole('button', { name: /Pay .* with PayFast/ }).first().click(); await page.waitForTimeout(1200)
+  await page.locator('.pcs input').last().check(); await page.getByRole('button', { name: /Pay .* with PayFast/ }).first().click(); await page.waitForTimeout(1200)
   const o = calls.find(x => x.fn === 'create_artist_booking_order'), ps = calls.find(x => x.fn === 'pay-start'), pf = calls.find(x => x.fn === 'payfast-post')
   check('detail: creates the order for the deposit with an idempotency key, then asks the server for the PayFast form', o && o.body.p_kind === 'deposit' && /^co-/.test(o.body.p_idem) && ps?.body?.order_id === 'o1')
   check('detail: hands the browser to PayFast with the fields the server returned', pf && /merchant_id=1/.test(pf.body) && /m_payment_id=o1/.test(pf.body), pf?.body)

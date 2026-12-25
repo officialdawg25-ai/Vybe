@@ -110,7 +110,7 @@ async function open(url, w = {}) {
   await t.page.getByRole('button', { name: /Checkout/ }).click(); await t.page.waitForSelector('.co')
   check('checkout lists the held seats', /Section A · Row B · Seat 001 · Section A · Row B · Seat 002/.test(await t.page.locator('.co-tickets').innerText()))
   await t.page.route('https://sandbox.payfast.co.za/**', r => r.fulfill({ status: 200, body: 'ok' }))
-  await t.page.getByRole('button', { name: /Pay R\s?500,00 securely/ }).click(); await t.page.waitForTimeout(800)
+  await t.page.locator('.pcs input').last().check(); await t.page.getByRole('button', { name: /Pay R\s?500,00 securely/ }).click(); await t.page.waitForTimeout(800)
   check('checkout with chosen seats uses create_seated_order', t.seen.rpc.some(x => x.fn === 'create_seated_order' && x.args.p_items[0].qty === 2) && !t.seen.rpc.some(x => x.fn === 'create_order'))
   check('no page errors', t.errors.length === 0, t.errors.join(' | '))
   await t.ctx.close()

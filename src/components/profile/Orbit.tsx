@@ -53,7 +53,7 @@ export function CommonGround({ userId, username, name, avatar, theirs, mine, chi
       <div className="cg-links">
         {g.data && <button type="button" onClick={() => setSheet('mutual')} aria-haspopup="dialog"><UsersRound size={18} aria-hidden /><b>{mutual.length}</b><span>mutual {mutual.length === 1 ? 'friend' : 'friends'}</span></button>}
         {g.data && <button type="button" onClick={() => setSheet('plans')} aria-haspopup="dialog"><CalendarCheck size={18} aria-hidden /><b>{plans.length}</b><span>{plans.length === 1 ? 'plan' : 'plans'} together</span></button>}
-        <button type="button" onClick={() => setSheet('friends')} aria-haspopup="dialog"><UsersRound size={18} aria-hidden /><b>All</b><span>{first}’s friends</span></button>
+        <button type="button" onClick={() => setSheet('friends')} aria-haspopup="dialog"><UsersRound size={18} aria-hidden /><b>Friends</b><span>see {first}’s</span></button>
       </div>
       <div className="cg-do">
         <button type="button" className="btn sm primary" onClick={() => setSheet('invite')}><CalendarPlus size={16} aria-hidden /> Invite to a plan</button>

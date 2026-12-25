@@ -26,6 +26,7 @@ check('both payment providers are offered', await t.page.getByRole('radiogroup',
 check('no sideways scroll (checkout, phone)', await overflow(t.page) <= 0)
 await t.page.screenshot({ path: `${SHOTS}/checkout-plan.png` }).catch(() => {})
 await t.page.getByRole('radio').nth(1).check()
+await t.page.locator('.pcs input').first().check()
 await t.page.getByRole('button', { name: /^Pay / }).click()
 await t.page.waitForTimeout(800)
 const co = t.seen.rpc.find(r => r.fn === 'create_plan_order')

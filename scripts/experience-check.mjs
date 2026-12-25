@@ -17,10 +17,11 @@ for (const [who, intents, tables, want] of [
   ['several at once', ['mode:social'], { creator_profiles: creator([]), organization_members: org, bookings: [{ id: 'b1' }] }, TOOLS],
 ]) {
   me.intents = intents
+  if (!want.includes('Bookings')) want.push('Bookings')   // everyone books people, so Bookings is in every menu
   const t = await open(browser, '/app/settings', { tables })
   await t.page.getByRole('button', { name: 'Account menu' }).click(); await t.page.waitForTimeout(900)
   const got = (await t.page.getByRole('menuitem').allTextContents()).map(x => x.trim())
-  check(`${who}: offered ${want.join(', ') || 'no creator, booking, money or organisation tools'}`, TOOLS.every(x => got.includes(x) === want.includes(x)), got.join(' | '))
+  check(`${who}: offered ${want.join(', ') || 'no creator, money or organisation tools'}`, TOOLS.every(x => got.includes(x) === want.includes(x)), got.join(' | '))
   check(`${who}: ${want.includes('Creator HQ') ? 'no' : 'a'} “Turn on creator tools” entry`, got.includes('Turn on creator tools') === !want.includes('Creator HQ'), got.join(' | '))
   if (who === 'consumer') {
     await t.page.getByRole('menuitem', { name: 'Turn on creator tools' }).click(); await t.page.waitForTimeout(700)

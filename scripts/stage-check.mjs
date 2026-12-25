@@ -88,7 +88,7 @@ const text = t => t.page.locator('main').innerText()
   await shot(t.page, 's01-stage-buy-phone')
   check('no horizontal scroll on a phone (stage)', await noOverflow(t.page))
   await t.page.getByRole('radio', { name: 'Instant EFT (Ozow)' }).click()
-  await t.page.getByRole('button', { name: 'Pay securely' }).click(); await t.page.waitForTimeout(800)
+  await t.page.locator('.pcs input').last().check(); await t.page.getByRole('button', { name: 'Pay securely' }).click(); await t.page.waitForTimeout(800)
   const o = t.seen.rpc.find(x => x.fn === 'create_stage_order')?.args
   check('pay creates the stage order with the chosen provider and no price from the app', o?.p_stream === ST && o?.p_provider === 'ozow' && typeof o?.p_idem === 'string' && Object.keys(o).length === 3, JSON.stringify(o))
   check('then asks pay-start for the signed checkout', t.seen.fn.some(x => x.name === 'pay-start' && x.body?.order_id === 'order-50'))
