@@ -16,6 +16,11 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: '2026-12-25', title: 'Easier plan creation', pr: null, delivery: 'live',
+    features: ['Online events can be streamed on VYBE, with no outside link: set up the broadcast and copy its details into OBS or Larix.'],
+    improvements: ['Choose a time zone from a searchable list.', 'Review your plan at a glance, or as a list.', 'Loading now shows the VYBE V in the middle of the screen.'],
+  },
+  {
     date: '2026-12-25', title: 'Broadcast spending limits', pr: null, delivery: 'live',
     features: ['Organisers see a cost estimate and the free viewing left this month before and during a broadcast.'],
     improvements: ['Free viewing, including replays, has monthly limits with alerts. Paid ticket holders are never limited.'],

@@ -7,7 +7,11 @@ import { localTimeZone, utcToZonedLocal, zonedLocalToUtc } from '../lib/format'
 import type { EventRow } from '../lib/types'
 import { LocationPicker } from './LocationPicker'
 import { usePlace, type Place } from '../lib/location'
-import { DoorOpen, Globe2, Lock, MapPin, Monitor, Search, Sparkles, Target, Users, UsersRound, Wifi, Zap } from 'lucide-react'
+import { TimeZonePicker } from './TimeZonePicker'
+import { PlanReview, type ReviewItem } from './plans/PlanReview'
+import { cityOf } from '../lib/timezones'
+import { isVybeStream, vybeStreamLink } from '../lib/streamLink'
+import { CalendarClock, Eye, Link2, Radio, Shapes, Tag, Ticket, DoorOpen, Globe2, Lock, MapPin, Monitor, Search, Sparkles, Target, Users, UsersRound, Wifi, Zap } from 'lucide-react'
 import { PLAN_KINDS, type PlanKind } from '../lib/plans'
 import { Collapse } from './Collapse'
 import { Choice, Wizard } from './Wizard'
@@ -18,7 +22,7 @@ import { WriteHelp } from './WriteHelp'
 const KIND_ICON: Record<PlanKind, React.ReactNode> = { spontaneous: <Zap size={22} />, experience: <Sparkles size={22} />, open_invite: <DoorOpen size={22} />, mission: <Target size={22} />, gathering: <UsersRound size={22} /> }
 const ZONES: string[] = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone') ?? ['UTC']
 
-export function PlanForm({ initial, communityId, organizationId, onSaved, onCancel }: { initial?: EventRow; communityId?: string; organizationId?: string; onSaved: (id: string) => void; onCancel: () => void }) {
+export function PlanForm({ initial, communityId, organizationId, onSaved, onCancel }: { initial?: EventRow; communityId?: string; organizationId?: string; onSaved: (id: string, opts?: { setUpStream?: boolean }) => void; onCancel: () => void }) {
   const { uid } = useAuth()
   const tzDefault = initial?.timezone ?? localTimeZone()
   const [kind, setKind] = useState<PlanKind>(initial?.plan_kind ?? 'experience')
@@ -37,7 +41,11 @@ export function PlanForm({ initial, communityId, organizationId, onSaved, onCanc
   const [community, setCommunity] = useState(initial?.community_id ?? communityId ?? '')
   const [category, setCategory] = useState(initial?.category ?? '')
   const [format, setFormat] = useState<'in_person' | 'online' | 'hybrid'>(initial?.format ?? 'in_person')
-  const [onlineUrl, setOnlineUrl] = useState(initial?.online_url ?? '')
+  const wasVybe = Boolean(initial && isVybeStream(initial.online_url, initial.id))
+  const [onlineBy, setOnlineBy] = useState<'vybe' | 'link'>(!initial || wasVybe || !initial.online_url ? 'vybe' : 'link')
+  const [onlineUrl, setOnlineUrl] = useState(wasVybe ? '' : initial?.online_url ?? '')
+  const [newId] = useState(() => crypto.randomUUID())
+  const ownLink = onlineBy === 'link'
   const cats = useCategories()
   const [err, setErr] = useState('')
   const [busy, submit] = useSubmit()
@@ -64,8 +72,8 @@ export function PlanForm({ initial, communityId, organizationId, onSaved, onCanc
     if (ticketUrl && !/^https?:\/\//i.test(ticketUrl)) return { error: 'Ticket link must start with http:// or https://', at: 'tickets' }
     if (price && (!Number.isFinite(Math.round(parseFloat(price) * 100)) || parseFloat(price) < 0)) return { error: 'Enter a valid price.', at: 'tickets' }
     if (capacity && !(parseInt(capacity, 10) >= 1)) return { error: 'Capacity must be at least 1.', at: 'tickets' }
-    if (!asDraft && format !== 'in_person' && !/^https:\/\/\S+$/i.test(onlineUrl.trim())) return { error: 'Add the https:// link people will use to join online.', at: 'online' }
-    if (onlineUrl && !/^https:\/\/\S+$/i.test(onlineUrl.trim())) return { error: 'The online link must start with https://', at: 'online' }
+    if (!asDraft && format !== 'in_person' && ownLink && !/^https:\/\/\S+$/i.test(onlineUrl.trim())) return { error: 'Add the https:// link people will use to join online.', at: 'online' }
+    if (ownLink && onlineUrl && !/^https:\/\/\S+$/i.test(onlineUrl.trim())) return { error: 'The online link must start with https://', at: 'online' }
     if (!asDraft && format !== 'online' && visibility === 'public' && !where) return { error: 'Choose the city this happens in so people nearby can find it.', at: 'where' }
     return null
   }
@@ -82,7 +90,7 @@ export function PlanForm({ initial, communityId, organizationId, onSaved, onCanc
       title: title.trim(), description: description.trim(), starts_at: startIso, ends_at: endIso, timezone: tz,
       location: location.trim() || null, visibility, capacity: cap, price_cents: cents, currency: cents ? currency.toUpperCase() : null,
       ticket_url: ticketUrl.trim() || null,
-      category: category || null, plan_kind: kind, format, online_url: format === 'in_person' ? null : onlineUrl.trim() || null,
+      category: category || null, plan_kind: kind, format, online_url: format === 'in_person' ? null : ownLink ? onlineUrl.trim() || null : vybeStreamLink(initial?.id ?? newId),
     }
     if (initial) {
       const publishNow = initial.status === 'draft' && !asDraft
@@ -90,24 +98,30 @@ export function PlanForm({ initial, communityId, organizationId, onSaved, onCanc
       if (error) return setErr(errMsg(error))
       onSaved(initial.id)
     } else {
-      const { data, error } = await supabase.from('events').insert({ ...row, status: asDraft ? 'draft' : 'active', host: uid, community_id: community || null, organization_id: org || null }).select('id').single()
+      const { data, error } = await supabase.from('events').insert({ ...row, ...(format !== 'in_person' && !ownLink ? { id: newId } : {}), status: asDraft ? 'draft' : 'active', host: uid, community_id: community || null, organization_id: org || null }).select('id').single()
       if (error) return setErr(errMsg(error))
-      onSaved(data.id)
+      onSaved(data.id, { setUpStream: !asDraft && format !== 'in_person' && !ownLink })
     }
   })
 
-  const whenText = starts ? `${starts.replace('T', ' at ')}${ends ? ` → ${ends.replace('T', ' at ')}` : ''} (${tz})` : 'Not set'
+  const at = (v: string) => new Date(v).toLocaleString('en-ZA', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
+  const whenText = starts ? `${at(starts)}${ends ? `\nto ${at(ends)}` : ''}\n${cityOf(tz)} time` : 'Not set'
   const whereText = format === 'online' ? 'Online' : [venue, address, where ? `${where.name}${where.country ? `, ${where.country}` : ''}` : ''].filter(Boolean).join(' · ') || 'Not set'
   const VIS = { public: 'Public — anyone on VYBE', friends: 'Friends of the host', invite: 'Invite only' } as const
   const FMT = { in_person: 'In person', online: 'Online only', hybrid: 'In person and online' } as const
   const hasHosting = !initial && ((mine.data?.length ?? 0) > 0 || (orgs.data?.length ?? 0) > 0)
   const price$ = price ? `${currency.toUpperCase()} ${price}` : 'Free / not set'
   const dirty = Boolean(title || description || starts || venue || address || where)
-  const rows: [string, string, string][] = [
-    ['Kind', PLAN_KINDS.find(k => k.id === kind)!.label, 'kind'], ['Plan', title || 'No title yet', 'idea'], ['Format', FMT[format], 'format'], ['When', whenText, 'when'], ['Who can see it', VIS[visibility], 'access'],
-    ...(format !== 'online' ? [['Where', whereText, 'where'] as [string, string, string]] : []),
-    ...(format !== 'in_person' ? [['Online link', onlineUrl || 'Not set', 'online'] as [string, string, string]] : []),
-    ['Capacity & price', `${capacity ? `${capacity} places` : 'No limit'} · ${price$}`, 'tickets'],
+  const onlineText = !ownLink ? 'Stream on VYBE' : onlineUrl || 'Not set'
+  const rows: ReviewItem[] = [
+    { label: 'Plan', value: title || 'No title yet', at: 'idea', icon: <Tag size={14} aria-hidden />, wide: true },
+    { label: 'When', value: whenText, at: 'when', icon: <CalendarClock size={14} aria-hidden />, wide: true },
+    ...(format !== 'online' ? [{ label: 'Where', value: whereText, at: 'where', icon: <MapPin size={14} aria-hidden />, wide: true }] : []),
+    { label: 'Kind', value: PLAN_KINDS.find(k => k.id === kind)!.label, at: 'kind', icon: <Shapes size={14} aria-hidden /> },
+    { label: 'Format', value: FMT[format], at: 'format', icon: <Wifi size={14} aria-hidden /> },
+    ...(format !== 'in_person' ? [{ label: 'Online', value: onlineText, at: 'online', icon: <Link2 size={14} aria-hidden /> }] : []),
+    { label: 'Who can see it', value: VIS[visibility], at: 'access', icon: <Eye size={14} aria-hidden /> },
+    { label: 'Places & price', value: `${capacity ? `${capacity} places` : 'No limit'} · ${price$}`, at: 'tickets', icon: <Ticket size={14} aria-hidden />, wide: format !== 'in_person' },
   ]
 
   return (
@@ -138,7 +152,7 @@ export function PlanForm({ initial, communityId, organizationId, onSaved, onCanc
             <Field id="p-start" label="Starts"><input id="p-start" type="datetime-local" className="input" value={starts} onChange={e => setStarts(e.target.value)} /></Field>
             <Field id="p-end" label="Ends (optional)"><input id="p-end" type="datetime-local" className="input" value={ends} onChange={e => setEnds(e.target.value)} /></Field>
             <Collapse title="Time zone" summary={tz}>
-              <select id="p-tz" className="select" aria-label="Time zone" value={tz} onChange={e => setTz(e.target.value)}>{(ZONES.includes(tz) ? ZONES : [tz, ...ZONES]).map(z => <option key={z}>{z}</option>)}</select>
+              <TimeZonePicker value={tz} zones={ZONES.includes(tz) ? ZONES : [tz, ...ZONES]} onChange={setTz} />
             </Collapse>
           </> },
           { id: 'where', phase: 'When & where', title: 'Where is it?', hint: 'Used to show this plan to people nearby and to give directions.', hidden: format === 'online', body: <>
@@ -153,8 +167,14 @@ export function PlanForm({ initial, communityId, organizationId, onSaved, onCanc
               <Field id="p-loc" label="Meeting point notes"><input id="p-loc" className="input" value={location} maxLength={200} onChange={e => setLocation(e.target.value)} placeholder="Where exactly to meet" /></Field>
             </Collapse>
           </> },
-          { id: 'online', phase: 'When & where', title: 'How do they join online?', hint: 'Only people who are going (and you) see this link.', hidden: format === 'in_person', check: () => (onlineUrl && !/^https:\/\/\S+$/i.test(onlineUrl.trim()) ? 'The online link must start with https://' : null), body:
-            <Field id="p-online" label="Online link"><input id="p-online" type="url" className="input" value={onlineUrl} onChange={e => setOnlineUrl(e.target.value)} placeholder="https://" /></Field> },
+          { id: 'online', phase: 'When & where', title: 'How do they join online?', hidden: format === 'in_person', check: () => (ownLink && onlineUrl && !/^https:\/\/\S+$/i.test(onlineUrl.trim()) ? 'The online link must start with https://' : null), body: <>
+            <Choice label="How they join online" value={onlineBy} onChange={setOnlineBy} options={[
+              { value: 'vybe', title: 'Stream it on VYBE', text: 'No link needed. VYBE gives you a server address and stream key for OBS, Larix or a production desk.', icon: <Radio size={22} /> },
+              { value: 'link', title: 'Use my own link', text: 'Zoom, Meet, YouTube, Vimeo or any other https link', icon: <Link2 size={22} /> }]} />
+            {ownLink
+              ? <Field id="p-online" label="Online link" hint="Only people who are going (and you) see this link."><input id="p-online" type="url" className="input" value={onlineUrl} onChange={e => setOnlineUrl(e.target.value)} placeholder="https://" /></Field>
+              : <p className="hint">After publishing, set up the broadcast on your event page. There you choose who can watch: ticket holders (the ticket can be free) or anyone on VYBE. Free viewing has a monthly limit.</p>}
+          </> },
           { id: 'access', phase: 'Who can come', title: 'Who can see this?', body: <>
             <Choice label="Who can see this" value={visibility} onChange={setVisibility} options={[
               { value: 'public', title: 'Public', text: 'Anyone on VYBE can find it', icon: <Globe2 size={22} /> },
@@ -178,9 +198,7 @@ export function PlanForm({ initial, communityId, organizationId, onSaved, onCanc
               <Field id="p-url" label="Link"><input id="p-url" type="url" className="input" value={ticketUrl} onChange={e => setTicketUrl(e.target.value)} placeholder="https://" /></Field>
             </Collapse>
           </> },
-          { id: 'review', phase: 'Review', title: initial ? 'Review your changes' : 'Ready to publish?', hint: 'Check the details. Tap Change to fix anything.', body: ({ go }) => (
-            <dl className="wz-review">{rows.map(([k, v, at]) => <div key={k}><span><dt>{k}</dt><dd>{v}</dd></span><button type="button" onClick={() => go(at)}>Change</button></div>)}</dl>
-          ) },
+          { id: 'review', phase: 'Review', title: initial ? 'Review your changes' : 'Ready to publish?', hint: 'Check the details. Tap anything to change it.', body: ({ go }) => <PlanReview items={rows} go={go} /> },
         ]} />
       {picking && <LocationPicker title="Where is it happening?" onPick={p => setWhere(p)} onClose={() => setPicking(false)} />}
     </>

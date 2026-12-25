@@ -6,7 +6,12 @@ import { t } from '../lib/i18n'
 import { healAvatar, resolveAvatar, useIdentityVersion } from '../lib/identity'
 
 export function Spinner() {
-  return <div className="spinner" role="status" aria-label={t('common.loading')} />
+  // The VYBE V, growing from its point again and again; a faint V stays underneath so it never blinks away.
+  return (
+    <div className="spinner vloader" role="status" aria-label={t('common.loading')}>
+      <i aria-hidden /><i aria-hidden />
+    </div>
+  )
 }
 
 export function Empty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
