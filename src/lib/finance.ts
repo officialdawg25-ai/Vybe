@@ -4,6 +4,29 @@ import { money } from './tickets'
 
 export { money }
 export interface Balance { gross_sales_cents: number; settled_sales_cents: number; refunds_and_chargebacks_cents: number; paid_out_cents: number; pending_payout_cents: number; open_disputes_cents: number; balance_cents: number; available_cents: number; min_payout_cents: number; hold_days: number }
+/** What was sold, VYBE's fee and the seller's share (migration 116). Null before that update is applied. */
+export interface Earnings {
+  gross_cents: number; fee_cents: number; net_cents: number; tickets_sold: number
+  by_source: { source: string; sales: number; gross_cents: number; fee_cents: number; net_cents: number }[]
+  by_event: { event_id: string; title: string; orders: number; tickets: number; gross_cents: number; fee_cents: number; net_cents: number; min_bps: number | null; max_bps: number | null }[]
+}
+export async function earnings(orgId: string | null): Promise<Earnings | null> {
+  const { data, error } = await supabase.rpc('payout_earnings', { p_org: orgId })
+  if (error) { if (/payout_earnings|schema cache|does not exist|PGRST202/i.test(`${error.code} ${error.message}`)) return null; throw new Error(error.message) }
+  const e = data as Earnings
+  const n = (x: unknown) => Number(x ?? 0)
+  return { ...e, gross_cents: n(e.gross_cents), fee_cents: n(e.fee_cents), net_cents: n(e.net_cents), tickets_sold: n(e.tickets_sold),
+    by_source: (e.by_source ?? []).map(r => ({ ...r, gross_cents: n(r.gross_cents), fee_cents: n(r.fee_cents), net_cents: n(r.net_cents) })),
+    by_event: (e.by_event ?? []).map(r => ({ ...r, gross_cents: n(r.gross_cents), fee_cents: n(r.fee_cents), net_cents: n(r.net_cents), tickets: n(r.tickets) })) }
+}
+/** "5 %", or "5–7.5 %" when an event sold under more than one rate. */
+export function rateLabel(min: number | null, max: number | null) {
+  if (min == null || max == null) return ''
+  const p = (b: number) => `${(b / 100).toLocaleString('en-ZA', { maximumFractionDigits: 2 })}`
+  return min === max ? `${p(min)} %` : `${p(min)}–${p(max)} %`
+}
+export const SOURCE_LABEL: Record<string, string> = { tickets: 'Event tickets', bookings: 'Bookings', stage: 'Stage passes', plans: 'Plans and memberships', shop: 'Shop', other: 'Other' }
+
 export interface RefundRow { id: string; order_id: string; kind: string; status: string; ticket_amount_cents: number; fee_amount_cents: number; reason: string; error: string | null; created_at: string; provider_ref?: string | null; orders?: { id: string; event_id: string; buyer: string; total_cents: number; events: { title: string } | null; profiles?: { username: string; display_name: string } | null } }
 
 export const REFUND_LABEL: Record<string, string> = { requested: 'Waiting for the organizer', approved: 'Approved — processing', processing: 'Processing', succeeded: 'Refunded', failed: 'Failed', rejected: 'Declined', manual_required: 'Approved — being completed by VYBE staff' }

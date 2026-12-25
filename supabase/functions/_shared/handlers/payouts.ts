@@ -23,7 +23,7 @@ export async function handlePayoutAccount(req: Request, deps: Deps): Promise<Res
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
   const me = await whoami(deps, req)
   if (!me) return json({ error: 'Sign in again to continue.' }, 401)
-  if (need(deps.env, 'PAYOUT_ENC_KEY').length) return json({ error: 'Payout accounts are not configured yet.' }, 503)
+  if (need(deps.env, 'PAYOUT_ENC_KEY').length) return json({ error: 'VYBE can’t accept bank details yet: the encryption that protects them isn’t switched on. Nothing was saved. Please try again later.' }, 503)
   const body = (await req.json().catch(() => ({}))) as Record<string, string | undefined>
   const user = asUser(deps, me.token), svc = service(deps)
 

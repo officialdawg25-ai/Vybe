@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 // Migration 116 (matching counts, profile likes, moments, common ground), through the packaged update production runs.
 const dir = new URL('../../supabase/migrations/', import.meta.url)
 const STUBS = readFileSync(new URL('./rls.test.ts', import.meta.url), 'utf8').match(/const STUBS = `([\s\S]*?)`/)![1]
-const update = readFileSync(new URL('../../supabase/manual/update-124/run-me.sql', import.meta.url), 'utf8')
+const update = readFileSync(new URL('../../supabase/manual/update-125/run-me.sql', import.meta.url), 'utf8')
 
 let db: PGlite
 const id = { ann: '', bob: '', cat: '', org: '' }

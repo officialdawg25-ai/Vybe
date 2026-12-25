@@ -112,6 +112,13 @@ export interface TicketFinance {
   open_refund_obligations_cents: number; open_exceptions: number; events_awaiting_review: number
 }
 export const ticketFinance = (from: string, to: string) => rpc<TicketFinance>('admin_ticket_finance', { p_from: from, p_to: to })
+export interface RevenueRow { source: string; sales: number; collected_cents: number; commission_cents: number; buyer_fee_cents: number; kept_cents: number; to_sellers_cents: number }
+/** VYBE's commission and buyer fees per product (migration 116). Null before that update. */
+export async function revenueBySource(from: string, to: string): Promise<RevenueRow[] | null> {
+  const { data, error } = await supabase.rpc('admin_revenue_by_source', { p_from: from, p_to: to })
+  if (error) { if (isMissingSchema(error) || /admin_revenue_by_source|PGRST202/.test(`${error.code} ${error.message}`)) return null; throw error }
+  return ((data ?? []) as RevenueRow[]).map(r => ({ ...r, sales: Number(r.sales), collected_cents: Number(r.collected_cents), commission_cents: Number(r.commission_cents), buyer_fee_cents: Number(r.buyer_fee_cents), kept_cents: Number(r.kept_cents), to_sellers_cents: Number(r.to_sellers_cents) }))
+}
 export const reconcile = () => rpc<{ open_exceptions: number; new_exceptions: number; expired_orders: number }>('finance_reconcile', {})
 export interface ExceptionCase { id: number; kind: string; ref_key: string; severity: 'low' | 'medium' | 'high' | 'critical'; order_id: string | null; refund_id: string | null; payout_id: string | null; detail: Record<string, unknown>; status: string; resolution: string; created_at: string }
 export async function exceptions(status: 'open' | 'resolved' | 'dismissed'): Promise<ExceptionCase[] | null> {

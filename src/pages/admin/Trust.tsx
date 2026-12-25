@@ -5,10 +5,11 @@ import { useAsync } from '../../lib/hooks'
 import { supabase } from '../../lib/supabase'
 import { formatEventTime } from '../../lib/format'
 import { money } from '../../lib/tickets'
+import { SOURCE_LABEL } from '../../lib/finance'
 import { modelScenario, priceOrder, type FeeTerms } from '../../lib/pricing'
 import {
   EVIDENCE_LABEL, REVIEW_LABEL, createFeePolicy, decideEvidence, exceptions, feePolicies, loadReview, paymentNotifications, reconcile, resolveException,
-  reviewEventSales, reviewQueue, setLineupStatus, ticketFinance, type ExceptionCase, type QueueItem, type SalesReview,
+  reviewEventSales, reviewQueue, revenueBySource, setLineupStatus, ticketFinance, type ExceptionCase, type QueueItem, type SalesReview,
 } from '../../lib/trust'
 import {
   ENFORCED, RISK_ACTIONS, closeComplaint, decideRiskCase, escalatedComplaints, moderateReview, recentReviews, riskCases, riskRules, setRiskRule, subjectLink,
@@ -214,6 +215,7 @@ function Money() {
   const [days, setDays] = useState(30)
   const range = useMemo(() => ({ from: new Date(Date.now() - days * 86400_000).toISOString(), to: new Date(Date.now() + 60_000).toISOString() }), [days])
   const fin = useAsync(() => ticketFinance(range.from, range.to), [range.from])
+  const rev = useAsync(() => revenueBySource(range.from, range.to), [range.from])
   const [which, setWhich] = useState<'open' | 'resolved' | 'dismissed'>('open')
   const cases = useAsync(() => exceptions(which), [which])
   const notes = useAsync(paymentNotifications, [])
@@ -223,7 +225,7 @@ function Money() {
   return (
     <div className="stack">
       <section className="card">
-        <div className="row between"><h2 className="t-section">Ticketing money</h2>
+        <div className="row between"><h2 className="t-section">VYBE money</h2>
           <select className="select" style={{ width: 'auto' }} value={days} onChange={e => setDays(Number(e.target.value))} aria-label="Period">{[7, 30, 90, 365].map(d => <option key={d} value={d}>Last {d} days</option>)}</select></div>
         {fin.loading && !f ? <Spinner /> : fin.error ? <ErrorState message={fin.error} onRetry={fin.reload} /> : f && (
           <>
@@ -252,6 +254,13 @@ function Money() {
           </>
         )}
       </section>
+      {rev.data && <section className="card" aria-labelledby="rev-src">
+        <h2 id="rev-src" className="t-section">What VYBE kept, by product</h2>
+        <p className="t-meta" style={{ margin: '4px 0 8px' }}>From the journal for the same period: commission and buyer fees, without VAT. Refunds in the period reduce them.</p>
+        {!rev.data.length ? <p className="t-meta">No sales in this period.</p> : <table className="fin-table"><thead><tr><th scope="col">Product</th><th scope="col">Sales</th><th scope="col">Collected</th><th scope="col">To sellers</th><th scope="col">VYBE kept</th></tr></thead>
+          <tbody>{rev.data.map(r => <tr key={r.source}><th scope="row">{SOURCE_LABEL[r.source] ?? r.source}</th><td>{r.sales}</td><td>{money(r.collected_cents)}</td><td>{money(r.to_sellers_cents)}</td><td><b>{money(r.kept_cents)}</b></td></tr>)}
+            <tr><th scope="row">Total</th><td>{rev.data.reduce((a, r) => a + r.sales, 0)}</td><td>{money(rev.data.reduce((a, r) => a + r.collected_cents, 0))}</td><td>{money(rev.data.reduce((a, r) => a + r.to_sellers_cents, 0))}</td><td><b>{money(rev.data.reduce((a, r) => a + r.kept_cents, 0))}</b></td></tr></tbody></table>}
+      </section>}
       <section className="card">
         <div className="row between"><h2 className="t-section">Reconciliation cases</h2><button className="btn sm" disabled={busy} onClick={() => void run()}><RefreshCw size={14} aria-hidden /> Run checks now</button></div>
         <p className="t-meta" style={{ margin: '4px 0 8px' }}>Checks: journal balance, every paid order has its sale entry and exactly its tickets, organiser balances agree in both ledgers, refunds are not stuck, payouts carry a bank reference. Payment mismatches and late payments open cases automatically. pg_cron is not installed, so run this daily (it also releases lapsed checkout holds).</p>

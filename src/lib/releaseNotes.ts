@@ -37,6 +37,31 @@ export const RELEASE_NOTES: ReleaseNote[] = [
     ],
   },
   {
+    date: '2026-12-25', title: 'Share to your chats, groups, communities and pages; Finance shows what you sold, VYBE’s fee and what’s yours', pr: null, delivery: 'live',
+    features: [
+      'Share on a post, photo, video or reel now opens VYBE’s share sheet: send it into any chat or group (or to a friend you haven’t chatted with yet), post it to your feed, a community you’re in or a page you run, copy the link, or use another app.',
+      'Sending to a chat puts the link in that chat’s message box, so you can add a note; it is sent the way the chat sends everything, end-to-end encrypted where the chat is.',
+      'VYBE admins see what VYBE kept from each product (tickets, bookings, stage passes, plans, shop) for any period, next to what went to sellers.',
+    ],
+    improvements: [
+      'Finance shows what buyers paid for what you sold, VYBE’s fee, your share and how much of it you can be paid now, step by step. Each event lists tickets sold, the amount sold, VYBE’s fee with its rate, and your share.',
+    ],
+    fixes: [
+      'Finance labelled your share “Total sales”, so it looked as if VYBE had taken no fee. VYBE’s fee was always taken when each order was made; the screen now shows the amount sold and the fee separately.',
+      'Saving bank details when secure storage isn’t switched on now says so plainly, and that nothing was saved.',
+    ],
+  },
+  {
+    date: '2026-12-23', title: 'A fairer free recap plan, ten-year time capsules, and alerts when a stream takes off', pr: null, delivery: 'server',
+    features: [
+      'Time capsules can be sealed for up to ten years, and you are told when one opens.',
+      'When your live stream takes off (more people watching, more hearts), friends and followers who aren’t watching get one alert, in two waves at most, following their live alert settings. You see a note when it goes out.',
+    ],
+    improvements: [
+      'The free recap plan: 2 open recaps, each with up to 100 photos and videos and 25 people. Recaps made before keep the room they had.',
+    ],
+  },
+  {
     date: '2026-12-23', title: 'A Work tab you can be booked from, experiences you want to look through, Discover that stays put', pr: null, delivery: 'live',
     features: [
       'Work is now a real portfolio: your work leads with its pictures and videos (tap to see it large, filter by discipline), next to proof from VYBE’s records: bookings delivered, credits a page confirmed, checks by VYBE.',
