@@ -28,7 +28,7 @@ jobs:
       - name: Check the token and the requested updates
         run: |
           if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then echo "::error::SUPABASE_ACCESS_TOKEN is empty."; exit 1; fi
-          [ "$UPDATES" = "logs" ] || [ "$UPDATES" = "r2-cors" ] || [ "$UPDATES" = "bank" ] || [ "$UPDATES" = "push" ] && exit 0
+          [ "$UPDATES" = "logs" ] || [ "$UPDATES" = "r2-cors" ] || [ "$UPDATES" = "bank" ] || [ "$UPDATES" = "push" ] || [ "$UPDATES" = "payout-key" ] && exit 0
           for n in $UPDATES; do
             [[ "$n" =~ ^[0-9]{2,3}$ ]] || { echo "::error::'$n' is not an update number"; exit 1; }
             [ -f "supabase/manual/update-$n/run-me.sql" ] || { echo "::error::supabase/manual/update-$n/run-me.sql does not exist"; exit 1; }
@@ -102,6 +102,26 @@ jobs:
           )) as report"
           jq -n --arg q "$sql" '{query: $q}' > body.json
           curl -sS -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' --data @body.json | jq -r '.[0].report // .'
+      # updates: "payout-key" creates the Edge Function secret PAYOUT_ENC_KEY (32 random bytes, base64) that encrypts members'
+      # bank details, ONLY if it does not exist yet. It never replaces one (that would make saved details unreadable) and the
+      # value is never printed: it is generated on the runner, masked, sent once to Supabase and deleted.
+      - name: Create the payout encryption key if it is missing
+        if: inputs.updates == 'payout-key'
+        run: |
+          set -euo pipefail
+          api="https://api.supabase.com/v1/projects/$PROJECT_REF/secrets"
+          # A failed listing stops the job: it must never be read as "missing", which could replace a key in use.
+          has() { local l; l=$(curl -sS -f "$api" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN") || { echo "::error::Could not list the secrets. Nothing was changed."; exit 1; }
+                  echo "$l" | jq -e 'type == "array"' > /dev/null || { echo "::error::Unexpected answer listing secrets. Nothing was changed."; exit 1; }
+                  echo "$l" | jq -e 'any(.[]; .name == "PAYOUT_ENC_KEY")' > /dev/null; }
+          if has; then echo "PAYOUT_ENC_KEY already exists. It was left exactly as it is."; exit 0; fi
+          umask 077; k="$(openssl rand -base64 32)"; echo "::add-mask::$k"
+          jq -n --arg v "$k" '[{name: "PAYOUT_ENC_KEY", value: $v}]' > secret.json; unset k
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$api" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' --data @secret.json)
+          shred -u secret.json 2>/dev/null || rm -f secret.json
+          if [ "$code" -lt 200 ] || [ "$code" -ge 300 ]; then echo "::error::Supabase refused the secret (HTTP $code). Nothing was changed."; exit 1; fi
+          has || { echo "::error::The secret was sent but is not listed."; exit 1; }
+          echo "PAYOUT_ENC_KEY created. Members can now save bank details; they are encrypted with it before they reach the database."
       # updates: "push" reads (never changes) whether Android push can be delivered: devices, the outbox, the worker, cron,
       # the calls to push-send and whether its secret exists. Counts, states and FCM error codes only: never a token,
       # user id, key or secret value.
@@ -133,7 +153,7 @@ jobs:
             --data-urlencode "iso_timestamp_start=$start" --data-urlencode "iso_timestamp_end=$end" | jq -c '.result // .'
           rm -f body.json
       - name: Apply, in order, stopping at the first failure
-        if: inputs.updates != 'logs' && inputs.updates != 'r2-cors' && inputs.updates != 'bank' && inputs.updates != 'push'
+        if: inputs.updates != 'logs' && inputs.updates != 'r2-cors' && inputs.updates != 'bank' && inputs.updates != 'push' && inputs.updates != 'payout-key'
         run: |
           set -euo pipefail
           for n in $UPDATES; do

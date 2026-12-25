@@ -986,6 +986,13 @@ end $$;`,
       ['archived posts are hidden', "position('archived_at' in pg_get_functiondef('public.can_view_post(public.posts)'::regprocedure)) > 0"],
       ['signed-out visitors cannot archive or list suspensions', "not has_function_privilege('anon', 'public.post_archive(uuid,boolean)', 'execute') and not has_function_privilege('anon', 'public.admin_suspensions()', 'execute')"],
     ] },
+  { n: 124, file: '20270211000116_earnings_breakdown.sql', title: 'Finance: what was sold, what VYBE kept and what is yours, per product and event; VYBE revenue by product',
+    need: ["to_regprocedure('public.payout_balance(uuid)') is not null", 'apply the ticketing and payout updates first.'],
+    checks: [
+      ['sellers can see sold, VYBE fee and their share', "to_regprocedure('public.payout_earnings(uuid)') is not null and position('can_view_finance' in pg_get_functiondef('public.payout_earnings(uuid)'::regprocedure)) > 0"],
+      ['VYBE revenue by product is for admins only', "position('is_admin' in pg_get_functiondef('public.admin_revenue_by_source(timestamptz,timestamptz)'::regprocedure)) > 0"],
+      ['signed-out visitors cannot read either', "not has_function_privilege('anon', 'public.payout_earnings(uuid)', 'execute') and not has_function_privilege('anon', 'public.admin_revenue_by_source(timestamptz,timestamptz)', 'execute')"],
+    ] },
 ]
 
 for (const u of UPDATES) {

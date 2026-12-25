@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom'
 import { AuthProvider } from './auth/AuthProvider'
 import { App } from './App'
 import { Toaster } from './ui'
+import { ShareHost } from './lib/shareSheet'
 import { loadSoundSettings, unlockAudioOnGesture } from './lib/sounds'
 import { initNative } from './lib/native'
 import { recoverFromStaleCode, startUpdateChecks } from './lib/appUpdate'
@@ -36,6 +37,7 @@ createRoot(document.getElementById('root')!).render(
       <AuthProvider>
         <App />
         <Toaster />
+        <ShareHost />
         <ConnectionBanner />
       </AuthProvider>
     </BrowserRouter>

@@ -441,7 +441,7 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onBlock
     const { error } = saved ? await supabase.from('saves').delete().eq('post_id', post.id).eq('user_id', uid!) : await supabase.from('saves').insert({ post_id: post.id, user_id: uid })
     if (error && error.code !== '23505') { onChange(prev); toast(errMsg(error)) } else toast(saved ? 'Removed from saved' : 'Saved')
   }
-  const share = async () => { const r = await sharePost(post.id, post.body.slice(0, 80) || 'A reel on VYBE'); if (r !== 'cancelled') playSound('share'); if (r === 'copied') toast('Link copied') }
+  const share = async () => { const r = await sharePost(post.id, post.body.slice(0, 120) || 'A reel on VYBE', { kind: 'reel' }); playSound('share'); if (r === 'copied') toast('Link copied') }
   // On the video: a tap pauses or plays, a double tap likes, press and hold opens the comments, and a sideways swipe opens
   // the creator's profile. Up and down stay the browser's own scrolling (touch-action: pan-y), so swiping between reels is
   // never taken over. The buttons are outside this area, so none of this fires on them. Every gesture has a button too.
@@ -592,7 +592,7 @@ function ReelMenu({ post, onClose, onRemoved, onChange, onComments }: { post: Po
   const act = (fn: () => Promise<unknown>) => async () => { setBusy(true); try { await fn() } catch (e) { toast(errMsg(e)) } finally { setBusy(false) } }
   const link = `${PUBLIC_ORIGIN}/app/posts/${post.id}`
   const copy = act(async () => { await navigator.clipboard.writeText(link); toast('Link copied'); onClose() })
-  const share = act(async () => { const r = await sharePost(post.id, post.body.slice(0, 80) || 'A reel on VYBE'); if (r === 'copied') toast('Link copied'); onClose() })
+  const share = act(async () => { onClose(); const r = await sharePost(post.id, post.body.slice(0, 120) || 'A reel on VYBE', { kind: 'reel' }); if (r === 'copied') toast('Link copied') })
   const like = act(async () => {
     const { error } = liked ? await supabase.from('reactions').delete().eq('post_id', post.id).eq('user_id', uid!) : await supabase.from('reactions').insert({ post_id: post.id, user_id: uid })
     if (error && error.code !== '23505') throw error

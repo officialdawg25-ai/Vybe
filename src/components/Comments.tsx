@@ -518,7 +518,7 @@ function InviteSheet({ postId, body, planId, onClose }: { postId: string; body: 
     try { const s = await cancelInvite(p.invite_id!); toast(s === 'cancelled' ? `Invitation to ${personName(p)} cancelled` : `That invitation is already ${s}.`); reload() }
     catch (e) { toast(errMsg(e)) }
   })
-  const share = async () => { const r = await sharePost(postId, body.slice(0, 80)); if (r === 'copied') toast('Link copied') }
+  const share = async () => { onClose(); const r = await sharePost(postId, body.slice(0, 120)); if (r === 'copied') toast('Link copied') }
   return (
     <Sheet title="Bring people in" onClose={onClose}>
       <div className="inv-acts">
