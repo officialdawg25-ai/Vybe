@@ -54,7 +54,6 @@ export const FEATURES: Feature[] = [
   f('identity', 'participation', 'Participation facts', 'Not shown on Passport.'),
   f('identity', 'identity_world', 'Personal World', 'Hidden from profiles.'),
   f('identity', 'ai_tools', 'AI tools', 'No AI writing or assistant requests.'),
-  f('identity', 'unified_search', 'Search everything', 'Search stops looking across every area at once.'),
   f('identity', 'vybe_next', 'VYBE Next', 'No “worth doing next” suggestions.'),
   f('identity', 'my_pulse', 'My Pulse', 'No summary of what needs you.'),
   f('identity', 'intents', 'Looking for', 'No private match alerts.'),
