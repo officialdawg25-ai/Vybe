@@ -16,6 +16,23 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: '2026-12-25', title: 'Find my circle: a trusted circle, meeting points and temporary location sharing at events', pr: null, delivery: 'app',
+    features: [
+      'Trusted circle: invite friends you trust with where you are. They have to accept, and being friends isn’t enough on its own.',
+      'Find my circle on event pages: see which of your trusted circle are going too, and what they’ve said (on my way, here, left, meet me at…).',
+      'Share my location with people you choose from your trusted circle: once, or live while VYBE is open, for up to 8 hours. A bar at the top shows it’s on, with Stop.',
+      'Organisers can add meeting points (Main stage, VIP area, Food court, Entrance, Parking…) with directions and an optional pin.',
+    ],
+    improvements: [
+      'Every shared location says how old it is, and an old one is marked as possibly out of date.',
+      'Place search and travel times cost VYBE less: one Google search session per search and cheaper route requests, with a daily limit admins can change.',
+    ],
+    security: [
+      'Locations are never shared by default, never with organisers, and never with anyone blocked. Stopping wipes the location at once; ended shares are deleted within a week.',
+      'The Android app now asks for location only while it is open, when you tap to use it. It never tracks you in the background. Update the app to use location on Android.',
+    ],
+  },
+  {
     date: '2026-12-25', title: 'Profile likes, a day in your life, a better booking page and consent at every checkout', pr: null, delivery: 'live',
     features: [
       'Like a profile with the heart, and see how many likes it has.',

@@ -60,7 +60,34 @@ describe('maps edge function', () => {
   it('place details reject malformed ids and normalise the response', async () => {
     expect((await handleMaps(req({ op: 'place', place_id: '../etc/passwd' }), fake().deps)).status).toBe(400)
     const f = fake({ google: { status: 200, body: { displayName: { text: 'The Roof' }, formattedAddress: '1 Long St', location: { latitude: -33.92, longitude: 18.42 }, addressComponents: [{ longText: 'Cape Town', types: ['locality'] }, { longText: 'South Africa', types: ['country'] }] } } })
-    expect(await (await handleMaps(req({ op: 'place', place_id: 'ChIJabcdefghij' }), f.deps)).json()).toEqual({ name: 'The Roof', address: '1 Long St', lat: -33.92, lng: 18.42, city: 'Cape Town', country: 'South Africa' })
+    expect(await (await handleMaps(req({ op: 'place', place_id: 'ChIJabcdefghij' }), f.deps)).json()).toEqual({ name: null, address: '1 Long St', lat: -33.92, lng: 18.42, city: 'Cape Town', country: 'South Africa' })
+  })
+  it('keeps Google costs down: one search session, Essentials fields, traffic-unaware routes', async () => {
+    const tok = 'a1b2c3d4e5f6a7b8c9d0e1f2'
+    const a = fake({ google: { status: 200, body: { suggestions: [] } } })
+    await handleMaps(req({ op: 'autocomplete', q: 'the roof', session: tok }), a.deps)
+    expect(JSON.parse(googleCalls(a.calls)[0].body).sessionToken).toBe(tok)
+    const b = fake({ google: { status: 200, body: { location: { latitude: 1, longitude: 1 } } } })
+    await handleMaps(req({ op: 'place', place_id: 'ChIJabcdefghij', session: tok }), b.deps)
+    const g = googleCalls(b.calls)[0]
+    expect(g.url).toContain(`sessionToken=${tok}`)
+    expect(g.headers['x-goog-fieldmask']).toBe('id,formattedAddress,location,addressComponents')   // no Pro fields
+    const bad = fake({ google: { status: 200, body: { suggestions: [] } } })
+    await handleMaps(req({ op: 'autocomplete', q: 'the roof', session: 'x"; drop' }), bad.deps)
+    expect(JSON.parse(googleCalls(bad.calls)[0].body).sessionToken).toBeUndefined()          // malformed tokens are dropped
+    const c = fake({ google: { status: 200, body: { routes: [{ duration: '60s', distanceMeters: 900 }] } } })
+    await handleMaps(req({ op: 'route', origin: { lat: 1, lng: 1 }, dest: { lat: 1.01, lng: 1 } }), c.deps)
+    expect(JSON.parse(googleCalls(c.calls)[0].body).routingPreference).toBeUndefined()
+  })
+  it('gives Google a deadline and says so when it is missed', async () => {
+    const slow = { ...fake().deps, fetch: (async (u: string, init: RequestInit = {}) => {
+      if (String(u).endsWith('/auth/v1/user')) return new Response(JSON.stringify({ id: 'u1' }))
+      if (String(u).endsWith('/rpc/maps_gate')) return new Response('null')
+      expect(init.signal).toBeInstanceOf(AbortSignal)
+      throw new DOMException('The operation timed out.', 'TimeoutError')
+    }) as unknown as typeof fetch }
+    const r = await handleMaps(req({ op: 'autocomplete', q: 'roof' }), slow)
+    expect(r.status).toBe(504); expect(((await r.json()) as { error: string }).error).toBe('maps_timeout')
   })
   it('route validates coordinates and returns real distance/duration only', async () => {
     expect((await handleMaps(req({ op: 'route', origin: { lat: 999, lng: 0 }, dest: { lat: 1, lng: 1 } }), fake().deps)).status).toBe(400)

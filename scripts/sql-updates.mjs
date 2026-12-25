@@ -1003,6 +1003,15 @@ end $$;`,
       ['moments are capped by the server', "position('12 moments' in pg_get_functiondef('public.lifestyle_set(uuid,text)'::regprocedure)) > 0"],
       ['signed-out visitors get none of it', "not has_function_privilege('anon', 'public.common_ground(uuid)', 'execute') and not has_function_privilege('anon', 'public.lifestyle_set(uuid,text)', 'execute') and not has_table_privilege('anon', 'public.profile_likes', 'select')"],
     ] },
+  { n: 126, file: '20270213000118_livemap.sql', title: 'Maps daily cost ceiling; LiveMap: trusted circle, meeting points, self-declared presence, temporary location sharing',
+    need: ["to_regprocedure('public.lifestyle_set(uuid,text)') is not null", 'apply migration 125 (supabase/manual/update-125) first.'],
+    checks: [
+      ['map calls have a daily ceiling for everyone combined', "position('maps_daily_caps' in pg_get_functiondef('public.maps_gate(text)'::regprocedure)) > 0"],
+      ['the new tables have row security', "(select bool_and(relrowsecurity) from pg_class where oid in ('public.trusted_circle'::regclass, 'public.event_meeting_points'::regclass, 'public.event_presence'::regclass, 'public.location_shares'::regclass, 'public.location_share_recipients'::regclass))"],
+      ['nobody writes locations directly', "not has_table_privilege('authenticated', 'public.location_shares', 'insert') and not has_table_privilege('authenticated', 'public.location_shares', 'update') and not has_table_privilege('authenticated', 'public.trusted_circle', 'insert')"],
+      ['only trusted-circle members can receive a location', "position('in_circle' in pg_get_functiondef('public.location_shared_with_me(uuid)'::regprocedure)) > 0"],
+      ['signed-out visitors get none of it', "not has_function_privilege('anon', 'public.location_shared_with_me(uuid)', 'execute') and not has_function_privilege('anon', 'public.event_circle(uuid)', 'execute') and not has_function_privilege('anon', 'public.maps_usage_today()', 'execute')"],
+    ] },
 ]
 
 for (const u of UPDATES) {

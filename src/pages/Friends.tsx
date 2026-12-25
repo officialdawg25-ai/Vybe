@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ui } from '../lib/engagement'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowRight, ArrowUpRight, Check, Search, Star, UserMinus, UserPlus, X } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, Check, Search, ShieldCheck, Star, UserMinus, UserPlus, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync, useSubmit } from '../lib/hooks'
 import {
@@ -47,6 +47,7 @@ export default function Friends() {
         <h1 className="fr-title">Friends</h1>
         <button className="icon-btn" aria-label="Search your friends" aria-pressed={searching} onClick={() => { go('circle'); setSearching(s => !s) }}><Search size={22} /></button>
         <button className="icon-btn" aria-label="Find people to add" onClick={() => go('discover')}><UserPlus size={22} /></button>
+        <Link className="icon-btn" to="/app/find" aria-label="Trusted circle and location sharing"><ShieldCheck size={22} /></Link>
       </header>
       <nav className="fr-tabs" role="tablist" aria-label="Friends">
         {TABS.map(t => (

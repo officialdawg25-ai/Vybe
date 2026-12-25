@@ -26,6 +26,7 @@ import type { EventRow, PublicProfile } from '../lib/types'
 import { PUBLIC_ORIGIN } from '../lib/native'
 import { PlanPulse } from '../components/PlanPulse'
 import { EventConsole, type ConsoleTab } from '../components/plans/EventConsole'
+import CircleCard from '../components/livemap/CircleCard'
 import { kindLabel } from '../lib/plans'
 
 type Status = 'going' | 'maybe' | 'declined'
@@ -242,6 +243,7 @@ export default function PlanDetail() {
       {e.description && <p style={{ whiteSpace: 'pre-wrap', marginBottom: 16 }}>{e.description}</p>}
       {!isDraft && <PlanPulse eventId={e.id} reloadKey={mineStatus} />}
       <WhereCard e={e} />
+      {!isDraft && !cancelled && format !== 'online' && <CircleCard eventId={e.id} reloadKey={mineStatus} />}
       <LineupSection eventId={e.id} manage={false} />
       <LiveCard eventId={e.id} />
       {/* The guest view: organisers previewing see exactly what guests see (their tools live in the console). */}

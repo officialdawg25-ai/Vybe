@@ -32,6 +32,8 @@ const TEXT: Record<string, (who: string) => string> = {
   recap_invite: w => `${w} invited you to a recap`, recap_request: w => `${w} asked to join your recap`, recap_joined: w => `${w} joined your recap`,
   recap_activity: w => `${w} added to a recap`, recap_published: w => `${w} published a recap`,
   verified: () => 'Your account is verified', security: () => 'Security alert on your VYBE account',
+  circle_invite: w => `${w} invited you to their trusted circle`, circle_accepted: w => `${w} joined your trusted circle`,
+  location_shared: w => `${w} is sharing their location with you`,
   message: w => `${w} sent you a message`,
 }
 
@@ -47,6 +49,7 @@ function privateLine(type: string) {
   if (type === 'live_started') return 'Someone you follow is live on VYBE now.'
   if (type === 'live_trending') return 'A live you follow is popular right now.'
   if (type === 'capsule_opened') return 'A time capsule you sealed has opened.'
+  if (type === 'location_shared') return 'Someone in your trusted circle shared their location with you.'
   return 'You have new activity on VYBE. Sign in to see it.'
 }
 

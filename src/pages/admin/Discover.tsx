@@ -4,7 +4,7 @@ import { supabase } from '../../lib/supabase'
 import { buildTiles, loadTileMedia, resetTileMedia, setTileMedia, type TileDef } from '../../lib/tiles'
 import { useAsync } from '../../lib/hooks'
 import { resetCategories, type Category } from '../../lib/discover'
-import { mapsConfigured, resetMapsStatus } from '../../lib/maps'
+import { mapsConfigured, mapsUsage, resetMapsStatus, setMapsCaps, type MapsOp } from '../../lib/maps'
 import { ErrorState, Field, Spinner, errMsg } from '../../ui'
 
 /** Admin → Discover: the category list that drives Concerts/Events filters and event forms, plus a health check for the maps integration. */
@@ -31,6 +31,7 @@ export default function AdminDiscover() {
         ? 'The maps function answers and reports a Google key. Place search, static maps and travel times are switched on.'
         : 'Maps are not configured. Discover, event pages and event creation work without them (addresses and “open in Google Maps” links still show). Set GOOGLE_MAPS_SERVER_KEY in Edge Function secrets and deploy the `maps` function.'}
         {' '}<button className="linklike" onClick={maps.reload}>Re-check</button></div>
+      <MapsBudget />
       <TileCovers cats={(cats.data ?? []).filter(c => c.active)} />
       <section className="card">
         <h2 className="t-section">Event categories</h2>
@@ -99,5 +100,46 @@ function TileCover({ t, url, video, onChanged }: { t: TileDef; url: string | nul
       </div>
       <input ref={pick} type="file" hidden accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" aria-label={`Cover for ${t.label}`} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void run(f) }} />
     </div>
+  )
+}
+
+const OPS: { id: MapsOp; label: string; sku: string }[] = [
+  { id: 'autocomplete', label: 'Place search', sku: 'Places Autocomplete (billed per session when a place is picked)' },
+  { id: 'place', label: 'Place details', sku: 'Place Details Essentials' },
+  { id: 'route', label: 'Travel times', sku: 'Compute Routes Essentials' },
+  { id: 'static', label: 'Map previews', sku: 'Static Maps' },
+]
+/** Today's Google Maps calls against the daily ceiling for everyone combined. The ceiling is VYBE's own stop (calls past it
+ *  are refused before Google is asked); Google's budgets only send alerts. Defaults are each free monthly cap / 31. */
+function MapsBudget() {
+  const u = useAsync(mapsUsage, [])
+  const [edit, setEdit] = useState<Partial<Record<MapsOp, string>>>({})
+  const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
+  if (u.loading && !u.data) return null
+  if (u.error) return <ErrorState message={u.error} onRetry={u.reload} />
+  if (!u.data) return <div className="notice">Daily map limits arrive with database update 126.</div>
+  const save = async () => {
+    setMsg(null)
+    const caps: Partial<Record<MapsOp, number>> = {}
+    for (const o of OPS) { const v = edit[o.id]; if (v != null && v !== '') caps[o.id] = Number(v) }
+    if (Object.values(caps).some(v => !Number.isInteger(v) || v < 0 || v > 100000)) return setMsg({ kind: 'err', text: 'Each limit must be a whole number from 0 to 100000.' })
+    try { await setMapsCaps(caps); setEdit({}); setMsg({ kind: 'ok', text: 'Saved. New limits apply to the next map call.' }); u.reload() } catch (e) { setMsg({ kind: 'err', text: errMsg(e) }) }
+  }
+  return (
+    <section className="card" aria-labelledby="maps-budget-h">
+      <h2 id="maps-budget-h" className="t-section">Google Maps: today’s calls</h2>
+      <p className="t-meta" style={{ marginBottom: 8 }}>Counted by VYBE’s server (UTC day). When a limit is reached, maps answer “try again tomorrow” and addresses still show. Google budget alerts don’t stop spending; these limits do. Check Google Cloud billing for the actual charges.</p>
+      <div className="fin-scroll"><table className="fin-table">
+        <thead><tr><th scope="col">Call</th><th scope="col">Today</th><th scope="col">Daily limit</th></tr></thead>
+        <tbody>{OPS.map(o => (
+          <tr key={o.id}>
+            <td style={{ whiteSpace: 'normal', minWidth: 140 }}>{o.label}<div className="t-meta">{o.sku}</div></td>
+            <td>{u.data!.used[o.id] ?? 0}</td>
+            <td><input className="input" style={{ width: 84 }} inputMode="numeric" aria-label={`Daily limit for ${o.label}`} value={edit[o.id] ?? String(u.data!.caps[o.id] ?? '')} onChange={e => setEdit(x => ({ ...x, [o.id]: e.target.value.replace(/[^0-9]/g, '') }))} /></td>
+          </tr>))}</tbody>
+      </table></div>
+      <div className="row" style={{ gap: 8, marginTop: 8 }}><button className="btn sm primary" disabled={!Object.keys(edit).length} onClick={() => void save()}>Save limits</button></div>
+      {msg && <p className={msg.kind === 'err' ? 'notice err' : 'notice'} role="status" style={{ marginTop: 8 }}>{msg.text}</p>}
+    </section>
   )
 }

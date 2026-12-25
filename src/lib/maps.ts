@@ -53,8 +53,18 @@ export interface PlaceDetails { name: string | null; address: string | null; lat
 export interface RouteInfo { distance_m: number; duration_s: number; mode: string; polyline: string | null }
 export type Mode = 'DRIVE' | 'WALK' | 'BICYCLE' | 'TRANSIT'
 
-export const searchPlaces = (q: string, near?: { lat: number; lng: number }) => callFunction<{ results: Suggestion[] }>('maps', { op: 'autocomplete', q, near }).then(r => r.results)
-export const placeDetails = (place_id: string) => callFunction<PlaceDetails>('maps', { op: 'place', place_id })
+/* One Google "session" per search: the suggestions typed for and the place finally picked share a token, so Google bills
+ * the session once instead of every request. Picking a place ends the session; the next search starts a new one. */
+let placeSession: string | null = null
+const newSession = () => (crypto.randomUUID?.() ?? `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, '').padEnd(16, '0').slice(0, 64)
+export const searchPlaces = (q: string, near?: { lat: number; lng: number }) =>
+  callFunction<{ results: Suggestion[] }>('maps', { op: 'autocomplete', q, near, session: (placeSession ??= newSession()) }).then(r => r.results)
+/** Details for the suggestion a member tapped. The name comes from that suggestion (asking Google for it costs more). */
+export const placeDetails = (place_id: string, name?: string | null) => {
+  const session = placeSession ?? undefined
+  placeSession = null
+  return callFunction<PlaceDetails>('maps', { op: 'place', place_id, session }).then(d => ({ ...d, name: d.name ?? name ?? null }))
+}
 export const routeBetween = (origin: { lat: number; lng: number }, dest: { lat: number; lng: number }, mode: Mode) => callFunction<RouteInfo>('maps', { op: 'route', origin, dest, mode })
 
 /** Static preview as an object URL. The request carries the member's session; the Google key stays on the server. */
@@ -68,6 +78,24 @@ export async function staticMap(markers: { lat: number; lng: number }[], opts: {
     if (!r.ok || !(r.headers.get('content-type') ?? '').startsWith('image/')) return null
     return URL.createObjectURL(await r.blob())
   } catch { return null }
+}
+
+/* Admin: today's map calls against the daily ceiling for everyone combined (update 126). Null before that update. */
+export type MapsOp = 'autocomplete' | 'place' | 'route' | 'static'
+export interface MapsUsage { caps: Partial<Record<MapsOp, number>>; used: Partial<Record<MapsOp, number>>; week: Partial<Record<MapsOp, number>> }
+const missing = (e: { code?: string; message?: string } | null) => e != null && (e.code === 'PGRST202' || /maps_usage_today|maps_set_caps/.test(e.message ?? '') && /find|exist/i.test(e.message ?? ''))
+export async function mapsUsage(): Promise<MapsUsage | null> {
+  const { data, error } = await supabase.rpc('maps_usage_today')
+  if (missing(error)) return null
+  if (error) throw error
+  const d = (data && typeof data === 'object' && !Array.isArray(data) ? data : {}) as Partial<MapsUsage>
+  const obj = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {}) as Partial<Record<MapsOp, number>>
+  return { caps: obj(d.caps), used: obj(d.used), week: obj(d.week) }
+}
+export async function setMapsCaps(caps: Partial<Record<MapsOp, number>>) {
+  const { data, error } = await supabase.rpc('maps_set_caps', { p_caps: caps })
+  if (error) throw error
+  return data as Partial<Record<MapsOp, number>>
 }
 
 export const formatDistance = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(m < 10_000 ? 1 : 0)} km`)

@@ -15,6 +15,7 @@ const Discover = lazy(() => import('./pages/Discover'))
 const DiscoverCategory = lazy(() => import('./pages/DiscoverCategory'))
 const Search = lazy(() => import('./pages/Search'))
 const Friends = lazy(() => import('./pages/Friends'))
+const Find = lazy(() => import('./pages/Find'))
 const Plans = lazy(() => import('./pages/Plans'))
 const PlanDetail = lazy(() => import('./pages/PlanDetail'))
 const Communities = lazy(() => import('./pages/Communities'))
@@ -264,6 +265,7 @@ export function App() {
           <Route path="discover/opportunities/:id" element={<OpportunityPage />} />
           <Route path="search" element={<Search />} />
           <Route path="friends" element={<Friends />} />
+          <Route path="find" element={<Find />} />
           <Route path="plans" element={<Plans />} />
           <Route path="plans/:id" element={<PlanDetail />} />
           <Route path="pages/:slug" element={<OrgPage />} />
