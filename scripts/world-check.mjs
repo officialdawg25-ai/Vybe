@@ -75,6 +75,19 @@ check('music: releases on sideways rails', (await t.page.locator('.am-rail').cou
 await shot(t.page, 'music')
 await t.ctx.close()
 
+const maps = body => [body.op === 'status' ? { configured: true } : body.op === 'autocomplete' ? { results: [{ place_id: 'ChIJabcdefghij', text: 'Thavhani Mall, Thohoyandou', main: 'Thavhani Mall', secondary: 'Thohoyandou' }] } : { name: null, address: 'Thohoyandou', lat: -22.9781, lng: 30.4516, city: 'Thohoyandou', country: 'South Africa' }]
+t = await open(browser, '/app/discover', { fn: { maps } })
+await t.page.locator('.dloc').first().click()
+await t.page.getByRole('dialog').getByRole('button', { name: /Pick another town or city/ }).click()
+await t.page.getByRole('textbox').or(t.page.getByRole('searchbox')).last().fill('Thavh')
+const hit = t.page.getByRole('button', { name: /Thavhani Mall/ })
+await hit.waitFor({ timeout: 5000 }).catch(() => {})
+check('town box: Google suggests places, not only cities', await hit.count() === 1)
+await shot(t.page, 'town-search')
+await hit.click(); await t.page.waitForTimeout(600)
+check('town box: the picked place becomes where Discover looks', (await t.page.evaluate(() => localStorage.getItem('vybe:place') ?? '')).includes('Thavhani Mall'))
+await t.ctx.close()
+
 await browser.close()
 console.log(failed ? `\n${failed} check(s) failed` : '\nall passed')
 process.exit(failed ? 1 : 0)

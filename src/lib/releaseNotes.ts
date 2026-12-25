@@ -16,6 +16,10 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: '2026-12-25', title: 'Search any place when choosing where to explore', pr: null, delivery: 'live',
+    improvements: ['The town box suggests suburbs, streets and venues as you type, when Google Maps is switched on. The city list is still there.'],
+  },
+  {
     date: '2026-12-25', title: 'Find my circle: a trusted circle, meeting points and temporary location sharing at events', pr: null, delivery: 'app',
     features: [
       'Trusted circle: invite friends you trust with where you are. They have to accept, and being friends isn’t enough on its own.',

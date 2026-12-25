@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { handleMaps } from '../../supabase/functions/_shared/handlers/maps.ts'
 import type { Deps, Env } from '../../supabase/functions/_shared/http.ts'
 
@@ -115,5 +115,14 @@ describe('maps edge function', () => {
     const boom = { ...fake().deps, fetch: (async (u: string) => { if (String(u).endsWith('/auth/v1/user')) return new Response(JSON.stringify({ id: 'u1' })); if (String(u).endsWith('/rpc/maps_gate')) return new Response('null'); throw new Error('network down AIza-secret-key') }) as unknown as typeof fetch }
     const r = await handleMaps(req({ op: 'autocomplete', q: 'roof' }), boom)
     expect(r.status).toBe(502); expect(await r.text()).not.toContain('AIza')
+  })
+  it('logs why Google refused, without the key, and tells the app nothing more', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const f = fake({ google: { status: 403, body: { error: { status: 'PERMISSION_DENIED', message: `Billing is not enabled for AIza-secret-key` } } } })
+    const r = await handleMaps(req({ op: 'autocomplete', q: 'rooftop' }), f.deps)
+    expect(r.status).toBe(502)
+    expect(await r.text()).not.toContain('Billing')
+    expect(logged.mock.calls[0][0]).toBe('maps autocomplete failed: Google answered 403: PERMISSION_DENIED: Billing is not enabled for [key]')
+    logged.mockRestore()
   })
 })

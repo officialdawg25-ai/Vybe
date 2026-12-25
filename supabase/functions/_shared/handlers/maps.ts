@@ -26,6 +26,18 @@ const session = (v: unknown) => (typeof v === 'string' && /^[A-Za-z0-9_-]{16,64}
 const unavailable = () => json({ error: 'maps_unavailable', message: 'Maps are not switched on yet.' }, 503)
 const upstreamFailed = (status: number) => json({ error: status === 403 || status === 401 ? 'maps_denied' : 'maps_error', message: 'The maps service could not answer right now.' }, 502)
 
+/** Why Google said no, for the function log only (never sent to the app). Keys are cut out of whatever Google wrote. */
+async function refused(op: Op, r: Response, key: string, status = r.status) {
+  let why = ''
+  try {
+    const t = await r.text()
+    try { const e = (JSON.parse(t) as { error?: { status?: string; message?: string } }).error; why = [e?.status, e?.message].filter(Boolean).join(': ') } catch { /* Static Maps answers in plain text */ }
+    why ||= t
+  } catch { why = 'no body' }
+  console.error(`maps ${op} failed: Google answered ${r.status}: ${why.split(key).join('[key]').replace(/AIza[\w-]+/g, '[key]').replace(/\s+/g, ' ').slice(0, 300)}`)
+  return upstreamFailed(status)
+}
+
 export async function handleMaps(req: Request, deps: Deps): Promise<Response> {
   const pf = preflight(req); if (pf) return pf
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
@@ -54,7 +66,7 @@ export async function handleMaps(req: Request, deps: Deps): Promise<Response> {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify({ input: q, ...(token ? { sessionToken: token } : {}), ...(bias ? { locationBias: { circle: { center: { latitude: bias.lat, longitude: bias.lng }, radius: 50000 } } } : {}) }),
       })
-      if (!r.ok) return upstreamFailed(r.status)
+      if (!r.ok) return refused(op, r, key)
       const d = (await r.json()) as { suggestions?: { placePrediction?: { placeId?: string; text?: { text?: string }; structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } } } }[] }
       const results = (d.suggestions ?? []).flatMap(s => {
         const p = s.placePrediction
@@ -69,7 +81,7 @@ export async function handleMaps(req: Request, deps: Deps): Promise<Response> {
       // Essentials fields only (displayName would make this a Pro request); the session token closes the search session.
       const token = session(body.session)
       const r = await call(`https://places.googleapis.com/v1/places/${id}${token ? `?sessionToken=${token}` : ''}`, { headers: { 'x-goog-api-key': key, 'x-goog-fieldmask': 'id,formattedAddress,location,addressComponents' } })
-      if (!r.ok) return upstreamFailed(r.status)
+      if (!r.ok) return refused(op, r, key)
       const d = (await r.json()) as { formattedAddress?: string; location?: { latitude?: number; longitude?: number }; addressComponents?: { longText?: string; types?: string[] }[] }
       const comp = (t: string) => d.addressComponents?.find(c => c.types?.includes(t))?.longText ?? null
       const lat = num(d.location?.latitude, -90, 90), lng = num(d.location?.longitude, -180, 180)
@@ -86,7 +98,7 @@ export async function handleMaps(req: Request, deps: Deps): Promise<Response> {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key, 'x-goog-fieldmask': 'routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline' },
         body: JSON.stringify({ origin: ll(o), destination: ll(dest), travelMode: mode }),
       })
-      if (!r.ok) return upstreamFailed(r.status)
+      if (!r.ok) return refused(op, r, key)
       const d = (await r.json()) as { routes?: { duration?: string; distanceMeters?: number; polyline?: { encodedPolyline?: string } }[] }
       const route = d.routes?.[0]
       if (!route || typeof route.distanceMeters !== 'number') return json({ error: 'no_route', message: 'No route found for that mode of travel.' }, 404)
@@ -104,7 +116,7 @@ export async function handleMaps(req: Request, deps: Deps): Promise<Response> {
     markers.forEach((m, i) => qs.append('markers', `color:0x6a4cff|label:${markers.length > 1 ? String.fromCharCode(65 + i) : ''}|${m.lat},${m.lng}`))
     if (dark) for (const s of ['element:geometry|color:0x242435', 'element:labels.text.fill|color:0x9a9ab0', 'feature:water|color:0x14141f']) qs.append('style', s)
     const r = await call(`https://maps.googleapis.com/maps/api/staticmap?${qs}`)
-    if (!r.ok || !(r.headers.get('content-type') ?? '').startsWith('image/')) return upstreamFailed(r.ok ? 403 : r.status)
+    if (!r.ok || !(r.headers.get('content-type') ?? '').startsWith('image/')) return refused(op, r, key, r.ok ? 403 : r.status)
     return new Response(await r.arrayBuffer(), { status: 200, headers: { 'content-type': r.headers.get('content-type')!, 'cache-control': 'private, max-age=86400', ...CORS } })
   } catch (e) {
     if ((e as Error)?.name === 'TimeoutError' || (e as Error)?.name === 'AbortError') return json({ error: 'maps_timeout', message: 'The maps service took too long. Please try again.' }, 504)
