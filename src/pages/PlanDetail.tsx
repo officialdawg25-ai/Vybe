@@ -25,6 +25,7 @@ import { playSound } from '../lib/sounds'
 import type { EventRow, PublicProfile } from '../lib/types'
 import { PUBLIC_ORIGIN } from '../lib/native'
 import { PlanPulse } from '../components/PlanPulse'
+import { isVybeStream } from '../lib/streamLink'
 import { EventConsole, type ConsoleTab } from '../components/plans/EventConsole'
 import CircleCard from '../components/livemap/CircleCard'
 
@@ -48,9 +49,9 @@ export default function PlanDetail() {
   const [who, setWho] = useState(false)
   // Organisers get their console; "See it as guests do" shows the public page until they go back.
   const [preview, setPreview] = useState(false)
-  const [tab, setTab] = useState<ConsoleTab>('overview')
   const [busy, submit] = useSubmit()
   const [params] = useSearchParams()
+  const [tab, setTab] = useState<ConsoleTab>(params.get('tab') === 'broadcast' ? 'broadcast' : 'overview')
   useEffect(() => { if (id) rememberReferral(id, params.get('ref')) }, [id, params])
 
   const ev = useAsync(async () => {
@@ -228,7 +229,10 @@ export default function PlanDetail() {
         {format !== 'in_person' && (
           <div className="guide-row">
             <div className="grow"><span className="t-meta">{format === 'hybrid' ? 'Also online' : 'Online event'}</span>
-              {e.online_url && attending ? <b><a href={e.online_url} target="_blank" rel="noopener noreferrer nofollow ugc" style={{ color: 'var(--brand)' }}>Join online <ExternalLink size={14} aria-hidden /></a></b> : <b>Link shared with people who are going</b>}
+              {isVybeStream(e.online_url, e.id) ? <><b>Streamed on VYBE</b>{canManage
+                ? <button type="button" className="linklike" style={{ color: 'var(--brand)', fontWeight: 600 }} onClick={() => { setTab('broadcast'); setTimeout(() => document.getElementById('ec-panel')?.scrollIntoView({ block: 'start' }), 60) }}>Set up your stream</button>
+                : <span className="t-meta">Watch from this page, in the Broadcast section, once it’s set up.</span>}</>
+              : e.online_url && attending ? <b><a href={e.online_url} target="_blank" rel="noopener noreferrer nofollow ugc" style={{ color: 'var(--brand)' }}>Join online <ExternalLink size={14} aria-hidden /></a></b> : <b>Link shared with people who are going</b>}
             </div>
             <span className="guide-act" aria-hidden><Globe size={24} /></span>
           </div>

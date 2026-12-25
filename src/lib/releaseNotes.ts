@@ -28,6 +28,11 @@ export const RELEASE_NOTES: ReleaseNote[] = [
     ],
   },
   {
+    date: '2026-12-25', title: 'Easier plan creation', pr: null, delivery: 'live',
+    features: ['Online events can be streamed on VYBE, with no outside link: set up the broadcast and copy its details into OBS or Larix.'],
+    improvements: ['Choose a time zone from a searchable list.', 'Review your plan at a glance, or as a list.', 'Loading now shows the VYBE V in the middle of the screen.'],
+  },
+  {
     date: '2026-12-25', title: 'Tickets that look like the real thing', pr: null, delivery: 'live',
     features: [
       'Each tier is now printed on its own stock: Early bird on ivory paper, General on VYBE violet card, VIP in black with gold foil, VVIP in obsidian with a holographic strip, Backstage in brushed aluminium, and Student on white card.',

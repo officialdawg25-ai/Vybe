@@ -122,6 +122,15 @@ img, video { max-width: 100%; display: block; }
 .empty { text-align: center; padding: var(--s7) var(--s4); color: var(--text-2); display: grid; gap: var(--s3); justify-items: center; }
 .empty h2 { font-size: 1.0625rem; color: var(--text); }
 .spinner { width: 22px; height: 22px; border: 2px solid var(--line); border-top-color: var(--brand); border-radius: 50%; animation: spin .7s linear infinite; margin: var(--s5) auto; }
+/* The page loader (Spinner): the V mark. The plain ring above stays for spinners inside buttons and over media. */
+.spinner.vloader { position: relative; width: 44px; height: 36px; border: 0; border-radius: 0; animation: none; }
+.vloader i { position: absolute; inset: 0; background: var(--logo, #9366a9); -webkit-mask: url(/brand/vybe-mark.svg) center / contain no-repeat; mask: url(/brand/vybe-mark.svg) center / contain no-repeat; }
+.vloader i:first-child { opacity: .18; }
+.vloader i:last-child { animation: v-grow 1.5s cubic-bezier(.6, 0, .3, 1) infinite; }
+@keyframes v-grow { 0% { clip-path: inset(100% 0 0 0); opacity: 1; } 65% { clip-path: inset(0 0 0 0); opacity: 1; } 85% { clip-path: inset(0 0 0 0); opacity: 1; } 100% { clip-path: inset(0 0 0 0); opacity: 0; } }
+/* When it is the whole screen's content, it sits in the middle of the screen. */
+#root > .spinner.vloader, main > .spinner.vloader:only-child { position: fixed; top: 50%; left: 50%; margin: -18px 0 0 -22px; }
+@media (prefers-reduced-motion: reduce) { .vloader i:last-child { animation: none !important; } }
 @keyframes spin { to { transform: rotate(360deg); } }
 .skeleton { background: linear-gradient(90deg, var(--surface-2), var(--line), var(--surface-2)); background-size: 200% 100%; animation: sh 1.2s infinite; border-radius: var(--r-m); height: 80px; }
 @keyframes sh { to { background-position: -200% 0; } }
@@ -741,7 +750,6 @@ input[type='range'] { width: 100%; accent-color: var(--brand); }
 .mc-share .mc-art { bottom: 46px; }
 .mc-share::after { display: none; }
 .mc-vybe { position: absolute; inset: 0; display: grid; place-items: center; background: linear-gradient(160deg, #1d1b2e, #0a0a14); }
-.mc-plus { position: absolute; left: 50%; bottom: 44px; transform: translateX(-50%); width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: var(--brand); color: var(--on-brand); border: 3px solid var(--surface); }
 .mc-label { position: absolute; left: 10px; right: 10px; bottom: 10px; font-weight: 700; font-size: .875rem; line-height: 1.2; display: grid; gap: 2px; }
 .mc-label.dark { color: var(--text); text-align: center; bottom: 12px; }
 .mc-kicker { font-size: .72rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; opacity: .85; }
@@ -969,8 +977,6 @@ input[type='range'] { width: 100%; accent-color: var(--brand); }
 .igp-sub > svg { flex: none; }
 .igp-sub-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The post's sound switch: small and round, beside the menu. */
-.igp-sound { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--surface-2); color: var(--text); cursor: pointer; }
-.igp-sound.on { background: var(--brand); color: var(--on-brand); }
 .igp-menu { flex: none; }
 .igp-media { position: relative; margin: 0 calc(var(--s4) * -1); background: var(--surface-2); overflow: hidden; touch-action: pan-y; }
 .igp-track { position: absolute; inset: 0; display: flex; height: 100%; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
@@ -979,7 +985,6 @@ input[type='range'] { width: 100%; accent-color: var(--brand); }
 .igp-slide { position: relative; flex: none; width: 100%; height: 100%; scroll-snap-align: center; scroll-snap-stop: always; background: var(--surface-2); }
 /* The frame (set inline from the first item, clamped to 4:5 … 1.91:1) is always filled edge to edge, like Instagram. */
 .igp-slide img, .igp-slide video, .igp-fill { position: absolute; inset: 0; display: block; width: 100%; height: 100%; max-height: none; object-fit: cover; }
-.igp-vol { position: absolute; right: 12px; bottom: 12px; width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(20,20,28,.72); color: #fff; cursor: pointer; }
 .igp-count { position: absolute; right: 12px; top: 12px; padding: 3px 10px; border-radius: 999px; background: rgba(20,20,28,.72); color: #fff; font-size: .75rem; font-weight: 700; }
 .igp-dots { position: absolute; left: 0; right: 0; bottom: 10px; display: flex; justify-content: center; gap: 5px; pointer-events: none; }
 .igp-dots i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.5); }
@@ -2156,8 +2161,6 @@ button.reel-music { max-width: 100%; padding: 0; border: 0; background: none; co
 .igp-slide img { cursor: zoom-in; }
 .igp-buffer { position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; border: 3px solid rgba(255,255,255,.3); border-top-color: #fff; border-radius: 50%; opacity: 0; pointer-events: none; animation: spin .8s linear infinite, igp-show .01s .3s forwards; }
 @keyframes igp-show { to { opacity: 1; } }
-.igp-expand { position: absolute; right: 12px; top: 12px; width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(20,20,28,.72); color: #fff; cursor: pointer; }
-.igp-media.many .igp-expand { top: 44px; }
 .igp-failed { display: grid; gap: 10px; justify-items: center; padding: var(--s5); color: #fff; text-align: center; font-weight: 600; }
 .igp-processing { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); padding: 6px 12px; border-radius: 999px; background: rgba(0, 0, 0, .62); color: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; pointer-events: none; }
 .igp-vol:focus-visible, .igp-expand:focus-visible, .igp-play:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
@@ -2250,10 +2253,8 @@ button.reel-music { max-width: 100%; padding: 0; border: 0; background: none; co
 .pf-hero-shade { position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, rgba(8,6,20,.55) 0%, rgba(8,6,20,0) 28%, rgba(8,6,20,0) 55%, var(--bg) 100%); }
 .pf-hero:not(.has-cover) .pf-hero-shade { background: linear-gradient(180deg, rgba(8,6,20,.25), rgba(8,6,20,0) 40%, var(--bg) 100%); }
 .pf-bar { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 8px; padding: calc(var(--sat) + 10px) var(--s3) 0; }
-.pf-ibtn, .pf-pill { display: inline-flex; align-items: center; justify-content: center; min-width: 42px; height: 42px; border: 0; border-radius: 999px; color: #fff; background: rgba(12,10,28,.42); -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4); text-decoration: none; cursor: pointer; }
-.pf-pill { padding: 0 16px; font-weight: 700; font-size: .95rem; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-ibtn { display: inline-flex; align-items: center; justify-content: center; min-width: 42px; height: 42px; border: 0; border-radius: 999px; color: #fff; background: rgba(12,10,28,.42); -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4); text-decoration: none; cursor: pointer; }
 .pf-ibtn:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
-.pf-cam { position: absolute; right: 14px; bottom: 58px; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border: 0; border-radius: 999px; background: rgba(12,10,28,.5); color: #fff; font-weight: 700; font-size: .85rem; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); cursor: pointer; }
 .pf-card { position: relative; margin-top: -64px; padding: 0 var(--s4); display: grid; justify-items: center; text-align: center; gap: 6px; }
 .pf-av { position: relative; margin-bottom: 4px; }
 .pf-ring { width: 120px; height: 120px; padding: 4px; border-radius: 50%; background: var(--bg); box-shadow: 0 10px 30px rgba(10,6,30,.28); }
@@ -2266,9 +2267,6 @@ button.reel-music { max-width: 100%; padding: 0; border: 0; background: none; co
 .pf .ig-plus { right: 2px; bottom: 6px; border: 3px solid var(--bg); box-sizing: content-box; width: 24px; height: 24px; }
 .pf-name { margin: 2px 0 0; font-size: 1.55rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; display: inline-flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px; max-width: 100%; overflow-wrap: anywhere; }
 .pf-bio { margin: 6px 0 0; max-width: 460px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
-.pf-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: 100%; max-width: 460px; margin-top: 10px; }
-.pf-actions .pf-main { flex: 1 1 150px; min-height: 46px; border-radius: 999px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
-.pf-actions .pf-icon { flex: none; width: 46px; min-height: 46px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); border-color: transparent; }
 .pf .prof-hl { padding: 0 var(--s4); margin: var(--s4) 0 var(--s2); }
 .pf-tabs { top: 0; margin-top: var(--s3); border-bottom: 0; padding: 4px var(--s3); gap: 6px; }
 .pf-tab { grid-auto-flow: row; gap: 3px; min-height: 52px; border: 0; border-radius: 16px; font-size: .72rem; font-weight: 700; align-content: center; }
@@ -2509,7 +2507,6 @@ button.crail-item { border: 0; padding: 0; background: none; text-align: left; f
 .ind-opp { all: unset; display: block; width: 100%; cursor: pointer; box-sizing: border-box; }
 .ind-opp:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 8px; }
 /* VYBE CONNECT (migration 49) */
-.pf-actions .pf-book { flex: 1 1 100%; min-height: 48px; border-radius: 999px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 .book-services { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); }
 .bk-st { font-weight: 600; }
 .bk-confirmed, .bk-completed { color: var(--ok); } .bk-disputed, .bk-cancelled, .bk-declined { color: var(--danger); } .bk-awaiting_payment, .bk-requested { color: var(--warn); }
@@ -3761,15 +3758,12 @@ details[open] > summary .ac-chev { transform: rotate(180deg); }
 
 /* ---------------------------------------------------------------- Profile: VYBE identity (components/profile/Orbit) */
 /* Vibe signature: a waveform unique to the person, interests lit along it; shared ones glow. Never clipped: the row scrolls. */
-.vsig { position: relative; width: 100%; max-width: 460px; margin: 10px auto 0; padding: 10px 0 4px; }
 @keyframes vsig-draw { to { stroke-dashoffset: 0; } }
 @keyframes vsig-pop { from { opacity: 0; transform: translateY(6px) scale(.92); } }
 
 /* Followed by: one tappable line, avatars never overlap the text. */
 
 /* Connect dock: split capsule (follow | friend) and two docked satellites; a fixed grid, so nothing overlaps at any width. */
-.cdock { width: 100%; max-width: 460px; margin: 12px auto 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; container-type: inline-size; }
-.cdock-half > .btn, .cdock-half > span > .btn { width: 100%; min-height: 44px; border-radius: 999px; font-weight: 800; justify-content: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-inline: 10px; }
 
 /* Orbit counts: three orbs; followers and following open the actual people right below, in place. */
 .orbit { width: 100%; max-width: 460px; margin: 14px auto 0; }

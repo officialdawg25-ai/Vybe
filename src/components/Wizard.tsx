@@ -59,7 +59,7 @@ export function Wizard({ steps, title, onClose, actions, error, dirty = false, s
           <p className="wz-phase">{step.phase} · {idx + 1}/{visible.length}</p>
           <h1 className="wz-title" ref={head} tabIndex={-1}>{step.title}</h1>
           {step.hint && <p className="wz-hint">{step.hint}</p>}
-          <div className="wz-body">{body}</div>
+          <div className="wz-body" key={step.id}>{body}</div>
           {(msg || (last && error)) && <p className="error" role="alert">{msg || error}</p>}
           <button type="submit" hidden aria-hidden tabIndex={-1} />
         </form>

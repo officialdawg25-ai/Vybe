@@ -1,0 +1,15 @@
+.tz-field { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 56px; padding: 8px var(--s3); border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.tz-field b, .tz-field small, .tz-list button b, .tz-list button small { display: block; }
+.tz-field small, .tz-list small { color: var(--text-3); font-size: .82rem; }
+.tz-back { z-index: 90; }
+.sheet.tz-sheet { display: flex; flex-direction: column; height: 85dvh; max-height: 85dvh; overflow: hidden; padding-bottom: var(--sab); }
+.tz-sheet header { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--s3); }
+.tz-search { display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s3); border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-3); }
+.tz-search:focus-within { border-color: var(--text-3); }
+.tz-search input { flex: 1; min-width: 0; min-height: 46px; border: 0; outline: 0; background: none; color: var(--text); font: inherit; }
+.tz-list { flex: 1; overflow: auto; margin-top: var(--s2); overscroll-behavior: contain; }
+.tz-list h3 { position: sticky; top: 0; margin: 0; padding: 10px 4px 6px; background: var(--surface); color: var(--text-3); font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; }
+.tz-list ul { list-style: none; margin: 0; padding: 0; }
+.tz-list button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 52px; padding: 6px var(--s3); border: 0; border-radius: var(--r-m); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.tz-list button[aria-pressed='true'] { background: var(--surface-2); }
+.tz-list section { content-visibility: auto; contain-intrinsic-size: auto 600px; }

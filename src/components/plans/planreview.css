@@ -1,0 +1,13 @@
+.pr { display: grid; gap: var(--s3); }
+.pr-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: var(--r-pill); background: var(--surface-2); }
+.pr-toggle button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px; border: 0; border-radius: var(--r-pill); background: none; color: var(--text-3); font: 600 .875rem var(--font); cursor: pointer; }
+.pr-toggle button[aria-pressed='true'] { background: var(--surface); color: var(--text); box-shadow: 0 1px 4px rgb(0 0 0 / .18); }
+.pr dt { display: flex; align-items: center; gap: 6px; }
+.wz-review.pr-overview { grid-template-columns: 1fr 1fr; gap: 6px; }
+.wz-review.pr-overview > div { position: relative; min-width: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.wz-review.pr-overview > div.wide { grid-column: 1 / -1; }
+.wz-review.pr-overview dt { padding-right: 22px; font-size: .75rem; }
+.wz-review.pr-overview dd { white-space: pre-line; font-size: .92rem; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+/* the whole tile is the button */
+.wz-review.pr-overview button { position: absolute; inset: 0; display: flex; align-items: flex-start; justify-content: flex-end; padding: 9px 12px; border-radius: 14px; color: var(--text-3); }
+.wz-review.pr-list dd { white-space: pre-line; }
