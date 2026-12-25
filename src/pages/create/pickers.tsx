@@ -94,7 +94,7 @@ export function PlacePicker({ value, onPick }: { value: PickedPlace | null; onPi
   const choose = async (s: Suggestion) => {
     setBusy(true)
     try {
-      const d = await placeDetails(s.place_id)
+      const d = await placeDetails(s.place_id, s.main)
       if (d.lat == null || d.lng == null) return toast('That place has no map position.')
       onPick({ name: [d.name, d.city].filter(Boolean).join(', ').slice(0, 120) || s.text.slice(0, 120), lat: round(d.lat), lng: round(d.lng) })
     } catch (e) { toast(errMsg(e)) } finally { setBusy(false) }

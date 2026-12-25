@@ -5,6 +5,7 @@ import { AuthProvider } from './auth/AuthProvider'
 import { App } from './App'
 import { Toaster } from './ui'
 import { ShareHost } from './lib/shareSheet'
+import { LiveShareHost } from './lib/liveShareHost'
 import { loadSoundSettings, unlockAudioOnGesture } from './lib/sounds'
 import { initNative } from './lib/native'
 import { recoverFromStaleCode, startUpdateChecks } from './lib/appUpdate'
@@ -38,6 +39,7 @@ createRoot(document.getElementById('root')!).render(
         <App />
         <Toaster />
         <ShareHost />
+        <LiveShareHost />
         <ConnectionBanner />
       </AuthProvider>
     </BrowserRouter>

@@ -203,7 +203,7 @@ function VenueSearch({ near, onPick }: { near: Place; onPick: (v: { name: string
   const choose = async (s: Suggestion) => {
     setMsg('')
     try {
-      const d = await placeDetails(s.place_id)
+      const d = await placeDetails(s.place_id, s.main)
       if (d.lat == null || d.lng == null) return setMsg('That place has no map position. Pick another or enter the details yourself.')
       onPick({ name: d.name, address: d.address }, { name: d.city || d.name || 'Pinned location', country: d.country ?? '', lat: +d.lat.toFixed(5), lng: +d.lng.toFixed(5) })
       setQ(''); setResults([])

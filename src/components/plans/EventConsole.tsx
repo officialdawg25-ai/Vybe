@@ -17,6 +17,7 @@ import { OrganiserTools } from '../tickets/OrganiserTools'
 import { ComplaintsSection, ReviewsSection } from '../tickets/EventFeedback'
 import { RefundQueue } from '../RefundQueue'
 import { EventRecapLink } from '../EventRecap'
+import MeetingPointsEditor from '../livemap/MeetingPointsEditor'
 import '../../console.css'
 
 export type ConsoleTab = 'overview' | 'tickets' | 'door' | 'promote' | 'audience' | 'settings'
@@ -176,6 +177,7 @@ export function EventConsole({ e, isHost, going, interested, busy, act, tab, set
             <button className="btn" onClick={act.look}><ImagePlus size={18} aria-hidden /> Cover &amp; video</button>
           </div>
           {!isHost && <p className="t-meta">Details, cancelling and deleting are the host’s.</p>}
+          {e.format !== 'online' && <MeetingPointsEditor eventId={e.id} />}
           {isHost && <div className="ec-danger">
             <h3 className="ec-sub">Careful</h3>
             {e.status !== 'cancelled' && <div className="ec-row static"><span className="grow"><b>Cancel this plan</b><span className="t-meta">Everyone going is told. Paid orders are refunded in full, service fees included.</span></span><button className="btn sm danger" onClick={act.cancel}>Cancel this plan</button></div>}

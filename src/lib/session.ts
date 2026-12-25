@@ -10,6 +10,13 @@ import { releasePushForSignOut } from './push'
 export async function signOutThisTab(): Promise<boolean> {
   if (slotShared()) { detachTab('/signin'); return false }
   await releasePushForSignOut()
+  await stopLiveSharesForSignOut()
   await supabase.auth.signOut({ scope: 'local' })
   return true
+}
+
+/** A live location share started on this device ends when its person signs out here (best effort; it expires anyway). */
+async function stopLiveSharesForSignOut() {
+  try { if (!localStorage.getItem('vybe:live-shares')) return } catch { return }
+  try { await (await import('./livemap')).stopShare() } catch { /* offline: it still expires on time */ } finally { (await import('./livemap')).forgetLive() }
 }

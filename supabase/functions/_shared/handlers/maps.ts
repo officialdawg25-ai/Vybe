@@ -6,6 +6,11 @@ import { asUser, CORS, dbError, json, preflight, whoami, type Deps } from '../ht
  * and return only the fields the UI needs. No key => 503 'maps_unavailable' and the app falls back to plain addresses.
  *
  * Ops: status (also returns the public browser key, if set) | autocomplete (Places API New) | place (Places API New details) | route (Routes API) | static (Maps Static API)
+ *
+ * Cost: every call is counted in Postgres, which also enforces a daily ceiling per operation for everyone combined
+ * (platform_config.maps_daily_caps, default ≈ the free monthly cap / 31). Autocomplete and the place details that follow
+ * share a session token, so Google bills the session, not every keystroke. Details ask only for Essentials fields (the
+ * name comes from the suggestion the member tapped), and routes are traffic-unaware (Essentials). Google gets 8 seconds.
  */
 type Op = 'status' | 'autocomplete' | 'place' | 'route' | 'static'
 const OPS = new Set<Op>(['status', 'autocomplete', 'place', 'route', 'static'])
@@ -16,6 +21,8 @@ const point = (v: unknown) => {
   const lat = num(p?.lat, -90, 90), lng = num(p?.lng, -180, 180)
   return lat == null || lng == null ? null : { lat, lng }
 }
+const TIMEOUT_MS = 8000
+const session = (v: unknown) => (typeof v === 'string' && /^[A-Za-z0-9_-]{16,64}$/.test(v) ? v : null)
 const unavailable = () => json({ error: 'maps_unavailable', message: 'Maps are not switched on yet.' }, 503)
 const upstreamFailed = (status: number) => json({ error: status === 403 || status === 401 ? 'maps_denied' : 'maps_error', message: 'The maps service could not answer right now.' }, 502)
 
@@ -33,6 +40,7 @@ export async function handleMaps(req: Request, deps: Deps): Promise<Response> {
   if (op === 'status') return json({ configured: Boolean(key), browser_key: deps.env.GOOGLE_MAPS_BROWSER_KEY || null })
   if (!key) return unavailable()
 
+  const call = (url: string, init: RequestInit = {}) => deps.fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) })
   const gate = await asUser(deps, me.token).rpc('maps_gate', { p_op: op })
   if (!gate.ok) return json({ error: await dbError(gate, 'Too many map requests.') }, gate.status === 401 ? 401 : 429)
 
@@ -41,9 +49,10 @@ export async function handleMaps(req: Request, deps: Deps): Promise<Response> {
       const q = typeof body.q === 'string' ? body.q.trim() : ''
       if (q.length < 2 || q.length > 80) return json({ error: 'Type at least 2 characters.' }, 400)
       const bias = point(body.near)
-      const r = await deps.fetch('https://places.googleapis.com/v1/places:autocomplete', {
+      const token = session(body.session)
+      const r = await call('https://places.googleapis.com/v1/places:autocomplete', {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify({ input: q, ...(bias ? { locationBias: { circle: { center: { latitude: bias.lat, longitude: bias.lng }, radius: 50000 } } } : {}) }),
+        body: JSON.stringify({ input: q, ...(token ? { sessionToken: token } : {}), ...(bias ? { locationBias: { circle: { center: { latitude: bias.lat, longitude: bias.lng }, radius: 50000 } } } : {}) }),
       })
       if (!r.ok) return upstreamFailed(r.status)
       const d = (await r.json()) as { suggestions?: { placePrediction?: { placeId?: string; text?: { text?: string }; structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } } } }[] }
@@ -57,12 +66,14 @@ export async function handleMaps(req: Request, deps: Deps): Promise<Response> {
     if (op === 'place') {
       const id = body.place_id
       if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{10,200}$/.test(id)) return json({ error: 'Invalid place.' }, 400)
-      const r = await deps.fetch(`https://places.googleapis.com/v1/places/${id}`, { headers: { 'x-goog-api-key': key, 'x-goog-fieldmask': 'id,displayName,formattedAddress,location,addressComponents' } })
+      // Essentials fields only (displayName would make this a Pro request); the session token closes the search session.
+      const token = session(body.session)
+      const r = await call(`https://places.googleapis.com/v1/places/${id}${token ? `?sessionToken=${token}` : ''}`, { headers: { 'x-goog-api-key': key, 'x-goog-fieldmask': 'id,formattedAddress,location,addressComponents' } })
       if (!r.ok) return upstreamFailed(r.status)
-      const d = (await r.json()) as { displayName?: { text?: string }; formattedAddress?: string; location?: { latitude?: number; longitude?: number }; addressComponents?: { longText?: string; types?: string[] }[] }
+      const d = (await r.json()) as { formattedAddress?: string; location?: { latitude?: number; longitude?: number }; addressComponents?: { longText?: string; types?: string[] }[] }
       const comp = (t: string) => d.addressComponents?.find(c => c.types?.includes(t))?.longText ?? null
       const lat = num(d.location?.latitude, -90, 90), lng = num(d.location?.longitude, -180, 180)
-      return json({ name: d.displayName?.text ?? null, address: d.formattedAddress ?? null, lat, lng, city: comp('locality') ?? comp('sublocality') ?? comp('administrative_area_level_2'), country: comp('country') })
+      return json({ name: null, address: d.formattedAddress ?? null, lat, lng, city: comp('locality') ?? comp('sublocality') ?? comp('administrative_area_level_2'), country: comp('country') })
     }
 
     if (op === 'route') {
@@ -70,9 +81,10 @@ export async function handleMaps(req: Request, deps: Deps): Promise<Response> {
       const mode = typeof body.mode === 'string' && MODES.has(body.mode) ? body.mode : 'DRIVE'
       if (!o || !dest) return json({ error: 'Choose a start point and a destination.' }, 400)
       const ll = (p: { lat: number; lng: number }) => ({ location: { latLng: { latitude: p.lat, longitude: p.lng } } })
-      const r = await deps.fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
+      // No routingPreference: traffic-unaware routes are the Essentials SKU; traffic-aware would be Pro.
+      const r = await call('https://routes.googleapis.com/directions/v2:computeRoutes', {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key, 'x-goog-fieldmask': 'routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline' },
-        body: JSON.stringify({ origin: ll(o), destination: ll(dest), travelMode: mode, ...(mode === 'DRIVE' ? { routingPreference: 'TRAFFIC_AWARE' } : {}) }),
+        body: JSON.stringify({ origin: ll(o), destination: ll(dest), travelMode: mode }),
       })
       if (!r.ok) return upstreamFailed(r.status)
       const d = (await r.json()) as { routes?: { duration?: string; distanceMeters?: number; polyline?: { encodedPolyline?: string } }[] }
@@ -91,10 +103,11 @@ export async function handleMaps(req: Request, deps: Deps): Promise<Response> {
     if (markers.length === 1) qs.set('zoom', '15')
     markers.forEach((m, i) => qs.append('markers', `color:0x6a4cff|label:${markers.length > 1 ? String.fromCharCode(65 + i) : ''}|${m.lat},${m.lng}`))
     if (dark) for (const s of ['element:geometry|color:0x242435', 'element:labels.text.fill|color:0x9a9ab0', 'feature:water|color:0x14141f']) qs.append('style', s)
-    const r = await deps.fetch(`https://maps.googleapis.com/maps/api/staticmap?${qs}`)
+    const r = await call(`https://maps.googleapis.com/maps/api/staticmap?${qs}`)
     if (!r.ok || !(r.headers.get('content-type') ?? '').startsWith('image/')) return upstreamFailed(r.ok ? 403 : r.status)
     return new Response(await r.arrayBuffer(), { status: 200, headers: { 'content-type': r.headers.get('content-type')!, 'cache-control': 'private, max-age=86400', ...CORS } })
-  } catch {
+  } catch (e) {
+    if ((e as Error)?.name === 'TimeoutError' || (e as Error)?.name === 'AbortError') return json({ error: 'maps_timeout', message: 'The maps service took too long. Please try again.' }, 504)
     return json({ error: 'maps_error', message: 'The maps service could not answer right now.' }, 502)
   }
 }
