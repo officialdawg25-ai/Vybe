@@ -161,3 +161,11 @@ describe('viewers', () => {
     expect(r.body.sources).toEqual([expect.objectContaining({ kind: 'replay', duration_s: 3600 })])
   })
 })
+
+describe('delivery estimate', () => {
+  it('is viewers × hours of minutes at the list price', async () => {
+    const { estimateDelivery } = await import('../../src/lib/broadcast')
+    expect(estimateDelivery(500, 2)).toEqual({ minutes: 60000, rand: 1110 })
+    expect(estimateDelivery(NaN, 2).minutes).toBe(0)
+  })
+})

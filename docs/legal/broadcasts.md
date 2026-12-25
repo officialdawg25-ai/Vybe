@@ -53,7 +53,7 @@ These terms apply when an organiser broadcasts an event on VYBE and when members
 
 5.3 Each **paid** Watch online only ticket also carries a **broadcast delivery charge** (currently R5.00 a ticket). It is taken from the organiser's share, not added to the buyer's price. It pays for delivering the video. Venue + broadcast and venue tickets have no extra charge. VYBE may change this charge with 30 days' notice. A change does not apply to tickets already sold.
 
-5.4 Free broadcasts (open to anyone on VYBE) can have a limited number of free viewers at once (currently 100). Viewers with a ticket are never limited.
+5.4 Free broadcasts (open to anyone on VYBE) can have a limited number of free viewers at once (currently 100). Free viewing, including replays, also has a monthly limit of minutes for each organiser and across VYBE; when it is used up, new free viewers are turned away until the next month. Viewers with a paid ticket are never limited.
 
 5.5 Organisers are paid under the usual payout rules once the event has taken place. VYBE does not guarantee any number of viewers or any earnings.
 

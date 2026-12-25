@@ -24,7 +24,15 @@ export interface Dashboard {
   tickets: Partial<Record<AccessMode, number>>; free_viewer_cap: number; delivery_fee_cents: number; recordings: number
 }
 export interface Output { id: string; label: string; url_host: string; enabled: boolean }
-export interface BroadcastSettings { delivery_fee_cents: number; free_viewer_cap: number; max_replay_days: number; max_per_event: number }
+export interface BroadcastSettings { delivery_fee_cents: number; free_viewer_cap: number; max_replay_days: number; max_per_event: number; free_minutes_organiser?: number; free_minutes_platform?: number }
+
+/** Cloudflare's list price for delivery, and an assumed exchange rate: for estimates only, never for billing. */
+export const USD_PER_1000_MINUTES = 1, ZAR_PER_USD = 18.5
+export function estimateDelivery(viewers: number, hours: number) {
+  const minutes = Math.round(Math.max(0, viewers || 0) * Math.max(0, hours || 0) * 60)
+  return { minutes, rand: (minutes / 1000) * USD_PER_1000_MINUTES * ZAR_PER_USD }
+}
+export interface FreeBudget { used?: number; limit?: number; platform_out?: boolean; platform_used?: number; platform_limit?: number }
 
 /** Thrown when this server has no broadcasting yet (database update 127 not applied). */
 export const BROADCAST_OFF = 'broadcast_off'
@@ -51,6 +59,9 @@ export const stopSession = (session: string) => rpc<void>('broadcast_stop', { p_
 export const getSettings = () => rpc<BroadcastSettings>('broadcast_settings_get')
 export const setSettings = (p: Partial<BroadcastSettings>) => rpc<BroadcastSettings>('broadcast_settings_set', { p })
 export const usage = () => rpc<{ months: { month: string; viewer_minutes: number; viewers: number; broadcasts: number }[]; delivery_charges: { month: string; cents: number; tickets: number }[]; live_now: number; settings: BroadcastSettings }>('broadcast_usage_admin')
+
+/** Free viewing minutes used this month (organisers: their own; no event: the platform, admins). Null before update 128. */
+export const freeBudget = (eventId: string | null) => rpc<FreeBudget>('broadcast_free_budget', { p_event: eventId }).catch(() => null)
 
 export const configured = () => fn<{ configured: boolean }>('status').then(r => r.configured).catch(() => false)
 export const setup = (id: string) => fn<{ ingest: Ingest; connected?: boolean }>('setup', { broadcast: id })

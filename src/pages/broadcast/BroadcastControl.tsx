@@ -9,6 +9,7 @@ import {
   outputs, removeOutput, rotate, setOutput, setup, state, updateBroadcast, type BroadcastItem, type BroadcastStatus, type Ingest, type Output,
 } from '../../lib/broadcast'
 import { Empty, ErrorState, Field, Spinner, errMsg, toast } from '../../ui'
+import { CostEstimate } from '../../components/broadcast/CostEstimate'
 import '../../components/broadcast/broadcast.css'
 
 /**
@@ -129,7 +130,8 @@ function Room({ b, ev, on, reload }: { b: BroadcastItem; ev: { id: string; title
         <h2 id="bc-money" className="t-section">What it costs</h2>
         <p className="t-support">No setup or monthly fee. Buyers pay the ticket price you set. VYBE’s usual ticket commission applies to every ticket.
           Each paid online-only ticket also carries a {money(d?.delivery_fee_cents ?? 500)} broadcast delivery charge from your share, which pays for the video delivery.
-          Venue + broadcast and venue tickets have no extra charge. Free broadcasts can have up to {d?.free_viewer_cap ?? 100} free viewers at once.</p>
+          Venue + broadcast and venue tickets have no extra charge. Free viewing can have up to {d?.free_viewer_cap ?? 100} viewers at once and has a monthly limit.</p>
+        {!over && <CostEstimate eventId={ev.id} free={b.access === 'public'} />}
         <Link to="/legal/broadcasts" className="linklike">Event Broadcast Terms</Link>
       </section>
     </div>

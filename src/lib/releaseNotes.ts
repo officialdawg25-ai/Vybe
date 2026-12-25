@@ -16,6 +16,11 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: '2026-12-25', title: 'Broadcast spending limits', pr: null, delivery: 'live',
+    features: ['Organisers see a cost estimate and the free viewing left this month before and during a broadcast.'],
+    improvements: ['Free viewing, including replays, has monthly limits with alerts. Paid ticket holders are never limited.'],
+  },
+  {
     date: '2026-12-25', title: 'A clearer place list', pr: null, delivery: 'live',
     improvements: ['Choosing a place now shows easy-to-read rows in your theme’s text colour, and says so when street and village search is unavailable.'],
   },

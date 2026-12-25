@@ -7,6 +7,7 @@ import { formatEventTime } from '../../lib/format'
 import { acceptLegal, legalPending } from '../../lib/legal'
 import { BROADCAST_OFF, STATUS_LABEL, cancelBroadcast, createBroadcast, listBroadcasts, type BroadcastItem } from '../../lib/broadcast'
 import { Field, Sheet, Spinner, errMsg, toast } from '../../ui'
+import { CostEstimate } from './CostEstimate'
 import './broadcast.css'
 
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -99,6 +100,7 @@ function NewBroadcast({ eventId, first, onClose }: { eventId: string; first: boo
         <option value="public">Anyone on VYBE, free</option></select></Field>
       <label className="row" style={{ gap: 8, margin: '8px 0' }}><input type="checkbox" checked={record} onChange={e => setRecord(e.target.checked)} /><span>Record it for replay</span></label>
       {record && <Field id="nb-days" label="Replay for (days)" hint="0 to 30"><input id="nb-days" className="input" inputMode="numeric" value={days} onChange={e => setDays(e.target.value.replace(/\D/g, '').slice(0, 2))} /></Field>}
+      <CostEstimate eventId={eventId} free={access === 'public'} />
       <ul className="bc-points">
         <li>You must have the rights to broadcast everything in it: performers, the venue, and music (for example through SAMRO and the labels).</li>
         <li>Online-only tickets carry a small delivery charge from your share. Everything else costs the usual commission only.</li>

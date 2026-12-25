@@ -35,6 +35,8 @@ const TEXT: Record<string, (who: string) => string> = {
   circle_invite: w => `${w} invited you to their trusted circle`, circle_accepted: w => `${w} joined your trusted circle`,
   location_shared: w => `${w} is sharing their location with you`,
   broadcast_live: () => 'An event you have a ticket for is broadcasting live now',
+  broadcast_budget: () => 'Your free broadcast viewing is nearly used up this month',
+  broadcast_budget_platform: () => 'Free broadcast viewing across VYBE is nearly used up this month',
   message: w => `${w} sent you a message`,
 }
 

@@ -88,6 +88,13 @@ VYBE's own running cost is small:
 - **Free broadcasts** are capped at 100 concurrent free viewers (admin-adjustable). That keeps free use from turning into an unbounded bill, and gives organisers a reason to sell tickets.
 - Admins change the charge, the cap, the maximum replay length and the broadcasts per event in **Admin → Finance → Broadcasts**. The terms promise organisers 30 days' notice before the charge changes.
 
+## 6a. Money protections (migration 120, update 128)
+
+Free viewing (free tickets and public broadcasts, live and replay) has a limit at once and a monthly budget of minutes:
+10,000 per organiser and 100,000 across VYBE to start with (about $10 and $100 of delivery), set in Admin → Finance →
+Broadcasts. Alerts go out at 80 % and 100 %. Paid ticket holders are never limited. Minutes come from players' heartbeats,
+so Cloudflare's invoice remains the bill. A viewer already watching keeps their current link (up to 45 minutes).
+
 ## 7. Owner actions
 
 1. Confirm that the Cloudflare Stream API token can create live inputs (Stream Edit). Then run one test broadcast from OBS to an event with a hybrid ticket, and check that signed playback works.

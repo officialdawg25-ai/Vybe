@@ -29,6 +29,7 @@ export const TEXT: Record<string, string> = {
   event_cancelled: 'cancelled an event you were going to',
   live_started: 'is live now',
   circle_invite: 'invited you to their trusted circle', circle_accepted: 'joined your trusted circle', location_shared: 'is sharing their location with you', broadcast_live: 'is broadcasting their event live now',
+  broadcast_budget: 'says your free broadcast viewing is nearly or fully used this month', broadcast_budget_platform: 'says free broadcast viewing is nearly or fully used across VYBE this month',
   live_trending: 'is live and it’s taking off. People are joining',
   org_member: 'joined your organisation’s team',
   org_order: 'placed an order', org_enquiry: 'sent an enquiry', shop_update: 'updated your shop order', enquiry_reply: 'replied to your enquiry',
@@ -91,6 +92,8 @@ export function systemText(n: Note): { title: string; text: string } | null {
     case 'verified': return t('VYBE', 'Your verification is active.')
     case 'verification_update': return t('VYBE Trust', 'There is news about your verification.')
     case 'capsule_opened': return t('Time capsule', 'One you sealed has opened. Read what you wrote.')
+    case 'broadcast_budget': return t('VYBE Broadcasts', 'You’ve used 80% or more of this month’s free viewing. Paid tickets are never limited.')
+    case 'broadcast_budget_platform': return t('VYBE Broadcasts', 'Free viewing across VYBE is at 80% or more of this month’s limit.')
   }
   if (n.actor) return null
   switch (n.type) {
@@ -107,6 +110,7 @@ export function href(n: Note & { actor: { username: string } | null }, actor?: {
   if (n.type === 'security') return '/app/settings/chat-security'
   if (n.type === 'moderation' || n.type === 'account_status' || n.type === 'appeal_update') return '/app/settings#account-status'
   if (n.type === 'campaign') return '/org'
+  if (n.type === 'broadcast_budget_platform') return '/admin'
   if (n.type === 'sponsorship') return '/app/boost'
   if (n.type === 'opportunity_application') return n.entity_id ? `/app/discover/opportunities/${n.entity_id}` : '/app/discover/opportunities?tab=mine'
   if (n.type === 'application_update') return n.entity_id ? `/app/discover/opportunities/${n.entity_id}` : '/app/discover/opportunities?tab=applications'
@@ -159,7 +163,7 @@ export function kindOf(n: Note): { filter: 'people' | 'events' | 'vybe'; Icon: L
   if (t === 'payout_update') return k('events', Wallet, 'money')
   if (['ticket_order', 'refund_update', 'sales_review', 'event_feedback', 'stage_pass', 'stage_update', 'org_order', 'shop_update'].includes(t)) return k('events', Ticket, 'money')
   if (['event_invite', 'rsvp', 'new_event', 'event_update', 'event_cancelled', 'org_rsvp', 'plan_decision', 'plan_task'].includes(t)) return k('events', CalendarDays, 'event')
-  if (t === 'live_started' || t === 'live_trending' || t === 'broadcast_live') return k('events', Radio, 'live')
+  if (t === 'live_started' || t === 'live_trending' || t === 'broadcast_live' || t.startsWith('broadcast_budget')) return k('events', Radio, 'live')
   if (t === 'capsule_opened') return k('vybe', Hourglass, 'vybe')
   if (t === 'circle_invite' || t === 'circle_accepted' || t === 'location_shared') return k('people', ShieldCheck, 'people')
   if (t === 'reaction' || t === 'memory_reaction' || t === 'post_ripple') return k('people', Heart, 'like')

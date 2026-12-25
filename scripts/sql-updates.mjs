@@ -1021,6 +1021,13 @@ end $$;`,
       ['stream-only tickets carry the delivery charge', "position('broadcast_delivery_cents' in pg_get_functiondef('public.create_order(uuid,jsonb,text,text,text)'::regprocedure)) > 0"],
       ['venue-only tickets no longer open ticket-holder streams', "position('access_mode' in pg_get_functiondef('public.can_watch_stream(uuid)'::regprocedure)) > 0"],
     ] },
+  { n: 128, file: '20270215000120_broadcast_budgets.sql', title: 'Money protections for event broadcasts: monthly free-viewing budgets, replay limit, alerts',
+    need: ["to_regprocedure('public.broadcast_play_start(uuid,text,boolean)') is not null", 'apply migration 127 (supabase/manual/update-127) first.'],
+    checks: [
+      ['free viewing has a monthly budget', "position('broadcast_budget' in pg_get_functiondef('public.broadcast_play_start(uuid,text,boolean)'::regprocedure)) > 0"],
+      ['both budgets are set', "(select broadcast_settings ? 'free_minutes_organiser' and broadcast_settings ? 'free_minutes_platform' from public.platform_config where id)"],
+      ['members can’t read budgets directly or send alerts', "not has_function_privilege('authenticated', 'public.broadcast_budget(uuid)', 'execute') and not has_function_privilege('authenticated', 'public.broadcast_budget_alerts()', 'execute')"],
+    ] },
 ]
 
 for (const u of UPDATES) {
