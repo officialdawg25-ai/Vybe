@@ -74,6 +74,14 @@ describe('selling tickets', () => {
     expect((await root(`select sales_review from public.events where id = $1`, [ev]))[0].sales_review).toBe('submitted')
     expect((await one(id.host, `public.seller_checks($1)`, [ev])).venue).toBeNull()
   })
+  it('checks again when a verified organiser swaps their details', async () => {
+    const third = await event(id.host, 'Third venue')
+    await proof(id.host, third, 'BK-99', 'other-file'); await as(id.host, `select public.submit_event_for_sales_review($1)`, [third])
+    await as(id.admin, `select public.admin_review_event_sales($1, 'approved')`, [third])
+    await as(id.host, `select public.save_organiser_credentials($1, 'individual', 'Someone Else', '', '0821111111', null)`, [third])
+    expect((await root(`select sales_review from public.events where id = $1`, [third]))[0].sales_review).toBe('submitted')
+    expect((await as(id.admin, `select 1 from public.event_evidence where event_id = $1 and note = 'Seller check: Someone Else'`, [third]))).toHaveLength(1)
+  })
   it('keeps the documents from being swept as unused', async () => {
     expect((await root(`select public.media_in_use($1) as v`, [`${id.host}/id.pdf`]))[0].v).toBe(true)
   })

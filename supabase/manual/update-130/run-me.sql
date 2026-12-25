@@ -125,6 +125,20 @@ begin
            phone = ph, file_path = path, uploaded_by = case when path = c.file_path then uploaded_by else auth.uid() end,
            status = 'pending', review_reason = '', verified_at = null, updated_at = now()
      where id = c.id;
+    -- New details after approval: upcoming events stop selling until VYBE has checked them (sold tickets stay valid).
+    if btrim(p_legal_name) is distinct from c.legal_name or ph is distinct from c.phone or path is distinct from c.file_path or p_kind is distinct from c.kind then
+      with again as (
+        update public.events e set sales_review = 'submitted', sales_review_note = 'The organiser’s details changed, so VYBE checks them before selling more tickets.'
+         where e.sales_review = 'approved' and e.starts_at > now()
+           and (e.organization_id = c.organization_id or (e.organization_id is null and e.host = c.user_id))
+        returning e.id),
+      logged as (
+        insert into public.event_sales_decisions (event_id, from_status, to_status, actor, reason) select id, 'approved', 'submitted', auth.uid(), 'Organiser details changed' from again)
+      -- the new document travels with each of those events, so reviewers can open it
+      insert into public.event_evidence (event_id, kind, note, file_path, submitted_by)
+      select id, case when p_kind = 'business' then 'business_registration' else 'organiser_identity' end, left('Seller check: ' || btrim(p_legal_name), 1000), path,
+             case when path = c.file_path then c.uploaded_by else auth.uid() end from again;
+    end if;
   end if;
 end $$;
 revoke execute on function public.save_organiser_credentials(uuid, text, text, text, text, text) from public, anon;
