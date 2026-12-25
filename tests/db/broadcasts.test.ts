@@ -26,6 +26,8 @@ const buy = async (who: string, type: string, qty = 1) => {
 }
 const codeOf = async (who: string, type: string) => (await root(`select code from public.tickets where owner = $1 and ticket_type_id = $2 limit 1`, [who, type]))[0].code
 const agree = (u: string) => as(u, `select public.accept_legal(array['broadcasts'], array['2026-12-25'], 'test')`)
+/** Sets a type to 'hybrid' as one sold before migration 121 would be (the trigger now refuses it). */
+const legacyHybrid = (ids: string[]) => db.exec(`alter table public.ticket_types disable trigger ticket_access_mode; update public.ticket_types set access_mode = 'hybrid' where id in (${ids.map(i => `'${i}'`).join(',')}); alter table public.ticket_types enable trigger ticket_access_mode`)
 const play = (u: string, device = 'device-' + u.slice(0, 8), replay = false) => one(u, `public.broadcast_play_start($1, $2, $3)`, [bc, device, replay])
 
 beforeAll(async () => {
@@ -46,6 +48,8 @@ describe('the packaged update', () => {
     const rows = (await db.exec(update)).at(-1)!.rows as { item: string; ok: boolean }[]
     expect(rows).toHaveLength(5)
     expect(rows.filter(r => !r.ok)).toEqual([])
+    // re-running 127 restores its versions of functions later updates replaced; bring those back as production has them
+    for (const n of [128, 129]) await db.exec(readFileSync(new URL(`../../supabase/manual/update-${n}/run-me.sql`, import.meta.url), 'utf8'))
   })
 })
 
@@ -64,7 +68,11 @@ describe('setting up a broadcast', () => {
     await expect(as(id.host, `insert into public.ticket_types (event_id, name, price_cents, quantity_total, access_mode) values ($1, 'Online', 5000, 10, 'stream')`, [ev2])).rejects.toThrow(/broadcast first/)
     const mk = async (name: string, price: number, mode: string) =>
       (await as(id.host, `insert into public.ticket_types (event_id, name, price_cents, quantity_total, max_per_order, access_mode) values ($1, $2, $3, 100, 10, $4) returning id`, [ev, name, price, mode]))[0].id
-    tt.hybrid = await mk('Venue + stream', 20000, 'hybrid'); tt.venue = await mk('Venue only', 15000, 'venue')
+    // Hybrid can't be chosen any more (migration 121); this one stands for a type sold before then, kept as it was sold.
+    await expect(mk('Venue + stream', 20000, 'hybrid')).rejects.toThrow(/either a venue ticket or an online ticket/)
+    tt.hybrid = await mk('Venue + stream', 20000, 'venue')
+    await legacyHybrid([tt.hybrid])
+    tt.venue = await mk('Venue only', 15000, 'venue')
     tt.stream = await mk('Watch online', 8000, 'stream'); tt.free = await mk('Free stream', 0, 'stream')
     await expect(as(id.host, `insert into public.ticket_types (event_id, name, price_cents, quantity_total, access_mode) values ($1, 'Bad', 5000, 10, 'everything')`, [ev])).rejects.toThrow()
   })
@@ -100,7 +108,8 @@ describe('buying hybrid, venue-only and stream-only tickets', () => {
     expect((await one(id.host, `public.check_in_ticket($1)`, [await codeOf(id.hyb, tt.hybrid)])).result).toBe('ok')
   })
   it('what a ticket type includes is fixed once it has sold', async () => {
-    await expect(as(id.host, `update public.ticket_types set access_mode = 'hybrid' where id = $1`, [tt.venue])).rejects.toThrow(/already sold/)
+    await expect(as(id.host, `update public.ticket_types set access_mode = 'hybrid' where id = $1`, [tt.venue])).rejects.toThrow(/either a venue ticket or an online ticket/)
+    await expect(as(id.host, `update public.ticket_types set access_mode = 'stream' where id = $1`, [tt.venue])).rejects.toThrow(/already sold/)
   })
 })
 
@@ -179,11 +188,12 @@ describe('after the broadcast', () => {
     await root(`update public.event_broadcasts set ended_at = now() - interval '8 days' where id = $1`, [bc])
     await expect(play(id.str, 'replay-device', true)).rejects.toThrow(/no replay/)
   })
-  it('venue-only tickets no longer open the older ticket-holder live streams', async () => {
+  it('the older VYBE Live streams for plan ticket holders open for any ticket to the plan (migration 121)', async () => {
     const sid = (await as(id.host, `insert into public.live_streams (host, title, event_id, access, visibility) values (auth.uid(), 'Backstage', $1, 'ticket', 'public') returning id`, [ev]))[0].id
     expect(await one(id.hyb, `public.can_watch_stream($1)`, [sid])).toBe(true)
     expect(await one(id.str, `public.can_watch_stream($1)`, [sid])).toBe(true)
-    expect(await one(id.ven, `public.can_watch_stream($1)`, [sid])).toBe(false)
+    expect(await one(id.ven, `public.can_watch_stream($1)`, [sid])).toBe(true)
+    expect(await one(id.nobody, `public.can_watch_stream($1)`, [sid])).toBe(false)
   })
   it('a broadcast with stream-only tickets sold can’t be cancelled by the organiser before it happens', async () => {
     const ev3 = (await as(id.host, `insert into public.events (host, title, starts_at, timezone, visibility) values (auth.uid(), 'Online gig', now() + interval '3 days', 'UTC', 'public') returning id`))[0].id
@@ -195,3 +205,33 @@ describe('after the broadcast', () => {
     await expect(as(id.host, `select public.broadcast_cancel($1)`, [b3])).rejects.toThrow(/Contact VYBE support/)
   })
 })
+
+// Migration 121 (update 129): venue and online tickets are separate; hybrid stays only where it was sold for a broadcast.
+describe('venue tickets and online tickets, kept separate', () => {
+  const upd129 = readFileSync(new URL('../../supabase/manual/update-129/run-me.sql', import.meta.url), 'utf8')
+  it('a new ticket type is a venue ticket unless the organiser makes an online one', async () => {
+    const t = (await as(id.host, `insert into public.ticket_types (event_id, name, price_cents, quantity_total) values ($1, 'Default', 5000, 10) returning access_mode`, [ev]))[0]
+    expect(t.access_mode).toBe('venue')
+  })
+  it('a venue ticket never plays the broadcast, and an online ticket never opens a gate', async () => {
+    expect(await one(id.ven, `public.broadcast_entitlement($1)`, [bc])).toBeNull()
+    const r = await one(id.host, `public.check_in_ticket($1)`, [await codeOf(id.str, tt.stream)]).catch(e => ({ result: String(e.message) }))
+    expect(r.result).not.toBe('ok')
+  })
+  it('the update converts unsold and no-broadcast hybrid types, keeps sold ones for a broadcast, and runs again safely', async () => {
+    const ev3 = (await as(id.host, `insert into public.events (host, title, starts_at, timezone, visibility) values (auth.uid(), 'Old event', now() + interval '3 days', 'UTC', 'public') returning id`))[0].id
+    const old = (await as(id.host, `insert into public.ticket_types (event_id, name, price_cents, quantity_total) values ($1, 'Old GA', 0, 10) returning id`, [ev3]))[0].id
+    const unsold = (await as(id.host, `insert into public.ticket_types (event_id, name, price_cents, quantity_total) values ($1, 'Unsold', 9000, 10) returning id`, [ev]))[0].id
+    await legacyHybrid([old, unsold])
+    const rows = (await db.exec(upd129)).at(-1)!.rows as { item: string; ok: boolean }[]
+    expect(rows).toHaveLength(4); expect(rows.filter(r => !r.ok)).toEqual([])
+    const modes = Object.fromEntries((await root(`select id, access_mode from public.ticket_types where id in ($1, $2, $3)`, [old, unsold, tt.hybrid])).map(r => [r.id, r.access_mode]))
+    expect(modes).toEqual({ [old]: 'venue', [unsold]: 'venue', [tt.hybrid]: 'hybrid' })
+    expect(await one(id.hyb, `public.broadcast_entitlement($1)`, [bc])).toBe('paid')       // what was sold is honoured
+  })
+  it('VYBE Live streams for plan ticket holders open for any ticket to the plan', async () => {
+    const def = (await root(`select pg_get_functiondef('public.can_watch_stream(uuid)'::regprocedure) as d`))[0].d as string
+    expect(def).not.toMatch(/access_mode/)
+  })
+})
+

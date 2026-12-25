@@ -53,7 +53,7 @@ export function BroadcastTab({ eventId }: { eventId: string }) {
   return (
     <div className="bc-tab">
       <p className="t-support">Broadcast your event to people who can’t be there: stream from OBS, vMix, a phone or a production desk, and sell
-        <b> Venue + online</b> or <b>Watch online</b> tickets in the Tickets tab. VYBE delivers the video and checks every viewer’s ticket.</p>
+        <b> Online</b> tickets in the Tickets tab. VYBE delivers the video and checks every viewer’s ticket.</p>
       {!items.length ? <p className="t-meta">No broadcast yet.</p> : <ul className="bc-list">{items.map(b => (
         <li key={b.id} className="bc-row">
           <span className={`bc-dot${b.status === 'live' ? ' on' : ''}`} aria-hidden />

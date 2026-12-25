@@ -16,6 +16,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: '2026-12-25', title: 'Venue tickets and online tickets, kept separate', pr: null, delivery: 'live',
+    improvements: [
+      'Every ticket now does one thing: a venue ticket gets you in at the door, and an online ticket plays the event’s broadcast on VYBE. There are no more “Venue + online” tickets, so one ticket can’t be used at the door and online at the same time.',
+      'Organisers who sell both add a venue ticket and an online ticket as two ticket types. New ticket types start as venue tickets.',
+      'Events with a broadcast say above their tickets what each kind is for.',
+      'Tickets already sold as “Venue + online” keep what they were bought with.',
+    ],
+    security: [
+      'VYBE’s servers refuse any ticket that tries to be both. An online ticket is still refused at every door, and a venue ticket never plays the broadcast.',
+    ],
+  },
+  {
     date: '2026-12-25', title: 'Easier plan creation', pr: null, delivery: 'live',
     features: ['Online events can be streamed on VYBE, with no outside link: set up the broadcast and copy its details into OBS or Larix.'],
     improvements: ['Choose a time zone from a searchable list.', 'Review your plan at a glance, or as a list.', 'Loading now shows the VYBE V in the middle of the screen.'],

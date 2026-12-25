@@ -1,4 +1,4 @@
-# Event broadcasting and hybrid tickets
+# Event broadcasting, venue tickets and online tickets
 
 Status labels: **VERIFIED** (tested here, or the code path already runs in production), **PARTIAL** (built and unit-tested, but not yet seen working against the real service), **PROPOSED** (not built).
 
@@ -17,13 +17,13 @@ Event broadcasts are a separate system:
 | Access | follow / pass / ticket (`can_watch_stream`) | `broadcast_entitlement`: the ticket's access mode, or free with a cap |
 | Data | `live_streams` | `event_broadcasts`, `broadcast_sessions`, `broadcast_recordings`, `broadcast_outputs` |
 
-Nothing in VYBE Live was removed or changed, except that `can_watch_stream` no longer admits **venue-only** tickets to ticket-gated Live rooms, so a ticket means the same thing everywhere.
+Nothing in VYBE Live was removed or changed. (Migration 119 briefly stopped venue-only tickets opening ticket-gated Live rooms; migration 121 restored the original rule, any ticket to the plan, because every ticket type became a venue ticket.)
 
-## 2. Hybrid tickets (migration 119) VERIFIED in tests
+## 2. Venue tickets and online tickets (migrations 119 and 121) VERIFIED in tests
 
-`ticket_types.access_mode`:
-- `hybrid` (default; every existing ticket type): door entry **and** the broadcast.
-- `venue`: door entry only.
+Every ticket does one thing (migration 121, update 129). A ticket that did both could be used twice at once: one person at the door while someone else watched on the same account. `ticket_types.access_mode`:
+- `venue` (default): door entry only. Never plays the broadcast.
+- `hybrid`: **legacy only**. Kept for types sold before migration 121 for an event with a broadcast, so buyers keep what they paid for. Every other hybrid type became `venue`. The trigger refuses `hybrid` on any new type or change.
 - `stream`: the broadcast only. Refused at the door by the `trg_admission_not_stream` trigger on `ticket_admissions`, so every check-in path (scanner, manual admit, offline sync) refuses it in the database and not only in the UI. Must be unseated.
 
 Rules enforced in the database:
