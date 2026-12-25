@@ -118,11 +118,11 @@ describe('maps edge function', () => {
   })
   it('logs why Google refused, without the key, and tells the app nothing more', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const f = fake({ google: { status: 403, body: { error: { status: 'PERMISSION_DENIED', message: `Billing is not enabled for AIza-secret-key` } } } })
+    const f = fake({ google: { status: 403, body: { error: { status: 'PERMISSION_DENIED', message: `Billing is not enabled for AIza-secret-key`, details: [{ reason: 'BILLING_DISABLED', metadata: { consumer: 'projects/123', service: 'places.googleapis.com' } }] } } } })
     const r = await handleMaps(req({ op: 'autocomplete', q: 'rooftop' }), f.deps)
     expect(r.status).toBe(502)
     expect(await r.text()).not.toContain('Billing')
-    expect(logged.mock.calls[0][0]).toBe('maps autocomplete failed: Google answered 403: PERMISSION_DENIED: Billing is not enabled for [key]')
+    expect(logged.mock.calls[0][0]).toBe('maps autocomplete failed: Google answered 403: PERMISSION_DENIED: BILLING_DISABLED: projects/123: places.googleapis.com: Billing is not enabled for [key]')
     logged.mockRestore()
   })
 })

@@ -26,12 +26,20 @@ const session = (v: unknown) => (typeof v === 'string' && /^[A-Za-z0-9_-]{16,64}
 const unavailable = () => json({ error: 'maps_unavailable', message: 'Maps are not switched on yet.' }, 503)
 const upstreamFailed = (status: number) => json({ error: status === 403 || status === 401 ? 'maps_denied' : 'maps_error', message: 'The maps service could not answer right now.' }, 502)
 
+interface GoogleError { status?: string; message?: string; details?: { reason?: string; metadata?: { consumer?: string; service?: string } }[] }
+
 /** Why Google said no, for the function log only (never sent to the app). Keys are cut out of whatever Google wrote. */
 async function refused(op: Op, r: Response, key: string, status = r.status) {
   let why = ''
   try {
     const t = await r.text()
-    try { const e = (JSON.parse(t) as { error?: { status?: string; message?: string } }).error; why = [e?.status, e?.message].filter(Boolean).join(': ') } catch { /* Static Maps answers in plain text */ }
+    try {
+      // details[] carries the precise reason (e.g. API_KEY_SERVICE_BLOCKED, BILLING_DISABLED) and which Google project the key belongs to
+      const body = JSON.parse(t) as { error?: GoogleError } | { error?: GoogleError }[]
+      const e = (Array.isArray(body) ? body[0] : body)?.error
+      const d = e?.details?.find(x => x.reason)
+      why = [e?.status, d?.reason, d?.metadata?.consumer, d?.metadata?.service, e?.message].filter(Boolean).join(': ')
+    } catch { /* Static Maps answers in plain text */ }
     why ||= t
   } catch { why = 'no body' }
   console.error(`maps ${op} failed: Google answered ${r.status}: ${why.split(key).join('[key]').replace(/AIza[\w-]+/g, '[key]').replace(/\s+/g, ' ').slice(0, 300)}`)

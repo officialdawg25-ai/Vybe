@@ -16,6 +16,10 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: '2026-12-25', title: 'A clearer place list', pr: null, delivery: 'live',
+    improvements: ['Choosing a place now shows easy-to-read rows in your theme’s text colour, and says so when street and village search is unavailable.'],
+  },
+  {
     date: '2026-12-25', title: 'Sturdier maps', pr: null, delivery: 'live',
     improvements: [
       'Plans at the same spot share one pin with a count.',

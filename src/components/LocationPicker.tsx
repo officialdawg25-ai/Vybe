@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { LocateFixed, MapPin, Search } from 'lucide-react'
+import { ChevronRight, LocateFixed, MapPin, Search } from 'lucide-react'
 import { searchCities, type City } from '../lib/cities'
 import { locateMe, type Place } from '../lib/location'
 import { placeDetails, searchPlaces, useMapsConfigured, type Suggestion } from '../lib/maps'
 import { Sheet } from '../ui'
+import './locationpicker.css'
 
 /**
  * Choose a place: with Google Maps switched on, suburbs, streets and venues are suggested as you type; the built-in city
@@ -15,13 +16,14 @@ export function LocationPicker({ onPick, onClose, title = 'Choose a location' }:
   const [busy, setBusy] = useState(false)
   const google = useMapsConfigured()
   const [found, setFound] = useState<Suggestion[]>([])
+  const [unanswered, setUnanswered] = useState(false)
   const term = q.trim()
   useEffect(() => {
-    setFound([])
+    setFound([]); setUnanswered(false)
     if (!google || term.length < 2) return
     let live = true
     // one request per pause, not per letter; if Google can't answer, the city list below still works
-    const t = window.setTimeout(() => { searchPlaces(term.slice(0, 80)).then(r => live && setFound(r), () => {}) }, 350)
+    const t = window.setTimeout(() => { searchPlaces(term.slice(0, 80)).then(r => live && setFound(r), () => live && setUnanswered(true)) }, 350)
     return () => { live = false; window.clearTimeout(t) }
   }, [term, google])
   const results: City[] = searchCities(q, 12)
@@ -45,24 +47,35 @@ export function LocationPicker({ onPick, onClose, title = 'Choose a location' }:
       </label>
       <button className="btn" style={{ width: '100%', marginBottom: 8 }} onClick={here} disabled={busy}><LocateFixed size={18} aria-hidden /> {busy ? 'Locating…' : 'Use my current location'}</button>
       {err && <p className="error" role="alert">{err}</p>}
-      <ul className="list" style={{ listStyle: 'none', margin: 0, padding: 0, maxHeight: '45vh', overflow: 'auto' }}>
-        {found.map(s => (
-          <li key={s.place_id}>
-            <button type="button" className="item row link" disabled={busy} style={{ width: '100%', background: 'none', border: 0, textAlign: 'left', cursor: 'pointer' }} onClick={() => void choose(s)}>
-              <MapPin size={18} aria-hidden /><span className="grow"><span className="t-name">{s.main}</span> <span className="t-meta">{s.secondary}</span></span>
-            </button>
-          </li>
-        ))}
-        {found.length > 0 && <li className="t-meta" style={{ padding: '2px 12px 8px', textAlign: 'right' }}>Suggestions by Google</li>}
-        {results.map(c => (
-          <li key={`${c.name}-${c.country}`}>
-            <button className="item row link" style={{ width: '100%', background: 'none', border: 0, textAlign: 'left', cursor: 'pointer' }} onClick={() => { onPick(c); onClose() }}>
-              <MapPin size={18} aria-hidden /><span className="grow"><span className="t-name">{c.name}</span> <span className="t-meta">{c.country}</span></span>
-            </button>
-          </li>
-        ))}
-        {!results.length && !found.length && <li className="t-support" style={{ padding: 12 }}>No match. Try a nearby larger city.</li>}
-      </ul>
+      {unanswered && <p className="lp-note" role="status">Suburb and village search isn’t available right now. You can still choose a city below, or use your current location.</p>}
+      <div className="lp-scroll">
+        {found.length > 0 && <>
+          <h3 className="lp-head" id="lp-found">Places</h3>
+          <ul className="lp-list" aria-labelledby="lp-found">
+            {found.map(s => <Row key={s.place_id} name={s.main} detail={s.secondary} disabled={busy} onClick={() => void choose(s)} />)}
+          </ul>
+          <p className="lp-by">Suggestions by Google</p>
+        </>}
+        {results.length > 0 && <>
+          <h3 className="lp-head" id="lp-cities">{term ? 'Cities' : 'Popular cities'}</h3>
+          <ul className="lp-list" aria-labelledby="lp-cities">
+            {results.map(c => <Row key={`${c.name}-${c.country}`} name={c.name} detail={c.country} onClick={() => { onPick(c); onClose() }} />)}
+          </ul>
+        </>}
+        {!results.length && !found.length && <p className="lp-note">No match. Try a nearby larger city.</p>}
+      </div>
     </Sheet>
+  )
+}
+
+function Row({ name, detail, onClick, disabled }: { name: string; detail: string; onClick: () => void; disabled?: boolean }) {
+  return (
+    <li>
+      <button type="button" className="lp-row" disabled={disabled} onClick={onClick}>
+        <span className="lp-pin"><MapPin size={18} aria-hidden /></span>
+        <span className="lp-text"><span className="lp-name">{name}</span><span className="lp-detail">{detail}</span></span>
+        <ChevronRight size={18} className="lp-go" aria-hidden />
+      </button>
+    </li>
   )
 }
