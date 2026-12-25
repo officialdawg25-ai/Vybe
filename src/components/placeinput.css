@@ -1,0 +1,7 @@
+.plc { display: grid; gap: 4px; }
+.plc-list { list-style: none; margin: 0; padding: 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.plc-list button { display: flex; gap: 10px; align-items: center; width: 100%; min-height: 46px; padding: 6px 8px; border: 0; border-radius: 10px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.plc-list button:hover { background: var(--surface-2); }
+.plc-list button span { display: grid; min-width: 0; }
+.plc-list small { color: var(--text-2); }
+.plc-by { padding: 4px 8px; text-align: right; font-size: .6875rem; color: var(--text-3); }

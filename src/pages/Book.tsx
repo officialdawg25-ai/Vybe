@@ -1,18 +1,27 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { CalendarCheck } from 'lucide-react'
+import { CalendarCheck, Images, MessageCircle, ShieldCheck } from 'lucide-react'
 import { useAsync, useSubmit } from '../lib/hooks'
+import { useAuth } from '../auth/AuthProvider'
 import { getCreator } from '../lib/creator'
 import { findCreator, fmtLength, listServices, requestBooking } from '../lib/bookings'
 import { money } from '../lib/tickets'
 import { openSlots } from '../lib/network'
+import { chatWith } from '../lib/collab'
+import { PlaceInput } from '../components/PlaceInput'
 import { Avatar, Empty, ErrorState, Field, Spinner, errMsg, toast } from '../ui'
+import './book.css'
 
-/** Book a creator: pick a service (or ask for something custom), a time and say what you need. Nothing is charged here:
- *  the creator accepts first, then you pay inside the booking. */
+const BRIEFS = [
+  ['Occasion', 'The occasion: '], ['Audience', 'Who it’s for and how many: '], ['Style', 'The style or mood I’m after: '], ['Budget', 'My budget is: '],
+] as const
+
+/** Book a creator in four steps: what, when, where, the brief. The request goes only when every step is filled in.
+ *  Nothing is charged here: the creator accepts first, then you pay inside the booking. */
 export default function Book() {
   const { username } = useParams()
   const nav = useNavigate()
+  const { uid } = useAuth()
   const [params] = useSearchParams()
   const d = useAsync(async () => {
     const p = await findCreator(username!)
@@ -36,69 +45,102 @@ export default function Book() {
   if (!d.data || !d.data.c || !d.data.c.open_to.includes('bookings')) return <Empty title="Not taking bookings">This creator isn’t taking bookings on VYBE right now.</Empty>
   const { p, services } = d.data
   const chosen = services.find(s => s.id === service)
+  const first = p.display_name.split(' ')[0]
+
+  const start = date && time ? new Date(`${date}T${time}`) : null
+  const soon = Boolean(start && !Number.isNaN(start.getTime()) && start.getTime() < Date.now() + 2 * 3600_000)
+  const mins = chosen ? null : Math.round(Number(hours) * 60)
+  const missing = [
+    !service && 'a service',
+    (!start || Number.isNaN(start.getTime()) || soon) && 'a date and time',
+    !chosen && !(Number.isFinite(mins) && mins! >= 15 && mins! <= 1440) && 'how long',
+    location.trim().length < 2 && 'where',
+    message.trim().length < 10 && 'what you need',
+  ].filter(Boolean) as string[]
 
   const send = () => submit(async () => {
-    if (!date || !time) return toast('Pick a date and time')
-    const start = new Date(`${date}T${time}`)
-    if (Number.isNaN(start.getTime()) || start.getTime() < Date.now() + 2 * 3600_000) return toast('Pick a time at least 2 hours from now')
-    const mins = chosen ? null : Math.round(Number(hours) * 60)
-    if (!chosen && (!Number.isFinite(mins) || mins! < 15 || mins! > 1440)) return toast('How long do you need? (15 minutes to 24 hours)')
-    if (message.trim().length < 10) return toast('Tell the creator what you need')
-    try { const id = await requestBooking(p.id, chosen?.id ?? null, start.toISOString(), mins, location, message); toast('Request sent'); nav(`/app/bookings/${id}`, { replace: true }) } catch (e) { toast(errMsg(e)) }
+    if (missing.length || !start) return
+    try { const id = await requestBooking(p.id, chosen?.id ?? null, start.toISOString(), mins, location.trim(), message); toast('Request sent'); nav(`/app/bookings/${id}`, { replace: true }) } catch (e) { toast(errMsg(e)) }
   })
+  const ask = async () => {
+    try { nav(await chatWith(uid!, p.id, `Hi ${first}, I’m thinking of booking ${chosen ? `“${chosen.title}”` : 'you'} and have a question first: `)) } catch (e) { toast(errMsg(e)) }
+  }
+  const price = chosen ? (chosen.price_cents == null ? 'Price on request' : money(chosen.price_cents)) : 'Custom quote'
 
   return (
-    <div className="stack book" style={{ gap: 16 }}>
-      <header className="row" style={{ gap: 12 }}>
-        <Avatar size="lg" path={p.avatar_path} name={p.display_name} />
+    <div className="bk">
+      <header className="bk-hero">
+        <Avatar size="lg" path={p.avatar_path} uid={p.id} name={p.display_name} />
         <div className="grow" style={{ minWidth: 0 }}>
           <h1 className="t-title">Book {p.display_name}</h1>
-          <Link to={`/app/u/${p.username}?tab=work`} className="t-meta">@{p.username} · view creator page</Link>
+          <Link to={`/app/u/${p.username}`} className="t-meta">@{p.username} · view profile</Link>
         </div>
       </header>
+      <div className="bk-quick">
+        <Link className="btn sm" to={`/app/u/${p.username}?tab=work`}><Images size={16} aria-hidden /> See their work</Link>
+        <button type="button" className="btn sm" onClick={() => void ask()}><MessageCircle size={16} aria-hidden /> Ask a question first</button>
+      </div>
 
-      <fieldset className="hq-fieldset stack" style={{ gap: 8 }}>
-        <legend className="t-section">What would you like to book?</legend>
-        <div className="book-services" role="radiogroup" aria-label="Service">
+      <fieldset className="bk-step">
+        <legend><i aria-hidden>1</i> What would you like to book?</legend>
+        <div className="bk-services" role="radiogroup" aria-label="Service">
           {services.map(s => (
-            <label key={s.id} className={`card book-svc${service === s.id ? ' on' : ''}`}>
+            <label key={s.id} className={`bk-svc${service === s.id ? ' on' : ''}`}>
               <input type="radio" name="svc" checked={service === s.id} onChange={() => setService(s.id)} />
-              <span className="t-name">{s.title}</span>
-              <span className="t-meta">{fmtLength(s.duration_minutes)} · {s.price_cents == null ? 'Price on request' : money(s.price_cents)}</span>
-              {s.description && <span className="t-support clamp-2">{s.description}</span>}
+              <b className="clamp-2">{s.title}</b>
+              {s.description && <span className="clamp-2">{s.description}</span>}
+              <span className="bk-svc-foot"><strong>{s.price_cents == null ? 'On request' : money(s.price_cents)}</strong><small>{fmtLength(s.duration_minutes)}</small></span>
             </label>))}
-          <label className={`card book-svc${service === 'custom' ? ' on' : ''}`}>
+          <label className={`bk-svc${service === 'custom' ? ' on' : ''}`}>
             <input type="radio" name="svc" checked={service === 'custom'} onChange={() => setService('custom')} />
-            <span className="t-name">Something else</span><span className="t-meta">Describe it; the creator sets a price</span>
+            <b>Something else</b><span>Describe it and {first} sets a price</span><span className="bk-svc-foot"><strong>Custom quote</strong></span>
           </label>
         </div>
       </fieldset>
 
-      <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
-        <Field id="bk-d" label="Date"><input id="bk-d" type="date" className="input" value={date} min={new Date().toISOString().slice(0, 10)} onChange={e => setDate(e.target.value)} /></Field>
-        <Field id="bk-t" label="Start time"><input id="bk-t" type="time" className="input" value={time} onChange={e => setTime(e.target.value)} /></Field>
-        {!chosen && <Field id="bk-h" label="Hours"><input id="bk-h" className="input" inputMode="decimal" style={{ maxWidth: 90 }} value={hours} onChange={e => setHours(e.target.value)} /></Field>}
-      </div>
-      {slots.data && slots.data.length > 0 && (
-        <div className="stack book-slots" style={{ gap: 6 }}>
-          <span className="t-meta">Open times from {p.display_name}’s booking hours</span>
-          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+      <fieldset className="bk-step">
+        <legend><i aria-hidden>2</i> When?</legend>
+        {slots.data && slots.data.length > 0 && (
+          <div className="bk-slots book-slots" aria-label={`Open times from ${p.display_name}’s booking hours`} role="group">
             {slots.data.slice(0, 18).map(t => {
               const x = new Date(t), dd = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`, tt = `${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`
               const on = date === dd && time === tt
               return <button key={t} type="button" className={`chip${on ? ' on' : ''}`} aria-pressed={on} onClick={() => { setDate(dd); setTime(tt) }}>
                 {x.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })} · {tt}</button>
             })}
-          </div>
-        </div>)}
-      <Field id="bk-l" label="Where (optional)"><input id="bk-l" className="input" maxLength={200} value={location} onChange={e => setLocation(e.target.value)} placeholder="Venue, city or “online”" /></Field>
-      <Field id="bk-m" label="What do you need?" hint={`${message.length}/2000`}><textarea id="bk-m" className="input" rows={4} maxLength={2000} value={message} onChange={e => setMessage(e.target.value)} /></Field>
+          </div>)}
+        <div className="bk-when">
+          <Field id="bk-d" label="Date"><input id="bk-d" type="date" className="input" required value={date} min={new Date().toISOString().slice(0, 10)} onChange={e => setDate(e.target.value)} /></Field>
+          <Field id="bk-t" label="Start time"><input id="bk-t" type="time" className="input" required value={time} onChange={e => setTime(e.target.value)} /></Field>
+          {!chosen && <Field id="bk-h" label="Hours"><input id="bk-h" className="input" inputMode="decimal" value={hours} onChange={e => setHours(e.target.value)} /></Field>}
+        </div>
+        {soon && <p className="error" role="alert">Pick a time at least 2 hours from now.</p>}
+      </fieldset>
 
-      <div className="card stack book-how" style={{ gap: 4 }}>
-        <span className="t-name"><CalendarCheck size={16} aria-hidden /> How it works</span>
-        <span className="t-support">You’re not charged now. {p.display_name} accepts and confirms the price, then you pay securely in the app with PayFast or Ozow. The payment is held by VYBE and released to the creator after the booking. If they cancel, you get a full refund.</span>
+      <fieldset className="bk-step">
+        <legend><i aria-hidden>3</i> Where?</legend>
+        <div className="bk-chips"><button type="button" className="chip" aria-pressed={location === 'Online'} onClick={() => setLocation('Online')}>Online</button>
+          <button type="button" className="chip" aria-pressed={location === `${first}’s studio`} onClick={() => setLocation(`${first}’s studio`)}>{first}’s studio</button></div>
+        <label className="sr-only" htmlFor="bk-l">Where</label>
+        <PlaceInput id="bk-l" value={location} onChange={setLocation} placeholder="Start typing a venue, address or city" />
+      </fieldset>
+
+      <fieldset className="bk-step">
+        <legend><i aria-hidden>4</i> The brief</legend>
+        <div className="bk-chips">{BRIEFS.map(([label, line]) => <button key={label} type="button" className="chip" disabled={message.includes(line)} onClick={() => setMessage(m => `${m}${m && !m.endsWith('\n') ? '\n' : ''}${line}`)}>+ {label}</button>)}</div>
+        <Field id="bk-m" label="What do you need?" hint={`${message.length}/2000`}><textarea id="bk-m" className="input" rows={4} required maxLength={2000} value={message} onChange={e => setMessage(e.target.value)} /></Field>
+      </fieldset>
+
+      <ol className="bk-how" aria-label="How it works">
+        <li><CalendarCheck size={16} aria-hidden /><b>Request</b><span>Nothing is charged now.</span></li>
+        <li><MessageCircle size={16} aria-hidden /><b>{first} accepts</b><span>and confirms the price.</span></li>
+        <li><ShieldCheck size={16} aria-hidden /><b>Pay securely</b><span>PayFast or Ozow. VYBE holds it until the work is done.</span></li>
+      </ol>
+
+      <div className="bk-bar">
+        <div><b>{price}</b><small role="status">{missing.length ? `Still needed: ${missing.join(', ')}` : 'Ready to send'}</small></div>
+        <button type="button" className="btn primary" disabled={busy || missing.length > 0} onClick={() => void send()}>Send booking request</button>
       </div>
-      <button className="btn primary book-send" disabled={busy} onClick={send}>Send booking request</button>
     </div>
   )
 }

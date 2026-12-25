@@ -2570,12 +2570,6 @@ button.crail-item { border: 0; padding: 0; background: none; text-align: left; f
 /* VYBE CONNECT (migration 49) */
 .pf-actions .pf-book { flex: 1 1 100%; min-height: 48px; border-radius: 999px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 .book-services { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); }
-.book-svc { display: flex; flex-direction: column; gap: 2px; cursor: pointer; position: relative; }
-.book-svc input { position: absolute; opacity: 0; pointer-events: none; }
-.book-svc.on { outline: 2px solid var(--brand); outline-offset: -2px; }
-.book-svc:focus-within { box-shadow: 0 0 0 3px var(--focus); }
-.book-how svg { vertical-align: -3px; margin-right: 4px; }
-.book-send { min-height: 48px; }
 .bk-st { font-weight: 600; }
 .bk-confirmed, .bk-completed { color: var(--ok); } .bk-disputed, .bk-cancelled, .bk-declined { color: var(--danger); } .bk-awaiting_payment, .bk-requested { color: var(--warn); }
 /* VYBE STAGE (migration 50) */
@@ -3258,7 +3252,6 @@ ul.opp-rail > li { flex: none; display: flex; }
 
 /* Network phases 4–6 */
 .bb-cta.bb-cta-off { background: rgba(255,255,255,.22); color: #fff; font-weight: 600; }
-.book-slots .chip { font-variant-numeric: tabular-nums; }
 .my-pulse .pulse-h { margin: 0; text-transform: uppercase; letter-spacing: .04em; font-size: .75rem; }
 .my-pulse .list .item a { padding: 6px 0; }
 .looking-for .chip.static { display: inline-flex; align-items: center; }
