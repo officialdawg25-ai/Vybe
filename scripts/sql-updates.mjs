@@ -1012,6 +1012,15 @@ end $$;`,
       ['only trusted-circle members can receive a location', "position('in_circle' in pg_get_functiondef('public.location_shared_with_me(uuid)'::regprocedure)) > 0"],
       ['signed-out visitors get none of it', "not has_function_privilege('anon', 'public.location_shared_with_me(uuid)', 'execute') and not has_function_privilege('anon', 'public.event_circle(uuid)', 'execute') and not has_function_privilege('anon', 'public.maps_usage_today()', 'execute')"],
     ] },
+  { n: 127, file: '20270214000119_event_broadcasts.sql', title: 'Hybrid tickets (venue, stream or both) and event broadcasting on Cloudflare Stream',
+    need: ["to_regprocedure('public.location_shared_with_me(uuid)') is not null", 'apply migration 126 (supabase/manual/update-126) first.'],
+    checks: [
+      ['stream-only tickets never open a gate', "exists (select 1 from pg_trigger where tgname = 'admission_not_stream' and tgrelid = 'public.ticket_admissions'::regclass)"],
+      ['the broadcast tables have row security', "(select bool_and(relrowsecurity) from pg_class where oid in ('public.event_broadcasts'::regclass, 'public.broadcast_sessions'::regclass, 'public.broadcast_outputs'::regclass, 'public.broadcast_recordings'::regclass))"],
+      ['members never read stream inputs or viewer sessions', "not has_column_privilege('authenticated', 'public.event_broadcasts', 'cf_input_id', 'select') and not has_table_privilege('authenticated', 'public.broadcast_sessions', 'select') and not has_function_privilege('authenticated', 'public.broadcast_set_state(uuid,boolean,boolean)', 'execute')"],
+      ['stream-only tickets carry the delivery charge', "position('broadcast_delivery_cents' in pg_get_functiondef('public.create_order(uuid,jsonb,text,text,text)'::regprocedure)) > 0"],
+      ['venue-only tickets no longer open ticket-holder streams', "position('access_mode' in pg_get_functiondef('public.can_watch_stream(uuid)'::regprocedure)) > 0"],
+    ] },
 ]
 
 for (const u of UPDATES) {

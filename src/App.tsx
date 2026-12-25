@@ -18,6 +18,7 @@ const Friends = lazy(() => import('./pages/Friends'))
 const Find = lazy(() => import('./pages/Find'))
 const Plans = lazy(() => import('./pages/Plans'))
 const PlanDetail = lazy(() => import('./pages/PlanDetail'))
+const Broadcast = lazy(() => import('./pages/broadcast'))
 const Communities = lazy(() => import('./pages/Communities'))
 const CommunityDetail = lazy(() => import('./pages/CommunityDetail'))
 const CommunitySpace = lazy(() => import('./pages/CommunitySpace'))
@@ -268,6 +269,7 @@ export function App() {
           <Route path="find" element={<Find />} />
           <Route path="plans" element={<Plans />} />
           <Route path="plans/:id" element={<PlanDetail />} />
+          <Route path="broadcast/*" element={<Broadcast />} />
           <Route path="pages/:slug" element={<OrgPage />} />
           <Route path="music" element={<ConsentGate docs={['music']} source="music" title="VYBE music" intro="The music library and the VYBE music player have their own terms: how you may listen to and use songs, and what you may upload."><Music /></ConsentGate>} />
           <Route path="music/r/:id" element={<ConsentGate docs={['music']} source="player" title="VYBE music" intro="The music library and the VYBE music player have their own terms: how you may listen to and use songs, and what you may upload."><ReleasePage /></ConsentGate>} />
