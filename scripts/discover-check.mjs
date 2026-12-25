@@ -173,6 +173,7 @@ await t.ctx.close()
 
 t = await open({ url: '/app/plans/e1', maps: true })
 check('event page: artwork hero with category eyebrow, Tickets and Save', (await t.page.locator('.ev-eyebrow').textContent())?.includes('UPCOMING CONCERTS') && await t.page.getByRole('button', { name: 'Tickets' }).isVisible() && await t.page.getByRole('button', { name: /Save/ }).isVisible())
+await t.page.locator('.guide summary').click()
 check('event page: guide card with start time, venue and directions', (await t.page.locator('.guide').first().textContent())?.includes('Starts at') && await t.page.getByRole('link', { name: 'Open directions in Google Maps' }).isVisible())
 const href = await t.page.getByRole('link', { name: 'Open directions in Google Maps' }).getAttribute('href')
 check('directions link is a plain Google Maps URL without any API key', /^https:\/\/www\.google\.com\/maps\/dir\//.test(href ?? '') && !/key=/.test(href ?? ''))
@@ -191,6 +192,7 @@ check('draft events are labelled and not attendable', await t.page.getByText('On
 await t.ctx.close()
 
 t = await open({ url: '/app/plans/e1' })
+await t.page.locator('.guide summary').click()
 check('maps unavailable on the event page: address and directions still shown, no map or route controls', await t.page.getByText('1 Long St').first().isVisible() && await t.page.locator('img.map-img').count() === 0 && await t.page.getByRole('button', { name: 'Drive' }).count() === 0)
 await t.ctx.close()
 

@@ -17,6 +17,7 @@ import { playSound } from '../lib/sounds'
 import type { EventRow } from '../lib/types'
 import { referralFor } from '../lib/reputation'
 import { priceOrder, type FeeTerms } from '../lib/pricing'
+import { rememberWatch } from '../lib/watchAfter'
 import { DESIGNS, GROUP_TIERS, MAIN_TIERS, SWATCHES, TIERS, guessTier } from '../lib/ticketTiers'
 import { SeatPicker, useCountdown } from './tickets/SeatPicker'
 import { TicketStub } from './tickets/TicketStub'
@@ -42,10 +43,10 @@ export function WhereCard({ e }: { e: EventRow }) {
       {km != null && <p className="t-meta" style={{ marginTop: 4 }}>{km < 1 ? 'Under 1 km' : `About ${Math.round(km)} km`} from {place.name} (straight line)</p>}
       {hasPlace && e.format !== 'online' && <MapPreview e={e} origin={place} />}
       {g && (
-        <div className="row" style={{ flexWrap: 'wrap', marginTop: 10 }}>
-          <a className="btn sm primary" href={g} target="_blank" rel="noopener noreferrer"><Navigation size={16} aria-hidden /> Directions</a>
-          {a && <a className="btn sm" href={a} target="_blank" rel="noopener noreferrer">Apple Maps</a>}
-          <button className="btn sm" onClick={share}><Share2 size={16} aria-hidden /> Share route</button>
+        <div style={{ display: 'grid', gridAutoFlow: 'column', gridAutoColumns: 'minmax(0, 1fr)', gap: 6, marginTop: 10 }}>
+          <a className="btn sm primary" style={{ padding: '0 6px', whiteSpace: 'nowrap' }} href={g} target="_blank" rel="noopener noreferrer"><Navigation size={15} aria-hidden /> Directions</a>
+          {a && <a className="btn sm" style={{ padding: '0 6px', whiteSpace: 'nowrap' }} href={a} target="_blank" rel="noopener noreferrer">Apple Maps</a>}
+          <button className="btn sm" style={{ padding: '0 6px', whiteSpace: 'nowrap' }} aria-label="Share route" onClick={share}><Share2 size={15} aria-hidden /> Share</button>
         </div>
       )}
     </section>
@@ -214,11 +215,14 @@ export function TicketsSection({ e, manage }: { e: EventRow; manage: boolean }) 
                 stub={can && buyerSeats(t) ? (
                   <button className="btn sm tk-seats" onClick={() => setPicking(t)}>{held[t.id] ? `${held[t.id].seats.length} seat${held[t.id].seats.length === 1 ? '' : 's'} · change` : 'Choose seats'}</button>
                 ) : can ? (
+                  n === 0 ? (
+                  <button className="tk-add" aria-label={`Add ${t.name}`} disabled={Math.min(t.max_per_order, t.left) < 1} onClick={() => setQty(q => ({ ...q, [t.id]: 1 }))}>Add</button>
+                ) : (
                   <div className="tk-qty" role="group" aria-label={`Quantity of ${t.name}`}>
-                    <button className="tk-qbtn" aria-label={`More ${t.name}`} disabled={n >= Math.min(t.max_per_order, t.left)} onClick={() => setQty(q => ({ ...q, [t.id]: n + 1 }))}><Plus size={18} aria-hidden /></button>
+                    <button className="tk-qbtn" aria-label={`Fewer ${t.name}`} onClick={() => setQty(q => ({ ...q, [t.id]: n - 1 }))}><Minus size={16} aria-hidden /></button>
                     <output aria-live="polite">{n}</output>
-                    <button className="tk-qbtn" aria-label={`Fewer ${t.name}`} disabled={n === 0} onClick={() => setQty(q => ({ ...q, [t.id]: n - 1 }))}><Minus size={18} aria-hidden /></button>
-                  </div>) : manage ? <span className="tk-stub-sold"><b>{t.quantity_total - t.left}</b>/{t.quantity_total}<br />sold</span> : <span className="tk-stub-note">{soldOut ? 'SOLD OUT' : locked ? 'SOON' : '—'}</span>} />
+                    <button className="tk-qbtn" aria-label={`More ${t.name}`} disabled={n >= Math.min(t.max_per_order, t.left)} onClick={() => setQty(q => ({ ...q, [t.id]: n + 1 }))}><Plus size={16} aria-hidden /></button>
+                  </div>)) : manage ? <span className="tk-stub-sold"><b>{t.quantity_total - t.left}</b>/{t.quantity_total}<br />sold</span> : <span className="tk-stub-note">{soldOut ? 'SOLD OUT' : locked ? 'SOON' : '—'}</span>} />
               {manage && <ManageType t={t} onChanged={types.reload} />}
             </li>)
         })}</ul></>
@@ -245,7 +249,9 @@ type CheckoutItem = { ticket_type_id: string; qty: number; name: string; price: 
  * with its official mark, and a branded hand-over while the order is reserved and the provider's secure page opens.
  * The provider's own page (card or bank details) is theirs; VYBE never sees those details.
  */
-function CheckoutSheet({ e, items, subtotal, units, onClose, broadcast }: { e: EventRow; items: CheckoutItem[]; subtotal: number; units: number; onClose: () => void; broadcast?: boolean }) {
+export function CheckoutSheet({ e, items, subtotal, units, onClose, broadcast, watch }: { e: EventRow; items: CheckoutItem[]; subtotal: number; units: number; onClose: () => void; broadcast?: boolean
+  /** Buying from the broadcast screen: where to go once the ticket is theirs. */
+  watch?: { id: string; done: () => void } }) {
   // What the buyer pays on top, from the same terms the server prices with (migration 30). Older servers: unknown (null).
   const terms = useAsync(async () => {
     if (!subtotal) return null
@@ -269,7 +275,8 @@ function CheckoutSheet({ e, items, subtotal, units, onClose, broadcast }: { e: E
       const lines = items.map(i => ({ ticket_type_id: i.ticket_type_id, qty: i.qty })), ref = subtotal > 0 ? referralFor(e.id) : null
       const o = items.some(i => i.seats?.length) ? await createSeatedOrder(e.id, lines, provider, key.current, ref) : await createOrder(e.id, lines, provider, key.current, ref)
       orderId = o.id
-      if (o.status === 'paid') { playSound('success'); nav(`/app/orders/${o.id}?welcome=1`, { replace: true }); return }
+      if (o.status === 'paid') { playSound('success'); if (watch) { onClose(); watch.done() } else nav(`/app/orders/${o.id}?welcome=1`, { replace: true }); return }
+      if (watch) rememberWatch(o.id, watch.id)
       setStep(2)
       const c = await startPayment(o.id)
       setStep(3)

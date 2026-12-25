@@ -36,7 +36,7 @@ function Row({ b }: { b: BroadcastItem }) {
       {b.entitlement === 'manager' && <Link className="btn sm" to={`/app/broadcast/${b.id}/control`}>Control room</Link>}
       {can && b.status !== 'ended' && <Link className={`btn sm${live ? ' primary' : ''}`} to={`/app/broadcast/${b.id}`}><Play size={15} aria-hidden /> {live ? 'Watch' : 'Open'}</Link>}
       {can && b.status === 'ended' && b.replay && <Link className="btn sm primary" to={`/app/broadcast/${b.id}`}><Clapperboard size={15} aria-hidden /> Replay</Link>}
-      {!can && b.status !== 'ended' && <a className="btn sm" href="#tickets-anchor"><Ticket size={15} aria-hidden /> Get a ticket to watch</a>}
+      {!can && b.status !== 'ended' && <Link className="btn sm primary" to={`/app/broadcast/${b.id}`}><Ticket size={15} aria-hidden /> Get a ticket to watch</Link>}
       {!can && b.status === 'ended' && <span className="t-meta">Ticket holders only</span>}
     </div>
   )

@@ -1,0 +1,11 @@
+.eg > summary { list-style: none; cursor: pointer; }
+.eg > summary::-webkit-details-marker { display: none; }
+.eg-sub { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.eg-chev { flex: none; color: var(--text-3); margin-right: 11px; transition: transform .18s; }
+.eg[open] > summary .eg-chev { transform: rotate(180deg); }
+.eg > .guide-row, .eg + .guide-row { border-top: 1px solid var(--line); }
+.eg[open] > .guide-row { background: var(--surface-2); }
+.eg-types { display: grid; gap: 8px; margin: 0 0 14px; padding: 0; list-style: none; }
+.eg-types li { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; }
+.eg-types b, .eg-types small { display: block; }
+.eg-types small { color: var(--text-3); font-size: .8rem; }

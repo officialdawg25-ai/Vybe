@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { CalendarPlus, Check, Clock, Receipt as ReceiptIcon, RotateCcw, Share2, Ticket as TicketIcon, XCircle } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAsync } from '../lib/hooks'
@@ -12,6 +12,7 @@ import { formatEventTime } from '../lib/format'
 import { ProviderLogo } from '../components/brand/PaymentMarks'
 import { TicketPass, type PassTicket } from '../components/tickets/TicketPass'
 import { PUBLIC_ORIGIN } from '../lib/native'
+import { forgetWatch, watchFor } from '../lib/watchAfter'
 
 interface Ev { id: string; title: string; starts_at: string; ends_at: string | null; timezone: string; venue: string | null; address: string | null; city: string | null; online_url: string | null }
 interface Order { id: string; status: string; total_cents: number; fee_cents: number; subtotal_cents: number; provider: string | null; event_id: string; created_at: string; paid_at: string | null; events: Ev | null }
@@ -51,6 +52,17 @@ export default function OrderPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status])
   useEffect(() => { if (status === 'paid') playSound('success') }, [status])
+  // Bought from a broadcast screen: go straight back to it if it is on air; otherwise offer it below.
+  const nav = useNavigate()
+  const watch = id ? watchFor(id) : null
+  useEffect(() => {
+    if (status !== 'paid' || !id || !watch) return
+    let alive = true
+    void import('../lib/broadcast').then(b => b.state(watch)).then(s => {
+      if (alive && (s === 'live' || s === 'interrupted')) { forgetWatch(id); nav(`/app/broadcast/${watch}`, { replace: true }) }
+    }).catch(() => { /* the button below still opens it */ })
+    return () => { alive = false }
+  }, [status, id, watch, nav])
 
   if (order.loading && !order.data) return <Spinner />
   if (order.error) return <ErrorState message={order.error} onRetry={order.reload} />
@@ -106,6 +118,7 @@ export default function OrderPage() {
         </section>
       ) : tickets.loading ? <Spinner /> : null)}
 
+      {paid && watch && <Link className="btn primary" style={{ margin: '0 0 12px' }} to={`/app/broadcast/${watch}`}>Watch the broadcast</Link>}
       {paid && ev && (
         <div className="paid-actions">
           <button className="paid-act" onClick={() => downloadIcs({ ...ev, online_url: ev.online_url })}><CalendarPlus size={20} aria-hidden /><span>Add to calendar</span></button>

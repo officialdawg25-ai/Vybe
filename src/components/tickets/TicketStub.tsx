@@ -9,9 +9,9 @@ import './ticket.css'
 const ICON: Record<TierKey, typeof Ticket> = { general: Ticket, early_bird: Sparkles, vip: Crown, vvip: Gem, backstage: Star, student: GraduationCap, table: Users, group: Users }
 
 /**
- * A ticket printed on its tier's stock (ivory paper, violet card, black and gold foil, holographic obsidian, brushed
- * aluminium, white card), with the organiser's accent on the stripe, an optional finish, perks, what it includes, and a
- * perforated stub on the right for whatever the screen needs there (quantity, a status, "preview").
+ * A ticket worn as a wristband, woven in its tier's stock (ivory paper, violet card, black and gold foil, holographic obsidian, brushed
+ * aluminium, white card), with the organiser's accent at the snap end, an optional finish, perks, what it includes, and a
+ * tail past the keeper on the right for whatever the screen needs there (quantity, a status, "preview").
  * Purely visual: prices, stock, entry and playback rules all live on the server.
  *
  * `access` is shown only where the caller knows it applies: events that have a broadcast, and online tickets.
@@ -34,19 +34,22 @@ export function TicketStub({ tier, accent, design = 'aurora', name, eventTitle, 
     <div className="tk-sh">
       <div className={`tk tk-${design}${compact ? ' tk-compact' : ''}${spent ? ' tk-spent' : ''} ${className}`} style={style} data-tier={key}>
         <span className="tk-edge" aria-hidden />
-        <span className="tk-vmark" aria-hidden><VMark size={compact ? 54 : 86} tone={spent ? 'dark' : 'light'} /></span>
+        <span className="tk-snap" aria-hidden />
+        <span className="tk-vmark" aria-hidden><VMark size={compact ? 46 : 64} tone={spent ? 'dark' : 'light'} /></span>
         <div className="tk-main">
           <div className="tk-top">
-            <span className="tk-class"><Icon size={13} aria-hidden /><span className="tk-class-t">{t.label}</span></span>
+            <div className="tk-name">{name}</div>
             {price && <span className="tk-price">{price}</span>}
           </div>
-          <div className="tk-name">{name}</div>
+          <div className="tk-line">
+            <span className="tk-class"><Icon size={12} aria-hidden /><span className="tk-class-t">{t.label}</span></span>
+            {access && <AccessBand access={access} />}
+            {foot && !compact && <span className="tk-foot">{foot}</span>}
+          </div>
           {eventTitle && <div className="tk-event">{eventTitle}</div>}
           {meta && <div className="tk-meta">{meta}</div>}
-          {access && <AccessBand access={access} />}
           {!!perks?.length && <ul className="tk-perks" aria-label="Perks">{perks.map(p => <li key={p}>{p}</li>)}</ul>}
           {children}
-          {foot && !compact && <div className="tk-foot"><span>{foot}</span><span className="tk-brand" aria-hidden>VYBE</span></div>}
         </div>
         {stub !== undefined && <div className="tk-stub">{stub}</div>}
       </div>

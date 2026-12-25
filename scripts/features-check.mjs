@@ -228,7 +228,7 @@ async function ctxWith({ signedIn = true, profile = me(), width = 1280, pay = 'o
   check('event: shows directions, lineup placeholder and tickets', await page.getByRole('link', { name: /Directions/ }).isVisible() && await page.getByText('General').first().isVisible())
   const href = await page.getByRole('link', { name: /Directions/ }).getAttribute('href')
   check('event: directions link targets the venue coordinates', /destination=-33\.92%2C18\.42/.test(href), href)
-  await page.getByRole('button', { name: 'More General' }).click(); await page.getByRole('button', { name: 'More General' }).click()
+  await page.getByRole('button', { name: 'Add General' }).click(); await page.getByRole('button', { name: 'More General' }).click()
   check('tickets: quantity stepper respects the live total', await page.locator('.tix-bar').getByText('2 tickets').isVisible() && /Checkout · R\s?300/.test(await page.locator('.tix-cta').innerText()), (await page.locator('main').innerText()).slice(0, 1500))
   await page.getByRole('button', { name: /^Checkout/ }).click()
   await page.locator('label.co-opt').nth(1).click()   // PayFast, then Ozow (shown by their official marks)
@@ -240,7 +240,7 @@ async function ctxWith({ signedIn = true, profile = me(), width = 1280, pay = 'o
   await ctx.close()
   const f = await ctxWith({ pay: 'down' }); const p2 = await f.ctx.newPage()
   await p2.goto(BASE + '/app/plans/e1'); await p2.waitForTimeout(800)
-  await p2.getByRole('button', { name: 'More General' }).click(); await p2.getByRole('button', { name: /^Checkout/ }).click(); await p2.locator('.pcs input').last().check(); await p2.getByRole('button', { name: /^Pay .* securely/ }).click(); await p2.waitForTimeout(700)
+  await p2.getByRole('button', { name: 'Add General' }).click(); await p2.getByRole('button', { name: /^Checkout/ }).click(); await p2.locator('.pcs input').last().check(); await p2.getByRole('button', { name: /^Pay .* securely/ }).click(); await p2.waitForTimeout(700)
   check('tickets: if payment cannot start, the error is shown and the held order is cancelled', await p2.getByRole('alert').filter({ hasText: /not configured/ }).isVisible() && f.state.calls.includes('rpc cancel_my_order'))
   await f.ctx.close()
 }

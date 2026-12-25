@@ -16,6 +16,21 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: '2026-12-25', title: 'Slimmer tickets, buy online tickets from the broadcast, and a tidier event page', pr: null, delivery: 'live',
+    features: [
+      'Buy an online ticket on the broadcast screen itself; if the show is on air you go straight in.',
+    ],
+    improvements: [
+      'Tickets are now slim wristband-style passes.',
+      'Planning together is one card with Decide, Jobs and Costs, and asks people to start things only when you run a plan others are on.',
+      'When, where and online fold into one toggle on the event page, and the price line follows your ticket types.',
+      'Directions, Apple Maps and Share sit side by side.',
+    ],
+    security: [
+      'Paid ticket sales now need saved organiser details and a venue booking for each event, checked by VYBE.',
+    ],
+  },
+  {
     date: '2026-12-25', title: 'Venue tickets and online tickets, kept separate', pr: null, delivery: 'live',
     improvements: [
       'Every ticket now does one thing: a venue ticket gets you in at the door, and an online ticket plays the event’s broadcast on VYBE. There are no more “Venue + online” tickets, so one ticket can’t be used at the door and online at the same time.',

@@ -43,6 +43,24 @@ export async function loadReview(eventId: string): Promise<ReviewState | null> {
 export const addEvidence = (eventId: string, kind: EvidenceKind, note: string, filePath: string | null) => rpc<string>('add_event_evidence', { p_event: eventId, p_kind: kind, p_note: note, p_file_path: filePath })
 export const submitForReview = (eventId: string, note: string) => rpc<string>('submit_event_for_sales_review', { p_event: eventId, p_note: note })
 
+/* ---------------------------------------------------------------- seller checks (migration 122) */
+export interface SellerCheck {
+  credential: { id: string; kind: 'individual' | 'business'; legal_name: string; registration_number: string; phone: string; file_path: string; status: 'pending' | 'verified' | 'rejected' | 'expired'; review_reason: string } | null
+  venue: { venue_name: string; contact_name: string; contact_phone: string; booking_ref: string; file_path: string } | null
+  flags: string[]
+}
+/** Null on a server without migration 122: the older free-form evidence form is used instead. */
+export async function sellerChecks(eventId: string): Promise<SellerCheck | null> {
+  const { data, error } = await supabase.rpc('seller_checks', { p_event: eventId })
+  if (error) { if (isMissingSchema(error) || /seller_checks|PGRST202/.test(`${error.code} ${error.message}`)) return null; throw new Error(error.message) }
+  return data && typeof data === 'object' && 'flags' in data ? data as SellerCheck : null
+}
+export const saveOrganiser = (eventId: string, o: { kind: string; name: string; registration: string; phone: string; path: string | null }) =>
+  rpc<void>('save_organiser_credentials', { p_event: eventId, p_kind: o.kind, p_legal_name: o.name, p_registration: o.registration, p_phone: o.phone, p_file_path: o.path })
+export const saveVenueProof = (eventId: string, v: { venue: string; contact: string; phone: string; reference: string; path: string | null; sha: string }) =>
+  rpc<void>('save_venue_proof', { p_event: eventId, p_venue: v.venue, p_contact: v.contact, p_phone: v.phone, p_reference: v.reference, p_file_path: v.path, p_file_sha: v.sha })
+export const verifyOrganiser = (id: string, status: 'verified' | 'rejected', reason: string) => rpc<void>('admin_verify_organiser', { p_id: id, p_status: status, p_reason: reason })
+
 /* ---------------------------------------------------------------- door staff and admission */
 export interface Staff { user_id: string; role: string; profiles: { username: string; display_name: string } | null }
 export async function loadStaff(eventId: string): Promise<Staff[] | null> {

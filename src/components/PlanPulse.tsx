@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, CheckCircle2, Circle, ListChecks, Plus, Trash2, Vote, Wallet } from 'lucide-react'
+import { Check, CheckCircle2, Circle, ListChecks, Plus, Trash2, UserPlus, Vote, Wallet } from 'lucide-react'
 import { useAsync } from '../lib/hooks'
 import { Avatar, Sheet, errMsg, toast } from '../ui'
 import { useAuth } from '../auth/AuthProvider'
@@ -7,6 +7,7 @@ import {
   STAGES, STAGE_TEXT, addCost, addDecision, addTask, closeDecision, deleteCost, loadPulse, rands, setTask, until, vote,
   type PulseDecision, type Stage,
 } from '../lib/plans'
+import './planpulse.css'
 
 /** The lifecycle as eight named steps; the current one is marked. Worked out by the server, never a progress number. */
 export function StageTrail({ stage }: { stage: Stage }) {
@@ -27,13 +28,16 @@ export function StageTrail({ stage }: { stage: Stage }) {
 }
 
 /** VYBE Pulse: decide, divide the jobs and note costs together. Only people taking part see it (enforced by RLS). */
-export function PlanPulse({ eventId, reloadKey }: { eventId: string; reloadKey?: unknown }) {
+export function PlanPulse({ eventId, reloadKey, organiser, hasGroup, onInvite }: { eventId: string; reloadKey?: unknown
+  /** This member runs the plan, and whether anyone else is on it: only then are the “create” actions offered. */
+  organiser?: boolean; hasGroup?: boolean; onInvite?: () => void }) {
   const { uid } = useAuth()
   const p = useAsync(() => loadPulse(eventId), [eventId, reloadKey])
   const [ask, setAsk] = useState(false)
   const [taskText, setTaskText] = useState('')
   const [cost, setCost] = useState(false)
   const [busy, setBusy] = useState('')
+  const [picked, setTab] = useState<'decide' | 'jobs' | 'costs' | null>(null)
   const pulse = p.data
   if (!pulse) return null
   const run = async (key: string, fn: () => Promise<unknown>, ok?: string) => {
@@ -41,62 +45,83 @@ export function PlanPulse({ eventId, reloadKey }: { eventId: string; reloadKey?:
     try { await fn(); if (ok) toast(ok); p.reload() } catch (e) { toast(errMsg(e)) } finally { setBusy('') }
   }
   const stage = pulse.stage
-  if (!pulse.role) return stage ? <section className="pl-pulse" id="pulse" aria-label="Plan stage"><StageTrail stage={stage} /></section> : null
+  const decisions = pulse.decisions ?? [], tasks = pulse.tasks ?? [], costs = pulse.costs ?? []
+  const any = decisions.length + tasks.length + costs.length > 0
+  const lead = Boolean(organiser || pulse.role === 'host')
   const edit = Boolean(pulse.can_edit && pulse.enabled)
-  const open = (pulse.decisions ?? []).filter(d => !d.closed_at)
-  const done = (pulse.decisions ?? []).filter(d => d.closed_at)
+  const make = edit && lead && Boolean(hasGroup)
+  // Nothing to take part in and nobody to plan with: the event page stays about the event.
+  if (!pulse.role) return stage ? <section className="pl-pulse" id="pulse" aria-label="Plan stage"><StageTrail stage={stage} /></section> : null
+  if (!any && !lead) return null
+  if (!any && !hasGroup) return onInvite ? (
+    <section className="pl-pulse pl-alone" id="pulse" aria-label="Planning together">
+      <UserPlus size={20} aria-hidden /><span className="grow"><b>Plan it together</b><small>Invite people to vote, share jobs and split costs.</small></span>
+      <button type="button" className="btn sm" onClick={onInvite}>Invite</button>
+    </section>
+  ) : null
+  const open = decisions.filter(d => !d.closed_at)
+  const done = decisions.filter(d => d.closed_at)
+  const tabs = ([
+    { id: 'decide', label: 'Decide', icon: Vote, n: open.length, has: decisions.length },
+    { id: 'jobs', label: 'Jobs', icon: ListChecks, n: tasks.filter(t => !t.done_at).length, has: tasks.length },
+    { id: 'costs', label: 'Costs', icon: Wallet, n: costs.length, has: costs.length },
+  ] as const).filter(t => make || t.has)
+  const tab = tabs.find(t => t.id === picked)?.id ?? tabs[0]?.id
   return (
-    <section className="pl-pulse" id="pulse" aria-labelledby="pulse-h">
+    <section className="pl-pulse card pl-card" id="pulse" aria-labelledby="pulse-h">
       <h2 id="pulse-h" className="t-section">Planning together</h2>
       {stage && <StageTrail stage={stage} />}
       {!pulse.enabled && <p className="notice" role="status">Planning together is paused for now. Everything you added is kept.</p>}
       {pulse.role === 'invited' && <p className="t-meta">Say you’re going or interested to vote and take on jobs.</p>}
-
-      <div className="pl-block">
-        <div className="pl-block-h"><Vote size={18} aria-hidden /><h3>Decisions</h3>{edit && <button className="btn sm" onClick={() => setAsk(true)}><Plus size={16} aria-hidden /> Ask the group</button>}</div>
-        {!open.length && !done.length && <p className="t-meta">Nothing to decide yet. Ask where, when or what, and everyone votes.</p>}
-        {open.map(d => <DecisionCard key={d.id} d={d} edit={edit} host={pulse.role === 'host'} busy={busy} run={run} />)}
-        {done.map(d => <DecisionCard key={d.id} d={d} edit={false} host={false} busy={busy} run={run} />)}
+      <div className="pl-tabs" role="tablist" aria-label="Planning">
+        {tabs.map(t => <button key={t.id} type="button" role="tab" id={`pl-tab-${t.id}`} aria-selected={tab === t.id} aria-controls="pl-panel" onClick={() => setTab(t.id)}>
+          <t.icon size={16} aria-hidden /> {t.label}{t.n > 0 && <span className="pl-n">{t.n}</span>}</button>)}
       </div>
-
-      <div className="pl-block">
-        <div className="pl-block-h"><ListChecks size={18} aria-hidden /><h3>Who’s doing what</h3></div>
-        <ul className="pl-tasks">
-          {(pulse.tasks ?? []).map(t => {
-            const mineTask = t.assignee?.id === uid
-            return (
-              <li key={t.id} className={t.done_at ? 'done' : ''}>
-                <button className="pl-tick" disabled={!edit || Boolean(busy)} aria-label={t.done_at ? `Mark “${t.title}” not done` : `Mark “${t.title}” done`}
-                  onClick={() => void run(t.id, () => setTask(t.id, t.done_at ? 'undo' : 'done'))}>{t.done_at ? <CheckCircle2 size={22} /> : <Circle size={22} />}</button>
-                <span className="grow"><b>{t.title}</b>{t.due_at && !t.done_at && <small className="t-meta"> · due {until(t.due_at)}</small>}</span>
-                {t.assignee ? <span className="pl-who" title={t.assignee.display_name ?? t.assignee.username}><Avatar path={t.assignee.avatar_path} name={t.assignee.display_name ?? t.assignee.username} size="sm" uid={t.assignee.id} /></span>
-                  : edit && !t.done_at && <button className="btn sm" disabled={Boolean(busy)} onClick={() => void run(t.id, () => setTask(t.id, 'claim'), 'It’s yours')}>I’ll do it</button>}
-                {edit && (mineTask || t.mine || pulse.role === 'host') && <button className="icon-btn sm" aria-label={`Remove “${t.title}”`} disabled={Boolean(busy)} onClick={() => void run(t.id, () => setTask(t.id, 'delete'))}><Trash2 size={16} /></button>}
-              </li>
-            )
-          })}
-        </ul>
-        {edit && (
-          <form className="pl-add" onSubmit={ev => { ev.preventDefault(); const v = taskText.trim(); if (v.length < 2) return; void run('task', () => addTask(eventId, v, null)).then(() => setTaskText('')) }}>
-            <input className="input" aria-label="Add a job" placeholder="Add a job, like “Bring the speaker”" maxLength={140} value={taskText} onChange={e => setTaskText(e.target.value)} />
-            <button className="btn" disabled={busy === 'task' || taskText.trim().length < 2}>Add</button>
-          </form>
-        )}
-      </div>
-
-      <div className="pl-block">
-        <div className="pl-block-h"><Wallet size={18} aria-hidden /><h3>Costs</h3>{edit && <button className="btn sm" onClick={() => setCost(true)}><Plus size={16} aria-hidden /> Add a cost</button>}</div>
-        {!(pulse.costs ?? []).length ? <p className="t-meta">Note what things cost so everyone knows before they commit. Nothing is charged here.</p> : (
-          <>
-            <ul className="pl-costs">
-              {pulse.costs!.map(c => (
-                <li key={c.id}><span className="grow">{c.label}</span><b>{rands(c.amount_cents)}</b><small className="t-meta">{c.per === 'person' ? ' each' : ' total'}</small>
-                  {edit && (c.mine || pulse.role === 'host') && <button className="icon-btn sm" aria-label={`Remove ${c.label}`} disabled={Boolean(busy)} onClick={() => void run(c.id, () => deleteCost(c.id))}><Trash2 size={16} /></button>}</li>
-              ))}
-            </ul>
-            {pulse.estimate_each_cents != null && <p className="pl-each">About <b>{rands(pulse.estimate_each_cents)}</b> each, split between the {pulse.going} going.</p>}
-          </>
-        )}
+      <div id="pl-panel" role="tabpanel" aria-labelledby={`pl-tab-${tab}`}>
+        {tab === 'decide' && <>
+          {!decisions.length && <p className="t-meta pl-empty">Nothing to decide yet. Ask where, when or what, and everyone votes.</p>}
+          {open.map(d => <DecisionCard key={d.id} d={d} edit={edit} host={pulse.role === 'host'} busy={busy} run={run} />)}
+          {done.map(d => <DecisionCard key={d.id} d={d} edit={false} host={false} busy={busy} run={run} />)}
+          {make && <button className="btn block" onClick={() => setAsk(true)}><Plus size={16} aria-hidden /> Ask the group</button>}
+        </>}
+        {tab === 'jobs' && <>
+          {!tasks.length && <p className="t-meta pl-empty">List what needs doing, and people pick what they’ll bring or sort out.</p>}
+          <ul className="pl-tasks">
+            {tasks.map(t => {
+              const mineTask = t.assignee?.id === uid
+              return (
+                <li key={t.id} className={t.done_at ? 'done' : ''}>
+                  <button className="pl-tick" disabled={!edit || Boolean(busy)} aria-label={t.done_at ? `Mark “${t.title}” not done` : `Mark “${t.title}” done`}
+                    onClick={() => void run(t.id, () => setTask(t.id, t.done_at ? 'undo' : 'done'))}>{t.done_at ? <CheckCircle2 size={22} /> : <Circle size={22} />}</button>
+                  <span className="grow"><b>{t.title}</b>{t.due_at && !t.done_at && <small className="t-meta"> · due {until(t.due_at)}</small>}</span>
+                  {t.assignee ? <span className="pl-who" title={t.assignee.display_name ?? t.assignee.username}><Avatar path={t.assignee.avatar_path} name={t.assignee.display_name ?? t.assignee.username} size="sm" uid={t.assignee.id} /></span>
+                    : edit && !t.done_at && <button className="btn sm" disabled={Boolean(busy)} onClick={() => void run(t.id, () => setTask(t.id, 'claim'), 'It’s yours')}>I’ll do it</button>}
+                  {edit && (mineTask || t.mine || pulse.role === 'host') && <button className="icon-btn sm" aria-label={`Remove “${t.title}”`} disabled={Boolean(busy)} onClick={() => void run(t.id, () => setTask(t.id, 'delete'))}><Trash2 size={16} /></button>}
+                </li>
+              )
+            })}
+          </ul>
+          {make && (
+            <form className="pl-add" onSubmit={ev => { ev.preventDefault(); const v = taskText.trim(); if (v.length < 2) return; void run('task', () => addTask(eventId, v, null)).then(() => setTaskText('')) }}>
+              <input className="input" aria-label="Add a job" placeholder="Add a job, like “Bring the speaker”" maxLength={140} value={taskText} onChange={e => setTaskText(e.target.value)} />
+              <button className="btn" disabled={busy === 'task' || taskText.trim().length < 2}>Add</button>
+            </form>
+          )}
+        </>}
+        {tab === 'costs' && <>
+          {!costs.length ? <p className="t-meta pl-empty">Note what things cost so everyone knows before they commit. Nothing is charged here.</p> : (
+            <>
+              <ul className="pl-costs">
+                {costs.map(c => (
+                  <li key={c.id}><span className="grow">{c.label}</span><b>{rands(c.amount_cents)}</b><small className="t-meta">{c.per === 'person' ? ' each' : ' total'}</small>
+                    {edit && (c.mine || pulse.role === 'host') && <button className="icon-btn sm" aria-label={`Remove ${c.label}`} disabled={Boolean(busy)} onClick={() => void run(c.id, () => deleteCost(c.id))}><Trash2 size={16} /></button>}</li>
+                ))}
+              </ul>
+              {pulse.estimate_each_cents != null && <p className="pl-each">About <b>{rands(pulse.estimate_each_cents)}</b> each, split between the {pulse.going} going.</p>}
+            </>
+          )}
+          {make && <button className="btn block" onClick={() => setCost(true)}><Plus size={16} aria-hidden /> Add a cost</button>}
+        </>}
       </div>
 
       {ask && <AskSheet onClose={() => setAsk(false)} onAsk={(q, opts, closes) => run('ask', () => addDecision(eventId, q, opts, closes), 'Asked. Everyone taking part can vote.').then(() => setAsk(false))} />}

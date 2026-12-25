@@ -129,7 +129,7 @@ const OTHER = 'bbbbbbbb-0000-4000-8000-000000000002'
   check('no page errors (event)', t.errors.length === 0, t.errors.join(' | '))
 
   // 2. Checkout: official payment marks, full price, hand-over to PayFast.
-  await t.page.getByRole('button', { name: 'More VIP' }).click()
+  await t.page.getByRole('button', { name: 'Add VIP' }).click()
   await t.page.getByRole('button', { name: /Checkout/ }).click(); await t.page.waitForTimeout(600); await shot(t.page, '22-checkout')
   const dlg = t.page.locator('[role="dialog"]')
   const co = (await dlg.innerText()).replace(/ /g, ' ')

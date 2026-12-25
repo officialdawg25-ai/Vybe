@@ -1,0 +1,13 @@
+.pl-card { padding: 16px 14px; }
+.pl-card .t-section { margin-top: 0; }
+.pl-card .pl-stage { border: 0; padding: 4px 0 12px; margin-bottom: 4px; background: none; }
+.pl-tabs { display: flex; gap: 4px; padding: 4px; margin: 8px 0 12px; border-radius: var(--r-pill); background: var(--surface-2); }
+.pl-tabs button { flex: 1; min-width: 0; min-height: 40px; padding: 0 4px; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: var(--r-pill); background: none; color: var(--text-3); font: 700 .85rem var(--font); cursor: pointer; }
+.pl-tabs button[aria-selected='true'] { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
+.pl-n { min-width: 18px; padding: 1px 5px; border-radius: 99px; background: var(--brand-soft); font-size: .7rem; }
+.pl-empty { padding: 6px 2px 12px; }
+.pl-card .pl-dec { background: var(--surface-2); border-color: transparent; }
+.pl-alone { display: flex; align-items: center; gap: 12px; padding: 14px; border: 1px dashed var(--line); border-radius: 16px; }
+.pl-alone > svg { flex: none; color: var(--brand); }
+.pl-alone b, .pl-alone small { display: block; }
+.pl-alone small { color: var(--text-3); }

@@ -9,7 +9,7 @@ import { SOURCE_LABEL } from '../../lib/finance'
 import { modelScenario, priceOrder, type FeeTerms } from '../../lib/pricing'
 import {
   EVIDENCE_LABEL, REVIEW_LABEL, createFeePolicy, decideEvidence, exceptions, feePolicies, loadReview, paymentNotifications, reconcile, resolveException,
-  reviewEventSales, reviewQueue, revenueBySource, setLineupStatus, ticketFinance, type ExceptionCase, type QueueItem, type SalesReview,
+  reviewEventSales, reviewQueue, sellerChecks, verifyOrganiser, revenueBySource, setLineupStatus, ticketFinance, type ExceptionCase, type QueueItem, type SalesReview,
 } from '../../lib/trust'
 import {
   ENFORCED, RISK_ACTIONS, closeComplaint, decideRiskCase, escalatedComplaints, moderateReview, recentReviews, riskCases, riskRules, setRiskRule, subjectLink,
@@ -78,9 +78,10 @@ function ReviewDetail({ item, onBack }: { item: QueueItem; onBack: () => void })
     if (error) throw error
     return (data ?? []) as { id: string; name: string; role: string; status: string; status_note: string }[]
   }, [item.id])
+  const checks = useAsync(() => sellerChecks(item.id), [item.id])
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
-  const act = async (fn: () => Promise<unknown>, ok: string) => { if (busy) return; setBusy(true); try { await fn(); toast(ok); st.reload(); lineup.reload() } catch (e) { toast(errMsg(e)) } finally { setBusy(false) } }
+  const act = async (fn: () => Promise<unknown>, ok: string) => { if (busy) return; setBusy(true); try { await fn(); toast(ok); st.reload(); lineup.reload(); checks.reload() } catch (e) { toast(errMsg(e)) } finally { setBusy(false) } }
   const s = st.data?.status ?? item.sales_review
   const moves: { to: SalesReview; label: string; needsReason?: boolean; kind?: string }[] =
     s === 'submitted' ? [{ to: 'under_review', label: 'Start review' }, { to: 'approved', label: 'Approve sales', kind: 'primary' }, { to: 'rejected', label: 'Request changes', needsReason: true, kind: 'danger' }]
@@ -95,6 +96,23 @@ function ReviewDetail({ item, onBack }: { item: QueueItem; onBack: () => void })
       {st.loading && !st.data ? <Spinner /> : st.error ? <ErrorState message={st.error} onRetry={st.reload} /> : st.data && (
         <>
           {st.data.note && <p className="notice">Organiser note / last decision: {st.data.note}</p>}
+          {checks.data && <div className="card">
+            <h3 className="t-name" style={{ marginBottom: 6 }}>Organiser and venue</h3>
+            {checks.data.flags.map(f => <p key={f} className="notice err" role="alert">{f}</p>)}
+            {checks.data.credential ? <div className="item">
+              <div className="row between"><b>{checks.data.credential.legal_name}</b><span className="tag">{checks.data.credential.status}</span></div>
+              <p className="t-meta">{checks.data.credential.kind}{checks.data.credential.registration_number ? ` · reg ${checks.data.credential.registration_number}` : ''} · {checks.data.credential.phone}</p>
+              <EvidenceFile path={checks.data.credential.file_path} />
+              {checks.data.credential.status !== 'verified' && <div className="row" style={{ gap: 6, marginTop: 6 }}>
+                <button className="btn sm" disabled={busy} onClick={() => act(() => verifyOrganiser(checks.data!.credential!.id, 'verified', reason), 'Organiser verified')}>Verify organiser</button>
+                <button className="btn sm danger" disabled={busy} onClick={() => act(() => verifyOrganiser(checks.data!.credential!.id, 'rejected', reason), 'Organiser refused')}>Refuse (uses the reason below)</button></div>}
+            </div> : <p className="t-meta">No organiser details saved.</p>}
+            {checks.data.venue ? <div className="item">
+              <b>{checks.data.venue.venue_name}</b>
+              <p className="t-meta">Confirmed by {checks.data.venue.contact_name} · <a href={`tel:${checks.data.venue.contact_phone}`}>{checks.data.venue.contact_phone}</a> · ref {checks.data.venue.booking_ref}. Call them before approving.</p>
+              <EvidenceFile path={checks.data.venue.file_path} />
+            </div> : <p className="t-meta">No venue booking saved for this event.</p>}
+          </div>}
           <div className="card">
             <h3 className="t-name" style={{ marginBottom: 6 }}>Evidence</h3>
             {!st.data.evidence.length ? <p className="t-meta">None submitted.</p> : st.data.evidence.map(e => (

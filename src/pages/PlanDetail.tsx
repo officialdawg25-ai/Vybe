@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { EventRecapLink } from '../components/EventRecap'
-import { ArrowLeft, Bookmark, BookmarkCheck, CalendarPlus, ExternalLink, Eye, Globe, ImagePlus, MapPin, Share2, Ticket, UsersRound } from 'lucide-react'
+import { ArrowLeft, Bookmark, BookmarkCheck, Eye, ImagePlus, Share2, Ticket, UsersRound } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync, useSubmit } from '../lib/hooks'
@@ -19,13 +19,12 @@ import { EventMediaSheet } from '../components/EventMedia'
 import { useChromeless } from '../lib/chrome'
 import { Avatar, Empty, ErrorState, Sheet, Spinner, errMsg, toast, useSigned } from '../ui'
 import { directionsUrl } from '../lib/cities'
-import { dayOfWeek, downloadIcs, eventSocial, fullDate, setSaved, startTime, useCategories, type Social } from '../lib/discover'
-import { formatPrice } from '../lib/format'
+import { downloadIcs, eventSocial, fullDate, setSaved, useCategories, type Social } from '../lib/discover'
 import { playSound } from '../lib/sounds'
 import type { EventRow, PublicProfile } from '../lib/types'
 import { PUBLIC_ORIGIN } from '../lib/native'
 import { PlanPulse } from '../components/PlanPulse'
-import { isVybeStream } from '../lib/streamLink'
+import { EventGuide, useEventTickets } from '../components/plans/EventGuide'
 import { EventConsole, type ConsoleTab } from '../components/plans/EventConsole'
 import CircleCard from '../components/livemap/CircleCard'
 
@@ -92,6 +91,7 @@ export default function PlanDetail() {
   const video = useSigned(ev.data?.hero_video_path)
   useChromeless()
   const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+  const tickets = useEventTickets(id!)
   const managed = useAsync(async () => { const { data } = await supabase.rpc('can_manage_event', { eid: id! }); return Boolean(data) }, [id])
   useEffect(() => { document.title = ev.data ? `${ev.data.title} · VYBE` : 'Plan · VYBE' }, [ev.data])
 
@@ -198,7 +198,7 @@ export default function PlanDetail() {
             </div>
           ) : (
             <div className="ev-hero-actions">
-              <button className="btn" onClick={toTickets}><Ticket size={18} aria-hidden /> {e.price_cents === 0 || (!e.ticket_url && e.price_cents == null) ? 'Details' : 'Tickets'}</button>
+              <button className="btn" onClick={toTickets}><Ticket size={18} aria-hidden /> {!tickets.data?.length && (e.price_cents === 0 || (!e.ticket_url && e.price_cents == null)) ? 'Details' : 'Tickets'}</button>
               <button className="btn" aria-pressed={Boolean(sc?.saved)} disabled={busy || !sc} onClick={toggleSave}>{sc?.saved ? <><BookmarkCheck size={18} aria-hidden /> Saved</> : <><Bookmark size={18} aria-hidden /> Save</>}</button>
             </div>
           )}
@@ -212,35 +212,12 @@ export default function PlanDetail() {
 
       {consoleOn ? (
         <EventConsole e={e} isHost={isHost} going={goingCount} interested={interestedCount} busy={busy} tab={tab} setTab={setTab}
+          planning={!isDraft && <PlanPulse eventId={e.id} reloadKey={rsvps.data?.length} organiser hasGroup={Boolean(rsvps.data?.some(r => r.user_id !== uid))} onInvite={isHost ? () => setInviting(true) : undefined} />}
           act={{ look: () => setLook(true), edit: () => setEditing(true), invite: () => setInviting(true), who: () => setWho(true), share: () => void share(),
             preview: () => { setPreview(true); window.scrollTo({ top: 0 }) }, publish, cancel: () => void cancelPlan(), del: () => void del() }} />
       ) : <>
-      <section className="guide" aria-label="Event guide">
-        <div className="guide-row">
-          <div className="grow"><span className="t-meta">{dayOfWeek(e.starts_at, e.timezone)}</span><b>{fullDate(e.starts_at, e.timezone)} · Starts at {startTime(e.starts_at, e.timezone)}</b></div>
-          <button className="guide-act" aria-label="Add to calendar" onClick={() => downloadIcs({ ...e, venue: e.venue, address: e.address, city: e.city, online_url: attending ? e.online_url : null })}><CalendarPlus size={24} aria-hidden /></button>
-        </div>
-        {format !== 'online' && (e.venue || e.address || e.location || e.lat != null) && (
-          <div className="guide-row">
-            <div className="grow"><span className="t-meta">{e.city || 'Location'}</span><b>{[e.venue, e.address].filter(Boolean).join(', ') || e.location}</b></div>
-            {dirs && <a className="guide-act" href={dirs} target="_blank" rel="noopener noreferrer" aria-label="Open directions in Google Maps"><MapPin size={24} aria-hidden /></a>}
-          </div>
-        )}
-        {format !== 'in_person' && (
-          <div className="guide-row">
-            <div className="grow"><span className="t-meta">{format === 'hybrid' ? 'Also online' : 'Online event'}</span>
-              {isVybeStream(e.online_url, e.id) ? <><b>Streamed on VYBE</b>{canManage
-                ? <button type="button" className="linklike" style={{ color: 'var(--brand)', fontWeight: 600 }} onClick={() => { setTab('broadcast'); setTimeout(() => document.getElementById('ec-panel')?.scrollIntoView({ block: 'start' }), 60) }}>Set up your stream</button>
-                : <span className="t-meta">Watch from this page, in the Broadcast section, once it’s set up.</span>}</>
-              : e.online_url && attending ? <b><a href={e.online_url} target="_blank" rel="noopener noreferrer nofollow ugc" style={{ color: 'var(--brand)' }}>Join online <ExternalLink size={14} aria-hidden /></a></b> : <b>Link shared with people who are going</b>}
-            </div>
-            <span className="guide-act" aria-hidden><Globe size={24} /></span>
-          </div>
-        )}
-        <div className="guide-row">
-          <div className="grow"><span className="t-meta">Price</span><b>{formatPrice(e.price_cents, e.currency)}</b>{e.ticket_url && <span className="t-meta">Tickets are sold by an external provider; VYBE does not process this payment. <a href={e.ticket_url} target="_blank" rel="noopener noreferrer nofollow ugc" style={{ color: 'var(--brand)', fontWeight: 600 }}>Open the ticket page <ExternalLink size={12} aria-hidden /></a></span>}</div>
-        </div>
-      </section>
+      <EventGuide e={e} attending={attending} canManage={canManage} directions={dirs} types={tickets.data ?? []} onTickets={toTickets}
+        onStream={() => { setTab('broadcast'); setTimeout(() => document.getElementById('ec-panel')?.scrollIntoView({ block: 'start' }), 60) }} />
 
       <HostCard host={{ id: e.host, username: e.profiles.username, display_name: e.profiles.display_name, avatar_path: e.profiles.avatar_path }} isHost={isHost}
         following={Boolean(hostFollow.data)} onFollow={() => hostFollow.reload()} salesApproved={e.sales_review === 'approved'}

@@ -1036,6 +1036,14 @@ end $$;`,
       ['hybrid is left only where it was sold for a broadcast', "not exists (select 1 from public.ticket_types tt where tt.access_mode = 'hybrid' and not (exists (select 1 from public.tickets t where t.ticket_type_id = tt.id) and exists (select 1 from public.event_broadcasts b where b.event_id = tt.event_id and b.status <> 'cancelled')))"],
       ['plan ticket holder streams open for any ticket again', "position('access_mode' in pg_get_functiondef('public.can_watch_stream(uuid)'::regprocedure)) = 0"],
     ] },
+  { n: 130, file: '20270217000122_seller_verification.sql', title: 'Stronger seller verification for paid ticket sales',
+    need: ["to_regclass('public.event_evidence') is not null and to_regprocedure('public.broadcast_budget(uuid)') is not null", 'apply the earlier updates (up to 129) first.'],
+    checks: [
+      ['submitting needs organiser details and a venue booking', "position('event_venue_proofs' in pg_get_functiondef('public.submit_event_for_sales_review(uuid,text)'::regprocedure)) > 0"],
+      ['approval needs a verified organiser', "exists (select 1 from pg_trigger where tgname = 'organiser_must_be_verified' and not tgisinternal)"],
+      ['members can’t read the verification tables', "not has_table_privilege('authenticated', 'public.organiser_credentials', 'select') and not has_table_privilege('authenticated', 'public.event_venue_proofs', 'select')"],
+      ['verification documents are kept', "position('organiser_credentials' in pg_get_functiondef('public.media_in_use(text)'::regprocedure)) > 0"],
+    ] },
 ]
 
 for (const u of UPDATES) {

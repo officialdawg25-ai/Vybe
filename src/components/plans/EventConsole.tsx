@@ -41,7 +41,9 @@ export interface ConsoleActions {
  * about a change), Audience (who's going, reviews, complaints, refunds) and Settings. "See it as guests do" shows the public
  * page. Everything here was already the organiser's to use; the server still checks each action (can_manage_event, RLS).
  */
-export function EventConsole({ e, isHost, going, interested, busy, act, tab, setTab }: {
+export function EventConsole({ e, isHost, going, interested, busy, act, tab, setTab, planning }: {
+  /** Planning together, shown to the organiser on the overview. */
+  planning?: React.ReactNode
   e: EventRow; isHost: boolean; going: number; interested: number; busy: boolean; act: ConsoleActions
   tab: ConsoleTab; setTab: (t: ConsoleTab) => void
 }) {
@@ -126,6 +128,7 @@ export function EventConsole({ e, isHost, going, interested, busy, act, tab, set
           )}
           <h3 className="ec-sub">Ready for the doors <span>{doneCount} of {steps.length}</span></h3>
           <ol className="ec-steps">{steps.map(s => <StepRow key={s.id} s={s} onGo={() => go(s.id)} busy={busy} />)}</ol>
+          {planning}
           <h3 className="ec-sub">Quick actions</h3>
           <div className="ec-grid">
             <Link className="btn" to={`/app/scan/${e.id}`}><ScanLine size={18} aria-hidden /> Scan tickets</Link>

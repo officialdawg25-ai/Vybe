@@ -1,0 +1,19 @@
+.sc { display: grid; gap: 10px; margin: 12px 0; }
+.sc-step { border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.sc-head { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 14px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.sc-head b, .sc-head small { display: block; }
+.sc-head small { color: var(--text-3); font-size: .82rem; }
+.sc-head > svg { color: var(--text-3); flex: none; }
+.sc-n { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: var(--surface-2); font-weight: 800; font-size: .85rem; }
+.sc-step.done .sc-n { color: #fff; background: #1f8a62; }
+.sc-body { padding: 4px 14px 14px; }
+.sc-body form { display: grid; gap: 2px; }
+.sc-body .btn { justify-self: stretch; margin-top: 10px; }
+.sc-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin-bottom: var(--s3); border-radius: var(--r-pill); background: var(--surface-2); }
+.sc-seg button { min-height: 38px; border: 0; border-radius: var(--r-pill); background: none; color: var(--text-3); font: 600 .875rem var(--font); cursor: pointer; }
+.sc-seg button[aria-checked='true'] { background: var(--surface); color: var(--text); }
+.sc-file { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px; border: 1px dashed var(--line); border-radius: 14px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.sc-file.has { border-style: solid; }
+.sc-file span { min-width: 0; }
+.sc-file b, .sc-file small { display: block; overflow: hidden; text-overflow: ellipsis; }
+.sc-file small { color: var(--text-3); font-size: .8rem; }

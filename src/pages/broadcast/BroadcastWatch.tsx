@@ -8,6 +8,7 @@ import { BROADCAST_OFF, STATUS_LABEL, heartbeat, listBroadcasts, play, state, st
 import { BroadcastPlayer } from '../../components/broadcast/BroadcastPlayer'
 import { Empty, ErrorState, Spinner } from '../../ui'
 import '../../components/broadcast/broadcast.css'
+import BuyOnline from './BuyOnline'
 
 type Phase = 'loading' | 'no_access' | 'waiting' | 'watching' | 'replaced' | 'ended' | 'error'
 interface Ev { id: string; title: string; starts_at: string; timezone: string; host: string }
@@ -123,7 +124,7 @@ function Watch({ b, ev }: { b: BroadcastItem; ev: Ev }) {
               <span>{b.scheduled_start ? `Planned for ${formatEventTime(b.scheduled_start, ev.timezone)}. ` : ''}This page starts playing as soon as it does.</span></>}
             {phase === 'no_access' && <><Ticket size={34} aria-hidden /><b>{err || 'You need a ticket that includes the broadcast'}</b>
               <span>Online tickets include it. Venue tickets are for the door.</span>
-              <Link className="btn primary" to={`/app/plans/${ev.id}#tickets-anchor`}>See tickets</Link></>}
+              <BuyOnline eventId={ev.id} broadcast={b.id} onBought={() => { setErr(''); setPhase(replayMode && !b.replay ? 'ended' : 'loading') }} /></>}
             {phase === 'replaced' && <><PlayIcon size={34} aria-hidden /><b>Playing on another device</b>
               <span>Each ticket plays on one screen at a time.</span>
               <button type="button" className="btn primary" onClick={() => setPhase('loading')}>Watch here instead</button></>}

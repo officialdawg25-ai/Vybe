@@ -29,21 +29,30 @@ check('no progress percentage anywhere', !/\d+\s?%/.test(await t.page.locator('#
 const opt = t.page.getByRole('radio', { name: /India Venster/ })
 await opt.click(); await t.page.waitForTimeout(300)
 check('voting calls the server with the option', t.seen.rpc.some(r => r.fn === 'plan_vote' && r.args.p_decision === D1 && r.args.p_option === O2))
+check('a member who isn’t running the plan is not asked to start things', await t.page.getByRole('button', { name: 'Ask the group' }).count() === 0)
+await t.page.getByRole('tab', { name: /Jobs/ }).click()
 await t.page.getByRole('button', { name: 'I’ll do it' }).click(); await t.page.waitForTimeout(300)
 check('taking a job claims it on the server', t.seen.rpc.some(r => r.fn === 'plan_task_set' && r.args.p_task === T1 && r.args.p_action === 'claim'))
+await t.page.getByRole('tab', { name: /Costs/ }).click()
 check('costs show a fair share each, and say nothing is charged', (await t.page.locator('.pl-each').innerText()).includes('R30') && (await t.page.locator('#pulse').innerText()).includes('Parking'))
-await t.page.getByRole('button', { name: 'Ask the group' }).click()
-const sheet = t.page.getByRole('dialog', { name: 'Ask the group' })
+await t.ctx.close()
+
+// The organiser, with others on the plan, gets the create actions
+pulse = { ...pulse, role: 'host' }
+const m = await open(b, `/app/plans/${EV}`, { viewport: { width: 390, height: 844 }, tables: { events: [{ ...event, host: ME }], event_rsvps: [{ user_id: 'friend', status: 'going', profiles: { id: 'friend', username: 'sam' } }] },
+  rpc: { plan_pulse: () => pulse, plan_decision_add: () => 'new', can_manage_event: () => true } })
+await m.page.getByRole('button', { name: 'Ask the group' }).click()
+const sheet = m.page.getByRole('dialog', { name: 'Ask the group' })
 await sheet.getByLabel('Question').fill('Where do we meet?')
 await sheet.getByLabel('Option 1').fill('Kloof Nek'); await sheet.getByLabel('Option 2').fill('kloof nek')
 check('two options that are the same do not count', await sheet.getByRole('button', { name: 'Ask', exact: true }).isDisabled())
 await sheet.getByLabel('Option 2').fill('Lower cable station')
-await sheet.getByRole('button', { name: 'Ask', exact: true }).click(); await t.page.waitForTimeout(300)
-const ask = t.seen.rpc.find(r => r.fn === 'plan_decision_add')
+await sheet.getByRole('button', { name: 'Ask', exact: true }).click(); await m.page.waitForTimeout(300)
+const ask = m.seen.rpc.find(r => r.fn === 'plan_decision_add')
 check('asking the group sends the question and both options', ask?.args.p_event === EV && ask.args.p_options.length === 2, JSON.stringify(ask))
-await t.page.locator('#pulse').scrollIntoViewIfNeeded(); await t.page.screenshot({ path: `${SHOTS}/plans-pulse.png`, fullPage: false }).catch(() => {})
-check('no page errors (plan)', t.errors.length === 0, t.errors.join(' | '))
-await t.ctx.close()
+await m.page.locator('#pulse').scrollIntoViewIfNeeded(); await m.page.screenshot({ path: `${SHOTS}/plans-pulse.png`, fullPage: false }).catch(() => {})
+check('no page errors (plan)', t.errors.length === 0 && m.errors.length === 0, [...t.errors, ...m.errors].join(' | '))
+await m.ctx.close()
 
 // Someone not taking part sees only where the plan is, not the group's planning
 pulse = { role: null, stage: 'discover', enabled: true }
