@@ -116,6 +116,19 @@ let circle = { attending: true, circle: 2, me: { status: null, meeting_point_id:
   await t.ctx.close()
 }
 
+// 3b. An empty trusted circle: the page says what it is for and leads straight to inviting someone.
+{
+  const t = await open(b, '/app/find', { init: GEO, rpc: { my_circle: () => [], location_shares_mine: () => [], location_shared_with_me: () => [], friends_list: () => [{ ...ben, close: false, since: now }] } })
+  await t.page.getByRole('heading', { name: 'Find your people, even in a crowd.' }).waitFor({ timeout: 12000 }).catch(() => {})
+  const txt = await t.page.locator('main').innerText().catch(() => '')
+  check('the page opens with what the circle is for and how it works', txt.includes('Find your people, even in a crowd.') && txt.includes('Invite') && txt.includes('for up to 8 hours') && txt.includes('Stop any time'), txt.slice(0, 300))
+  check('with nobody yet, it leads to inviting a first friend instead of empty location cards', await t.page.getByRole('link', { name: 'Invite your first friend' }).count() === 1 && txt.includes('Start with one friend') && !txt.includes('Shared with you'))
+  const a11y = await scan(t.page, 'main'); check('no serious accessibility findings (empty circle)', a11y.length === 0, a11y.join(' | '))
+  if (SHOTS) await t.page.screenshot({ path: `${SHOTS}/livemap-empty.png`, fullPage: true }).catch(() => {})
+  check('no page errors (empty circle)', t.errors.length === 0, t.errors.join(' | '))
+  await t.ctx.close()
+}
+
 // 4. Before update 126: the event page has no card and the page says it is coming, without errors.
 {
   const missing = { code: 'PGRST202', message: 'Could not find the function', status: 404 }
