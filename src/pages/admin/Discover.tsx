@@ -4,7 +4,7 @@ import { supabase } from '../../lib/supabase'
 import { buildTiles, loadTileMedia, resetTileMedia, setTileMedia, type TileDef } from '../../lib/tiles'
 import { useAsync } from '../../lib/hooks'
 import { resetCategories, type Category } from '../../lib/discover'
-import { mapsConfigured, mapsUsage, resetMapsStatus, setMapsCaps, type MapsOp } from '../../lib/maps'
+import { mapsConfigured, mapsUsage, resetMapsStatus, setMapsCaps, testMaps, type MapsOp } from '../../lib/maps'
 import { ErrorState, Field, Spinner, errMsg } from '../../ui'
 
 /** Admin → Discover: the category list that drives Concerts/Events filters and event forms, plus a health check for the maps integration. */
@@ -30,7 +30,8 @@ export default function AdminDiscover() {
       <div className="notice"><b>Maps.</b> {maps.loading ? 'Checking…' : maps.data
         ? 'The maps function answers and reports a Google key. Place search, static maps and travel times are switched on.'
         : 'Maps are not configured. Discover, event pages and event creation work without them (addresses and “open in Google Maps” links still show). Set GOOGLE_MAPS_SERVER_KEY in Edge Function secrets and deploy the `maps` function.'}
-        {' '}<button className="linklike" onClick={maps.reload}>Re-check</button></div>
+        {' '}<button className="linklike" onClick={maps.reload}>Re-check</button>
+        {maps.data && <MapsTest />}</div>
       <MapsBudget />
       <TileCovers cats={(cats.data ?? []).filter(c => c.active)} />
       <section className="card">
@@ -103,6 +104,18 @@ function TileCover({ t, url, video, onChanged }: { t: TileDef; url: string | nul
   )
 }
 
+/** A saved key is not a working key: this makes one real request to each Google service and says which ones answer. */
+function MapsTest() {
+  const [res, setRes] = useState<Awaited<ReturnType<typeof testMaps>> | null>(null)
+  const [busy, setBusy] = useState(false)
+  return (
+    <div style={{ marginTop: 8 }}>
+      <button className="btn sm" disabled={busy} onClick={async () => { setBusy(true); setRes(await testMaps()); setBusy(false) }}>{busy ? 'Asking Google…' : 'Test Google now'}</button>
+      {res && <ul role="status" style={{ margin: '8px 0 0', paddingLeft: 18 }}>{res.map(r => <li key={r.label}><b>{r.label}:</b> {r.ok ? 'working' : `not working. ${r.why}`}</li>)}</ul>}
+      {res?.some(r => !r.ok) && <p className="t-meta" style={{ marginTop: 6 }}>Google’s exact reason is in the maps function’s log. In Google Cloud, check billing, that the API is enabled, and the key’s API restrictions.</p>}
+    </div>
+  )
+}
 const OPS: { id: MapsOp; label: string; sku: string }[] = [
   { id: 'autocomplete', label: 'Place search', sku: 'Places Autocomplete (billed per session when a place is picked)' },
   { id: 'place', label: 'Place details', sku: 'Place Details Essentials' },

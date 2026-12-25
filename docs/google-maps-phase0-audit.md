@@ -209,3 +209,35 @@ Built on the existing systems only: the `maps` Edge Function, `maps_gate`, frien
 - `tests/db/livemap.test.ts` (16 PGlite scenarios): daily ceiling; mutual circle; non-friends refused; presence gated by RSVP; circle-only visibility; the host sees nothing; stop wipes coordinates; expiry and purge; a block or leaving cuts access at once; anon refused; the update's 5 checks are true.
 - `tests/unit/maps.test.ts` (session token, field mask, no traffic-aware routing, timeout) and `tests/unit/livemap.test.ts` (freshness labels).
 - `scripts/livemap-check.mjs`: 36 browser checks, including axe, "no location read until Share is tapped", and "no coordinates stored on the device".
+
+---
+
+## Re-check against the full brief (2026-12-25, after `main` 60c48ea)
+
+This section supersedes the statements above where they differ.
+
+**Now true in production**
+- `GOOGLE_MAPS_BROWSER_KEY` exists (name seen in the secrets; its restrictions cannot be checked from here).
+- **Google refuses the server key:** the `maps` log shows `403 PERMISSION_DENIED: The caller does not have permission` for
+  place search. No Google-backed map feature can be called verified until this is fixed in Google Cloud.
+
+**Gaps found and closed in code (on the working branch until the owner approves a release)**
+| Brief section | Gap | Now |
+|---|---|---|
+| §13 Web: invalid key is a controlled error | A refused browser key left Google's grey box | `gm_authFailure` hands over to VYBE's plan view |
+| §10 cluster markers | Overlapping pins | Grouped with a count; a tap zooms in or walks through the plans |
+| §7, §12 repeated Routes requests, deduplication | Same route or map picture paid again | Kept in memory (route 5 min, picture 30 min); identical requests in flight are shared |
+| §9, §12 weak or lost signal | Meeting points vanished offline | Last copy kept on the device (venue information only) |
+| §13 verify each integration | Admin only saw that a key was saved | Admin → Discover → "Test Google now" makes one real request per service |
+
+**Deliberately different from the brief**
+- No native Maps SDK for Android, Android key or `VITE_` key: the Android app is the website in a WebView. Secret names
+  stay `GOOGLE_MAPS_SERVER_KEY` and `GOOGLE_MAPS_BROWSER_KEY`.
+- Geocoding API is not used, so it should stay disabled.
+- Coordinates are wiped when a share ends, so "last shared location" lasts only as long as the share.
+
+**Still open**
+- Owner, in Google Cloud: billing, enabled APIs, both keys' restrictions, budget alerts, daily quotas.
+- Venues are stored on each event; there are no separate venue records or venue pages (needs a schema change).
+- Real-device Android checks (map, location permission allowed and denied, low-end phone, weak network) with the new APK.
+- Live verification of place search, routes, map pictures and the interactive map, after Google accepts the key.

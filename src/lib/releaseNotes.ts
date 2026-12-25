@@ -16,6 +16,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: '2026-12-25', title: 'Sturdier maps', pr: null, delivery: 'live',
+    improvements: [
+      'Plans at the same spot share one pin with a count.',
+      'Meeting points stay readable when the signal drops.',
+      'If Google Maps refuses to load, VYBE shows its own plan of the area.',
+      'Admins can test whether Google is actually answering.',
+    ],
+  },
+  {
     date: '2026-12-25', title: 'Event broadcasts and hybrid tickets: watch an event online with your ticket', pr: null, delivery: 'live',
     features: [
       'Organisers can broadcast their event from OBS, vMix, Wirecast, a phone (Larix) or a production desk such as an ATEM, over RTMPS or SRT, from the new Broadcast tab and control room.',

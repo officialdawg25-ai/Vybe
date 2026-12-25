@@ -194,10 +194,24 @@ check('with a browser key the map asks Google for its script only when opened', 
 check('if Google cannot load, the VYBE plan view takes over (never a blank screen)', await t.page.locator('.dmap-brand').count() === 1 && await t.page.getByText(/Google Maps could not load/).isVisible())
 await t.ctx.close()
 
+t = await open({ url: '/app/discover/c/food', maps: { configured: true, browser_key: 'AIzaSyBrowserKeyRestrictedToVybe00000' } })
+await t.page.route('https://maps.googleapis.com/maps/api/js**', r => r.fulfill({ contentType: 'application/javascript', body: `
+  const N = class { constructor() {} setMap() {} setIcon() {} setZIndex() {} addListener() {} fitBounds() {} panTo() {} setZoom() {} getZoom() { return 12 } setCenter() {} extend() {} }
+  window.google = { maps: { Map: N, Marker: N, LatLngBounds: N, Size: N, Point: N } }; window.__vybeMaps(); setTimeout(() => window.gm_authFailure(), 100)` }))
+await t.page.getByRole('button', { name: 'Map', exact: true }).click(); await t.page.waitForTimeout(1500)
+check('if Google refuses the browser key, the VYBE plan view takes over instead of a grey box', await t.page.locator('.dmap-brand').count() === 1)
+await t.ctx.close()
+
 /* ---------------------------------------------------------------- admin tile covers */
-t = await open({ url: '/admin/discover', admin: true })
+t = await open({ url: '/admin/discover', admin: true, maps: { configured: true } })
 await shot(t.page, 'admin-tile-covers')
+check('admin sees the Google test when a key is saved', await t.page.getByRole('button', { name: 'Test Google now' }).count() === 1)
 check('admins see a cover control for every category tile', await t.page.getByRole('heading', { name: 'Category tile covers' }).isVisible() && await t.page.locator('.tile-admin-row').count() === 9)
+const testBtn = t.page.getByRole('button', { name: 'Test Google now' })
+if (await testBtn.count()) {
+  await testBtn.click(); await t.page.waitForTimeout(900)
+  check('admin can test Google and see which services answer', await t.page.getByText('Place search:').isVisible() && await t.page.getByText('Travel times:').isVisible())
+}
 const row = t.page.locator('.tile-admin-row', { hasText: 'Concerts & music' })
 const [ac] = await Promise.all([t.page.waitForEvent('filechooser'), row.getByRole('button', { name: 'Upload' }).click()])
 await ac.setFiles({ name: 'tile.webp', mimeType: 'image/webp', buffer: PNG }); await t.page.waitForTimeout(900)

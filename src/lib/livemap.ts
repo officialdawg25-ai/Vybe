@@ -68,8 +68,16 @@ export async function startShare(o: { mode: 'once' | 'live'; to: string[]; minut
 export async function meetingPoints(eventId: string): Promise<MeetingPoint[]> {
   const { data, error } = await supabase.from('event_meeting_points').select('id,event_id,name,kind,details,lat,lng,sort').eq('event_id', eventId).order('sort').order('created_at')
   if (isMissing(error)) return []
-  if (error) throw new Error(error.message)
-  return (data ?? []) as MeetingPoint[]
+  // Meeting points are what still works when the signal drops, so the last copy is kept on the device (public venue
+  // information, never anyone's location).
+  const kept = `vybe:points:${eventId}`
+  if (error) {
+    try { const c = localStorage.getItem(kept); if (c) return JSON.parse(c) as MeetingPoint[] } catch { /* storage off */ }
+    throw new Error(error.message)
+  }
+  const rows = (data ?? []) as MeetingPoint[]
+  try { rows.length ? localStorage.setItem(kept, JSON.stringify(rows)) : localStorage.removeItem(kept) } catch { /* storage off */ }
+  return rows
 }
 export async function saveMeetingPoint(eventId: string, p: { id?: string; name: string; kind: MeetingKind; details?: string | null; lat?: number | null; lng?: number | null; sort?: number }) {
   const row = { event_id: eventId, name: p.name.trim().slice(0, 60), kind: p.kind, details: p.details?.trim().slice(0, 200) || null, lat: p.lat ?? null, lng: p.lng ?? null, sort: p.sort ?? 0 }

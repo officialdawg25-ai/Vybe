@@ -2,7 +2,8 @@ import { useArtwork } from '../../lib/imgCache'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Calendar, MapPin, Navigation, X } from 'lucide-react'
-import { loadGoogleMaps, mapsBrowserKey, type GMap, type GMarker, type GMaps } from '../../lib/maps'
+import { loadGoogleMaps, mapsBrowserKey, onMapsRefused, type GMap, type GMarker, type GMaps } from '../../lib/maps'
+import { groupPins, nextInGroup } from '../../lib/cluster'
 import { directionsUrl } from '../../lib/cities'
 import { shortDate, type DiscoverEvent } from '../../lib/discover'
 
@@ -113,7 +114,12 @@ function GoogleCanvas({ apiKey, pts, sel, onPick, fallback }: { apiKey: string; 
   const el = useRef<HTMLDivElement>(null)
   const map = useRef<{ g: GMaps; m: GMap; markers: GMarker[] } | null>(null)
   const [failed, setFailed] = useState(false)
+  const [ready, setReady] = useState(0)
   const pickRef = useRef(onPick); pickRef.current = onPick
+  const [zoom, setZoom] = useState(12)
+  const groups = useRef<number[][]>([])
+  const selRef = useRef(sel); selRef.current = sel
+  useEffect(() => onMapsRefused(() => setFailed(true)), [])
   useEffect(() => {
     let live = true
     loadGoogleMaps(apiKey).then(g => {
@@ -123,19 +129,35 @@ function GoogleCanvas({ apiKey, pts, sel, onPick, fallback }: { apiKey: string; 
       const markers = pts.map((p, i) => {
         bounds.extend({ lat: p.lat, lng: p.lng })
         const mk = new g.Marker({ map: m, position: { lat: p.lat, lng: p.lng }, title: p.title, icon: { url: pinSvg(letter(i), false), scaledSize: new g.Size(36, 45), anchor: new g.Point(18, 45) }, optimized: false })
-        mk.addListener('click', () => pickRef.current(i))
+        mk.addListener('click', () => {
+          const ids = groups.current.find(x => x[0] === i) ?? [i]
+          if (ids.length === 1) return pickRef.current(i)
+          // a group: zoom towards it; once close enough (or all at one venue), walk through its plans
+          const z = m.getZoom?.() ?? 17
+          if (z < 17) { m.setCenter({ lat: p.lat, lng: p.lng }); m.setZoom(z + 2) } else pickRef.current(nextInGroup(ids, selRef.current))
+        })
         return mk
       })
       if (pts.length > 1) m.fitBounds(bounds, 64); else m.setZoom(14)
       map.current = { g, m, markers }
+      m.addListener?.('zoom_changed', () => setZoom(m.getZoom()))
+      setZoom(m.getZoom?.() ?? 12)
+      setReady(n => n + 1)
     }).catch(() => live && setFailed(true))
     return () => { live = false; map.current?.markers.forEach(mk => mk.setMap(null)); map.current = null }
   }, [apiKey, pts])
   useEffect(() => {
     const cur = map.current; if (!cur) return
-    cur.markers.forEach((mk, i) => { const on = i === sel; mk.setIcon({ url: pinSvg(letter(i), on), scaledSize: new cur.g.Size(on ? 46 : 36, on ? 57 : 45), anchor: new cur.g.Point(on ? 23 : 18, on ? 57 : 45) }); mk.setZIndex(on ? 999 : i) })
-    const p = pts[sel]; if (p) cur.m.panTo({ lat: p.lat, lng: p.lng })
-  }, [sel, pts])
+    // about 40 screen pixels at this zoom level, in degrees
+    groups.current = groupPins(pts.map(p => ({ x: p.lng, y: p.lat })), (360 * 40) / (256 * 2 ** zoom))
+    cur.markers.forEach((mk, i) => {
+      const ids = groups.current.find(x => x.includes(i))!
+      const on = ids.includes(sel)
+      mk.setMap(ids[0] === i ? cur.m : null)
+      mk.setIcon({ url: pinSvg(ids.length > 1 ? String(ids.length) : letter(i), on), scaledSize: new cur.g.Size(on ? 46 : 36, on ? 57 : 45), anchor: new cur.g.Point(on ? 23 : 18, on ? 57 : 45) }); mk.setZIndex(on ? 999 : i)
+    })
+  }, [sel, pts, zoom, ready])
+  useEffect(() => { const p = pts[sel]; if (p) map.current?.m.panTo({ lat: p.lat, lng: p.lng }) }, [sel, pts])
   if (failed) return <>{fallback}</>
   return <div ref={el} className="dmap-google" role="application" aria-label="Map of the plans" />
 }
@@ -155,9 +177,11 @@ function BrandCanvas({ pts, sel, onPick, note }: { pts: Pt[]; sel: number; onPic
   return (
     <div className="dmap-brand" aria-label="Plan of the area">
       <div className="dmap-rings" aria-hidden />
-      {pts.map((p, i) => (
-        <button key={p.id} type="button" className={`dmap-pin${i === sel ? ' on' : ''}`} style={pos(i)} aria-label={`${letter(i)}: ${p.title}`} aria-pressed={i === sel} onClick={() => onPick(i)}><span><i>{letter(i)}</i></span></button>
-      ))}
+      {groupPins(pts.map((_, i) => ({ x: (xs[i] - cx) / span, y: (ys[i] - cy) / span })), 0.07).map(ids => {
+        const i = ids[0], on = ids.includes(sel), many = ids.length > 1
+        return <button key={pts[i].id} type="button" className={`dmap-pin${on ? ' on' : ''}`} style={pos(i)} aria-pressed={on} onClick={() => onPick(many ? nextInGroup(ids, sel) : i)}
+          aria-label={many ? `${ids.length} plans here, showing the next: ${ids.map(n => pts[n].title).join(', ')}` : `${letter(i)}: ${pts[i].title}`}><span><i>{many ? ids.length : letter(i)}</i></span></button>
+      })}
       <p className="dmap-note"><span className="dmap-scale" aria-hidden />About {km} km across · {note}</p>
     </div>
   )

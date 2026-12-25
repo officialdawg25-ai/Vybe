@@ -15,11 +15,20 @@ export const mapsConfigured = () => loadStatus().then(s => s.configured)
 /** The browser key for the interactive map (Google Maps JavaScript API). It is a public key by design, restricted by
  *  Google to this site's address; it is served at run time so it can be added or rotated without a new build. */
 export const mapsBrowserKey = () => loadStatus().then(s => s.browserKey)
-export const resetMapsStatus = () => { status = null; gmaps = null }
+export const resetMapsStatus = () => { status = null; gmaps = null; routes.clear(); previews.clear() }
+
+/* Google calls this when it refuses the browser key (wrong site, API off, no billing). Without it the map is a grey box. */
+let refused = false
+const onRefused = new Set<() => void>()
+export function onMapsRefused(f: () => void) {
+  if (refused) f()
+  onRefused.add(f)
+  return () => { onRefused.delete(f) }
+}
 
 /* Minimal typing for the parts of the Google Maps JavaScript API the map screen uses. */
 export interface GLatLng { lat(): number; lng(): number }
-export interface GMap { fitBounds(b: unknown, pad?: number): void; panTo(p: { lat: number; lng: number }): void; setZoom(z: number): void; getZoom(): number; setCenter(p: { lat: number; lng: number }): void }
+export interface GMap { addListener?(e: string, f: () => void): void; fitBounds(b: unknown, pad?: number): void; panTo(p: { lat: number; lng: number }): void; setZoom(z: number): void; getZoom(): number; setCenter(p: { lat: number; lng: number }): void }
 export interface GMarker { setMap(m: GMap | null): void; setIcon(i: unknown): void; setZIndex(z: number): void; addListener(e: string, f: () => void): void }
 export interface GMaps {
   Map: new (el: HTMLElement, o: Record<string, unknown>) => GMap
@@ -32,6 +41,7 @@ export interface GMaps {
 export function loadGoogleMaps(key: string): Promise<GMaps> {
   const w = window as unknown as { google?: { maps?: GMaps }; __vybeMaps?: () => void }
   if (w.google?.maps?.Map) return Promise.resolve(w.google.maps)
+  ;(window as unknown as { gm_authFailure?: () => void }).gm_authFailure = () => { refused = true; onRefused.forEach(f => f()) }
   return (gmaps ??= new Promise<GMaps>((resolve, reject) => {
     const timer = window.setTimeout(() => { gmaps = null; reject(new Error('Google Maps took too long to load.')) }, 15000)
     w.__vybeMaps = () => { window.clearTimeout(timer); w.google?.maps ? resolve(w.google.maps) : reject(new Error('Google Maps did not start.')) }
@@ -65,10 +75,42 @@ export const placeDetails = (place_id: string, name?: string | null) => {
   placeSession = null
   return callFunction<PlaceDetails>('maps', { op: 'place', place_id, session }).then(d => ({ ...d, name: d.name ?? name ?? null }))
 }
-export const routeBetween = (origin: { lat: number; lng: number }, dest: { lat: number; lng: number }, mode: Mode) => callFunction<RouteInfo>('maps', { op: 'route', origin, dest, mode })
+/* Each route and map picture is a paid Google call, so the same question asked again (or twice at once) is answered from
+ * memory. Failures are not remembered. */
+function remember<T>(cache: Map<string, { at: number; v: Promise<T> }>, key: string, ttl: number, ask: () => Promise<T>, keep: (v: T) => boolean = () => true) {
+  const hit = cache.get(key)
+  if (hit && Date.now() - hit.at < ttl) return hit.v
+  const v = ask()
+  cache.set(key, { at: Date.now(), v })
+  if (cache.size > 20) cache.delete(cache.keys().next().value as string)
+  v.then(r => { if (!keep(r)) cache.delete(key) }, () => cache.delete(key))
+  return v
+}
+const routes = new Map<string, { at: number; v: Promise<RouteInfo> }>()
+const previews = new Map<string, { at: number; v: Promise<Blob | null> }>()
+const at4 = (p: { lat: number; lng: number }) => `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`
+export const routeBetween = (origin: { lat: number; lng: number }, dest: { lat: number; lng: number }, mode: Mode) =>
+  remember(routes, `${at4(origin)}>${at4(dest)}:${mode}`, 5 * 60_000, () => callFunction<RouteInfo>('maps', { op: 'route', origin, dest, mode }))
+
+/** One real request to each Google service, for the admin health check: a saved key is not the same as a working one. */
+export async function testMaps(): Promise<{ label: string; ok: boolean; why?: string }[]> {
+  const a = { lat: -22.9456, lng: 30.485 }, b = { lat: -22.9781, lng: 30.4516 }
+  const one = async (label: string, ask: () => Promise<unknown>) => {
+    try { await ask(); return { label, ok: true } } catch (e) { return { label, ok: false, why: (e as Error).message } }
+  }
+  return Promise.all([
+    one('Place search', () => callFunction('maps', { op: 'autocomplete', q: 'Thohoyandou' })),
+    one('Travel times', () => callFunction('maps', { op: 'route', origin: a, dest: b, mode: 'DRIVE' })),
+    one('Map previews', async () => { if (!await fetchStatic([a], { w: 200, h: 120 })) throw new Error('Google did not return a picture.') }),
+  ])
+}
 
 /** Static preview as an object URL. The request carries the member's session; the Google key stays on the server. */
 export async function staticMap(markers: { lat: number; lng: number }[], opts: { w?: number; h?: number; dark?: boolean } = {}): Promise<string | null> {
+  const blob = await remember(previews, JSON.stringify([markers, opts]), 30 * 60_000, () => fetchStatic(markers, opts), v => v != null)
+  return blob ? URL.createObjectURL(blob) : null
+}
+async function fetchStatic(markers: { lat: number; lng: number }[], opts: { w?: number; h?: number; dark?: boolean }): Promise<Blob | null> {
   const { data: s } = await supabase.auth.getSession()
   const token = s.session?.access_token
   const base = import.meta.env.VITE_SUPABASE_URL as string | undefined
@@ -76,7 +118,7 @@ export async function staticMap(markers: { lat: number; lng: number }[], opts: {
   try {
     const r = await fetch(`${base}/functions/v1/maps`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string }, body: JSON.stringify({ op: 'static', markers, ...opts }) })
     if (!r.ok || !(r.headers.get('content-type') ?? '').startsWith('image/')) return null
-    return URL.createObjectURL(await r.blob())
+    return await r.blob()
   } catch { return null }
 }
 
