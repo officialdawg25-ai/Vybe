@@ -38,15 +38,13 @@ export default function Friends() {
   const tab = (TABS.some(t => t.id === params.get('tab')) ? params.get('tab') : 'circle') as Tab
   const go = (t: Tab) => setParams(t === 'circle' ? {} : { tab: t }, { replace: true })
   const ov = useAsync(() => overview(uid!), [uid])
-  const [searching, setSearching] = useState(false)
   useEffect(() => { document.title = 'Friends · VYBE' }, [])
   const received = ov.data?.received ?? 0
   return (
     <div className="fr">
       <header className="fr-head">
         <h1 className="fr-title">Friends</h1>
-        <button className="icon-btn" aria-label="Search your friends" aria-pressed={searching} onClick={() => { go('circle'); setSearching(s => !s) }}><Search size={22} /></button>
-        <button className="icon-btn" aria-label="Find people to add" onClick={() => go('discover')}><UserPlus size={22} /></button>
+        {tab === 'discover' && <Link className="icon-btn" to="/app/search?tab=people" aria-label="Search people on VYBE"><Search size={22} /></Link>}
         <Link className="icon-btn" to="/app/find" aria-label="Trusted circle and location sharing"><ShieldCheck size={22} /></Link>
       </header>
       <nav className="fr-tabs" role="tablist" aria-label="Friends">
@@ -56,7 +54,7 @@ export default function Friends() {
           </button>))}
       </nav>
       {ov.error ? <ErrorState message={ov.error} onRetry={ov.reload} />
-        : tab === 'circle' ? <Circle uid={uid!} ov={ov.data} loading={ov.loading} searching={searching} onChanged={ov.reload} onDiscover={() => go('discover')} />
+        : tab === 'circle' ? <Circle uid={uid!} ov={ov.data} loading={ov.loading} onChanged={ov.reload} onDiscover={() => go('discover')} />
         : tab === 'connections' ? <Connections uid={uid!} received={received} sent={ov.data?.sent ?? 0} onChanged={ov.reload} />
         : <Discover uid={uid!} onChanged={ov.reload} />}
     </div>
@@ -65,7 +63,7 @@ export default function Friends() {
 
 // ---------------------------------------------------------------- Circle
 
-function Circle({ uid, ov, loading, searching, onChanged, onDiscover }: { uid: string; ov: Awaited<ReturnType<typeof overview>> | null; loading: boolean; searching: boolean; onChanged: () => void; onDiscover: () => void }) {
+function Circle({ uid, ov, loading, onChanged, onDiscover }: { uid: string; ov: Awaited<ReturnType<typeof overview>> | null; loading: boolean; onChanged: () => void; onDiscover: () => void }) {
   if (loading && !ov) return <Spinner />
   if (!ov) return null
   if (ov.friends === 0) return (
@@ -78,7 +76,7 @@ function Circle({ uid, ov, loading, searching, onChanged, onDiscover }: { uid: s
   )
   return (
     <>
-      {!searching && <section className="fr-intro" aria-labelledby="fr-circle">
+      <section className="fr-intro" aria-labelledby="fr-circle">
         <p className="fr-kicker" id="fr-circle">Your circle</p>
         <h2 className="fr-display">Your people.</h2>
         <p className="fr-lead">{ov.close > 0 ? `${ov.close} close ${ov.close === 1 ? 'friend' : 'friends'} first, then the people you added most recently.` : 'The people who make your world, newest first.'}</p>
@@ -88,13 +86,13 @@ function Circle({ uid, ov, loading, searching, onChanged, onDiscover }: { uid: s
             <span className="fr-tile-name"><span className="clamp-1">{personName(f)}</span>{f.close && <Star size={13} fill="currentColor" aria-label="Close friend" className="fr-star" />}</span>
             <span className="fr-tile-meta">{friendsSince(f.since)}</span>
           </Link></li>))}</ul>
-      </section>}
-      <AllFriends uid={uid} total={ov.friends} autoFocus={searching} onChanged={onChanged} />
+      </section>
+      <AllFriends uid={uid} total={ov.friends} onChanged={onChanged} />
     </>
   )
 }
 
-function AllFriends({ uid, total, autoFocus, onChanged }: { uid: string; total: number; autoFocus: boolean; onChanged: () => void }) {
+function AllFriends({ uid, total, onChanged }: { uid: string; total: number; onChanged: () => void }) {
   const [q, setQ] = useState('')
   const [query, setQuery] = useState('')
   const [extra, setExtra] = useState<Friend[]>([])
@@ -111,7 +109,7 @@ function AllFriends({ uid, total, autoFocus, onChanged }: { uid: string; total: 
   return (
     <section className="fr-section" aria-labelledby="fr-all">
       <div className="fr-section-head"><h2 id="fr-all" className="fr-kicker">All friends</h2><span className="fr-muted">{total}</span></div>
-      <label className="fr-search"><Search size={18} aria-hidden /><input type="search" className="input" value={q} onChange={e => setQ(e.target.value)} placeholder="Search your friends" aria-label="Search your friends" autoFocus={autoFocus} /></label>
+      <label className="fr-search"><Search size={18} aria-hidden /><input type="search" className="input" value={q} onChange={e => setQ(e.target.value)} placeholder="Search your friends" aria-label="Search your friends" /></label>
       {first.loading && !first.data ? <Spinner /> : first.error ? <ErrorState message={first.error} onRetry={first.reload} />
         : !all.length ? <p className="fr-muted">No friends match “{query}”.</p>
         : <ul className="fr-list">{all.map(f => (

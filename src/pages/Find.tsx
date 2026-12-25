@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, Check, MapPin, Navigation, ShieldCheck, UserPlus, X } from 'lucide-react'
+import { ArrowLeft, Check, MapPin, Navigation, ShieldCheck, UserPlus, Users, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync } from '../lib/hooks'
 import { friendsList } from '../lib/friends'
@@ -40,46 +40,62 @@ export default function Find() {
   const received = entries.filter(e => e.state === 'received')
   const sent = entries.filter(e => e.state === 'sent')
 
+  const empty = !members.length && !received.length && !sent.length && !withMe.data?.length
+  const invite = uid && <AddFromFriends uid={uid} taken={new Set(entries.map(e => e.id))} onAdded={reload} />
+
   return (
     <>
       <Top />
       <div className="stack">
-        <section className="card lm-card" aria-labelledby="sw-h">
-          <header><Navigation size={20} aria-hidden /><h2 id="sw-h" className="t-section grow">Shared with you</h2></header>
-          {withMe.data?.length ? <ul className="lm-people">{withMe.data.map(s => <SharedRow key={s.id} s={s} onHide={async () => { try { await hideShare(s.id); reload() } catch (e) { toast(errMsg(e)) } }} />)}</ul>
-            : <p className="t-meta">Nobody is sharing their location with you right now.</p>}
-        </section>
+        <Intro first={empty} />
 
-        <section className="card lm-card" aria-labelledby="ms-h">
-          <header><MapPin size={20} aria-hidden /><h2 id="ms-h" className="t-section grow">Your location</h2></header>
-          {mine.data?.length ? <ul className="lm-people">{mine.data.map(s => (
-            <li key={s.id} className="lm-person">
-              <MapPin size={20} aria-hidden />
-              <div className="lm-lines">
-                <b>{s.mode === 'live' ? 'Live location' : 'One-time location'}{s.event_title ? ` · ${s.event_title}` : ''}</b>
-                <span className="t-meta">With {s.recipients.map(personName).join(', ') || 'nobody'} · until {untilText(s.expires_at)}{s.meeting_point ? ` · meet at ${s.meeting_point}` : ''}</span>
-              </div>
-              <div className="lm-acts"><button className="btn sm" onClick={async () => { try { await stopShare(s.id); reload(); toast('Stopped.') } catch (e) { toast(errMsg(e)) } }}>Stop</button></div>
-            </li>))}</ul> : <p className="t-meta">You’re not sharing your location.</p>}
-          <div className="row" style={{ gap: 8 }}>
-            <button className="btn sm primary" disabled={!members.length} onClick={() => setSharing(true)}><MapPin size={16} aria-hidden /> Share my location</button>
-            {(mine.data?.length ?? 0) > 1 && <button className="btn sm" onClick={async () => { try { await stopShare(); reload(); toast('Stopped everything.') } catch (e) { toast(errMsg(e)) } }}>Stop all</button>}
-          </div>
-        </section>
-
-        <section className="card lm-card" aria-labelledby="tc-h">
-          <header><ShieldCheck size={20} aria-hidden /><h2 id="tc-h" className="t-section grow">Trusted circle</h2></header>
-          <p className="t-meta">Friends you trust with where you are. Both of you have to agree, and being friends isn’t enough on its own. Blocking someone or unfriending them removes them straight away.</p>
-          {received.length > 0 && <ul className="lm-people" aria-label="Invitations to you">{received.map(e => <EntryRow key={e.id} e={e} note="Wants you in their trusted circle"
+        {received.length > 0 && <section className="card lm-card" aria-labelledby="inv-h">
+          <header><ShieldCheck size={20} aria-hidden /><h2 id="inv-h" className="t-section grow">Invitations for you</h2></header>
+          <p className="t-meta">Accepting lets you share locations with each other whenever either of you chooses. Nothing is shared just by accepting.</p>
+          <ul className="lm-people" aria-label="Invitations to you">{received.map(e => <EntryRow key={e.id} e={e} note="Wants you in their trusted circle"
             acts={<><button className="btn sm primary" onClick={() => void act(() => circleRespond(e.id, true), `${personName(e)} is in your trusted circle.`, reload)}><Check size={16} aria-hidden /> Accept</button>
-              <button className="btn sm" onClick={() => void act(() => circleRespond(e.id, false), 'Declined.', reload)}>Decline</button></>} />)}</ul>}
-          {members.length ? <ul className="lm-people" aria-label="In your trusted circle">{members.map(e => <EntryRow key={e.id} e={e} note="In your trusted circle"
-            acts={<button className="btn sm ghost" onClick={() => void act(() => circleLeave(e.id), `${personName(e)} is no longer in your trusted circle. Any location shares between you have stopped.`, reload)}>Remove</button>} />)}</ul>
-            : <p className="t-meta">Nobody yet.</p>}
-          {sent.length > 0 && <ul className="lm-people" aria-label="Invitations you sent">{sent.map(e => <EntryRow key={e.id} e={e} note="Invited · waiting for them to accept"
-            acts={<button className="btn sm ghost" onClick={() => void act(() => circleLeave(e.id), 'Invitation cancelled.', reload)}>Cancel</button>} />)}</ul>}
-          {uid && <AddFromFriends uid={uid} taken={new Set(entries.map(e => e.id))} onAdded={reload} />}
-        </section>
+              <button className="btn sm" onClick={() => void act(() => circleRespond(e.id, false), 'Declined.', reload)}>Decline</button></>} />)}</ul>
+        </section>}
+
+        {empty ? <section className="card lm-card" id="lm-invite" aria-labelledby="first-h">
+          <header><UserPlus size={20} aria-hidden /><h2 id="first-h" className="t-section grow">Start with one friend</h2></header>
+          <p className="t-meta">Pick someone you’d meet up with at an event. They get an invitation, and you’re connected once they accept.</p>
+          {invite}
+        </section> : <>
+          <section className="card lm-card" aria-labelledby="sw-h">
+            <header><Navigation size={20} aria-hidden /><h2 id="sw-h" className="t-section grow">Shared with you</h2></header>
+            {withMe.data?.length ? <ul className="lm-people">{withMe.data.map(s => <SharedRow key={s.id} s={s} onHide={async () => { try { await hideShare(s.id); reload() } catch (e) { toast(errMsg(e)) } }} />)}</ul>
+              : <p className="t-meta">When someone in your circle shares where they are, they appear here with a link to open it on a map.</p>}
+          </section>
+
+          <section className="card lm-card" aria-labelledby="ms-h">
+            <header><MapPin size={20} aria-hidden /><h2 id="ms-h" className="t-section grow">Your location</h2></header>
+            {mine.data?.length ? <ul className="lm-people">{mine.data.map(s => (
+              <li key={s.id} className="lm-person">
+                <MapPin size={20} aria-hidden />
+                <div className="lm-lines">
+                  <b>{s.mode === 'live' ? 'Live location' : 'One-time location'}{s.event_title ? ` · ${s.event_title}` : ''}</b>
+                  <span className="t-meta">With {s.recipients.map(personName).join(', ') || 'nobody'} · until {untilText(s.expires_at)}{s.meeting_point ? ` · meet at ${s.meeting_point}` : ''}</span>
+                </div>
+                <div className="lm-acts"><button className="btn sm" onClick={async () => { try { await stopShare(s.id); reload(); toast('Stopped.') } catch (e) { toast(errMsg(e)) } }}>Stop</button></div>
+              </li>))}</ul>
+              : <p className="t-meta">{members.length ? 'Not shared with anyone. Share it when you’re heading out, so your people can find you.' : 'Once a friend accepts your invitation, you can share where you are with them.'}</p>}
+            <div className="row" style={{ gap: 8 }}>
+              <button className="btn sm primary" disabled={!members.length} onClick={() => setSharing(true)}><MapPin size={16} aria-hidden /> Share my location</button>
+              {(mine.data?.length ?? 0) > 1 && <button className="btn sm" onClick={async () => { try { await stopShare(); reload(); toast('Stopped everything.') } catch (e) { toast(errMsg(e)) } }}>Stop all</button>}
+            </div>
+          </section>
+
+          <section className="card lm-card" id="lm-invite" aria-labelledby="tc-h">
+            <header><Users size={20} aria-hidden /><h2 id="tc-h" className="t-section grow">Your trusted circle</h2><span className="t-meta">{members.length}</span></header>
+            {members.length ? <ul className="lm-people" aria-label="In your trusted circle">{members.map(e => <EntryRow key={e.id} e={e} note="Can see where you are only when you share it"
+              acts={<button className="btn sm ghost" onClick={() => void act(() => circleLeave(e.id), `${personName(e)} is no longer in your trusted circle. Any location shares between you have stopped.`, reload)}>Remove</button>} />)}</ul>
+              : <p className="t-meta">Nobody has accepted yet.</p>}
+            {sent.length > 0 && <ul className="lm-people" aria-label="Invitations you sent">{sent.map(e => <EntryRow key={e.id} e={e} note="Invited · waiting for them to accept"
+              acts={<button className="btn sm ghost" onClick={() => void act(() => circleLeave(e.id), 'Invitation cancelled.', reload)}>Cancel</button>} />)}</ul>}
+            {invite}
+          </section>
+        </>}
       </div>
       {sharing && <ShareLocationSheet onClose={() => setSharing(false)} onStarted={reload} />}
     </>
@@ -87,6 +103,23 @@ export default function Find() {
 }
 
 const act = async (fn: () => Promise<unknown>, ok: string, done: () => void) => { try { await fn(); toast(ok); done() } catch (e) { toast(errMsg(e)) } }
+
+/** What the trusted circle is for, in plain words, before any list. */
+function Intro({ first }: { first: boolean }) {
+  return (
+    <section className="card lm-intro" aria-labelledby="lm-intro-h">
+      <h2 id="lm-intro-h" className="lm-intro-title">Find your people, even in a crowd.</h2>
+      <p className="lm-intro-lead">Your trusted circle is the few friends you’d tell where you are. At a busy event, share your location with them for a few hours, see who’s on the way or already there, and meet up without a string of “where are you?” messages.</p>
+      <ol className="lm-steps">
+        <li><UserPlus size={18} aria-hidden /><span><b>Invite</b> friends you trust. They join only if they accept.</span></li>
+        <li><MapPin size={18} aria-hidden /><span><b>Share</b> when you choose: once, or live while VYBE is open, for up to 8 hours.</span></li>
+        <li><ShieldCheck size={18} aria-hidden /><span><b>Stay in control.</b> Stop any time, and it ends by itself when the time is up.</span></li>
+      </ol>
+      <p className="t-meta">Nobody sees where you are unless you share it with them. Being friends isn’t enough, and blocking or unfriending someone removes them straight away.</p>
+      {first && <a className="btn primary lm-intro-cta" href="#lm-invite"><UserPlus size={18} aria-hidden /> Invite your first friend</a>}
+    </section>
+  )
+}
 
 function Top() {
   return (

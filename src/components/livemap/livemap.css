@@ -33,3 +33,12 @@
 @media (prefers-reduced-motion: reduce) { .lm-bar .lm-dot { animation: none; } }
 .lm-map { width: 100%; border-radius: 12px; aspect-ratio: 2 / 1; object-fit: cover; }
 .lm-legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
+
+/* Trusted circle page: what it is for, then the lists. */
+.lm-intro { display: grid; gap: 12px; background: linear-gradient(160deg, var(--brand-soft), var(--surface) 70%); }
+.lm-intro-title { margin: 0; font-size: 1.35rem; line-height: 1.2; font-weight: 800; letter-spacing: -.01em; }
+.lm-intro-lead { margin: 0; color: var(--text); line-height: 1.5; }
+.lm-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.lm-steps li { display: flex; gap: 10px; align-items: flex-start; line-height: 1.4; }
+.lm-steps li > svg { flex: none; margin-top: 1px; padding: 6px; box-sizing: content-box; border-radius: 10px; background: var(--surface); color: var(--brand-strong); }
+.lm-intro-cta { justify-self: start; }

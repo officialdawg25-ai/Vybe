@@ -38,6 +38,12 @@ const rpc = (o = {}) => ({
 {
   const { page, ctx, errors } = await open(browser, '/app/friends', { rpc: rpc() })
   await page.waitForSelector('.fr-grid')
+  check('Circle and Connections have no header search or add button (their own search and lists cover it)', await page.locator('.fr-head .icon-btn').count() === 1 && await page.getByRole('link', { name: 'Search people on VYBE' }).count() === 0)
+  await page.locator('.fr-tab', { hasText: 'Connections' }).click(); await page.waitForTimeout(200)
+  check('…still none on Connections', await page.getByRole('link', { name: 'Search people on VYBE' }).count() === 0)
+  await page.locator('.fr-tab', { hasText: 'Discover' }).click(); await page.waitForTimeout(200)
+  check('Discover shows a search that opens people search', await page.getByRole('link', { name: 'Search people on VYBE' }).getAttribute('href') === '/app/search?tab=people')
+  await page.locator('.fr-tab', { hasText: 'Circle' }).click(); await page.waitForSelector('.fr-grid')
   check('three tabs: Circle, Connections (with the waiting count), Discover', (await page.locator('.fr-tab').allInnerTexts()).map(t => t.replace(/\s+/g, ' ').trim()).join('|') === 'Circle|Connections 2|Discover')
   check('Circle opens with the editorial heading', (await page.locator('.fr-kicker').first().innerText()).toLowerCase() === 'your circle' && (await page.locator('.fr-display').first().innerText()) === 'Your people.')
   check('three portraits on a phone, close friend first and starred', (await page.locator('.fr-grid li:visible').count()) === 3 && (await page.locator('.fr-tile-name').first().innerText()).startsWith('Alex') && await page.locator('.fr-tile').first().getByLabel('Close friend').count() === 1)
