@@ -16,6 +16,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: '2026-12-25', title: 'Trusted circle, explained', pr: null, delivery: 'live',
+    improvements: [
+      'The Trusted circle page now opens by saying what it’s for: share where you are with a few chosen friends at a busy event, and meet up without a string of “where are you?” messages.',
+      'Three short steps show how it works: invite, share when you choose, stop at any time. With nobody in your circle yet, it leads straight to inviting your first friend.',
+      'Friends has fewer buttons in its header: the search there now appears only on Discover and opens people search. Circle and Connections keep their own search and lists.',
+    ],
+  },
+  {
     date: '2026-12-25', title: 'Sturdier maps', pr: null, delivery: 'live',
     improvements: [
       'Plans at the same spot share one pin with a count.',

@@ -24,7 +24,7 @@ export default function Search() {
   const { uid } = useAuth()
   const [params, setParams] = useSearchParams()
   const q = clean(params.get('q') ?? '')
-  const [tab, setTab] = useState<Tab>('all')
+  const [tab, setTab] = useState<Tab>(params.get('tab') === 'people' ? 'people' : 'all')
   const [allMissing, setAllMissing] = useState(false)
   const [input, setInput] = useState(q)
   useEffect(() => { document.title = 'Search · VYBE' }, [])
