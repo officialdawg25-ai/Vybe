@@ -1962,72 +1962,17 @@ button.reel-music { max-width: 100%; padding: 0; border: 0; background: none; co
 .star-pick[data-on] { color: var(--warn, #e0a100); }
 .review-reply { margin: 6px 0 4px; padding: 8px 10px; border-left: 3px solid var(--brand); background: var(--surface-2); border-radius: 0 8px 8px 0; font-size: .92rem; white-space: pre-wrap; }
 
-/* ---- Branded tickets (migration 32): tiers, designs, perforated stub ---------------------------------------- */
-.tk { --tk-from: #6a4cff; --tk-to: #9d7bff; --tk-ink: #fff; --tk-glow: rgba(106,76,255,.35); --notch: 11px;
-  position: relative; display: flex; color: var(--tk-ink); border-radius: 18px; isolation: isolate; overflow: hidden;
-  background: linear-gradient(135deg, var(--tk-from), var(--tk-to)); box-shadow: 0 10px 28px -14px var(--tk-glow), 0 1px 0 rgba(255,255,255,.15) inset;
-  /* the two half-circle notches where the stub tears off */
-  -webkit-mask: radial-gradient(circle var(--notch) at calc(100% - 92px) 0, #0000 98%, #000) top/100% 51% no-repeat, radial-gradient(circle var(--notch) at calc(100% - 92px) 100%, #0000 98%, #000) bottom/100% 51% no-repeat;
-          mask: radial-gradient(circle var(--notch) at calc(100% - 92px) 0, #0000 98%, #000) top/100% 51% no-repeat, radial-gradient(circle var(--notch) at calc(100% - 92px) 100%, #0000 98%, #000) bottom/100% 51% no-repeat; }
-.tk::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; }
-.tk-aurora::before { background: radial-gradient(120% 90% at 0% 0%, rgba(255,255,255,.28), transparent 55%), radial-gradient(90% 120% at 100% 100%, rgba(0,0,0,.22), transparent 60%); }
-.tk-foil::before { background: linear-gradient(115deg, transparent 20%, rgba(255,255,255,.35) 32%, transparent 44%, rgba(255,255,255,.18) 58%, transparent 70%); background-size: 220% 100%; animation: tk-foil 6s linear infinite; }
-.tk-mesh::before { background-image: radial-gradient(rgba(255,255,255,.22) 1px, transparent 1.4px); background-size: 9px 9px; mask: linear-gradient(110deg, #000 0 40%, #0003 80%); }
-.tk-minimal { background: var(--surface); color: var(--text); border: 1px solid var(--line); box-shadow: none; }
-.tk-minimal .tk-chip { background: linear-gradient(135deg, var(--tk-from), var(--tk-to)); color: var(--tk-ink); }
-.tk-minimal .tk-stub { border-left-color: var(--line); }
-.tk[data-tier='vip']:not(.tk-minimal), .tk[data-tier='vvip']:not(.tk-minimal) { box-shadow: 0 0 0 1px rgba(243,210,122,.35) inset, 0 12px 30px -14px var(--tk-glow); }
-@keyframes tk-foil { to { background-position: -220% 0; } }
-@media (prefers-reduced-motion: reduce) { .tk-foil::before { animation: none; } }
-.tk-main { flex: 1; min-width: 0; padding: 14px 16px; display: grid; gap: 4px; }
-.tk-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.tk-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; background: rgba(255,255,255,.18); font: 800 .7rem/1.4 var(--font); letter-spacing: .08em; text-transform: uppercase; backdrop-filter: blur(4px); }
-.tk-price { font-weight: 800; font-size: 1.05rem; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
-.tk-name { font: 800 1.25rem/1.15 var(--font); letter-spacing: -.02em; }
-.tk-event { font-size: .82rem; opacity: .85; font-weight: 600; }
-.tk-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: .82rem; opacity: .92; }
-.tk-desc { width: 100%; opacity: .9; }
-.tk-left.hot { font-weight: 800; }
-.tk-perks { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 5px; }
-.tk-perks li { font-size: .74rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.22); }
-.tk-minimal .tk-perks li { background: var(--surface-2); border-color: var(--line); }
-.tk-stub { width: 92px; flex: none; display: grid; place-items: center; padding: 10px 6px; border-left: 2px dashed rgba(255,255,255,.4); }
-.tk-stub-note { font: 800 .7rem/1 var(--font); letter-spacing: .14em; opacity: .85; writing-mode: vertical-rl; transform: rotate(180deg); }
-.tk-stub-qty { font: 800 1.4rem/1 var(--font); }
-.tk-qty { display: grid; justify-items: center; gap: 4px; }
-.tk-qty output { font: 800 1.35rem/1 var(--font); min-width: 2ch; text-align: center; }
-.tk-qbtn { width: 38px; height: 38px; border-radius: 50%; border: 0; display: grid; place-items: center; cursor: pointer; background: rgba(255,255,255,.22); color: inherit; transition: transform .12s, background .12s; }
-@media (hover: hover) { .tk-qbtn:hover:not(:disabled) { background: rgba(255,255,255,.34); } }
-.tk-qbtn:active:not(:disabled) { transform: scale(.9); }
-.tk-qbtn:disabled { opacity: .35; cursor: default; }
-.tk-minimal .tk-qbtn { background: var(--surface-2); }
-.tk-compact .tk-name { font-size: 1.05rem; }
-.tk-compact .tk-main { padding: 10px 14px; }
-.tk-compact { --notch: 9px; }
 
 .tix-branded { gap: 12px; }
 .tix-item { list-style: none; transition: transform .18s; }
-.tix-item.picked .tk { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--tk-from), 0 14px 30px -14px var(--tk-glow); }
-.tix-item.off .tk { filter: saturate(.55); opacity: .82; }
+.tix-item.picked .tk-sh { outline: 2px solid var(--brand); outline-offset: 3px; border-radius: 17px; }
+.tix-item.off .tk { filter: saturate(.55); opacity: .86; }
 .tix-bar { position: sticky; bottom: calc(var(--nav-live) + 8px); z-index: 2; margin-top: 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding: 10px 10px 10px 16px; border-radius: 18px; background: color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter: blur(12px); border: 1px solid var(--line); box-shadow: 0 12px 30px -18px rgba(0,0,0,.45); }
 .tix-bar > span { display: grid; min-width: 0; }
 .tix-bar .t-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tix-cta { white-space: nowrap; }
 
-/* ticket design editor */
-.tkd { display: grid; gap: 8px; margin-top: 4px; }
-.tkd-label { font-weight: 700; font-size: .85rem; margin-top: 4px; }
-.tkd-tiers { display: flex; flex-wrap: wrap; gap: 6px; }
-.tkd-tier { border: 0; cursor: pointer; padding: 7px 12px; border-radius: 999px; font: 700 .8rem var(--font); color: var(--tk-ink); background: linear-gradient(135deg, var(--tk-from), var(--tk-to)); opacity: .55; transition: opacity .12s, transform .12s; }
-.tkd-tier[aria-checked='true'] { opacity: 1; transform: scale(1.04); box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--tk-from); }
-.tkd-swatches { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.tkd-sw { width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--line); cursor: pointer; padding: 0; position: relative; overflow: hidden; }
-.tkd-sw.on { box-shadow: 0 0 0 2px var(--text); }
-.tkd-sw.none { background: conic-gradient(#6a4cff, #0f9d8a, #c9a227, #e11d48, #6a4cff); }
-.tkd-sw.custom { background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); }
-.tkd-sw.custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
-.tkd-perks { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* ---- Payment marks ------------------------------------------------------------------------------------------- */
 .pm-logo { display: inline-flex; align-items: center; background: #fff; border-radius: 8px; padding: 5px 9px; box-shadow: 0 0 0 1px rgba(0,0,0,.08); }
@@ -2132,7 +2077,6 @@ button.reel-music { max-width: 100%; padding: 0; border: 0; background: none; co
 /* ---- Ticket passes and branded QR ------------------------------------------------------------------------------ */
 .passes { gap: 18px; }
 .pass { display: grid; gap: 0; }
-.pass.spent .tk { filter: grayscale(.6); opacity: .75; }
 .pass-status { font: 800 .72rem/1 var(--font); letter-spacing: .12em; text-transform: uppercase; writing-mode: vertical-rl; transform: rotate(180deg); }
 .pass-qr { display: grid; justify-items: center; gap: 8px; margin: -10px 10px 0; padding: 22px 14px 14px; border-radius: 0 0 18px 18px; background: var(--surface); border: 1px solid var(--line); border-top: 0; text-align: center; }
 .pass-show { width: 100%; }
@@ -2150,9 +2094,6 @@ button.reel-music { max-width: 100%; padding: 0; border: 0; background: none; co
 @media (prefers-reduced-motion: reduce) { .pass-pulse { animation: none; } }
 .pass-done { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 0; }
 .pass-done svg { fill: #a3a3ad; }
-.tk-vmark { position: absolute; right: 14px; bottom: -10px; opacity: .14; pointer-events: none; transform: rotate(-8deg); }
-.pass.spent .tk-vmark { opacity: .12; }
-.pass.spent .tk { filter: grayscale(1); }
 .pass-code { font: 700 .82rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .12em; color: var(--text-2); }
 .pass-hint { max-width: 34ch; }
 
@@ -2184,9 +2125,6 @@ button.reel-music { max-width: 100%; padding: 0; border: 0; background: none; co
 .paid-act { display: grid; justify-items: center; gap: 6px; padding: 12px 4px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font: 700 .75rem var(--font); text-decoration: none; cursor: pointer; text-align: center; }
 .paid-act svg { color: var(--brand); }
 @media (max-width: 380px) { .paid-actions { grid-template-columns: repeat(2, 1fr); } }
-.tk-stub-sold { font-size: .72rem; text-align: center; line-height: 1.3; opacity: .92; }
-.tk-stub-sold b { font-size: 1.1rem; }
-.tk-manage { display: flex; justify-content: flex-end; padding: 6px 4px 0; }
 /* ---- Background publishing strip (under the header) ---- */
 .pub { position: sticky; top: calc(var(--hdr-h) + 6px); z-index: calc(var(--z-hdr) - 1); display: grid; gap: 6px; margin: 0 0 var(--s3); }
 .pub-row { position: relative; display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 8px 8px 8px; border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--surface) 94%, transparent); backdrop-filter: blur(12px); box-shadow: 0 6px 24px rgba(0,0,0,.12); overflow: hidden; animation: pub-in .22s ease-out; }

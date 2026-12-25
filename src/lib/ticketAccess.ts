@@ -1,7 +1,7 @@
 /** What a ticket type includes (migration 119). Kept apart from lib/broadcast so ticket screens stay small. */
 export type AccessMode = 'hybrid' | 'venue' | 'stream'
 
-export const ACCESS_LABEL: Record<AccessMode, string> = { hybrid: 'Venue + broadcast', venue: 'Venue only', stream: 'Watch online only' }
+export const ACCESS_LABEL: Record<AccessMode, string> = { hybrid: 'Venue + online', venue: 'Venue only', stream: 'Watch online only' }
 export const ACCESS_HINT: Record<AccessMode, string> = {
   hybrid: 'Get in at the door, or watch the broadcast if you can’t make it.',
   venue: 'Entry at the door. Doesn’t include the broadcast.',
