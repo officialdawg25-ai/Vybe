@@ -16,6 +16,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    date: '2026-12-27', title: 'Engraved tickets and a new event plate', pr: null, delivery: 'live',
+    improvements: [
+      'Tickets are engraved like banknotes, each with its own pattern and the V seal, and catch the light as you touch them.',
+      'A ticket’s name is printed once; organisers only name a ticket if they want something other than its tier.',
+      'Date, place and online details unfold from one event plate.',
+    ],
+  },
+  {
     date: '2026-12-25', title: 'Slimmer tickets, buy online tickets from the broadcast, and a tidier event page', pr: null, delivery: 'live',
     features: [
       'Buy an online ticket on the broadcast screen itself; if the show is on air you go straight in.',

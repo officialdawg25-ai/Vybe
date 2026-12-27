@@ -208,7 +208,7 @@ export function TicketsSection({ e, manage }: { e: EventRow; manage: boolean }) 
           const state = locked ? (e.sales_review === 'suspended' ? 'Sales paused by VYBE' : 'On sale once VYBE has reviewed this event') : soldOut ? 'Sold out' : s === 'soon' ? 'Sales open soon' : s === 'closed' ? 'Sales closed' : s === 'paused' ? 'Paused' : t.left <= 10 ? `Only ${t.left} left` : `${t.left} left`
           return (
             <li key={t.id} className={`tix-item${n ? ' picked' : ''}${!can && !manage ? ' off' : ''}`}>
-              <TicketStub tier={t.tier ?? guessTier(t.name, t.kind)} accent={t.accent} design={t.design} name={t.name} price={t.price_cents ? money(t.price_cents) + (t.kind === 'group' ? ' / group' : '') : 'Free'}
+              <TicketStub seed={`${e.title}:${t.name}`} tier={t.tier ?? guessTier(t.name, t.kind)} accent={t.accent} design={t.design} name={t.name} price={t.price_cents ? money(t.price_cents) + (t.kind === 'group' ? ' / group' : '') : 'Free'}
                 access={broadcasting ? accessOf(t) : undefined} admit={t.kind === 'group' ? t.group_size : 1}
                 meta={<>{t.description && <span className="tk-desc">{t.description}</span>}<span className={`tk-left${soldOut || t.left <= 10 ? ' hot' : ''}`}>{t.kind === 'group' ? `Group of ${t.group_size} · ` : ''}{state}</span></>}
                 perks={t.perks}
@@ -455,11 +455,10 @@ function NewTicketType({ eventId, next, onClose, broadcasting }: { eventId: stri
   const shown = touched ? look : { ...look, tier: guessTier(name, kind) }
   const save = () => submit(async () => {
     const cents = Math.round(parseFloat(price || '0') * 100)
-    if (!name.trim()) return setErr('Name the ticket (e.g. General, VIP, Table for 4).')
     if (!Number.isFinite(cents) || cents < 0) return setErr('Enter a valid price in rand.')
     if (cents > 0 && cents < 500) return setErr('Paid tickets must cost at least R5.00 (the gateways’ minimum).')
     const row = {
-      event_id: eventId, name: name.trim(), description: desc.trim(), kind, group_size: kind === 'group' ? Math.min(20, Math.max(2, parseInt(size, 10) || 2)) : 1,
+      event_id: eventId, name: name.trim() || TIERS[shown.tier].label, description: desc.trim(), kind, group_size: kind === 'group' ? Math.min(20, Math.max(2, parseInt(size, 10) || 2)) : 1,
       price_cents: cents, quantity_total: Math.max(1, parseInt(qty, 10) || 1), max_per_order: Math.min(20, Math.max(1, parseInt(max, 10) || 1)), sort: next,
       ...(broadcasting ? { access_mode: access } : {}),
     }
@@ -471,11 +470,11 @@ function NewTicketType({ eventId, next, onClose, broadcasting }: { eventId: stri
   return (
     <Sheet title="New ticket type" onClose={onClose}>
       <div className="tkd">
-        <Preview look={shown} name={name} price={price && parseFloat(price) > 0 ? money(Math.round(parseFloat(price) * 100)) : 'Free'} access={broadcasting ? access : undefined} admit={kind === 'group' ? Math.max(2, parseInt(size, 10) || 2) : 1} />
+        <Preview look={shown} name={name || TIERS[shown.tier].label} price={price && parseFloat(price) > 0 ? money(Math.round(parseFloat(price) * 100)) : 'Free'} access={broadcasting ? access : undefined} admit={kind === 'group' ? Math.max(2, parseInt(size, 10) || 2) : 1} />
         <section className="tkd-sec" aria-labelledby="tn-h"><h3 id="tn-h">The ticket</h3>
-          <Field id="t-name" label="Name"><input id="t-name" className="input" value={name} maxLength={60} onChange={e => setName(e.target.value)} placeholder="General, VIP, VVIP, Early bird…" /></Field>
           <div className="tkd-label">Tier</div>
           <TierPicker look={shown} set={l => { setTouched(true); setLook(l) }} group={kind === 'group'} />
+          <Field id="t-name" label="Your own name for it (optional)" hint={`Leave empty and the ticket says ${TIERS[shown.tier].label}.`}><input id="t-name" className="input" value={name} maxLength={60} onChange={e => setName(e.target.value)} placeholder="Golden circle, Table for 4…" /></Field>
           <Field id="t-kind" label="Sold as"><select id="t-kind" className="select" value={kind} onChange={e => setKind(e.target.value as 'single' | 'group')}><option value="single">Individual ticket</option><option value="group">Group bundle (one purchase, several tickets)</option></select></Field>
           {kind === 'group' && <Field id="t-size" label="Tickets per bundle"><input id="t-size" inputMode="numeric" className="input" value={size} onChange={e => setSize(e.target.value.replace(/\D/g, ''))} /></Field>}
           <Field id="t-desc" label="Description (optional)"><input id="t-desc" className="input" value={desc} maxLength={300} onChange={e => setDesc(e.target.value)} placeholder="What’s included, the dress code, the entrance…" /></Field>

@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { CalendarPlus, ChevronDown, ExternalLink, Globe, MapPin, Ticket } from 'lucide-react'
+import { CalendarPlus, ChevronDown, ExternalLink, MapPin, Radio, Ticket } from 'lucide-react'
 import { useAsync } from '../../lib/hooks'
 import { loadTicketTypes, money, saleState } from '../../lib/tickets'
-import { dayOfWeek, downloadIcs, fullDate, startTime } from '../../lib/discover'
+import { downloadIcs, startTime } from '../../lib/discover'
 import { formatPrice } from '../../lib/format'
 import { isVybeStream } from '../../lib/streamLink'
+import { Engraving } from '../tickets/Engraving'
 import { Sheet } from '../../ui'
 import type { EventRow } from '../../lib/types'
 import './eventguide.css'
@@ -14,50 +15,58 @@ export function useEventTickets(eventId: string) {
   return useAsync(async () => (await loadTicketTypes(eventId).catch(() => [])).filter(t => t.status === 'active'), [eventId])
 }
 
-/** When, where and online behind one toggle; the price stays in view and follows the ticket types. */
+const parts = (iso: string, timeZone?: string | null) => {
+  const f = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-ZA', { ...o, timeZone: timeZone || undefined }).format(new Date(iso))
+  return { day: f({ day: 'numeric' }), month: f({ month: 'short' }).replace('.', ''), longMonth: f({ month: 'long' }), year: f({ year: 'numeric' }), weekday: f({ weekday: 'long' }) }
+}
+
+/**
+ * The event on one engraved plate. Shut, it is the date and the place; open, it unfolds into the whole moment: date,
+ * start time, venue and the online side, with their actions together. The price sits underneath and follows the tickets.
+ */
 export function EventGuide({ e, attending, canManage, directions, types, onStream, onTickets }: {
   e: EventRow; attending: boolean; canManage: boolean; directions: string | null
   types: Awaited<ReturnType<typeof loadTicketTypes>>; onStream: () => void; onTickets: () => void
 }) {
+  const [open, setOpen] = useState(false)
   const [sheet, setSheet] = useState(false)
   const format = e.format ?? 'in_person'
-  const place = [e.venue, e.address].filter(Boolean).join(', ') || e.location
+  const d = parts(e.starts_at, e.timezone), time = startTime(e.starts_at, e.timezone)
+  const venue = format === 'online' ? 'Online' : e.venue || e.location || e.city || 'Venue to be confirmed'
+  const address = [e.address, e.city].filter(Boolean).join(', ')
+  const vybe = isVybeStream(e.online_url, e.id)
   const lowest = types.length ? Math.min(...types.map(t => t.price_cents)) : 0
   const price = !types.length ? formatPrice(e.price_cents, e.currency) : lowest ? `${types.some(t => t.price_cents !== lowest) ? 'From ' : ''}${money(lowest)}` : types.some(t => t.price_cents) ? 'Free and paid' : 'Free'
   return (
-    <section className="guide" aria-label="Event guide">
-      <details className="eg">
-        <summary className="guide-row">
-          <div className="grow"><span className="t-meta">{dayOfWeek(e.starts_at, e.timezone)} · {startTime(e.starts_at, e.timezone)}</span><b>{fullDate(e.starts_at, e.timezone)}</b>
-            <span className="t-meta eg-sub">{[format !== 'online' ? e.venue || e.city || e.location : null, format === 'online' ? 'Online' : format === 'hybrid' ? 'also online' : null].filter(Boolean).join(' · ') || 'Details'}</span></div>
-          <ChevronDown className="eg-chev" size={22} aria-hidden />
-        </summary>
-        <div className="guide-row">
-          <div className="grow"><span className="t-meta">{dayOfWeek(e.starts_at, e.timezone)}</span><b>Starts at {startTime(e.starts_at, e.timezone)}</b></div>
-          <button className="guide-act" aria-label="Add to calendar" onClick={() => downloadIcs({ ...e, venue: e.venue, address: e.address, city: e.city, online_url: attending ? e.online_url : null })}><CalendarPlus size={24} aria-hidden /></button>
+    <section className={`guide eg${open ? ' open' : ''}`} aria-label="Event guide">
+      <Engraving seed={`${e.title}:${e.id}`} rosetteAt={352} />
+      <button type="button" className="eg-top" aria-expanded={open} aria-controls="eg-body" onClick={() => setOpen(!open)}>
+        <span className="eg-leaf" aria-hidden={open}><b>{d.day}</b><small>{d.month}</small></span>
+        <span className="eg-head"><b>{venue}</b><small>{d.weekday} · {time}{format === 'hybrid' ? ' · also online' : ''}</small></span>
+        <ChevronDown className="eg-chev" size={20} aria-hidden />
+      </button>
+      <div id="eg-body" className="eg-body" hidden={!open}>
+        <div className="eg-date">
+          <span className="eg-day">{d.day}</span>
+          <span className="eg-my"><b>{d.longMonth}</b><small>{d.year} · {d.weekday}</small></span>
         </div>
-        {format !== 'online' && (e.venue || e.address || e.location || e.lat != null) && (
-          <div className="guide-row">
-            <div className="grow"><span className="t-meta">{e.city || 'Location'}</span><b>{place}</b></div>
-            {directions && <a className="guide-act" href={directions} target="_blank" rel="noopener noreferrer" aria-label="Open directions in Google Maps"><MapPin size={24} aria-hidden /></a>}
-          </div>
-        )}
+        <div className="eg-time"><i aria-hidden /><span><small>Starts at</small> {time}</span><i aria-hidden /></div>
+        {format !== 'online' && <p className="eg-venue"><b>{venue}</b>{address && <small>{address}</small>}</p>}
         {format !== 'in_person' && (
-          <div className="guide-row">
-            <div className="grow"><span className="t-meta">{format === 'hybrid' ? 'Also online' : 'Online event'}</span>
-              {isVybeStream(e.online_url, e.id) ? <><b>Streamed on VYBE</b>{canManage
-                ? <button type="button" className="linklike" style={{ color: 'var(--brand)', fontWeight: 600 }} onClick={onStream}>Set up your stream</button>
-                : <span className="t-meta">Watch from this page, in the Broadcast section, once it’s set up.</span>}</>
-              : e.online_url && attending ? <b><a href={e.online_url} target="_blank" rel="noopener noreferrer nofollow ugc" style={{ color: 'var(--brand)' }}>Join online <ExternalLink size={14} aria-hidden /></a></b> : <b>Link shared with people who are going</b>}
-            </div>
-            <span className="guide-act" aria-hidden><Globe size={24} /></span>
-          </div>
+          <p className="eg-online"><Radio size={14} aria-hidden /> {vybe ? 'Streamed on VYBE' : e.online_url && attending ? 'Also joinable online' : 'Online link shared with people who are going'}</p>
         )}
-      </details>
-      <div className="guide-row">
-        <div className="grow"><span className="t-meta">{types.length ? 'Tickets' : 'Price'}</span><b>{price}</b>{e.ticket_url && <span className="t-meta">Tickets are sold by an external provider; VYBE does not process this payment. <a href={e.ticket_url} target="_blank" rel="noopener noreferrer nofollow ugc" style={{ color: 'var(--brand)', fontWeight: 600 }}>Open the ticket page <ExternalLink size={12} aria-hidden /></a></span>}</div>
-        {types.length > 0 && <button type="button" className="btn sm primary" aria-haspopup="dialog" onClick={() => setSheet(true)}><Ticket size={15} aria-hidden /> See tickets</button>}
+        <div className="eg-dock">
+          <button type="button" aria-label="Add to calendar" onClick={() => downloadIcs({ ...e, venue: e.venue, address: e.address, city: e.city, online_url: attending ? e.online_url : null })}><span><CalendarPlus size={20} aria-hidden /></span>Calendar</button>
+          {directions && <a href={directions} target="_blank" rel="noopener noreferrer" aria-label="Open directions in Google Maps"><span><MapPin size={20} aria-hidden /></span>Directions</a>}
+          {format !== 'in_person' && vybe && canManage && <button type="button" onClick={onStream}><span><Radio size={20} aria-hidden /></span>Set up stream</button>}
+          {format !== 'in_person' && !vybe && e.online_url && attending && <a href={e.online_url} target="_blank" rel="noopener noreferrer nofollow ugc"><span><ExternalLink size={20} aria-hidden /></span>Join online</a>}
+        </div>
       </div>
+      <div className="eg-foot">
+        <span className="eg-price"><small>{types.length ? 'Tickets' : 'Entry'}</small><b>{price}</b></span>
+        {types.length > 0 && <button type="button" className="eg-cta" aria-haspopup="dialog" onClick={() => setSheet(true)}><Ticket size={15} aria-hidden /> See tickets</button>}
+      </div>
+      {e.ticket_url && <p className="eg-ext">Tickets are sold by an external provider; VYBE does not process this payment. <a href={e.ticket_url} target="_blank" rel="noopener noreferrer nofollow ugc">Open the ticket page <ExternalLink size={12} aria-hidden /></a></p>}
       {sheet && (
         <Sheet title="Tickets available" onClose={() => setSheet(false)}>
           <ul className="eg-types">{types.map(t => {
