@@ -13,6 +13,28 @@ export async function searchAll(q: string, limit = 30): Promise<SearchHit[] | nu
   return (Array.isArray(data) ? data : []) as SearchHit[]
 }
 
+/** Ids that match, best first, limited to what this member may see. Null when the server lacks update 131. */
+export async function searchIds(kind: 'person' | 'post' | 'plan', q: string, limit = 25): Promise<string[] | null> {
+  const { data, error } = await supabase.rpc('search_ids', { p_kind: kind, p_q: q, p_limit: limit })
+  if (error) { if (isMissingSchema(error)) return null; throw error }
+  return (data ?? []) as string[]
+}
+/** Rows come back from `in (…)` in any order; put them back in the order the search ranked them. */
+export const inOrder = <T extends { id: string }>(rows: T[] | null, ids: string[]): T[] => {
+  const by = new Map((rows ?? []).map(r => [r.id, r]))
+  return ids.flatMap(id => by.get(id) ?? [])
+}
+/** People by username or name. `q` must already be free of PostgREST filter characters. */
+export async function searchPeople<T extends { id: string }>(q: string, columns: string, limit = 25): Promise<T[]> {
+  const ids = await searchIds('person', q, limit)
+  if (ids && !ids.length) return []
+  const from = supabase.from('profiles').select(columns)
+  const { data, error } = await (ids ? from.in('id', ids) : from.or(`username.ilike.${q}%,display_name.ilike.%${q}%`).limit(limit))
+  if (error) throw error
+  const rows = data as unknown as T[]
+  return ids ? inOrder(rows, ids) : rows
+}
+
 /** Where a result goes, and what its button says. The button always opens the real flow; nothing happens on tap alone. */
 export function hitTarget(h: SearchHit): { to: string; label: string } {
   switch (h.kind) {

@@ -7,7 +7,7 @@ import { PostCard } from '../components/PostCard'
 import { Avatar, Empty, ErrorState, Spinner, Tabs } from '../ui'
 import { formatEventTime } from '../lib/format'
 import type { Community, EventRow, Post, PublicProfile } from '../lib/types'
-import { hitTarget, searchAll, type SearchHit } from '../lib/network'
+import { hitTarget, inOrder, searchAll, searchIds, searchPeople, type SearchHit } from '../lib/network'
 import { ui } from '../lib/engagement'
 import { LookingFor } from '../components/LookingFor'
 
@@ -32,23 +32,26 @@ export default function Search() {
 
   const res = useAsync(async () => {
     if (q.length < 2) return null
-    // All queries run under RLS: private posts, invite-only plans and blocked users never appear.
+    // Matching ids come from search_ids (update 131), which applies the same visibility rules; the rows are read under RLS: private posts, invite-only plans and blocked users never appear.
     if (tab === 'all') {
       const hits = await searchAll(q, 40)
       if (hits === null) { setAllMissing(true); setTab('people'); return null }
       return hits
     }
-    if (tab === 'people') {
-      const { data, error } = await supabase.from('profiles').select('id,username,display_name,avatar_path,bio').or(`username.ilike.${q}%,display_name.ilike.%${q}%`).limit(25)
-      if (error) throw error; return data as (PublicProfile & { bio: string })[]
-    }
+    if (tab === 'people') return searchPeople<PublicProfile & { bio: string }>(q, 'id,username,display_name,avatar_path,bio')
     if (tab === 'posts') {
-      const { data, error } = await supabase.from('posts').select('*, profiles:author(id,username,display_name,avatar_path), reactions(count), comments!comments_post_id_fkey(count), mine_reaction:reactions(user_id), mine_save:saves(user_id)').ilike('body', `%${q}%`).eq('mine_reaction.user_id', uid!).order('created_at', { ascending: false }).limit(20)
+      const ids = await searchIds('post', q)
+      if (ids && !ids.length) return []
+      const from = supabase.from('posts').select('*, profiles:author(id,username,display_name,avatar_path), reactions(count), comments!comments_post_id_fkey(count), mine_reaction:reactions(user_id), mine_save:saves(user_id)').eq('mine_reaction.user_id', uid!)
+      const { data, error } = await (ids ? from.in('id', ids) : from.ilike('body', `%${q}%`)).order('created_at', { ascending: false }).limit(20)
       if (error) throw error; return data as unknown as Post[]
     }
     if (tab === 'plans') {
-      const { data, error } = await supabase.from('events').select('*, profiles:host(id,username,display_name,avatar_path)').eq('status', 'active').or(`title.ilike.%${q}%,location.ilike.%${q}%`).order('starts_at').limit(25)
-      if (error) throw error; return data as unknown as EventRow[]
+      const ids = await searchIds('plan', q)
+      if (ids && !ids.length) return []
+      const from = supabase.from('events').select('*, profiles:host(id,username,display_name,avatar_path)').eq('status', 'active')
+      const { data, error } = await (ids ? from.in('id', ids) : from.or(`title.ilike.%${q}%,location.ilike.%${q}%`)).order('starts_at').limit(25)
+      if (error) throw error; return ids ? inOrder(data as unknown as EventRow[], ids) : data as unknown as EventRow[]
     }
     const { data, error } = await supabase.from('communities').select('*').or(`name.ilike.%${q}%,description.ilike.%${q}%`).limit(25)
     if (error) throw error; return data as Community[]

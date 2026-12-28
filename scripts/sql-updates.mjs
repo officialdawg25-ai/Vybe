@@ -1044,6 +1044,15 @@ end $$;`,
       ['members can’t read the verification tables', "not has_table_privilege('authenticated', 'public.organiser_credentials', 'select') and not has_table_privilege('authenticated', 'public.event_venue_proofs', 'select')"],
       ['verification documents are kept', "position('organiser_credentials' in pg_get_functiondef('public.media_in_use(text)'::regprocedure)) > 0"],
     ] },
+  { n: 131, file: '20270218000123_scale_foundation.sql', title: 'Scale foundation: ticket stock count, bounded suggestions, indexed search, no dropped notifications',
+    need: ["to_regclass('public.event_evidence') is not null", 'apply the earlier updates (up to 130) first.'],
+    checks: [
+      ['ticket stock counts match the orders', "not exists (select 1 from public.ticket_type_units u where u.open_units <> (select coalesce(sum(oi.qty), 0) from public.order_items oi join public.orders o on o.id = oi.order_id where oi.ticket_type_id = u.ticket_type_id and o.status in ('pending', 'paid', 'partially_refunded')))"],
+      ['stock triggers are on', "(select count(*) from pg_trigger where tgname like 'ticket_units_%' and tgenabled <> 'D') = 5"],
+      ['payments no longer wait behind buyers', "position('p_event for no key update' in pg_get_functiondef('public.create_order(uuid,jsonb,text,text,text)'::regprocedure)) > 0"],
+      ['search checks who may see each result', "has_function_privilege('authenticated', 'public.search_ids(text,text,integer)', 'execute') and not has_function_privilege('anon', 'public.search_ids(text,text,integer)', 'execute')"],
+      ['members can’t reach the internal tables and functions', "not has_table_privilege('authenticated', 'public.ticket_type_units', 'select') and not has_table_privilege('authenticated', 'public.notify_backlog', 'select') and not has_function_privilege('authenticated', 'public.people_candidates(uuid)', 'execute') and not has_function_privilege('authenticated', 'public.notify_backlog_process(integer)', 'execute')"],
+    ] },
 ]
 
 for (const u of UPDATES) {

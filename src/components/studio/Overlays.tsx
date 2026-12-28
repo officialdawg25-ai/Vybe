@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Check, Search, Sparkles, Trash2, Undo2, X } from 'lucide-react'
-import { supabase } from '../../lib/supabase'
+import { searchPeople } from '../../lib/network'
 import { INK, STICKERS, TEXT_STYLES, newId, thinStroke, type DrawOverlay, type Overlay, type Placed, type TextOverlay, type TextStyle } from '../../lib/studio'
 import { Avatar, Spinner } from '../../ui'
 import type { PublicProfile } from '../../lib/types'
@@ -171,8 +171,8 @@ export function MentionSheet({ onPick, onClose }: { onPick: (p: PublicProfile) =
     if (term.length < 2) { setRows([]); return }
     let live = true; setRows(null)
     const t = setTimeout(async () => {
-      const { data } = await supabase.from('profiles').select('id,username,display_name,avatar_path').or(`username.ilike.${term}%,display_name.ilike.%${term}%`).limit(20)
-      if (live) setRows((data ?? []) as PublicProfile[])
+      const found = await searchPeople<PublicProfile>(term, 'id,username,display_name,avatar_path', 20).catch(() => [])
+      if (live) setRows(found)
     }, 250)
     return () => { live = false; clearTimeout(t) }
   }, [q])
