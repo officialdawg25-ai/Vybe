@@ -37,6 +37,29 @@ check('no page errors (search)', t.errors.length === 0, t.errors.join(' | '))
 await t.ctx.close()
 
 
+// ---- Search tabs (update 131): ids come ranked from search_ids; without it the old filters are used
+const people = (...rows) => ctx => ctx.route('https://mock.supabase.test/rest/v1/profiles?*', r => {
+  const u = decodeURIComponent(r.request().url()); if (!/id=in\.|or=\(/.test(u)) return r.fallback()
+  ;(people.asked ??= []).push(u); return r.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify(rows) })
+})
+const missing = { code: 'PGRST202', message: 'Could not find the function public.search_ids(p_kind, p_limit, p_q) in the schema cache' }
+const person = (n, username) => ({ id: id(n), username, display_name: username, avatar_path: null, bio: '' })
+for (const [name, ids] of [['ranked ids', [id(8), id(7)]], ['no search_ids yet', null]]) {
+  t = await open(b, '/app/search?q=thando&tab=people', {
+    rpc: { search_ids: () => ids }, rpcError: ids ? {} : { search_ids: missing }, routes: people(person(7, 'thando_b'), person(8, 'thando')),
+  })
+  await t.page.getByText('@thando_b').waitFor({ timeout: 10000 }).catch(() => {})
+  const names = await t.page.locator('.list .item .t-meta').allTextContents()
+  check(`people search shows results (${name})`, ids ? names.join() === '@thando,@thando_b' : names.length === 2, names.join())
+  check(`people search has no page errors (${name})`, t.errors.length === 0, t.errors.join(' | '))
+  await t.ctx.close()
+}
+people.asked = []
+t = await open(b, '/app/search?q=thando&tab=people', { rpc: { search_ids: () => [] }, routes: people(person(7, 'thando_b')) })
+check('no matches: says so and reads no profiles by filter', await t.page.getByText('No people found for “thando”').waitFor({ timeout: 10000 }).then(() => people.asked.length === 0, () => false), people.asked.join())
+await t.ctx.close()
+
+
 // ---- Notifications: My Pulse, from the server's own rows
 const pulse = {
   needs_you: [{ kind: 'booking_request', id: id(4), title: 'Wedding shoot', who: 'Cat', at: new Date(now + 3 * day).toISOString() },

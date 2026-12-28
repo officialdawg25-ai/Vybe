@@ -6,6 +6,8 @@
 --   D. "Worth doing next", My plans and My pulse start from the member's own plans instead of every upcoming plan
 --   E. notifications: nobody past the first 5,000 recipients is dropped; the rest are queued and sent every minute
 --   F. event queue: drains a backlog and clears old rows through an index
+--   G. Discover's popular posts and discussions read a bounded recent window
+--   H. Trending looks nearby first, and starts from today instead of from the oldest plan
 -- Re-runnable. Index builds and the stock count briefly block writes to the tables involved.
 
 create or replace function pg_temp.patch(fn regprocedure, old text, new text) returns void language plpgsql as $$
@@ -13,7 +15,7 @@ declare d text := pg_get_functiondef(fn);
 begin
   -- Looks for the old passage outside places that already read like the new one: a function may contain the new text elsewhere.
   if position(old in replace(d, new, '')) = 0 then
-    if position(new in d) > 0 then return; end if;
+    if position(new in d) > 0 and (position(old in d) = 0 or position(old in new) > 0) then return; end if;      -- already applied
     raise exception 'patch: passage not found in %', fn;
   end if;
   execute replace(d, old, new);
@@ -554,6 +556,154 @@ begin
   delete from public.domain_events where id in (select d.id from public.domain_events d where d.processed_at < now() - interval '30 days' order by d.processed_at limit 20000);
   return n;
 end $$;
+
+-- ================================================================ G. Discover's popular posts and discussions
+-- Both added up their whole window (21 days of posts, 7 days of comments) on every visit. They now read the newest 20,000
+-- reactions and the newest 50,000 comments: the same answer until VYBE is busier than that, and then what is popular now.
+create index if not exists reactions_newest_idx on public.reactions (created_at desc);
+
+create or replace function public.discovery_surprise(p_limit integer default 8) returns setof uuid
+language sql stable security definer set search_path = '' as $$
+  with hot as materialized (
+    select x.post_id, count(*) as n from (select r.post_id from public.reactions r order by r.created_at desc limit 20000) x group by 1 having count(*) >= 3
+  )
+  select id from (
+    select p.id
+      from hot h join public.posts p on p.id = h.post_id
+     where p.visibility = 'public' and p.moderation_state = 'published' and not p.is_reel
+       and p.space_id is null and p.community_id is null and p.release_at is null
+       and p.created_at > now() - interval '21 days'
+       and p.author <> auth.uid()
+       and not public.are_friends(auth.uid(), p.author)
+       and not exists (select 1 from public.follows f where f.follower = auth.uid() and f.target_type = 'profile' and f.target_id = p.author)
+       and (p.organization_id is null or not exists (select 1 from public.follows f where f.follower = auth.uid() and f.target_type = 'organization' and f.target_id = p.organization_id))
+       and not exists (select 1 from public.feed_prefs fp where fp.user_id = auth.uid() and fp.target_id in (p.id, p.author))
+       and not exists (select 1 from public.reactions r where r.post_id = p.id and r.user_id = auth.uid())
+       and not public.is_blocked(auth.uid(), p.author)
+       and not public.is_minor(p.author)
+       and public.restriction_now(p.author) is null
+       and not exists (select 1 from public.moderation_cases mc where mc.status = 'open' and (mc.entity_id = p.id or mc.subject_user = p.author))
+       and public.can_view_post(p)
+     order by h.n desc limit 60) best
+   order by random()
+   limit least(greatest(p_limit, 1), 12)
+$$;
+
+select pg_temp.patch('public.public_discussions(integer, integer, text, integer)',
+  '  since timestamptz :=', '  friends uuid[]; since timestamptz :=');
+select pg_temp.patch('public.public_discussions(integer, integer, text, integer)',
+  '  return query
+  with active as (', '  select coalesce(array_agg(case when f.requester = u then f.addressee else f.requester end), ''{}'') into friends
+    from public.friendships f where f.status = ''accepted'' and (f.requester = u or f.addressee = u);
+  return query
+  with active as (');
+select pg_temp.patch('public.public_discussions(integer, integer, text, integer)',
+  'filter (where c.author <> u and public.are_friends(u, c.author))', 'filter (where c.author = any (friends))');
+select pg_temp.patch('public.public_discussions(integer, integer, text, integer)',
+  '    from public.comments c
+    where c.created_at >= since and c.moderation_state = ''published'' and c.hidden_at is null
+    group by c.post_id',
+  '    from (select k.post_id, k.author, k.created_at from public.comments k
+           where k.created_at >= since and k.moderation_state = ''published'' and k.hidden_at is null order by k.created_at desc limit 50000) c
+    group by c.post_id');
+-- Rank first; look up the shown comment only for the discussions on the page.
+select pg_temp.patch('public.public_discussions(integer, integer, text, integer)',
+  '          and m.hidden_at is null and m.body ilike pat))
+  )', '          and m.hidden_at is null and m.body ilike pat))
+    order by ((a.ppl * 3 + a.n + a.fr * 4)::numeric / power(extract(epoch from (now() - a.last_at)) / 3600 + 2, 1.2)) desc, a.last_at desc, p.id
+    limit least(greatest(coalesce(p_limit, 20), 1), 50) offset greatest(coalesce(p_offset, 0), 0)
+  )');
+select pg_temp.patch('public.public_discussions(integer, integer, text, integer)',
+  '  limit least(greatest(coalesce(p_limit, 20), 1), 50) offset greatest(coalesce(p_offset, 0), 0);
+end', ';      -- the page was cut above
+end');
+
+-- ================================================================ H. Trending: nearby first
+-- event_scores took the 400 soonest plans in the whole country and only then kept the nearby ones, so a member saw fewer
+-- local plans the more VYBE listed elsewhere. It also read every past plan to reach today's. It now picks nearby plans
+-- first, from today on, plus plans longer than a day that are still running.
+create index if not exists events_long_idx on public.events (ends_at) where ends_at - starts_at > interval '1 day';
+select pg_temp.patch('public.event_scores(double precision, double precision, double precision)',
+  '  min_u int := (s->>''min_unique'')::int;',
+  '  min_u int := (s->>''min_unique'')::int; blocked uuid[]; friends uuid[];
+  dlat double precision := least(coalesce(p_radius_km, 100), 500) / 110; dlng double precision := least(coalesce(p_radius_km, 100), 500) / 110 / greatest(0.1, cos(radians(p_lat)));');
+select pg_temp.patch('public.event_scores(double precision, double precision, double precision)',
+  '  return query
+  with cand as (',
+  '  select coalesce(array_agg(case when b.blocker = me then b.blocked else b.blocker end), ''{}'') into blocked from public.blocks b where b.blocker = me or b.blocked = me;
+  select coalesce(array_agg(case when f.requester = me then f.addressee else f.requester end), ''{}'') into friends from public.friendships f where f.status = ''accepted'' and (f.requester = me or f.addressee = me);
+  return query
+  with soon as materialized (
+    (select e.id from public.events e where e.status = ''active'' and e.visibility = ''public'' and e.starts_at between now() - interval ''1 day'' and now() + interval ''120 days''
+        and (p_lat is null or (e.lat between p_lat - dlat and p_lat + dlat and e.lng between p_lng - dlng and p_lng + dlng)) order by e.starts_at limit 1000)
+    union
+    (select e.id from public.events e where e.ends_at - e.starts_at > interval ''1 day'' and e.ends_at >= now() and e.starts_at <= now() and e.status = ''active'' and e.visibility = ''public''
+        and (p_lat is null or (e.lat between p_lat - dlat and p_lat + dlat and e.lng between p_lng - dlng and p_lng + dlng)) order by e.starts_at desc limit 400)
+  ), cand as (');
+select pg_temp.patch('public.event_scores(double precision, double precision, double precision)',
+  '    where e.status = ''active'' and e.visibility = ''public'' and e.host <> me',
+  '    where e.id in (select soon.id from soon) and e.status = ''active'' and e.visibility = ''public'' and e.host <> me');
+-- A public plan outside a community is visible to everyone who is not blocked, so only community plans need the full check.
+select pg_temp.patch('public.event_scores(double precision, double precision, double precision)',
+  '      and public.can_view_event(e)
+      and not public.is_blocked(me, e.host)',
+  '      and e.host <> all (blocked) and (e.community_id is null or public.can_view_event(e))');
+-- The six counts per plan become one pass over the replies and one over the orders of the plans being ranked.
+select pg_temp.patch('public.event_scores(double precision, double precision, double precision)', '  ), counted as (
+', '  ), rsvps as (
+    -- every count in one pass over the replies to these plans
+    select x.event_id, count(*) as going_all,
+      count(*) filter (where v.ok and not v.team) as going_q,
+      count(*) filter (where v.ok and not v.team and x.updated_at > now() - interval ''7 days'') as going7,
+      count(*) filter (where v.ok and x.updated_at <= now() - interval ''7 days'' and x.updated_at > now() - interval ''21 days'') as going_prev,
+      count(*) filter (where x.user_id = any (friends) and x.user_id <> all (blocked)) as friends_going
+    from near n join public.event_rsvps x on x.event_id = n.id and x.status = ''going''
+    left join public.profiles pr on pr.id = x.user_id
+    left join public.organization_members om on om.organization_id = n.organization_id and om.user_id = x.user_id
+    cross join lateral (select coalesce(x.user_id <> n.host and pr.created_at < now() - age, false) as ok, om.user_id is not null as team) v
+    group by x.event_id
+  ), sales as (
+    select o.event_id, count(distinct o.buyer) as buyers_q, count(distinct o.buyer) filter (where o.paid_at > now() - interval ''7 days'') as buyers7
+    from near n join public.orders o on o.event_id = n.id and o.status in (''paid'', ''partially_refunded'') and o.buyer <> n.host
+    join public.profiles pr on pr.id = o.buyer and pr.created_at < now() - age
+    group by o.event_id
+  ), counted as (
+');
+select pg_temp.patch('public.event_scores(double precision, double precision, double precision)', '    select n.*,
+      (select count(*) from public.event_rsvps x where x.event_id = n.id and x.status = ''going'') as going_all,
+      (select count(*) from public.event_rsvps x join public.profiles pr on pr.id = x.user_id
+        where x.event_id = n.id and x.status = ''going'' and x.user_id <> n.host and pr.created_at < now() - age
+          and not exists (select 1 from public.organization_members om where om.organization_id = n.organization_id and om.user_id = x.user_id)) as going_q,
+      (select count(*) from public.event_rsvps x join public.profiles pr on pr.id = x.user_id
+        where x.event_id = n.id and x.status = ''going'' and x.updated_at > now() - interval ''7 days'' and x.user_id <> n.host and pr.created_at < now() - age
+          and not exists (select 1 from public.organization_members om where om.organization_id = n.organization_id and om.user_id = x.user_id)) as going7,
+      (select count(*) from public.event_rsvps x join public.profiles pr on pr.id = x.user_id
+        where x.event_id = n.id and x.status = ''going'' and x.updated_at <= now() - interval ''7 days'' and x.updated_at > now() - interval ''21 days''
+          and x.user_id <> n.host and pr.created_at < now() - age) as going_prev,
+      (select count(distinct o.buyer) from public.orders o join public.profiles pr on pr.id = o.buyer
+        where o.event_id = n.id and o.status in (''paid'', ''partially_refunded'') and o.buyer <> n.host and pr.created_at < now() - age) as buyers_q,
+      (select count(distinct o.buyer) from public.orders o join public.profiles pr on pr.id = o.buyer
+        where o.event_id = n.id and o.status in (''paid'', ''partially_refunded'') and o.paid_at > now() - interval ''7 days'' and o.buyer <> n.host and pr.created_at < now() - age) as buyers7,
+      (select count(*) from public.event_rsvps x where x.event_id = n.id and x.status = ''going'' and x.user_id <> me and public.are_friends(me, x.user_id)
+          and not public.is_blocked(me, x.user_id)) as friends_going,
+', '    select n.*, coalesce(g.going_all, 0) as going_all, coalesce(g.going_q, 0) as going_q, coalesce(g.going7, 0) as going7, coalesce(g.going_prev, 0) as going_prev,
+      coalesce(b.buyers_q, 0) as buyers_q, coalesce(b.buyers7, 0) as buyers7, coalesce(g.friends_going, 0) as friends_going,
+');
+select pg_temp.patch('public.event_scores(double precision, double precision, double precision)', '    from near n
+  ), scored as (', '    from near n left join rsvps g on g.event_id = n.id left join sales b on b.event_id = n.id
+  ), scored as (');
+select pg_temp.patch('public.feed_suggestions(double precision, double precision, integer)',
+  'friends uuid[]; pool uuid[];', 'friends uuid[]; pool uuid[]; blocked uuid[];');
+select pg_temp.patch('public.feed_suggestions(double precision, double precision, integer)',
+  '  select coalesce(array_agg(z.id), ''{}'') into pool from (',
+  '  select coalesce(array_agg(case when b.blocker = me then b.blocked else b.blocker end), ''{}'') into blocked from public.blocks b where b.blocker = me or b.blocked = me;
+  select coalesce(array_agg(z.id), ''{}'') into pool from (');
+select pg_temp.patch('public.feed_suggestions(double precision, double precision, integer)',
+  '      and (e.host is null or not public.is_blocked(me, e.host))
+      and public.can_view_event(e)
+  ),',
+  '      and e.host <> all (blocked) and (e.community_id is null or public.can_view_event(e))
+  ),');
 
 do $$ begin
   if exists (select 1 from pg_extension where extname = 'pg_cron') then

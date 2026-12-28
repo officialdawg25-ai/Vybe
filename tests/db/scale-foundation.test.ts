@@ -142,6 +142,49 @@ describe('suggestions', () => {
   })
 })
 
+describe('Discover', () => {
+  it('pages through public discussions without repeating or skipping one, and searches them', async () => {
+    const ids: string[] = []
+    for (let i = 0; i < 5; i++) {
+      const p = (await as(id.host, `insert into public.posts (author, body, visibility) values (auth.uid(), $1, 'public') returning id`, [i === 3 ? 'Lineup thoughts' : `Topic ${i}`]))[0].id
+      ids.push(p)
+      for (const who of [id.ann, id.cat]) await as(who, `insert into public.comments (post_id, author, body) values ($1, auth.uid(), 'Agreed')`, [p])
+    }
+    const page = async (n: number, o: number, q: string | null = null) => (await as(id.eve, `select post_id, people, comments, snippet from public.public_discussions($1, $2, $3, 7)`, [n, o, q])).map(r => ({ ...r }))
+    const all = await page(20, 0)
+    expect(all).toHaveLength(5); expect(all[0]).toMatchObject({ people: 2, comments: 2, snippet: 'Agreed' })
+    expect([...await page(2, 0), ...await page(2, 2), ...await page(2, 4)]).toEqual(all)
+    expect((await page(20, 0, 'lineup')).map(r => r.post_id)).toEqual([ids[3]])
+  })
+  it('surprises a member with popular posts by people they do not know, never across a block', async () => {
+    const pop = async (who: string) => {
+      const p = (await as(who, `insert into public.posts (author, body, visibility) values (auth.uid(), 'Popular', 'public') returning id`))[0].id
+      for (const u of [id.ann, id.host, id.eve, id.cat].filter(x => x !== who).slice(0, 3)) await root(`insert into public.reactions (post_id, user_id) values ($1, $2)`, [p, u])
+      return p
+    }
+    const known = await pop(id.ben), unknown = await pop(id.eve)
+    const got = (await as(id.dan, `select public.discovery_surprise(8) id`)).map(r => r.id)
+    expect(got).toContain(unknown); expect(got).not.toContain(known)                   // ben has blocked dan
+  })
+})
+
+describe('Trending near you', () => {
+  it('finds a nearby plan however many sooner ones are listed far away, and one that started days ago and still runs', async () => {
+    await root(`insert into public.events (host, title, starts_at, timezone, visibility, lat, lng) select $1, 'Far ' || i, now() + i * interval '1 minute', 'UTC', 'public', -26.2, 28.0 from generate_series(1, 450) i`, [id.host])
+    const near = (await root(`insert into public.events (host, title, starts_at, timezone, visibility, lat, lng) values ($1, 'Near', now() + interval '20 days', 'UTC', 'public', -33.92, 18.42) returning id`, [id.host]))[0].id
+    const expo = (await root(`insert into public.events (host, title, starts_at, ends_at, timezone, visibility, lat, lng) values ($1, 'Expo', now() - interval '40 days', now() + interval '10 days', 'UTC', 'public', -33.92, 18.42) returning id`, [id.host]))[0].id
+    await root(`insert into public.events (host, title, starts_at, ends_at, timezone, visibility, lat, lng) values ($1, 'Over', now() - interval '40 days', now() - interval '10 days', 'UTC', 'public', -33.92, 18.42)`, [id.host])
+    await root(`insert into public.event_rsvps (event_id, user_id, status) values ($1, $2, 'going'), ($1, $3, 'going'), ($1, $4, 'maybe')`, [near, id.ben, id.cat, id.eve])
+    const list = async (who: string) => (await as(who, `select public.trending_events(-33.9, 18.4, 100, 20) r`))[0].r as Row[]
+    const got = await list(id.ann)
+    expect(got.map(e => e.id).sort()).toEqual([near, expo].sort())
+    expect(got.find(e => e.id === near)).toMatchObject({ going: 2, why: expect.arrayContaining([{ code: 'friends_going', n: 1 }]) })
+    await root(`insert into public.blocks (blocker, blocked) values ($1, $2)`, [id.eve, id.host])
+    expect(await list(id.eve)).toEqual([])                                               // never across a block
+    await root(`delete from public.blocks where blocker = $1 and blocked = $2`, [id.eve, id.host])
+  })
+})
+
 describe('notifications to a large audience', () => {
   it('reaches everyone past the first 5,000, once each', async () => {
     const real = [id.ann, id.cat, id.eve]
