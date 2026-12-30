@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>VYBE brag</title><script src="assets/gsap.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#0d0d12}
+#root{position:relative;width:1080px;height:1920px;overflow:hidden;background:#0d0d12;color:#fff;font-family:'Inter',sans-serif}
+.clip,.full{position:absolute;inset:0;overflow:hidden}
+.scene{background:#0d0d12}
+.cover{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.big{position:absolute;left:0;width:1080px;top:256px;text-align:center;font-family:'League Gothic',sans-serif;font-weight:400;font-size:370px;line-height:330px;letter-spacing:-2px;white-space:nowrap;text-transform:uppercase}
+.big .m{display:inline-block;overflow:hidden;padding:0 6px;vertical-align:top;height:350px}
+.big .m span{display:inline-block}
+.v{color:#9a8bff}
+.sub{position:absolute;left:60px;width:960px;top:602px;text-align:center;font-weight:700;font-size:46px;line-height:56px;letter-spacing:-.5px}
+.ph{position:absolute;left:150px;top:690px;width:780px;height:1688px;border-radius:64px;overflow:hidden;background:#0d0d12;box-shadow:0 0 0 3px #3b3a4c,0 50px 140px #000}
+.ph>*{position:absolute;left:0;top:0;width:780px;height:1688px;display:block}
+.glow{position:absolute;left:-160px;top:380px;width:1400px;height:1400px;background:radial-gradient(circle,rgba(118,84,255,.95),rgba(108,76,255,.28) 42%,rgba(13,13,18,0) 68%);opacity:.5}
+#hooksub{position:absolute;left:0;width:1080px;top:1336px;text-align:center;font-size:52px;font-weight:700}
+#wall{position:absolute;left:-60px;top:-160px;width:1200px;display:flex;gap:18px}
+.col{width:388px;display:flex;flex-direction:column;gap:18px}.col img{width:388px;border-radius:28px;display:block}
+#rows{position:absolute;left:80px;top:560px;width:940px}
+.row{overflow:hidden;height:132px;border-top:2px solid #4b4a60}
+.row span{display:block;font-family:'League Gothic';font-size:124px;line-height:136px;letter-spacing:-.5px;text-transform:uppercase;white-space:nowrap}
+</style></head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="25" data-width="1080" data-height="1920">
+
+<section id="s1" class="full scene">
+  <div class="full" id="s1in">
+  <div class="full" id="goldw"><img class="cover" src="assets/gold.jpg" alt=""></div>
+  <div class="full" id="shade" style="background:linear-gradient(rgba(13,13,18,.35),rgba(13,13,18,.72) 45%,rgba(13,13,18,.35))"></div>
+  <img id="wm" src="assets/vybe-wordmark-white.svg" alt="VYBE" style="position:absolute;left:110px;top:760px;width:860px">
+  <div id="turn" style="position:absolute;left:60px;width:960px;top:980px;text-align:center;font-weight:800;font-size:74px;line-height:86px;letter-spacing:-2px">turns it into<br>an actual plan.</div>
+  <svg id="hook" width="1080" height="1920" viewBox="0 0 1080 1920" style="position:absolute;inset:0" aria-label="We should go."><defs><mask id="hm" maskUnits="userSpaceOnUse" x="-100" y="-100" width="1280" height="2120"><rect x="-100" y="-100" width="1280" height="2120" fill="#fff"/><g id="hz" fill="#000" font-family="League Gothic" font-size="480" letter-spacing="-4" text-anchor="middle"><text id="w1" x="540" y="540">WE</text><text id="w2" x="540" y="910">SHOULD</text><text id="w3" x="540" y="1280">GO.</text></g></mask></defs><rect x="-100" y="-100" width="1280" height="2120" fill="#0b0b10" mask="url(#hm)"/></svg>
+  <div id="hooksub">Said every group chat. Ever.</div>
+  </div>
+</section>
+
+<section id="s2" class="full" style="visibility:hidden"><div class="full scene" id="s2in">
+  <div class="glow"></div>
+  <div class="ph" id="p2"><video id="vd" src="assets/v-discover.mp4" muted playsinline data-start="4.52" data-duration="3.95" data-media-start="0" data-track-index="11"></video></div>
+  <div class="big" id="h2"><span class="m"><span>FIND</span></span> <span class="m"><span class="v">IT.</span></span></div>
+  <div class="sub">Events, artists and venues near you.</div>
+</div></section>
+
+<section id="s3" class="full" style="visibility:hidden"><div class="full scene" id="s3in">
+  <div class="glow"></div>
+  <div class="ph" id="p3"><video id="vh" src="assets/v-home.mp4" muted playsinline data-start="8.02" data-duration="3.95" data-media-start="0.6" data-track-index="12"></video></div>
+  <div class="big" id="h3"><span class="m"><span>FEEL</span></span> <span class="m"><span class="v">IT.</span></span></div>
+  <div class="sub">Your people, in your feed.</div>
+</div></section>
+
+<section id="s4" class="full" style="visibility:hidden"><div class="full scene" id="s4in">
+  <div class="glow"></div>
+  <div class="ph" id="p4"><img src="assets/s-chat.jpg" alt="" style="top:-700px"></div>
+  <img id="going" src="assets/going.png" alt="" style="position:absolute;left:70px;top:1190px;width:940px;border-radius:44px;box-shadow:0 40px 120px #000">
+  <div class="big" id="h4"><span class="m"><span>PLAN</span></span> <span class="m"><span class="v">IT.</span></span></div>
+  <div class="sub">The chat becomes the plan.</div>
+</div></section>
+
+<section id="s5" class="full" style="visibility:hidden"><div class="full scene" id="s5in">
+  <div class="glow"></div>
+  <div class="ph" id="p5"><video id="ve" src="assets/v-event.mp4" muted playsinline data-start="14.02" data-duration="2.1" data-media-start="1.1" data-track-index="13"></video></div>
+  <div class="ph" id="p5b"><img src="assets/s-qr.jpg" alt="" style="top:-350px"></div>
+  <div class="big" id="h5"><span class="m"><span>BE</span></span> <span class="m"><span class="v">THERE.</span></span></div>
+  <div class="sub" id="b5a">Tickets, without leaving the app.</div>
+  <div class="sub" id="b5b">Live QR. A screenshot won’t get in.</div>
+</div></section>
+
+<section id="s6" class="full scene" style="visibility:hidden"><div class="full" id="s6in">
+  <div class="glow"></div>
+  <div class="ph" id="p6a" style="left:-60px;top:760px;width:620px;height:1342px;border-radius:52px"><img src="assets/s-mem.jpg" alt="" style="width:620px;height:1342px"></div>
+  <div class="ph" id="p6b" style="left:500px;top:850px;width:620px;height:1342px;border-radius:52px"><video id="vr" src="assets/v-reel.mp4" muted playsinline data-start="17.52" data-duration="2.3" data-media-start="0.1" data-track-index="14" style="width:620px;height:1342px"></video></div>
+  <div class="big" id="h6"><span class="m"><span>KEEP</span></span> <span class="m"><span class="v">IT.</span></span></div>
+  <div class="sub">Reels, Recaps and 24-hour Memories.</div>
+</div></section>
+
+<section id="s7" class="full" style="visibility:hidden"><div class="full scene" id="s7in">
+  <div id="wall" data-layout-allow-overflow>
+    <div class="col" id="c1"><img src="assets/s-comm.jpg" alt=""><img src="assets/t-laser.jpg" alt=""><img src="assets/t-fire.jpg" alt=""><img src="assets/t-mural.jpg" alt=""></div>
+    <div class="col" id="c2"><img src="assets/t-bigwave.jpg" alt=""><img src="assets/s-things.jpg" alt=""><img src="assets/t-guitarist.jpg" alt=""><img src="assets/t-savanna.jpg" alt=""></div>
+    <div class="col" id="c3"><img src="assets/s-profile.jpg" alt=""><img src="assets/t-flare.jpg" alt=""><img src="assets/t-lanternsky.jpg" alt=""><img src="assets/t-hike.jpg" alt=""></div>
+  </div>
+  <div class="full" style="background:rgba(11,11,16,.76)"></div>
+  <div id="h7" style="position:absolute;left:80px;top:262px;width:900px;font-weight:800;font-size:76px;line-height:86px;letter-spacing:-2.5px">Not a dozen<br>disconnected places.<br><span class="v">One.</span></div>
+  <div id="rows"><div class="row"><span>Live</span></div><div class="row"><span>Communities</span></div><div class="row"><span>Voice + video calls</span></div><div class="row"><span>Music</span></div><div class="row"><span>Artist bookings</span></div><div class="row"><span>Creator HQ</span></div><div class="row"><span>Sell your own tickets</span></div></div>
+</div></section>
+
+<section id="s8" class="full scene" style="visibility:hidden"><div class="full" id="s8in">
+  <img class="cover" id="end" src="assets/gold.jpg" alt=""><div class="full" style="background:linear-gradient(rgba(13,13,18,.93),rgba(13,13,18,.86) 62%,rgba(13,13,18,.1))"></div><div class="glow" style="top:-60px"></div>
+  <img id="mk" src="assets/vybe-mark.svg" alt="" style="position:absolute;left:455px;top:262px;width:170px">
+  <div id="h8" class="big" style="top:430px;font-size:252px;line-height:226px"><div class="m" style="display:block;height:236px;margin-bottom:-14px"><span>LIFE IS</span></div><div class="m" style="display:block;height:236px;margin-bottom:-14px"><span>BETTER</span></div><div class="m" style="display:block;height:236px;margin-bottom:-14px"><span class="v">TOGETHER.</span></div></div>
+  <div id="cta" style="position:absolute;left:315px;top:1112px;width:450px;height:108px;line-height:108px;border-radius:54px;background:#fff;color:#0d0d12;text-align:center;font-weight:800;font-size:52px;letter-spacing:-1px">Get VYBE</div>
+  <div id="url" style="position:absolute;left:0;top:1244px;width:1080px;text-align:center;font-weight:600;font-size:38px;line-height:54px">vybe.officialdawg25.workers.dev<br>Android and web</div>
+</div></section>
+
+<audio id="music" src="assets/music.mp3" data-start="0" data-duration="25" data-track-index="20" data-volume="0.38"></audio>
+<audio id="x1" src="assets/impactSoft_medium_001.ogg" data-start="0.27" data-duration="0.18" data-track-index="22" data-volume="0.6"></audio>
+<audio id="x2" src="assets/impactSoft_medium_001.ogg" data-start="0.54" data-duration="0.18" data-track-index="23" data-volume="0.7"></audio>
+<audio id="x3" src="assets/impactSoft_heavy_000.ogg" data-start="3.0" data-duration="0.51" data-track-index="21" data-volume="0.85"></audio>
+<audio id="x4" src="assets/card-slide-1.ogg" data-start="4.52" data-duration="0.60" data-track-index="22" data-volume="0.6"></audio>
+<audio id="x5" src="assets/card-slide-4.ogg" data-start="8.02" data-duration="0.46" data-track-index="23" data-volume="0.6"></audio>
+<audio id="x6" src="assets/card-slide-1.ogg" data-start="11.5" data-duration="0.60" data-track-index="21" data-volume="0.55"></audio>
+<audio id="x7" src="assets/drop_002.ogg" data-start="12.55" data-duration="0.19" data-track-index="22" data-volume="0.7"></audio>
+<audio id="x8" src="assets/click2.ogg" data-start="15.1" data-duration="0.06" data-track-index="23" data-volume="0.6"></audio>
+<audio id="x9" src="assets/switch_002.ogg" data-start="15.55" data-duration="0.61" data-track-index="21" data-volume="0.7"></audio>
+<audio id="x10" src="assets/impactSoft_medium_001.ogg" data-start="17.52" data-duration="0.18" data-track-index="22" data-volume="0.7"></audio>
+<audio id="x11" src="assets/card-slide-4.ogg" data-start="19.52" data-duration="0.46" data-track-index="23" data-volume="0.55"></audio>
+<audio id="x12" src="assets/impactSoft_heavy_000.ogg" data-start="22.02" data-duration="0.51" data-track-index="21" data-volume="0.8"></audio>
+</div>
+<script>
+const tl=gsap.timeline({paused:true});
+// scene windows
+tl.set('#s1',{visibility:'hidden'},4.95);
+tl.set('#s2',{visibility:'visible'},4.52);tl.set('#s2',{visibility:'hidden'},8.47);
+tl.set('#s3',{visibility:'visible'},8.02);tl.set('#s3',{visibility:'hidden'},11.97);
+tl.set('#s4',{visibility:'visible'},11.52);tl.set('#s4',{visibility:'hidden'},14.42);
+tl.set('#s5',{visibility:'visible'},14.02);tl.set('#s5',{visibility:'hidden'},17.52);
+tl.set('#s6',{visibility:'visible'},17.52);tl.set('#s6',{visibility:'hidden'},19.82);
+tl.set('#s7',{visibility:'visible'},19.52);tl.set('#s7',{visibility:'hidden'},22.82);
+tl.set('#s8',{visibility:'visible'},22.02);
+const rise=(sel,t,o={})=>tl.fromTo(sel+' .m>span',{yPercent:105},{yPercent:0,duration:.42,ease:'expo.out',stagger:.09,...o},t);
+// 1 hook
+tl.fromTo('#goldw',{scale:1.02},{scale:1.16,duration:4.9,ease:'none'},0);
+tl.fromTo('#w2',{y:60,opacity:0},{y:0,opacity:1,duration:.22,ease:'power3.out'},.25);
+tl.fromTo('#w3',{y:60,opacity:0},{y:0,opacity:1,duration:.22,ease:'power3.out'},.52);
+tl.fromTo('#hooksub',{opacity:0,y:20},{opacity:1,y:0,duration:.25,ease:'power2.out'},.9);
+tl.to('#hooksub',{opacity:0,duration:.15},2.5);
+tl.fromTo('#hz',{scale:1,svgOrigin:'547 1107'},{scale:46,svgOrigin:'547 1107',duration:.62,ease:'power3.in'},2.5);
+tl.set('#hook',{opacity:0},3.14);
+tl.fromTo('#shade',{opacity:0},{opacity:1,duration:.3},2.95);
+tl.fromTo('#wm',{scale:1.5,opacity:0},{scale:1,opacity:1,duration:.34,ease:'expo.out'},3.02); // beat-locked
+tl.fromTo('#turn',{opacity:0,y:40},{opacity:1,y:0,duration:.3,ease:'power3.out'},3.1);
+// 3 discover
+tl.fromTo('#s2in',{yPercent:100},{yPercent:0,duration:.42,ease:'expo.out'},4.52); // beat-grid
+rise('#h2',4.72);
+// 4 home
+tl.fromTo('#s3in',{xPercent:100},{xPercent:0,duration:.4,ease:'expo.out'},8.02); // beat-grid
+tl.fromTo('#s2in',{xPercent:0},{xPercent:-35,duration:.4,ease:'expo.out'},8.02);
+tl.fromTo('#h3 .m>span',{xPercent:110},{xPercent:0,duration:.45,ease:'expo.out',stagger:.09},8.15);
+// 5 plan
+tl.fromTo('#s4in',{clipPath:'inset(100% 0% 0% 0%)'},{clipPath:'inset(0% 0% 0% 0%)',duration:.36,ease:'power3.out'},11.52); // beat-grid
+rise('#h4',11.62);
+tl.fromTo('#p4',{y:120},{y:0,duration:.6,ease:'expo.out'},11.52);
+tl.fromTo('#going',{y:900,rotation:7},{y:0,rotation:-2.5,duration:.5,ease:'back.out(1.3)'},12.4); // beat-grid
+// 6 there
+tl.fromTo('#s5in',{xPercent:-100},{xPercent:0,duration:.4,ease:'expo.out'},14.02); // beat-grid
+tl.fromTo('#h5 .m>span',{yPercent:-105},{yPercent:0,duration:.42,ease:'expo.out',stagger:.09},14.15);
+tl.fromTo('#p5b',{y:1300},{y:0,duration:.42,ease:'expo.out'},15.48); // beat-locked 15.52
+tl.fromTo('#b5a',{opacity:1},{opacity:0,duration:.12},15.4);
+tl.fromTo('#b5b',{opacity:0},{opacity:1,duration:.15},15.52);
+// 7 keep: hard cut
+tl.fromTo('#h6',{scale:1.35},{scale:1,duration:.35,ease:'expo.out'},17.52); // beat-locked
+tl.fromTo('#p6a',{y:500,rotation:-14},{y:0,rotation:-6,duration:.55,ease:'expo.out'},17.52);
+tl.fromTo('#p6b',{y:700,rotation:16},{y:0,rotation:5,duration:.6,ease:'expo.out'},17.6);
+// 8 wall
+tl.fromTo('#s7in',{yPercent:100},{yPercent:0,duration:.38,ease:'expo.out'},19.52); // beat-grid
+tl.fromTo('#c1,#c3',{y:0},{y:-420,duration:3.3,ease:'none'},19.52);tl.fromTo('#c2',{y:-420},{y:0,duration:3.3,ease:'none'},19.52);
+tl.fromTo('#rows .row span',{yPercent:110},{yPercent:0,duration:.3,ease:'power3.out',stagger:.12},19.75); // beat-grid
+// 9 outro
+tl.fromTo('#s8in',{opacity:0},{opacity:1,duration:.18},22.02);
+tl.fromTo('#end',{scale:1.12},{scale:1,duration:2.98,ease:'power2.out'},22.02);
+tl.fromTo('#mk',{scale:.3,rotation:-20},{scale:1,rotation:0,duration:.45,ease:'back.out(1.8)'},22.02);
+rise('#h8',22.1,{stagger:.12});
+tl.fromTo('#cta',{scale:.6,opacity:0},{scale:1,opacity:1,duration:.35,ease:'back.out(1.7)'},22.53); // beat-locked
+tl.fromTo('#url',{opacity:0},{opacity:1,duration:.25},22.66);
+// audio-reactive: violet glow follows the low end of the music (10 samples a second, precomputed)
+const RMS=[0.54, 0.49, 0.46, 0.43, 0.42, 0.4, 0.45, 0.45, 0.44, 0.4, 0.37, 0.34, 0.38, 0.38, 0.37, 0.33, 0.36, 0.37, 0.34, 0.33, 0.44, 0.39, 0.41, 0.39, 0.35, 0.33, 0.39, 0.38, 0.36, 0.34, 0.32, 0.31, 0.35, 0.3, 0.27, 0.26, 0.28, 0.31, 0.28, 0.25, 0.55, 0.44, 0.48, 0.41, 0.44, 0.4, 0.45, 0.44, 0.42, 0.51, 0.48, 0.36, 0.41, 0.39, 0.37, 0.34, 0.38, 0.38, 0.34, 0.34, 0.5, 0.43, 0.41, 0.38, 0.38, 0.36, 0.4, 0.38, 0.39, 0.38, 0.38, 0.35, 0.38, 0.37, 0.37, 0.33, 0.35, 0.34, 0.28, 0.3, 0.55, 0.5, 0.5, 0.44, 0.43, 0.39, 0.44, 0.45, 0.43, 0.43, 0.42, 0.39, 0.44, 0.43, 0.43, 0.38, 0.41, 0.41, 0.39, 0.44, 0.47, 0.39, 0.41, 0.4, 0.36, 0.35, 0.39, 0.4, 0.35, 0.34, 0.33, 0.32, 0.35, 0.32, 0.29, 0.26, 0.28, 0.3, 0.27, 0.27, 0.5, 0.41, 0.44, 0.4, 0.4, 0.39, 0.43, 0.44, 0.4, 0.41, 0.38, 0.37, 0.41, 0.39, 0.39, 0.36, 0.4, 0.39, 0.36, 0.35, 0.52, 0.44, 0.43, 0.4, 0.37, 0.37, 0.4, 0.37, 0.39, 0.43, 0.42, 0.35, 0.38, 0.37, 0.38, 0.35, 0.32, 0.33, 0.3, 0.31, 0.98, 0.56, 0.56, 0.53, 0.51, 1.0, 0.47, 0.52, 0.47, 0.46, 0.85, 0.46, 0.48, 0.51, 0.49, 0.91, 0.45, 0.46, 0.44, 0.46, 0.88, 0.52, 0.53, 0.53, 0.49, 0.99, 0.49, 0.48, 0.46, 0.48, 0.84, 0.36, 0.44, 0.43, 0.43, 0.83, 0.36, 0.4, 0.37, 0.36, 0.94, 0.55, 0.53, 0.47, 0.46, 0.95, 0.43, 0.51, 0.48, 0.49, 0.85, 0.47, 0.44, 0.47, 0.46, 0.9, 0.36, 0.4, 0.4, 0.39, 0.87, 0.48, 0.48, 0.46, 0.44, 0.97, 0.41, 0.45, 0.39, 0.41, 0.87, 0.4, 0.36, 0.39, 0.41, 0.87, 0.32, 0.33, 0.31, 0.31, 0.91, 0.52, 0.51, 0.5, 0.49, 0.99, 0.49, 0.52, 0.52, 0.52];
+RMS.forEach((v,i)=>tl.to('.glow',{opacity:.25+v*.6,scale:.94+v*.14,duration:.1,ease:'none'},i*.1));
+tl.set({}, {}, 25);
+window.__timelines=window.__timelines||{};window.__timelines['main']=tl;
+</script></body></html>
