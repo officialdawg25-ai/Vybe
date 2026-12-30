@@ -370,8 +370,6 @@ input[type='range'] { width: 100%; accent-color: var(--brand); }
 .splash .sp-ybe .sp-path { animation: sp-draw calc(.75s * var(--k)) cubic-bezier(.65, 0, .35, 1) calc((1.45s + var(--i) * .12s) * var(--k)) both,
   sp-fill calc(.3s * var(--k)) ease calc((2.05s + var(--i) * .12s) * var(--k)) both, sp-unstroke calc(.3s * var(--k)) ease calc((2.1s + var(--i) * .12s) * var(--k)) both; }
 .splash .sp-glow { fill: var(--logo); opacity: 0; animation: sp-pulse calc(.9s * var(--k)) ease-in-out calc(2.65s * var(--k)) both; }
-.splash-skip { position: absolute; right: var(--s4); bottom: calc(var(--s4) + var(--sab)); background: transparent; border: 1px solid var(--line); color: var(--text-2); border-radius: var(--r-pill); min-height: 44px; padding: 0 var(--s4); cursor: pointer; font-weight: 600; }
-@media (hover: hover) { .splash-skip:hover { background: var(--surface-2); } }
 .splash { gap: var(--s4); align-content: center; }
 .splash-tag { margin: 0; color: var(--text-3); font-weight: 500; letter-spacing: .08em; font-size: clamp(.8rem, 2.4vw, 1rem); opacity: 0; animation: sp-tag calc(.6s * var(--k)) ease calc(2.5s * var(--k)) both; }
 .splash-reduced .splash-tag { opacity: 1; animation: none; }
