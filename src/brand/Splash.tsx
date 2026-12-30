@@ -12,7 +12,7 @@ const YBE_FROM = 380
 /**
  * Entrance animation: the V is drawn on its own, slides left into place, then Y-B-E slide in from the right
  * and are drawn; the finished wordmark gets a single soft pulse and the overlay fades away.
- * It sits above the app (nothing waits on it), plays at most once per session on `/`, and can be skipped.
+ * It sits above the app (nothing waits on it), plays at most once per session on `/`, and ends by itself (Escape ends it early).
  */
 export function SplashGate() {
   const { pathname } = useLocation()
@@ -72,7 +72,6 @@ function Splash({ mode, onDone }: { mode: Exclude<SplashMode, 'none'>; onDone: (
         ))}
       </svg>
       <p className="splash-tag">{TAGLINE}</p>
-      <button className="splash-skip" onClick={() => setSkipped(true)}>Skip</button>
     </div>
   )
 }
