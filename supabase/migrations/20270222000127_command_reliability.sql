@@ -100,6 +100,17 @@ insert into public.alert_rules (key, name, area, description, threshold, unit, w
   ('function_errors', 'A server function crashed', 'engineering', 'Edge functions that crashed in the window.', 1, 'kinds', 60, 'high', 'infrastructure', 60, null, 'select count(*) from public.app_errors where source = ''function'' and status = ''open'' and last_at > now() - $1')
 on conflict (key) do update set name = excluded.name, area = excluded.area, description = excluded.description, unit = excluded.unit, sql = excluded.sql, auto_allowed = excluded.auto_allowed;
 
+-- ------------------------------------------------------------------ figures at a large size
+-- Measured with a million people: the two "different people over a period" figures took most of the time. Above
+-- 200,000 people today's are counted once an hour, not every 10 minutes; the screen shows when each figure was measured.
+do $$ declare d text := pg_get_functiondef('public.metrics_compute(date, text[])'::regprocedure); n text; begin
+  n := replace(d, 'or key in (''dau'', ''wau'', ''mau'', ''users_returning'')) order by sort loop', 'or key in (''dau'', ''wau'', ''mau'', ''users_returning''))
+     and not (p_keys is null and key in (''wau'', ''mau'') and p_day = public.sa_day() and (select reltuples from pg_class where oid = ''public.profiles''::regclass) > 200000
+       and exists (select 1 from public.metric_days m where m.key = metric_definitions.key and m.day = p_day and m.error is null and m.computed_at > now() - interval ''55 minutes'')) order by sort loop');
+  if n = d and position('55 minutes' in d) = 0 then raise exception 'metrics_compute is not as expected'; end if;
+  if n <> d then execute n; end if;
+end $$;
+
 -- ------------------------------------------------------------------ the last 24 hours
 create table if not exists public.metric_rolling (key text primary key references public.metric_definitions(key) on delete cascade, value numeric, previous numeric, error text, computed_at timestamptz not null default now());
 create or replace function public.metrics_rolling() returns integer language plpgsql security definer set search_path = '' as $$

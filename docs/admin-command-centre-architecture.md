@@ -26,7 +26,7 @@ Booking Dispute Reviewer; every other role is a row in `admin_role_grants` with 
 - **Second factor.** `security.require_mfa` starts off, so that nobody is locked out. Turn it on after every administrator has added an authenticator app (Security → Your sign-in).
 - **Emergency access** lasts one hour, needs a written reason, tells every Super Administrator, and can never change roles.
 
-## Data model (database updates 131 to 134)
+## Data model (database updates 131 to 135)
 
 | Update | Migration | Tables | Main functions |
 | --- | --- | --- | --- |
@@ -96,10 +96,17 @@ takes them. The only automatic action allowed is pausing AI, and it is off until
 | The figures job stops | Stored figures stay visible with their time; a health check reports the job |
 | Database updates not applied yet | `/admin` shows the previous administration with a notice; the member app works as before |
 
+## Errors
+
+`src/lib/errorReport.ts` listens on every screen; `guard()` in `supabase/functions/_shared/http.ts` wraps the server functions. Both write to
+`app_errors`: one row per kind of error, with the screen, the code position and the release. The database removes addresses, ids, numbers,
+links' parameters and keys before saving, and never stores who it was. A person can send 20 an hour, and 300 new kinds are kept a day. An
+error marked as fixed opens again if a newer release still has it. Kept for 180 days after it was last seen.
+
 ## Not built, and why
 
-- **Separate staging environment.** VYBE has one Supabase project and one production Worker. A staging pair costs money and needs the owner's decision. Until then settings have one environment, and staged release means a share of people through a switch.
-- **Error tracking and tracing.** No such service is connected. Logs stay in the Supabase and Cloudflare dashboards.
+- **A staging project.** The workflows are ready; the project costs money and needs the owner. Create it in Supabase, save its project ref as the repository variable `STAGING_PROJECT_REF`, run "Apply database update" with environment `staging` and updates `new-project`, then "Deploy Edge Functions" with environment `staging`. With no project set, both stop; they never fall back to production. Settings belong to the database they are in, so staging has its own.
+- **Tracing one request across services.** Errors are collected (below), but Supabase and Cloudflare logs stay in their dashboards.
 - **Billing for Supabase, LiveKit, Google and Firebase by API.** Entered as invoices.
 - **Passwords and keys.** The key register holds names and dates only. The keys themselves stay in the provider dashboards.
 
@@ -107,8 +114,8 @@ takes them. The only automatic action allowed is pausing AI, and it is off until
 
 Order matters only a little; each step tolerates the others being absent.
 
-1. Apply updates `131 132 133 134` (GitHub → Actions → "Apply database update"). Each is all-or-nothing and ends with a table that must be all true.
-2. Deploy the functions (GitHub → Actions → "Deploy Edge Functions"): new `admin-ops`; changed `livekit-token`, `livekit-webhook`, `email-send`, `push-send`.
+1. Apply updates `131 132 133 134 135` (131 to 134 were applied on 2026-12-30) (GitHub → Actions → "Apply database update"). Each is all-or-nothing and ends with a table that must be all true.
+2. Deploy the functions (GitHub → Actions → "Deploy Edge Functions"). Name them to leave out `orion-status`, which is deployed by hand.
 3. Merge, which releases the web app.
 4. Optional, for Cloudflare billing: a token with **Billing: Read** and **Account Analytics: Read**, saved in Supabase → Edge Functions → Secrets as `CLOUDFLARE_BILLING_TOKEN`, next to `CLOUDFLARE_ACCOUNT_ID`.
 5. Open `/admin`. Check the numbers against known facts, add a second administrator, then require the second factor.

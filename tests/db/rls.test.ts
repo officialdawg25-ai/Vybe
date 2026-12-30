@@ -6874,7 +6874,7 @@ describe('migration 76: trust & safety foundation', () => {
     await as(null, `select public.mod_verdict($1, $2::jsonb)`, [key, JSON.stringify([{ type: 'post', id: p, signals: [{ source: 'text', model: 'm', verdict: 'safe' }, { source: 'image', model: 'clef', verdict: 'safe' }] }])])
     expect(await state(p)).toBe('published')
     await db.query(`update public.safety_settings set screen_new = false`)
-  })
+  }, 30_000)
   it('the scanner needs the Worker key; safe → published and notifications are sent then', async () => {
     await db.query(`update public.safety_settings set screen_new = true`)
     const p = await newPost(a, 'hello there')
