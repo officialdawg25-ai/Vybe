@@ -52,3 +52,7 @@ verify_jwt = false
 # Called by the database (pg_cron) with its own worker key, and by administrators with their own token; the function checks both.
 [functions.admin-ops]
 verify_jwt = false
+
+# Read-only status for Orion Ventures; it checks its own token.
+[functions.orion-status]
+verify_jwt = false
