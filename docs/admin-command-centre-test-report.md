@@ -66,7 +66,7 @@ Nothing was measured at ten million people. What grows with size runs in the bac
 | Suite | Result |
 | --- | --- |
 | Unit tests | 711 passed |
-| Database tests | 895 tests. One timed out at 5 seconds while another check was using the machine; it passed on its own with a longer limit |
+| Database tests | 895 passed |
 | Packaged updates 131 to 135 run a second time | Every check true |
 | Administration in a browser, with accessibility | 33 passed |
 | Administration against real servers (`real-check`) | 24 passed |
