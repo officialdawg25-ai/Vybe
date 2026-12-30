@@ -127,25 +127,27 @@ function SavedViews() {
 /* ---- Time ---- */
 const SPANS: [string, string, number][] = [['1', 'Today', 1], ['7', '7 days', 7], ['30', '30 days', 30], ['90', '90 days', 90]]
 /** The reporting period, in South African days, kept in the address. */
-export function usePeriod(initial = '30') {
+export function usePeriod(initial = '30', day = false) {
   const [sp, set] = useSearchParams()
-  const p = sp.get('p') ?? initial, end = today()
-  const custom = p === 'custom', n = SPANS.find(s => s[0] === p)?.[2] ?? 30
+  const raw = sp.get('p') ?? initial, p = raw === '24h' && !day ? '1' : raw, rolling = p === '24h', end = today()
+  const custom = p === 'custom', n = rolling ? 2 : SPANS.find(s => s[0] === p)?.[2] ?? 30
   const from = custom ? sp.get('from') ?? shift(end, -29) : shift(end, 1 - n), to = custom ? sp.get('to') ?? end : end
   const put = (o: Record<string, string>) => set(q => { const x = new URLSearchParams(q); for (const [k, v] of Object.entries(o)) x.set(k, v); return x }, { replace: true })
   const picker = <div className="cc-period" role="group" aria-label="Period">
+    {day && <button type="button" aria-pressed={rolling} onClick={() => put({ p: '24h' })}>24 hours</button>}
     {SPANS.map(([k, l]) => <button key={k} type="button" aria-pressed={p === k} onClick={() => put({ p: k })}>{l}</button>)}
     <button type="button" aria-pressed={custom} onClick={() => put({ p: 'custom', from, to })}>Custom</button>
     {custom && <><input type="date" aria-label="From" value={from} max={to} onChange={e => e.target.value && put({ from: e.target.value })} /><input type="date" aria-label="To" value={to} min={from} max={end} onChange={e => e.target.value && put({ to: e.target.value })} /></>}
   </div>
-  return { from, to, picker, text: from === to ? dayText(from) : `${dayText(from)} to ${dayText(to)}` }
+  return { from, to, picker, rolling, text: rolling ? 'The last 24 hours' : from === to ? dayText(from) : `${dayText(from)} to ${dayText(to)}` }
 }
 
 /* ---- Numbers ---- */
 export interface Metric { key: string; area: string; kind: 'level' | 'flow' | string; name: string; unit: string; value: number | null; previous: number | null; series: [string, number][]; source: string; method: string; definition: string; updated_at: string | null; days_measured: number; error: string | null }
 export const metricValue = (m: Pick<Metric, 'unit'>, v: number | null) => v == null ? 'No data' : m.unit === 'zar_cents' ? zar(v) : m.unit === 'percent' ? `${num(v, 1)} %` : num(v)
-export function useMetrics(from: string, to: string, area?: string) {
-  return useAsync(() => rpc<{ metrics: Metric[]; recording_since: string | null }>('admin_metrics', { p_from: from, p_to: to, p_area: area ?? null }), [from, to, area])
+type MetricSet = { metrics: Metric[]; recording_since: string | null }
+export function useMetrics(from: string, to: string, area?: string, rolling = false) {
+  return useAsync(() => rolling ? rpc<MetricSet>('admin_metrics_24h', { p_area: area ?? null }) : rpc<MetricSet>('admin_metrics', { p_from: from, p_to: to, p_area: area ?? null }), [from, to, area, rolling])
 }
 /** A row of figures. Each opens to its definition, source, method and time, with its history. */
 export function Figures({ metrics, keys, links = {} }: { metrics: Metric[]; keys: string[]; links?: Record<string, string> }) {

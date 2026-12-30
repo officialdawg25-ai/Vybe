@@ -7,8 +7,8 @@ export const figureLinks = LINKS
 
 export function Overview() {
   const { can } = useMe()
-  const p = usePeriod(), n = useNow(60_000)
-  const m = useMetrics(p.from, p.to)
+  const p = usePeriod('30', true), n = useNow(60_000)
+  const m = useMetrics(p.from, p.to, undefined, p.rolling), setup = useAsync(() => rpc<Json>('admin_readiness'), [])
   const live = useAsync(() => rpc<Json>('admin_live_now'), [n])
   const health = useAsync(() => rpc<Json>('admin_health'), [])
   const alerts = useAsync(() => rpc<Json>('admin_alerts', { p_status: 'live' }), [n])
@@ -24,6 +24,7 @@ export function Overview() {
       <div><span>Open alerts</span><b>{alerts.data ? num(alerts.data.alerts.length) : '…'}</b><small><Link to="/admin/engineering?tab=alerts">{alerts.data?.alerts.length ? 'See what needs someone' : 'Nothing needs you'}</Link></small></div>
       <div><span>Systems</span><b>{!health.data ? '…' : bad.length ? `${bad.length} with problems` : checks.some(c => c.status === 'up') ? 'No known problems' : 'Not checked yet'}</b><small>{checks.filter(c => c.status === 'unknown').length ? `${checks.filter(c => c.status === 'unknown').length} of ${checks.length} without a reading` : ''}</small></div>
     </div>
+    {setup.data && setup.data.done < setup.data.total && <Section title="Still to set up" hint={`${setup.data.done} of ${setup.data.total} done. Checked against the live system.`}><Table label="Still to set up" rows={(setup.data.items as Json[]).filter(x => !x.ok)} to={r => r.to} cols={[{ h: 'What', v: r => r.name }, { h: 'Why', v: r => r.why }]} /></Section>}
     {bad.length > 0 && <Section title="Problems now"><Table label="Problems now" rows={bad} to={() => '/admin/engineering'} cols={[{ h: 'Service', v: r => r.name }, { h: 'State', v: r => <Status s={r.status} /> }, { h: 'What', v: r => r.detail }, { h: 'Since', v: r => ago(r.since) }]} /></Section>}
     <Load q={m}>{d => { const g = (area: string) => d.metrics.filter(x => x.area === area).map(x => x.key); return <>
       {d.recording_since && d.recording_since > p.from && <p className="cc-note">Visits have been recorded since {dayText(d.recording_since)}. Active people before that are worked out from posts, messages and other dated actions, so they read low.</p>}

@@ -11,6 +11,11 @@ on:
         description: Update numbers to apply, in order (e.g. "19 20 21")
         required: true
         default: '19 20 21'
+      environment:
+        description: Which project (staging needs the repository variable STAGING_PROJECT_REF)
+        type: choice
+        options: [production, staging]
+        default: production
 concurrency: { group: db-update, cancel-in-progress: false }
 permissions: { contents: read }
 jobs:
@@ -19,7 +24,8 @@ jobs:
     timeout-minutes: 15
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-      PROJECT_REF: ukgtcungmisthtmknxni
+      # "not-set" and never the production project when staging has not been set up.
+      PROJECT_REF: ${{ inputs.environment == 'staging' && (vars.STAGING_PROJECT_REF || 'not-set') || 'ukgtcungmisthtmknxni' }}
       CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       UPDATES: ${{ inputs.updates }}
@@ -28,6 +34,8 @@ jobs:
       - name: Check the token and the requested updates
         run: |
           if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then echo "::error::SUPABASE_ACCESS_TOKEN is empty."; exit 1; fi
+          if [ "$PROJECT_REF" = "not-set" ]; then echo "::error::There is no staging project yet. Create one in Supabase and add its project ref as the repository variable STAGING_PROJECT_REF."; exit 1; fi
+          if [ "$UPDATES" = "new-project" ]; then [ "$PROJECT_REF" != "ukgtcungmisthtmknxni" ] || { echo "::error::new-project fills an empty staging project; it never runs on production."; exit 1; }; exit 0; fi
           [ "$UPDATES" = "logs" ] || [ "$UPDATES" = "r2-cors" ] || [ "$UPDATES" = "bank" ] || [ "$UPDATES" = "push" ] || [ "$UPDATES" = "command" ] || [ "$UPDATES" = "payout-key" ] && exit 0
           for n in $UPDATES; do
             [[ "$n" =~ ^[0-9]{2,3}$ ]] || { echo "::error::'$n' is not an update number"; exit 1; }
@@ -164,19 +172,31 @@ jobs:
           sq "health checks" "select key, status, regexp_replace(left(detail, 120), '[0-9]+', '#', 'g') as detail, checked_at from public.health_checks order by 1"
           sq "figures that failed" "select key, error from public.metric_days where day = public.sa_day() and error is not null"
           sq "figures measured today" "select max(computed_at) as newest, count(*) filter (where value is null and error is null) as empty from public.metric_days where day = public.sa_day()"
-          sq "providers" "select key, status, last_ok_at, left(coalesce(last_error, ''), 160) as last_error, failures from public.providers order by 1"
+          sq "providers" "select key, last_ok_at, left(coalesce(last_error, ''), 160) as last_error, failures from public.providers order by 1"
           sq "alert rules that failed" "select key, last_error from public.alert_rules where last_error is not null"
           sq "alerts open" "select rule_key, severity, status from public.alerts where status in ('open', 'acknowledged')"
           sq "worker" "select name, url is not null as has_url, char_length(key) >= 32 as key_ok from vybe_private.workers order by 1"
           sq "answers to scheduled calls (2 hours)" "select status_code, left(coalesce(error_msg, case when status_code >= 400 then content::text end, ''), 160) as why, count(*) as n, max(created) as newest from net._http_response where created > now() - interval '2 hours' group by 1, 2 order by 4 desc limit 20"
+          sq "reconciliation differences that are open (kinds only)" "select kind, severity, min(created_at)::date as first, max(created_at)::date as last from public.reconciliation_exceptions where status = 'open' group by 1, 2"
           sq "administrators" "select count(*) filter (where role = 'admin') >= 2 as two_or_more_admins, exists (select 1 from auth.mfa_factors f join public.staff s on s.user_id = f.user_id where f.status = 'verified' and s.role = 'admin') as an_admin_has_an_authenticator from public.staff"
           sq "slow media checks" "select calls > 0 as used, round(mean_exec_time) as mean_ms, round(max_exec_time) as max_ms from extensions.pg_stat_statements where query ilike '%media_visible_many%' order by calls desc limit 3"
           echo "--- can the existing Cloudflare token read usage and billing? (permission only, no amounts)"
           curl -sS "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/billable-usage?from=$(date -u +%Y-%m-01)&to=$(date -u +%F)" -H "Authorization: Bearer $CF_TOKEN" | jq -c '{success, errors, rows: (.result | if type == "array" then length else type end), fields: (.result[0]? // {} | keys)}'
           curl -sS https://api.cloudflare.com/client/v4/graphql -H "Authorization: Bearer $CF_TOKEN" -H 'Content-Type: application/json' --data "$(jq -n --arg a "$CF_ACCOUNT" --arg s "$(date -u +%F)T00:00:00Z" --arg e "$(date -u +%FT%TZ)" --arg d "$(date -u +%F)" '{query: "query($a:string!,$s:Time!,$e:Time!,$d:Date!){viewer{accounts(filter:{accountTag:$a}){w:workersInvocationsAdaptive(limit:10,filter:{datetime_geq:$s,datetime_leq:$e}){sum{requests errors}} o:r2OperationsAdaptiveGroups(limit:10,filter:{date:$d}){sum{requests} dimensions{actionType}} s:r2StorageAdaptiveGroups(limit:10,filter:{date:$d}){max{payloadSize metadataSize} dimensions{bucketName}} m:streamMinutesViewedAdaptiveGroups(limit:10,filter:{date_geq:$d,date_lt:$d}){sum{minutesViewed}}}}}", variables: {a: $a, s: $s, e: $e, d: $d}}')" | jq -c '{errors, answered: (.data.viewer.accounts[0]? // {} | keys)}'
           rm -f body.json
+      # updates: "new-project" (staging only) builds the whole database from supabase/migrations. It refuses a database that has VYBE in it.
+      - name: Fill a new staging project
+        if: inputs.updates == 'new-project' && inputs.environment == 'staging'
+        run: |
+          set -euo pipefail
+          run() { curl -sS -o out.json -w '%{http_code}' -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' --data @body.json; }
+          jq -n '{query: "select to_regclass($$public.profiles$$) is null as empty"}' > body.json; code=$(run)
+          [ "$code" -lt 300 ] && jq -e '.[0].empty == true' out.json > /dev/null || { echo "::error::This project can't be read or already has VYBE in it. Nothing was changed."; exit 1; }
+          for f in supabase/migrations/*.sql; do jq -Rs '{query: .}' "$f" > body.json; code=$(run)
+            if [ "$code" -lt 200 ] || [ "$code" -ge 300 ]; then echo "::error::$f failed (HTTP $code)"; jq -r '.message // .' out.json | head -c 600; exit 1; fi; done
+          echo "$(ls supabase/migrations/*.sql | wc -l) migrations applied to staging."
       - name: Apply, in order, stopping at the first failure
-        if: inputs.updates != 'logs' && inputs.updates != 'r2-cors' && inputs.updates != 'bank' && inputs.updates != 'push' && inputs.updates != 'command' && inputs.updates != 'payout-key'
+        if: inputs.updates != 'new-project' && inputs.updates != 'logs' && inputs.updates != 'r2-cors' && inputs.updates != 'bank' && inputs.updates != 'push' && inputs.updates != 'command' && inputs.updates != 'payout-key'
         run: |
           set -euo pipefail
           for n in $UPDATES; do

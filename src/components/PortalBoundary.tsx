@@ -15,6 +15,7 @@ export class PortalBoundary extends Component<Props, State> {
   componentDidCatch(error: Error, info: ErrorInfo) {
     // Visible in the browser console for support; no personal data is attached.
     console.error(`[${this.props.area}] crashed`, error, info.componentStack)
+    void import('../lib/errorReport').then(m => m.reportError(error), () => {})
   }
   render() {
     const { error } = this.state

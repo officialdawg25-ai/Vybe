@@ -9171,7 +9171,7 @@ describe('memories and the App Centre: migrations 108-109 (video replies, proble
     expect(await sees(cat, `${bob}/note.webm`)).toBe(false)
     expect(await sees(cat, `${bob}/v.m4a`)).toBe(false)           // before 108 anyone with the path could open this
     expect((await server(`select public.media_in_use($1) as u`, [`${bob}/note.webm`]))[0].u).toBe(true)
-  })
+  }, 30_000)   // at this point in history the check is slow; migration 127 repairs it
   it('problem reports: members send and read their own, staff read all, and only listed short details attach', async () => {
     const id = (await as(bob, `insert into public.app_problem_reports (kind, body, diagnostics) values ('problem', 'The feed froze', '{"app_version":"0.2.103","last_check":"unavailable"}') returning id, author, handled_at`))[0]
     expect(id.author).toBe(bob); expect(id.handled_at).toBeNull()
