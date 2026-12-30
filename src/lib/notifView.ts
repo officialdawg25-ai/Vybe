@@ -76,6 +76,9 @@ export function systemText(n: Note): { title: string; text: string } | null {
   switch (n.type) {
     case 'security': return t('Security alert', 'Your chat keys or recovery settings changed. If this wasn’t you, review it and cancel any recovery.')
     case 'moderation': return t('VYBE Safety', `A decision was made about ${n.entity_type === 'comment' ? 'one of your comments' : 'one of your posts'}. You can see why and appeal.`)
+    case 'admin_alert': return t('VYBE Administration', 'An alert needs you.')
+    case 'support_reply': return t('VYBE support', 'The team answered your request.')
+    case 'announcement': return t('VYBE', 'There is news from VYBE.')
     case 'account_status': return t('VYBE Safety', 'There is a change to your account status.')
     case 'appeal_update': return t('VYBE Safety', 'Your appeal was reviewed.')
     case 'ticket_order': return t('VYBE Tickets', 'Your order was updated: your tickets, or what happened to the payment.')
@@ -110,6 +113,9 @@ export function href(n: Note & { actor: { username: string } | null }, actor?: {
   if (n.type === 'security') return '/app/settings/chat-security'
   if (n.type === 'moderation' || n.type === 'account_status' || n.type === 'appeal_update') return '/app/settings#account-status'
   if (n.type === 'campaign') return '/org'
+  if (n.type === 'admin_alert') return '/admin/engineering?tab=alerts'
+  if (n.type === 'support_reply') return '/download?requests=1'
+  if (n.type === 'announcement') return '/app/notifications'
   if (n.type === 'broadcast_budget_platform') return '/admin'
   if (n.type === 'sponsorship') return '/app/boost'
   if (n.type === 'opportunity_application') return n.entity_id ? `/app/discover/opportunities/${n.entity_id}` : '/app/discover/opportunities?tab=mine'
@@ -141,7 +147,7 @@ export function href(n: Note & { actor: { username: string } | null }, actor?: {
 /** The words on the button: what the reader will be able to do there. */
 export function cta(n: Note): string {
   const by: Record<string, string> = {
-    security: 'Review security', moderation: 'See why or appeal', account_status: 'View account status', appeal_update: 'See the outcome',
+    admin_alert: 'See the alert', support_reply: 'Read the answer', security: 'Review security', moderation: 'See why or appeal', account_status: 'View account status', appeal_update: 'See the outcome',
     recommendation_request: 'Write it', recommendation_received: 'Review it',
     friend_accepted: 'View profile', reaction: 'View post', comment: 'Reply', comment_reply: 'Reply', comment_mention: 'Reply', post_tag: 'View post',
     event_invite: 'View plan', rsvp: 'See who’s going', new_event: 'Get tickets or RSVP', event_update: 'See what changed', event_cancelled: 'See details',
@@ -159,6 +165,8 @@ export function kindOf(n: Note): { filter: 'people' | 'events' | 'vybe'; Icon: L
   const k = (filter: 'people' | 'events' | 'vybe', Icon: LucideIcon, tone: string) => ({ filter, Icon, tone })
   const t = n.type
   if (t === 'security' || t === 'moderation' || t === 'account_status' || t === 'appeal_update' || t === 'verification_update' || t === 'verified') return k('vybe', ShieldCheck, 'warn')
+  if (t === 'admin_alert') return k('vybe', ShieldCheck, 'warn')
+  if (t === 'support_reply' || t === 'announcement') return k('vybe', Sparkles, 'vybe')
   if (t === 'campaign' || t === 'sponsorship' || t === 'identity_claim') return k('vybe', Sparkles, 'vybe')
   if (t === 'payout_update') return k('events', Wallet, 'money')
   if (['ticket_order', 'refund_update', 'sales_review', 'event_feedback', 'stage_pass', 'stage_update', 'org_order', 'shop_update'].includes(t)) return k('events', Ticket, 'money')

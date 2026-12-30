@@ -8,6 +8,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Ban, Bell, BookOpen, Briefcase, Building2, ChevronRight, CircleUser, Download, FileText, Gauge, KeyRound, LayoutDashboard, Lock, LogOut, Palette, Radio, Scale, Search, Settings2, ShieldAlert, ShieldCheck, ShieldHalf, Smartphone, Sparkles, Trash2, UserRound, type LucideIcon } from 'lucide-react'
 import { useTheme } from '../lib/theme'
 import { supabase } from '../lib/supabase'
+import { adminAccess } from '../lib/adminAccess'
 import { signOutThisTab } from '../lib/session'
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync, useSubmit } from '../lib/hooks'
@@ -30,11 +31,12 @@ const NOTIF_TYPES: [string, string][] = [
   ['friend_request', 'Friend requests'], ['friend_accepted', 'Accepted friend requests'], ['reaction', 'Likes on my posts'],
   ['comment', 'Comments on my posts'], ['comment_reply', 'Replies to my comments'], ['comment_mention', 'Mentions of me in comments'], ['discussion_invite', 'Invitations into conversations'], ['event_invite', 'Plan invitations'], ['rsvp', 'RSVPs to my plans'], ['community_join', 'Community join activity'],
   ['new_event', 'New events from people, pages and communities I follow'], ['event_update', 'Changes or cancellations to events I’m going to'], ['live_started', 'People I follow going live'], ['broadcast_live', 'Broadcasts of events I have tickets for going live'],
+  ['announcement', 'News from VYBE'],
 ]
 
 export default function Settings() {
   const [staff, setStaff] = useState(false)
-  useEffect(() => { supabase.rpc('is_staff').then(({ data }) => setStaff(Boolean(data))) }, [])
+  useEffect(() => { void adminAccess().then(setStaff) }, [])
   const { uid, profile, refreshProfile, session } = useAuth()
   const nav = useNavigate()
   const show = useShows()
@@ -166,7 +168,7 @@ export default function Settings() {
         {pushNow === 'unsupported' && <p className="t-meta" style={{ marginBottom: 8 }}>Push notifications work in the VYBE app for Android. <Link to="/download">Get the app</Link>.</p>}
         <h2 className="t-section" style={{ margin: '16px 0 4px' }}>What to tell me about</h2>
         <div className="row" style={{ gap: 8, marginBottom: 4 }}>
-          <button className="btn sm" onClick={() => setPrefs(Object.fromEntries(NOTIF_TYPES.map(([k]) => [k, true])))}>All on</button>
+          <button className="btn sm" onClick={() => setPrefs(p => ({ ...p, ...Object.fromEntries(NOTIF_TYPES.map(([k]) => [k, true])) }))}>All on</button>
           <button className="btn sm" onClick={() => setPrefs(Object.fromEntries(NOTIF_TYPES.map(([k]) => [k, false])))}>All off</button>
         </div>
         {NOTIF_GROUPS.map(g => (
@@ -177,6 +179,9 @@ export default function Settings() {
                 <input type="checkbox" checked={prefs[key] !== false} onChange={e => setPrefs(p => ({ ...p, [key]: e.target.checked }))} /> <span>{label}</span>
               </label>
             ))}
+            {g.keys.includes('announcement') && <label className="row" style={{ minHeight: 44 }}>
+              <input type="checkbox" checked={prefs.news_email === true} onChange={e => setPrefs(p => ({ ...p, news_email: e.target.checked }))} /> <span>News from VYBE by email too</span>
+            </label>}
           </div>
         ))}
         {saveBtn}
@@ -293,6 +298,7 @@ const NOTIF_GROUPS: { title: string; keys: string[] }[] = [
   { title: 'Posts & comments', keys: ['reaction', 'comment', 'comment_reply', 'comment_mention', 'discussion_invite'] },
   { title: 'Plans & events', keys: ['event_invite', 'rsvp', 'new_event', 'event_update', 'live_started', 'broadcast_live'] },
   { title: 'Communities', keys: ['community_join'] },
+  { title: 'VYBE', keys: ['announcement'] },
 ]
 const blockedHint = (d: PublicProfile[] | undefined | null) => d == null ? 'People you blocked' : d.length ? `${d.length} blocked` : 'Nobody blocked'
 

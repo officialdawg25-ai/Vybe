@@ -7,6 +7,7 @@ import { useAuth } from './auth/AuthProvider'
 import { usePush } from './lib/push'
 import { currentPolicy } from './lib/dataMode'
 import { configProblem, configured, supabase } from './lib/supabase'
+import { adminAccess } from './lib/adminAccess'
 import { signOutThisTab } from './lib/session'
 import { t } from './lib/i18n'
 import { Lockup } from './brand/Logo'
@@ -139,7 +140,7 @@ function AccountMenu({ mine }: { mine: string }) {
 function useStaff() {
   const { uid } = useAuth()
   const [staff, setStaff] = useState(false)
-  useEffect(() => { if (uid) supabase.rpc('is_staff').then(({ data }) => setStaff(Boolean(data))) }, [uid])
+  useEffect(() => { if (uid) void adminAccess().then(setStaff) }, [uid])
   return staff
 }
 

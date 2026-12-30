@@ -37,6 +37,7 @@ const TEXT: Record<string, (who: string) => string> = {
   broadcast_live: () => 'An event you have a ticket for is broadcasting live now',
   broadcast_budget: () => 'Your free broadcast viewing is nearly used up this month',
   broadcast_budget_platform: () => 'Free broadcast viewing across VYBE is nearly used up this month',
+  admin_alert: () => 'VYBE Administration: an alert needs you', support_reply: () => 'VYBE support answered you', announcement: () => 'News from VYBE',
   message: w => `${w} sent you a message`,
 }
 

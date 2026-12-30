@@ -1044,6 +1044,51 @@ end $$;`,
       ['members can’t read the verification tables', "not has_table_privilege('authenticated', 'public.organiser_credentials', 'select') and not has_table_privilege('authenticated', 'public.event_venue_proofs', 'select')"],
       ['verification documents are kept', "position('organiser_credentials' in pg_get_functiondef('public.media_in_use(text)'::regprocedure)) > 0"],
     ] },
+  {
+    n: 131, file: '20270218000123_command_foundation.sql',
+    title: "VYBE Administration, part 1: roles, permissions, approvals, protected audit log, versioned settings, feature rollouts",
+    need: ["exists (select 1 from pg_proc where proname = 'admin_set_feature')", "run the earlier updates first (feature switches are missing)"],
+    checks: [
+      ["tables are there and locked", "(select count(*) from pg_tables where schemaname = 'public' and rowsecurity and tablename in ('app_settings','admin_roles','admin_permissions','admin_role_permissions','admin_role_grants','admin_approvals','config_registry','config_versions','beta_testers')) = 9"],
+      ["functions are there", "(select count(*) from pg_proc where proname in ('admin_can','admin_me','admin_do','admin_config','admin_flag_set','my_features_off')) >= 6"],
+      ["audit log cannot be changed", "(select count(*) from pg_trigger where tgrelid = 'public.audit_log'::regclass and not tgisinternal) >= 3"],
+      ["signed-out visitors can call none of it", "not exists (select 1 from pg_proc p where p.proname in ('admin_do','admin_config','admin_audit_search','admin_staff','admin_flag_set') and has_function_privilege('anon', p.oid, 'execute'))"],
+      ["existing staff keep their access", "not exists (select 1 from public.staff s where not exists (select 1 from public.admin_roles_of(s.user_id)))"],
+    ],
+  },
+  {
+    n: 132, file: '20270219000124_command_people_metrics.sql',
+    title: "VYBE Administration, part 2: activity, measured numbers with definitions, people tools",
+    need: ["to_regclass('public.admin_roles') is not null", "run update 131 first"],
+    checks: [
+      ["tables are there and locked", "(select count(*) from pg_tables where schemaname = 'public' and rowsecurity and tablename in ('member_activity_days','metric_definitions','metric_days')) = 3"],
+      ["functions are there", "(select count(*) from pg_proc where proname in ('activity_ping','admin_metrics','admin_users','admin_user','admin_user_restrict')) >= 5"],
+      ["today was measured", "exists (select 1 from public.metric_days where day >= public.sa_day() - 1)"],
+      ["signed-out visitors can call none of it", "not exists (select 1 from pg_proc p where p.proname in ('admin_metrics','admin_users','admin_user','recovery_address','activity_ping') and has_function_privilege('anon', p.oid, 'execute'))"],
+    ],
+  },
+  {
+    n: 133, file: '20270220000125_command_providers_health.sql',
+    title: "VYBE Administration, part 3: providers, spend, budgets, health, alerts, incidents",
+    need: ["to_regclass('public.metric_days') is not null", "run update 132 first"],
+    checks: [
+      ["tables are there and locked", "(select count(*) from pg_tables where schemaname = 'public' and rowsecurity and tablename in ('providers','provider_usage_days','provider_costs','provider_prices','budgets','health_checks','alert_rules','alerts','incidents','live_usage_days')) = 10"],
+      ["functions are there", "(select count(*) from pg_proc where proname in ('admin_spend','admin_health','admin_alerts','live_participant_event','ops_tick')) >= 5"],
+      ["no secret values are stored", "not exists (select 1 from public.providers, unnest(secrets) s where s !~ '^[A-Z][A-Z0-9_]+$')"],
+      ["signed-out visitors can call none of it", "not exists (select 1 from pg_proc p where p.proname in ('admin_spend','admin_health','provider_sync_store','ops_worker_ok','live_participant_event') and has_function_privilege('anon', p.oid, 'execute'))"],
+    ],
+  },
+  {
+    n: 134, file: '20270221000126_command_business.sql',
+    title: "VYBE Administration, part 4: support cases, workforce, messages, operating lists, search, reports",
+    need: ["to_regclass('public.providers') is not null", "run update 133 first"],
+    checks: [
+      ["tables are there and locked", "(select count(*) from pg_tables where schemaname = 'public' and rowsecurity and tablename in ('support_cases','support_messages','workforce_people','workforce_items','message_templates','message_campaigns','admin_saved_views','report_definitions')) = 8"],
+      ["functions are there", "(select count(*) from pg_proc where proname in ('admin_list','admin_search','admin_report','admin_case_act','campaigns_tick')) >= 5"],
+      ["open problem reports became cases", "not exists (select 1 from public.app_problem_reports r where r.handled_at is null and char_length(btrim(r.body)) > 0 and not exists (select 1 from public.support_cases c where c.report_id = r.id))"],
+      ["signed-out visitors can call none of it", "not exists (select 1 from pg_proc p where p.proname in ('admin_list','admin_search','admin_report','admin_case','campaigns_tick') and has_function_privilege('anon', p.oid, 'execute'))"],
+    ],
+  },
 ]
 
 for (const u of UPDATES) {

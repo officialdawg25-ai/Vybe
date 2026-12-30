@@ -16,11 +16,12 @@ export async function handleLiveToken(req: Request, deps: Deps): Promise<Respons
 
   const gate = await asUser(deps, me.token).rpc('live_token_gate', { sid: stream_id, want_publish: Boolean(publish) })
   if (!gate.ok) return json({ error: await dbError(gate, 'This stream is not available.') }, gate.status === 401 ? 401 : 403)
-  const g = (await gate.json()) as { room: string; role: 'host' | 'guest' | 'viewer'; name: string; title: string; status: string; limit?: number | null }
+  const g = (await gate.json()) as { room: string; role: 'host' | 'guest' | 'viewer'; name: string; title: string; status: string; limit?: number | null; max_viewers?: number | null }
 
   if (g.role === 'host') {   // the room is created up front with a ceiling on viewers and an auto-close when empty
-    // A Space room is capped by the Space's participant limit (migration 65); everything else by LIVE_MAX_VIEWERS.
-    const max = Math.min(Number(deps.env.LIVE_MAX_VIEWERS ?? 2000), g.limit && g.limit > 0 ? g.limit - 1 : Infinity)
+    // A Space room is capped by the Space's participant limit (migration 65); everything else by LIVE_MAX_VIEWERS and the
+    // 'live.max_viewers' setting (migration 123), whichever is lower.
+    const max = Math.min(Number(deps.env.LIVE_MAX_VIEWERS ?? 2000), g.max_viewers && g.max_viewers > 0 ? g.max_viewers : Infinity, g.limit && g.limit > 0 ? g.limit - 1 : Infinity)
     await roomService(deps, 'CreateRoom', { name: g.room, empty_timeout: 300, max_participants: max + 1 }, g.room).catch(() => null)
   }
   const token = await signToken({
@@ -114,7 +115,7 @@ export async function handleLiveWebhook(req: Request, deps: Deps): Promise<Respo
   if (need(deps.env, 'LIVEKIT_API_KEY', 'LIVEKIT_API_SECRET').length) return text('not configured', 503)
   const body = await req.text()
   if (!(await verifyWebhook(req.headers.get('authorization'), body, deps.env.LIVEKIT_API_KEY!, deps.env.LIVEKIT_API_SECRET!, deps.now?.()))) return text('bad signature', 401)
-  const ev = JSON.parse(body) as { event?: string; room?: { name?: string; numParticipants?: number; num_participants?: number }; participant?: { identity?: string } }
+  const ev = JSON.parse(body) as { event?: string; createdAt?: number | string; room?: { name?: string; numParticipants?: number; num_participants?: number }; participant?: { identity?: string; sid?: string } }
   const room = ev.room?.name
   if (!room || !ev.event) return text('ignored')
   const svc = service(deps)
@@ -126,6 +127,11 @@ export async function handleLiveWebhook(req: Request, deps: Deps): Promise<Respo
   if (ev.event === 'participant_joined' || ev.event === 'participant_left') {
     const n = ev.room?.numParticipants ?? ev.room?.num_participants
     if (typeof n === 'number') await svc.rpc('live_apply_event', { p_room: room, p_event: 'viewers', p_viewers: Math.max(0, n - 1) })   // minus the host
+  }
+  // Participant minutes for the command centre (migration 125; a missing function changes nothing).
+  if (ev.event === 'room_finished' || ((ev.event === 'participant_joined' || ev.event === 'participant_left') && ev.participant?.sid)) {
+    const at = Number(ev.createdAt)
+    await svc.rpc('live_participant_event', { p_room: room, p_event: ev.event, p_sid: ev.participant?.sid ?? null, p_identity: ev.participant?.identity ?? null, ...(at > 0 ? { p_at: new Date(at * 1000).toISOString() } : {}) }).catch(() => null)
   }
   return text('OK')
 }

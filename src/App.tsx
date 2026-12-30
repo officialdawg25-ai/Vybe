@@ -44,21 +44,15 @@ const Bookings = lazy(() => import('./pages/Bookings'))
 const BookingPage = lazy(() => import('./pages/BookingPage'))
 const Stage = lazy(() => import('./pages/Stage'))
 const Receipt = lazy(() => import('./pages/Receipt'))
-const AdminFinance = lazy(() => import('./pages/admin/Finance'))
 const MyTickets = lazy(() => import('./pages/MyTickets'))
 const Scan = lazy(() => import('./pages/Scan'))
 const ScanInvestigation = lazy(() => import('./pages/ScanInvestigation'))
-const AdminTrust = lazy(() => import('./pages/admin/Trust'))
-const AdminPrivacy = lazy(() => import('./pages/admin/Privacy'))
 const MediaPage = lazy(() => import('./pages/MediaPage'))
 const Reels = lazy(() => import('./pages/Reels'))
 const ReelCreate = lazy(() => import('./pages/ReelCreate'))
 const Live = lazy(() => import('./pages/Live'))
 const LiveRoom = lazy(() => import('./pages/LiveRoom'))
-const Moderation = lazy(() => import('./pages/Admin'))
-const BrandHero = lazy(() => import('./pages/admin/BrandHero'))
-const AdminPortal = lazy(() => import('./portals/AdminPortal').then(m => ({ default: m.AdminPortal })))
-const AdminOnly = lazy(() => import('./portals/AdminPortal').then(m => ({ default: m.AdminOnly })))
+const AdminRoutes = lazy(() => import('./portals/AdminRoutes'))
 const OrgPortal = lazy(() => import('./portals/OrgPortal').then(m => ({ default: m.OrgPortal })))
 const OrgList = lazy(() => import('./portals/OrgPortal').then(m => ({ default: m.OrgList })))
 const OrgDashboard = lazy(() => import('./portals/OrgPortal').then(m => ({ default: m.OrgDashboard })))
@@ -73,7 +67,6 @@ const FollowSettings = lazy(() => import('./pages/profile/ProfileSettings').then
 const HighlightsPage = lazy(() => import('./pages/profile/ProfileSettings').then(m => ({ default: m.HighlightsPage })))
 const ArchivePage = lazy(() => import('./pages/profile/ProfileSettings').then(m => ({ default: m.ArchivePage })))
 const ViewAsPage = lazy(() => import('./pages/profile/ProfileSettings').then(m => ({ default: m.ViewAsPage })))
-const AdminControlPage = lazy(() => import('./pages/admin/Control').then(m => ({ default: m.AdminControl })))
 const ManagePosts = lazy(() => import('./pages/profile/ProfileSettings').then(m => ({ default: m.ManagePosts })))
 const ReviewTags = lazy(() => import('./pages/profile/ProfileSettings').then(m => ({ default: m.ReviewTags })))
 const PrivacyCenter = lazy(() => import('./pages/profile/ProfileSettings').then(m => ({ default: m.PrivacyCenter })))
@@ -81,151 +74,19 @@ const VerifiedPage = lazy(() => import('./pages/profile/Verified'))
 const TrustCentre = lazy(() => import('./pages/profile/TrustCentre'))
 const WorldPrivacy = lazy(() => import('./pages/profile/WorldPrivacy'))
 const PassportPage = lazy(() => import('./pages/Passport'))
-const AdminMusic = lazy(() => import('./pages/admin/Music'))
-const AdminVerification = lazy(() => import('./pages/admin/Verification'))
-const AdminSponsorship = lazy(() => import('./pages/admin/Sponsorship'))
 const Boost = lazy(() => import('./pages/Boost'))
 const BoostPost = lazy(() => import('./pages/BoostPost'))
 const BookingsList = lazy(() => import('./pages/bookings/List'))
 const BookingRequest = lazy(() => import('./pages/bookings/Request'))
 const BookingDetail = lazy(() => import('./pages/bookings/Detail'))
-const AdminResolution = lazy(() => import('./pages/admin/Bookings').then(m => ({ default: m.Resolution })))
-const AdminBookings = lazy(() => import('./pages/admin/Bookings').then(m => ({ default: m.BookingsAdmin })))
 const People = lazy(() => import('./pages/People'))
 const Legal = lazy(() => import('./pages/Legal'))
 import ConsentGate from './components/ConsentGate'
 const Guidelines = lazy(() => import('./pages/Guidelines'))
 const Download = lazy(() => import('./pages/Download'))
 
-const AdminDiscover = lazy(() => import('./pages/admin/Discover'))
 const OrgPage = lazy(() => import('./pages/OrgPage'))
-const Promos = lazy(() => import('./pages/admin/Promos'))
-const AdminPerformance = lazy(() => import('./pages/admin/Performance'))
-const AdminIntelligence = lazy(() => import('./pages/admin/Intelligence'))
-const AdminCommunityPlans = lazy(() => import('./pages/admin/CommunityPlans'))
-const AdminRecaps = lazy(() => import('./pages/admin/Recaps'))
 const ArtistMusic = lazy(() => import('./pages/ArtistMusic'))
-const AdminSounds = lazy(() => import('./pages/admin/Sounds'))
-
-function AdminRecapsPage() {
-  return (
-    <>
-      <h1 className="t-title" style={{ marginBottom: 4 }}>Recaps</h1>
-      <p className="t-meta" style={{ marginBottom: 16 }}>Experiences, moderation and Studio plans</p>
-      <AdminRecaps />
-    </>
-  )
-}
-
-function AdminMusicPage() {
-  return (
-    <>
-      <h1 className="t-title" style={{ marginBottom: 4 }}>Music library</h1>
-      <p className="t-meta" style={{ marginBottom: 16 }}>Songs members can attach to posts</p>
-      <AdminMusic />
-    </>
-  )
-}
-
-function AdminPerformancePage() {
-  return (
-    <>
-      <h1 className="t-title" style={{ marginBottom: 4 }}>Performance</h1>
-      <p className="t-meta" style={{ marginBottom: 16 }}>Measured on members’ own devices</p>
-      <AdminPerformance />
-    </>
-  )
-}
-
-function AdminResolutionPage() {
-  return (
-    <>
-      <h1 className="t-title" style={{ marginBottom: 4 }}>Resolution Centre</h1>
-      <p className="t-meta" style={{ marginBottom: 16 }}>Booking disputes: independent review, second reviewer for high value, one appeal</p>
-      <AdminResolution />
-    </>
-  )
-}
-
-function AdminCommunityPlansPage() {
-  return (
-    <>
-      <h1 className="t-title" style={{ marginBottom: 4 }}>Community plans</h1>
-      <p className="t-meta" style={{ marginBottom: 16 }}>Membership plans sent for review by community owners</p>
-      <AdminCommunityPlans />
-    </>
-  )
-}
-
-function AdminBookingsPage() {
-  return (
-    <>
-      <h1 className="t-title" style={{ marginBottom: 4 }}>Protected bookings</h1>
-      <p className="t-meta" style={{ marginBottom: 16 }}>Name claims, refunds to record, reconciliation and settings</p>
-      <AdminBookings />
-    </>
-  )
-}
-
-function AdminIntelligencePage() {
-  return (
-    <>
-      <h1 className="t-title" style={{ marginBottom: 4 }}>Intelligence</h1>
-      <p className="t-meta" style={{ marginBottom: 16 }}>Workers AI use, switches and the free daily budget</p>
-      <AdminIntelligence />
-    </>
-  )
-}
-
-function AdminSponsorshipPage() {
-  return (
-    <>
-      <h1 className="t-title" style={{ marginBottom: 4 }}>Sponsored posts</h1>
-      <p className="t-meta" style={{ marginBottom: 16 }}>Review boosts, record refunds, set package prices</p>
-      <AdminSponsorship />
-    </>
-  )
-}
-
-function AdminVerificationPage() {
-  return (
-    <>
-      <h1 className="t-title" style={{ marginBottom: 4 }}>VYBE Verified</h1>
-      <p className="t-meta" style={{ marginBottom: 16 }}>Plans, prices and the badge</p>
-      <AdminVerification />
-    </>
-  )
-}
-
-function DiscoverAdminPage() {
-  return (
-    <>
-      <h1 className="t-title" style={{ marginBottom: 4 }}>Discover</h1>
-      <p className="t-meta" style={{ marginBottom: 16 }}>Categories and maps</p>
-      <AdminDiscover />
-    </>
-  )
-}
-
-function PromosPage() {
-  return (
-    <>
-      <h1 className="t-title" style={{ marginBottom: 4 }}>Promotions</h1>
-      <p className="t-meta" style={{ marginBottom: 16 }}>Brand &amp; Experience</p>
-      <Promos />
-    </>
-  )
-}
-
-function BrandPage() {
-  return (
-    <>
-      <h1 className="t-title" style={{ marginBottom: 4 }}>Authentication hero</h1>
-      <p className="t-meta" style={{ marginBottom: 16 }}>Brand &amp; Experience</p>
-      <BrandHero />
-    </>
-  )
-}
 
 /** VYBE INDUSTRY now lives in Discover → Opportunities; old links (and their tabs) still land in the right place. */
 function IndustryRedirect() {
@@ -331,26 +192,7 @@ export function App() {
           <Route path="admin" element={<Navigate to="/admin" replace />} />
         </Route>
         {/* Separate portals: platform admin (/admin) and organizations (/org); the user portal stays at /app. */}
-        <Route path="/admin" element={<PortalBoundary area="The admin portal"><Suspense fallback={<Spinner />}><RequireAuth><AdminPortal /></RequireAuth></Suspense></PortalBoundary>}>
-          <Route index element={<Moderation />} />
-          <Route path="resolution" element={<AdminResolutionPage />} />
-          <Route path="control" element={<AdminOnly><AdminControlPage /></AdminOnly>} />
-          <Route path="bookings" element={<AdminOnly><AdminBookingsPage /></AdminOnly>} />
-          <Route path="brand" element={<AdminOnly><BrandPage /></AdminOnly>} />
-          <Route path="discover" element={<AdminOnly><DiscoverAdminPage /></AdminOnly>} />
-          <Route path="music" element={<AdminOnly><AdminMusicPage /></AdminOnly>} />
-          <Route path="verification" element={<AdminOnly><AdminVerificationPage /></AdminOnly>} />
-          <Route path="sponsorship" element={<AdminOnly><AdminSponsorshipPage /></AdminOnly>} />
-          <Route path="recaps" element={<AdminOnly><AdminRecapsPage /></AdminOnly>} />
-          <Route path="sounds" element={<AdminOnly><AdminSounds /></AdminOnly>} />
-          <Route path="promos" element={<AdminOnly><PromosPage /></AdminOnly>} />
-          <Route path="finance" element={<AdminOnly><AdminFinance /></AdminOnly>} />
-          <Route path="trust" element={<AdminOnly><AdminTrust /></AdminOnly>} />
-          <Route path="privacy" element={<AdminOnly><AdminPrivacy /></AdminOnly>} />
-          <Route path="performance" element={<AdminOnly><AdminPerformancePage /></AdminOnly>} />
-          <Route path="intelligence" element={<AdminOnly><AdminIntelligencePage /></AdminOnly>} />
-          <Route path="community-plans" element={<AdminOnly><AdminCommunityPlansPage /></AdminOnly>} />
-        </Route>
+        <Route path="/admin/*" element={<PortalBoundary area="The admin portal"><Suspense fallback={<Spinner />}><RequireAuth><AdminRoutes /></RequireAuth></Suspense></PortalBoundary>} />
         <Route path="/org" element={<PortalBoundary area="The organisation portal"><Suspense fallback={<Spinner />}><RequireAuth><OrgPortal /></RequireAuth></Suspense></PortalBoundary>}>
           <Route index element={<OrgList />} />
           <Route path=":slug" element={<OrgDashboard />} />

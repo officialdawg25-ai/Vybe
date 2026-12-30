@@ -2,15 +2,20 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { FEATURES } from '../lib/features'
+import { useActivityPing } from '../lib/activityPing'
 
 /** Takes switched-off areas out of the app: their links disappear and their screens say so. Loaded after start-up.
  *  If the switches cannot be read everything is shown; the database still refuses what is off. */
 export function FeatureGate() {
   const { pathname } = useLocation()
+  useActivityPing()
   const [off, setOff] = useState<string[]>([])
   useEffect(() => {
     let live = true
     const load = async () => {
+      // Which are off for this person (update 131: some are on for a share of people only); before it, off for everyone.
+      const mine = await supabase.rpc('my_features_off')
+      if (Array.isArray(mine.data) && mine.data.every(k => typeof k === 'string')) { if (live) setOff(mine.data as string[]); return }
       const { data } = await supabase.from('feature_switches').select('key').eq('enabled', false)
       if (live && data) setOff((data as { key: string }[]).map(r => r.key))
     }

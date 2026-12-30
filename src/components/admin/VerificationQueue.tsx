@@ -74,7 +74,7 @@ function OutboxHealth() {
     if (error) return null
     return data as { pending: number; failed: number; oldest_pending: string | null; last_day: Record<string, number> }
   }, [])
-  if (!o.data) return null
+  if (!o.data?.last_day) return null
   const kinds = Object.entries(o.data.last_day).sort((a, b) => b[1] - a[1])
   return (
     <div className="stack" style={{ gap: 4, marginTop: 12 }} aria-label="Event outbox">

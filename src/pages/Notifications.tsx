@@ -13,7 +13,7 @@ import { MyPulse } from '../components/MyPulse'
 import { groupNotifications, whoDid, type Group } from '../lib/notifGroups'
 import { FILTERS, cta, dayBucket, href, kindOf, systemText, TEXT, type Filter } from '../lib/notifView'
 
-interface N { id: string; type: string; entity_type: string | null; entity_id: string | null; read_at: string | null; created_at: string; actor: PublicProfile | null }
+interface N { id: string; type: string; entity_type: string | null; entity_id: string | null; read_at: string | null; created_at: string; actor: PublicProfile | null; news?: { title: string; body: string; link: string | null } }
 
 // Opened time capsules are announced by a server sweep; looking at notifications also runs it for you (at most every
 // 10 minutes), so the news never waits on the schedule. Before migration 110 the call simply fails and is ignored.
@@ -22,7 +22,12 @@ async function load(): Promise<N[]> {
   if (Date.now() - swept > 600e3) { swept = Date.now(); await Promise.resolve(supabase.rpc('my_capsule_sweep')).catch(() => null) }
   const { data, error } = await supabase.from('notifications').select('id,type,entity_type,entity_id,read_at,created_at,actor:actor_id(id,username,display_name,avatar_path)').neq('type', 'message').order('created_at', { ascending: false }).limit(50)
   if (error) throw error
-  return (data ?? []) as unknown as N[]
+  const rows = (data ?? []) as unknown as N[]
+  if (rows.some(n => n.type === 'announcement')) {   // what VYBE wrote (update 134)
+    const { data: a } = await supabase.rpc('my_announcements')
+    if (Array.isArray(a)) for (const n of rows) if (n.type === 'announcement') n.news = a.find((x: { id: string }) => x.id === n.entity_id)
+  }
+  return rows
 }
 
 export default function Notifications() {
@@ -84,8 +89,8 @@ export default function Notifications() {
 
 function Row({ g, onOpen }: { g: Group<N>; onOpen: () => void }) {
   const n = g.items[0], many = g.items.length > 1
-  const k = kindOf(n), system = systemText(n)
-  const to = href(n, n.actor)
+  const k = kindOf(n), system = n.news ? { title: n.news.title, text: n.news.body } : systemText(n)
+  const to = n.news?.link ?? href(n, n.actor)
   const who = many ? whoDid(g.actors.map(a => a.display_name || a.username)) : n.actor?.display_name || n.actor?.username || 'Someone'
   return (
     <li className={`ntf-row${g.unread ? ' unread' : ''}`}>

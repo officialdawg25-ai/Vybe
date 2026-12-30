@@ -11,6 +11,8 @@ export interface Outgoing { id: number; type: string; entity_type: string | null
   /** Migration 44: what a ticket email needs (absent on older databases). */
   event_starts_at?: string | null; event_timezone?: string | null; event_venue?: string | null; event_address?: string | null; event_city?: string | null
   event_doors_open_at?: string | null; order_ref?: string | null; is_buyer?: boolean | null
+  /** Migration 126: a message the member agreed to get by email. */
+  news?: { title: string; body: string; link: string | null; kind: string } | null
   tickets?: { ref: string; type: string; zones: string[]; seat: string; gates: string[] }[] | null }
 
 /** "Sat 14 Nov 2026, 19:00 SAST" in the event's own time zone (falls back to UTC for an unknown zone). */
@@ -88,6 +90,12 @@ export function compose(o: Outgoing, origin: string): Mail | null {
       subject = `${ev} has changed`; body = `An event you have tickets for has changed. Check the new details. If the date or venue changed after you bought, you can get your money back from My tickets.\n\n${event}`; break
     case 'event_cancelled':
       subject = `${ev} was cancelled`; body = `An event you have tickets for was cancelled. Paid tickets are refunded; you can follow the refund in My tickets.\n\n${link('/app/tickets')}`; break
+    case 'announcement': {
+      if (!o.news) return null
+      const named = (s: string) => s.replaceAll('{{name}}', oneLine(o.name ?? 'there', 60))
+      const at = o.news.link && /^\/(app|org)(\/|$|\?)/.test(o.news.link) ? `\n\n${link(o.news.link)}` : ''
+      return { to: o.email, subject: oneLine(named(o.news.title)), text: `${hi}\n\n${named(o.news.body)}${at}\n\n— VYBE\nYou get this email because you turned on news by email. Turn it off any time: ${link('/app/settings')}` }
+    }
     default:
       return null
   }

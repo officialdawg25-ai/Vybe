@@ -48,3 +48,7 @@ verify_jwt = false
 # Public brand files (hero, billboards, promos, tiles, music catalogue): shown before sign-in, so no member token.
 [functions.brand-media]
 verify_jwt = false
+
+# Called by the database (pg_cron) with its own worker key, and by administrators with their own token; the function checks both.
+[functions.admin-ops]
+verify_jwt = false

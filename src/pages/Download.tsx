@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, CloudOff, Download as DownloadIcon, FileText, HelpCircle, Layers, Loader2, MonitorSmartphone, RefreshCw, Server, ShieldCheck, Smartphone, Sparkles, Wrench, type LucideIcon } from 'lucide-react'
 import { VMark } from '../brand/Logo'
@@ -26,6 +26,7 @@ export default function Download() {
   const st = useSyncExternalStore(updateStore.subscribe, updateStore.get)
   const [info, setInfo] = useState<NativeInfo | null>(null)
   const [details, setDetails] = useState<Details>(null)
+  const [requests, setRequests] = useState(() => new URLSearchParams(location.search).has('requests'))
   const [reporting, setReporting] = useState<'problem' | 'question' | null>(null)
   useEffect(() => {
     void nativeInfo().then(setInfo); void nativeDetails().then(setDetails)
@@ -118,6 +119,7 @@ export default function Download() {
           <ul className="ps-list">
             <LinkRow icon={AlertTriangle} label="Report a problem" onClick={() => setReporting('problem')} />
             <LinkRow icon={HelpCircle} label="Contact support" onClick={() => setReporting('question')} />
+            <LinkRow icon={FileText} label="Your requests" onClick={() => setRequests(true)} />
             <LinkRow icon={Sparkles} label="Community Guidelines" to="/guidelines" />
             <LinkRow icon={FileText} label="Terms of Service" to="/terms" />
             <LinkRow icon={ShieldCheck} label="Privacy Policy" to="/privacy" />
@@ -125,6 +127,7 @@ export default function Download() {
           </ul>
         </section>
       </main>
+      {requests && <Suspense fallback={null}><MyRequests onClose={() => setRequests(false)} /></Suspense>}
       {reporting && <ReportProblem kind={reporting} info={info} details={details} onClose={() => setReporting(null)} />}
     </div>
   )
@@ -283,6 +286,8 @@ function GetTheApp() {
   )
 }
 
+const MyRequests = lazy(() => import('../components/MyRequests'))
+
 /**
  * Report a problem / contact support: goes to VYBE's staff (app_problem_reports, migration 109). App details are attached
  * only if the person ticks the box, and the list of exactly what is sent is shown next to it. Never tokens or account data.
@@ -308,13 +313,13 @@ function ReportProblem({ kind: start, info, details, onClose }: { kind: 'problem
     const { data, error } = await supabase.from('app_problem_reports').insert({ kind, body: body.trim(), diagnostics: attach ? Object.fromEntries(shown) : null }).select('id').single()
     setBusy(false)
     if (error) { toast(/app_problem_reports|schema cache|relation/i.test(error.message) ? 'Reporting isn’t switched on yet. Please try again later.' : errMsg(error)); return }
-    setSent(String(data?.id ?? '').slice(0, 8))
+    setSent(String(data?.id ?? 'sent'))
   }
   return (
     <Sheet title={kind === 'problem' ? 'Report a problem' : 'Contact support'} onClose={onClose}>
       {!uid ? <p>Please <Link to="/app">sign in to VYBE</Link> first, so the team can reply to you.</p>
         : sent ? <div className="stack" style={{ gap: 10 }}>
-          <p className="ac-ok"><CheckCircle2 size={18} aria-hidden /> Sent to the VYBE team. Your reference is <b>{sent}</b>.</p>
+          <p className="ac-ok"><CheckCircle2 size={18} aria-hidden /> Sent to the VYBE team. You’ll find it, and the answer, under Your requests.</p>
           <button className="btn" onClick={onClose}>Done</button>
         </div>
         : <div className="stack" style={{ gap: 12 }}>

@@ -189,7 +189,7 @@ check('the optional end can be cleared', await t.page.getByRole('button', { name
 await t.ctx.close()
 
 // ---------------------------------------------------------------- isolation
-t = await open({ url: '/admin', admin: true, width: 1280, height: 900, block: '**/assets/AdminPortal-*.js' })
+t = await open({ url: '/admin', admin: true, width: 1280, height: 900, block: '**/assets/AdminRoutes-*.js' })
 check('if the admin portal cannot load, it says so instead of a blank page', await t.page.getByRole('alert').getByText(/VYBE was updated|hit a problem/).isVisible())
 await t.page.goto(BASE + '/app'); await t.page.waitForTimeout(1000)
 check('…and the member app keeps working', await t.page.locator('.compose-bar').isVisible())
