@@ -1,0 +1,41 @@
+# Publishes the read-only status address that Orion Ventures (Rigel) reads. Run it from the Actions tab.
+# Needs repository secrets SUPABASE_ACCESS_TOKEN and ORION_STATUS_TOKEN (32+ random characters).
+name: Deploy Orion status
+on:
+  workflow_dispatch:
+    inputs:
+      project_ref:
+        description: Supabase project ref
+        required: true
+        default: ukgtcungmisthtmknxni
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: github.ref == 'refs/heads/main'
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      ORION_STATUS_TOKEN: ${{ secrets.ORION_STATUS_TOKEN }}
+      PROJECT_REF: ${{ inputs.project_ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Check the secrets
+        run: |
+          [ -n "$SUPABASE_ACCESS_TOKEN" ] || { echo "::error::Missing secret SUPABASE_ACCESS_TOKEN"; exit 1; }
+          [ "${#ORION_STATUS_TOKEN}" -ge 32 ] || { echo "::error::ORION_STATUS_TOKEN must be at least 32 characters"; exit 1; }
+          [[ "$PROJECT_REF" =~ ^[a-z]{20}$ ]] || { echo "::error::Invalid project ref"; exit 1; }
+      - name: Deploy
+        run: |
+          supabase secrets set "ORION_STATUS_TOKEN=$ORION_STATUS_TOKEN" --project-ref "$PROJECT_REF"
+          supabase functions deploy orion-status --no-verify-jwt --project-ref "$PROJECT_REF"
+      - name: Confirm it is closed without the token and answers with it
+        run: |
+          url="https://$PROJECT_REF.supabase.co/functions/v1/orion-status"
+          [ "$(curl -s -o /dev/null -w '%{http_code}' "$url")" = "401" ]
+          curl -fsS -H "Authorization: Bearer $ORION_STATUS_TOKEN" "$url"
+          echo; echo "Set this address in Orion: $url"
