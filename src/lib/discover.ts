@@ -25,6 +25,19 @@ export interface Social {
   people: { id: string; username: string; display_name: string; avatar_path: string | null; status: 'going' | 'maybe'; friend: boolean }[]
 }
 
+/** When a plan is over: its end, or four hours after it starts when no end was given (the same rule as the database). */
+export const eventEnd = (e: { starts_at: string; ends_at?: string | null }) => (e.ends_at ? Date.parse(e.ends_at) : Date.parse(e.starts_at) + 4 * 3600_000)
+export const eventOver = (e: { starts_at: string; ends_at?: string | null }, now = Date.now()) => eventEnd(e) < now
+/** "On now", or "On now, until 2 Jan" for a plan that runs over several days; null before it starts. */
+export function onNow(e: { starts_at: string; ends_at?: string | null; timezone: string }, now = Date.now()): string | null {
+  if (Date.parse(e.starts_at) > now) return null
+  if (!e.ends_at || Date.parse(e.ends_at) - now < 864e5) return 'On now'
+  return `On now, until ${new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', timeZone: e.timezone }).format(new Date(e.ends_at))}`
+}
+/** A broadcast still marked live long after its plan began was never closed: it is not shown as live. */
+export const reallyLive = (s: Pick<LiveItem, 'status' | 'started_at'> & { event: { starts_at: string } }, now = Date.now()) =>
+  s.status !== 'live' || Math.max(Date.parse(s.started_at ?? s.event.starts_at), Date.parse(s.event.starts_at)) > now - 24 * 3600_000
+
 export const ORG_KIND_LABEL: Record<string, string> = { artist: 'Artist', creator: 'Creator', venue: 'Venue', organizer: 'Organiser', business: 'Business', brand: 'Brand' }
 
 export interface DiscoverArgs {
@@ -39,7 +52,7 @@ export async function discoverEvents(a: DiscoverArgs): Promise<DiscoverEvent[] |
     p_followed: Boolean(a.followed), p_friends: Boolean(a.friends), p_saved: Boolean(a.saved), p_sort: a.sort ?? 'soonest', p_limit: a.limit ?? 20, p_offset: a.offset ?? 0,
   })
   if (error) { if (isMissingSchema(error)) return null; throw error }
-  return (Array.isArray(data) ? data : []) as DiscoverEvent[]
+  return ((Array.isArray(data) ? data : []) as DiscoverEvent[]).filter(e => !eventOver(e))
 }
 export async function discoverOrgs(a: { kinds?: string[]; q?: string; followed?: boolean; limit?: number } = {}): Promise<OrgCard[] | null> {
   const { data, error } = await supabase.rpc('discover_orgs', { p_kinds: a.kinds ?? null, p_q: a.q?.trim() || null, p_followed: Boolean(a.followed), p_limit: a.limit ?? 24, p_offset: 0 })
@@ -49,7 +62,7 @@ export async function discoverOrgs(a: { kinds?: string[]; q?: string; followed?:
 export async function discoverLive(): Promise<LiveItem[] | null> {
   const { data, error } = await supabase.rpc('discover_live', { p_limit: 20 })
   if (error) { if (isMissingSchema(error)) return null; throw error }
-  return (Array.isArray(data) ? data : []) as LiveItem[]
+  return ((Array.isArray(data) ? data : []) as LiveItem[]).filter(s => reallyLive(s))
 }
 export async function eventSocial(id: string): Promise<Social | null> {
   const { data, error } = await supabase.rpc('event_social', { p_event: id })

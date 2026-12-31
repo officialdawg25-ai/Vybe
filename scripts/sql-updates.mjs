@@ -1089,6 +1089,17 @@ end $$;`,
       ["signed-out visitors can call none of it", "not exists (select 1 from pg_proc p where p.proname in ('admin_list','admin_search','admin_report','admin_case','campaigns_tick') and has_function_privilege('anon', p.oid, 'execute'))"],
     ],
   },
+  // 135 (migration 127) belongs to the administration branch.
+  {
+    n: 136, file: '20270223000128_booking_clock_live_events.sql',
+    title: 'Booking deadlines run inside the database every 10 minutes; finished events leave Live from events',
+    need: ["to_regprocedure('public.sweep_bookings()') is not null", 'run update 110 first'],
+    checks: [
+      ['the booking sweep is scheduled', "to_regclass('cron.job') is not null and (xpath('/row/n/text()', query_to_xml($q$select count(*) n from cron.job where jobname = 'vybe-booking-sweep' and active$q$, false, true, '')))[1]::text = '1'"],
+      ['a broadcast left open no longer shows a finished event', "(select prosrc from pg_proc where proname = 'discover_live') like '%12 hours%'"],
+      ['the sweep is not public', "not has_function_privilege('authenticated', 'public.sweep_bookings()', 'execute')"],
+    ],
+  },
 ]
 
 for (const u of UPDATES) {

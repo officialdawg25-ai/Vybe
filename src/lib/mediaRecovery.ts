@@ -12,7 +12,7 @@ import { noteMedia } from './mediaHealth'
  * on every retry: use it as the video element's key so it reloads even when the new address happens to be identical.
  */
 export const SLOW_MS = 12_000
-export type MediaProblem = null | 'offline' | 'error'
+export type MediaProblem = null | 'offline' | 'error' | 'format'
 
 export function useVideoRecovery(refresh: () => void, opts: { wanted: boolean; src: string | null; file?: string | null }) {
   const [problem, setProblem] = useState<MediaProblem>(null)
@@ -56,7 +56,10 @@ export function useVideoRecovery(refresh: () => void, opts: { wanted: boolean; s
   const pinned = useRef<{ attempt: number; file: string | null | undefined; src: string | null }>({ attempt, file: opts.file, src: opts.src })
   if (pinned.current.attempt !== attempt || pinned.current.file !== opts.file || !pinned.current.src) pinned.current = { attempt, file: opts.file, src: opts.src }
 
-  return { problem, slow, attempt, src: pinned.current.src, resumeAt, mark, retry, onError, onPlaying }
+  /** Every version was tried and this phone draws none of them (lib/blankVideo). */
+  const giveUp = () => setProblem('format')
+
+  return { giveUp, problem, slow, attempt, src: pinned.current.src, resumeAt, mark, retry, onError, onPlaying }
 }
 
-export const problemText = (p: MediaProblem) => (p === 'offline' ? 'You’re offline. The video will load when you’re back online.' : 'This video couldn’t be played.')
+export const problemText = (p: MediaProblem) => (p === 'offline' ? 'You’re offline. The video will load when you’re back online.' : p === 'format' ? 'This phone can’t show the picture of this video.' : 'This video couldn’t be played.')

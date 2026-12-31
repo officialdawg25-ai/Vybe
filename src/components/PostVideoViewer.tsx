@@ -7,6 +7,7 @@ import { clock, momentNow, moments, type ConvoKind } from '../lib/conversation'
 import { compactNumber } from '../lib/social'
 import type { CommentAudience } from './Comments'
 import { useBackClose } from '../lib/backClose'
+import { useBlankFix, useBlankGuard } from '../lib/blankVideo'
 import { hlsMode, isStreamPath, useHlsAttach, useStreamSource } from '../lib/stream'
 import type { Item } from './PostMedia'
 import { useAuth } from '../auth/AuthProvider'
@@ -242,7 +243,9 @@ function Player({ item, at, onEl }: { item: Item; at: number; onEl?: (v: HTMLVid
   const setEl = useCallback((v: HTMLVideoElement | null) => { setElRaw(v); onEl?.(v) }, [onEl])
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
   const [attempt, setAttempt] = useState(0)
-  useHlsAttach(el, hls, false, stream.fail)
+  const fix = useBlankFix(item.path)
+  useHlsAttach(el, hls, fix.light, stream.fail)
+  useBlankGuard(el, true, () => void fix.next({ hls: Boolean(hls), fail: stream.fail, rescue: stream.rescue, hasCopy: false, giveUp: () => setState('failed') }))
   const src = hls ? (hlsMode() === 'native' ? hls : undefined) : signed.url ?? undefined
   const from = (item.trim_start_ms ?? 0) / 1000, to = item.trim_end_ms != null ? item.trim_end_ms / 1000 : null
   // Nothing on screen for too long: say so and offer Retry rather than a black screen.
@@ -265,7 +268,7 @@ function Player({ item, at, onEl }: { item: Item; at: number; onEl?: (v: HTMLVid
           ? <div className="pv-msg" role="alert"><p>This video could not be played.</p>
               <button className="btn" onPointerDown={halt} onPointerUp={halt} onClick={e => { e.stopPropagation(); retry() }}><RotateCcw size={16} aria-hidden /> Try again</button></div>
           : <>
-              {(src || hls) && <video key={`${attempt}:${hls ? 'hls' : 'file'}`} ref={setEl} src={src} poster={poster ?? undefined} autoPlay playsInline
+              {(src || hls) && <video key={`${attempt}:${hls ? `hls${fix.light ? '-light' : ''}` : 'file'}`} ref={setEl} src={src} poster={poster ?? undefined} autoPlay playsInline
                 muted={Boolean(item.muted)} preload="auto" aria-label="Post video"
                 onLoadedMetadata={e => { const v = e.currentTarget, t = Math.max(at, from); if (t > 0 && t < (v.duration || Infinity)) v.currentTime = t }}
                 onPlaying={() => setState('ready')} onCanPlay={() => setState(s => (s === 'loading' ? 'ready' : s))}

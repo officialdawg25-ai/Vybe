@@ -16,7 +16,7 @@ import { ResultsView, type Scope } from '../components/discover/ResultsView'
 import { LocationControl, useDiscoverScope } from '../components/discover/Scope'
 import { INTERESTS, loadRelations } from '../lib/friends'
 import { rankByInterest, sharedInterests } from '../lib/feeds'
-import { discoverEvents, discoverLive, discoverOrgs, rangeBounds, shortDate, useCategories, type DiscoverEvent } from '../lib/discover'
+import { discoverEvents, discoverLive, discoverOrgs, rangeBounds, shortDate, useCategories, type DiscoverEvent, eventOver, onNow, reallyLive } from '../lib/discover'
 import { buildTiles, useTileMedia } from '../lib/tiles'
 import { OFFLINE_KEYS, readJson, writeJson } from '../lib/offlineMode'
 import { isMissingSchema } from '../lib/tickets'
@@ -208,6 +208,7 @@ function TrendPoster({ t, few }: { t: Trend; few?: boolean }) {
         {few && <span className="pill-few">Few tickets left</span>}
         <span className="poster-over">
           <span className="poster-title clamp-2">{t.title}</span>
+          {onNow(t) && <span className="poster-line">{onNow(t)}</span>}
           <span className="poster-line clamp-1">{[t.venue, t.city].filter(Boolean).join(', ') || 'Location to be announced'}</span>
           {(whyText(t.why?.[0]) || t.going > 0) && <span className="poster-foot"><b>{whyText(t.why?.[0]) ?? `${t.going} going`}</b></span>}
         </span>
@@ -319,19 +320,19 @@ function ForYou({ scope, topic, placeName, setMode }: { scope: Scope; topic: str
 
   if (data.loading && !data.data) return <Spinner />
   if (data.error) return <ErrorState message={data.error} onRetry={data.reload} />
-  const d = data.data!
+  const d = data.data!, liveNow = (d.live ?? []).filter(s => s.status === 'live' && reallyLive(s))       // d can be the copy kept from days ago
   if (!d.upgraded) return <p className="notice" role="status">Discover is being upgraded on this server. In the meantime, <Link to="/app/plans" style={{ textDecoration: 'underline' }}>browse plans</Link>.</p>
   const nothing = !d.soon?.length && !d.followed?.length && !d.friends?.length
   const seen = new Set<string>()
-  const fresh = (rows: DiscoverEvent[] | null | undefined) => (rows ?? []).filter(e => { if (seen.has(e.id)) return false; seen.add(e.id); return true })
+  const fresh = (rows: DiscoverEvent[] | null | undefined) => (rows ?? []).filter(e => { if (seen.has(e.id) || eventOver(e)) return false; seen.add(e.id); return true })
   const followedRows = fresh(d.followed), friendRows = fresh(d.friends), soonRows = fresh(d.soon)
 
   return (
     <>
-      {d.live?.some(s => s.status === 'live') && (
+      {liveNow.length > 0 && (
         <section className="d-sec" aria-label="Live now">
           <div className="row between"><h2 className="t-section">Live from events</h2><button className="linklike t-meta" onClick={() => setMode('live')}>See all</button></div>
-          <ul className="hscroll poster-rail">{d.live.filter(s => s.status === 'live').slice(0, 6).map(s => (
+          <ul className="hscroll poster-rail">{liveNow.slice(0, 6).map(s => (
             <li key={s.id}><LiveTile s={s} /></li>
           ))}</ul>
         </section>

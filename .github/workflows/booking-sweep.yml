@@ -1,4 +1,5 @@
-# Protected Booking deadlines. Every 30 minutes this runs public.sweep_bookings() (migration 46) through the same Supabase
+# Protected Booking deadlines, the backup. From update 136 the database runs the sweep itself every 10 minutes (pg_cron job
+# vybe-booking-sweep), without this workflow or its token. This runs public.sweep_bookings() (migration 46) through the same Supabase
 # Management API SQL endpoint and token as "Apply database update". The sweep expires unpaid deposits and unanswered requests,
 # applies the cancellation terms to an unpaid balance, opens a dispute when an artist never arrives or nobody confirms the
 # service, releases a both-confirmed booking after its hold, and carries out a ruling once its appeal window has closed.
@@ -27,5 +28,6 @@ jobs:
           code=$(curl -sS -o out.json -w '%{http_code}' -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" \
             -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' --data @body.json)
           cat out.json; echo
+          if [ "$code" = 401 ]; then echo "::error::Supabase refused the access token. Create a new one at supabase.com/dashboard/account/tokens and save it as the repository secret SUPABASE_ACCESS_TOKEN."; exit 1; fi
           if [ "$code" -lt 200 ] || [ "$code" -ge 300 ]; then echo "::error::The sweep failed (HTTP $code)."; exit 1; fi
           jq -e '.[0].result.errors // 0 | . == 0' out.json > /dev/null || echo "::warning::Some bookings could not be processed. See Admin → Finance → exceptions (booking_sweep_error)."

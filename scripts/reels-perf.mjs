@@ -51,6 +51,8 @@ async function run() {
     const one = (r.headers().accept ?? '').includes('vnd.pgrst.object')
     if (u.pathname === '/storage/v1/object/sign/media' && r.method() === 'POST') return json(JSON.parse(r.postData() ?? '{}').paths.map(p => ({ path: p, signedURL: `/object/sign/media/${p}?token=t`, error: null })))
     if (u.pathname.startsWith('/storage/v1/object/sign/media/') && r.method() === 'POST') return json({ signedURL: `${u.pathname.replace('/storage/v1', '')}?token=t` })
+    if (u.pathname === '/functions/v1/media-url') { const ps = JSON.parse(r.postData() ?? '{}').paths ?? []; return json({ urls: Object.fromEntries(ps.map(p => [p, `https://mock.supabase.test/storage/v1/object/sign/media/${p}?token=t`])), expires: Object.fromEntries(ps.map(p => [p, Date.now() + 3600e3])), processing: [], missing: [] }) }
+    if (u.pathname === '/functions/v1/stream-video') return json({ videos: {}, processing: [] })
     const f = Object.keys(files).find(k => u.pathname.endsWith('/' + k))
     if (f) return route.continue()                                                // to the real (throttled) server
     if (u.pathname === '/rest/v1/rpc/my_profile') return json(me)

@@ -21,6 +21,8 @@ import { record } from '../lib/metrics'
 import { fmtMs, filterCss, readReelEdit, songUrl, type StudioSong } from '../lib/studio'
 import { useVideoSong } from '../lib/syncAudio'
 import { problemText, useVideoRecovery } from '../lib/mediaRecovery'
+import { useBlankFix, useBlankGuard, useShortOfDecoders } from '../lib/blankVideo'
+import { keepValue, keptValue } from '../lib/keptAsync'
 import { reelFit } from '../lib/reelFit'
 import StageLive from './StageLive'
 import { markCopyBroken, noteStall, pickContext, pickVideoPath, setVideoQuality, useBrokenVersion, useStalledLow, useVideoQuality } from '../lib/videoQuality'
@@ -128,6 +130,12 @@ function ReelFeed({ feed, visible, videos }: { feed: 'foryou' | 'friends'; visib
   const [params] = useSearchParams()
   const [{ start, startAt }] = useState(() => (visible ? { start: params.get('start'), startAt: Number(params.get('t')) || 0 } : { start: null, startAt: 0 }))
 
+  // The list this phone was given last time shows at once, starting after the reel that was being watched; the fresh list
+  // joins below it when it arrives, so nothing on screen moves.
+  const keepKey = `reels:${videos ? 'videos' : 'reels'}:${feed}`
+  const activeRef = useRef(0); activeRef.current = active
+  const itemsRef = useRef<Post[]>([]); itemsRef.current = items
+  const kept = useRef(false)
   const load = useCallback(async (cursor?: string) => {
     if (loading.current) return
     loading.current = true
@@ -144,19 +152,40 @@ function ReelFeed({ feed, visible, videos }: { feed: 'foryou' | 'friends'; visib
       // The opened video belongs to this list only (a reel never opens among feed videos, nor a feed video among reels).
       const first = (found ?? []).filter(p => videoOf(p) && Boolean((p as { is_reel?: boolean }).is_reel) === !videos)
       if (opened && !first.length) toast(found ? 'That video isn’t available any more.' : `Couldn’t open that video. Showing ${videos ? 'videos' : 'reels'} instead.`)
-      setItems(x => (cursor ? [...x, ...rows.filter(r => !x.some(y => y.id === r.id))] : [...first, ...rows.filter(r => !first.some(f => f.id === r.id))]))
+      const was = kept.current && !cursor
+      // Kept reels that are not in the fresh list are asked for by id: one deleted, blocked or hidden since is taken out.
+      const old = was ? itemsRef.current.filter(p => !rows.some(r => r.id === p.id)).map(p => p.id) : []
+      const still = old.length ? await fetchPosts({ uid: uid!, ids: old }).then(r => (prefs ? allowed(r, prefs) : r)).catch(() => []) : []
+      kept.current = false
+      if (was) setItems(x => {
+        const now = new Map([...still, ...rows].map(r => [r.id, r]))
+        const upTo = x.slice(0, activeRef.current + 1).flatMap(p => now.get(p.id) ?? [])
+        return [...upTo, ...rows.filter(r => !upTo.some(p => p.id === r.id))]
+      })
+      else setItems(x => (cursor ? [...x, ...rows.filter(r => !x.some(y => y.id === r.id))] : [...first, ...rows.filter(r => !first.some(f => f.id === r.id))]))
       setMore(all.length > 0); setState('ready')
       // Saved-for-offline reels this account can no longer see are removed (once per session, row security decides).
       if (!videos && !cursor) void pruneSaved(uid!, ids => fetchPosts({ uid: uid!, ids }).then(r => r.map(p => p.id))).catch(() => {})
     } catch (e) {
       // A failed next page keeps what is on screen (the reel being watched must not vanish); only a failed first load shows the error.
+      const shown = kept.current; kept.current = false
+      if (shown && navigator.onLine !== false) return                 // what this phone kept stays on screen
       if (cursor) { setMore(false); toast(`Couldn’t load more ${videos ? 'videos' : 'reels'}. Pull back to the top to try again.`) } else { setErr(errMsg(e)); setState('error') }
     } finally { loading.current = false }
   }, [uid, feed, start, videos]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { primeStream(items.map(p => videoOf(p)?.path)) }, [items])     // which reels have an adaptive Stream copy
-  useEffect(() => { setItems([]); setActive(0); setMore(true); setState('loading'); list.current?.scrollTo({ top: 0 }); void load() }, [load])
+  useEffect(() => {
+    const k = start ? null : keptValue<Post[]>(uid, keepKey)
+    kept.current = Boolean(k?.length)
+    setItems(k ?? []); setActive(0); setMore(true); setState(k?.length ? 'ready' : 'loading'); list.current?.scrollTo({ top: 0 }); void load()
+  }, [load]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (state !== 'ready' || !items.length) return
+    const ahead = items.slice(active + 1, active + 9)
+    keepValue(uid, keepKey, ahead.length ? ahead : items.slice(0, 8))
+  }, [items, active, state]) // eslint-disable-line react-hooks/exhaustive-deps
   // Fetch the next page while two reels are still left.
-  useEffect(() => { if (more && items.length && active >= items.length - 2) void load(cursorOf(items.at(-1)!)) }, [active, items, more, load])
+  useEffect(() => { if (more && !kept.current && items.length && active >= items.length - 2) void load(cursorOf(items.at(-1)!)) }, [active, items, more, load])
   // The viewer scrolling back up wins over "Play next": no automatic move down for a moment after they go up.
   const lastTop = useRef(0), upAt = useRef(0)
   const onScroll = () => {
@@ -168,16 +197,17 @@ function ReelFeed({ feed, visible, videos }: { feed: 'foryou' | 'friends'; visib
   // Which reels hold a video element: the current one, plus its neighbours once it is playing (so on a slow link they never
   // compete with it). A reel that already holds one keeps it while it stays next to the current reel, so swiping back and
   // forth does not drop and re-download it.
+  const short = useShortOfDecoders()
   const warm = useRef(new Set<string>())
   const near = useMemo(() => {
     const ids = new Set<string>()
     items.forEach((p, i) => {
-      const side = policy.prefetchNextVideo && Math.abs(i - active) <= 1
+      const side = policy.prefetchNextVideo && !short && Math.abs(i - active) <= 1
       if (i === active || (side && (playingId === items[active]?.id || warm.current.has(p.id)))) ids.add(p.id)
     })
     warm.current = ids
     return ids
-  }, [items, active, playingId, policy.prefetchNextVideo])
+  }, [items, active, playingId, policy.prefetchNextVideo, short])
   // The app's own moves (Play next, the arrow keys) glide; the moment the viewer touches, scrolls or drags, that glide is
   // stopped where it is, so their own swipe (up to the reel they just watched, say) is never overridden by it.
   const gliding = useRef(false)
@@ -246,24 +276,40 @@ function OfflineReels({ uid, visible, onRetry }: { uid: string; visible: boolean
 }
 function OfflineReel({ uid, saved, active, near }: { uid: string; saved: SavedReel; active: boolean; near: boolean }) {
   const [url, setUrl] = useState<string | null>(null)
-  const v = useRef<HTMLVideoElement>(null)
+  const v = useRef<HTMLVideoElement | null>(null)
   useEffect(() => {
-    if (!near) return
+    if (!near || saved.hls) return
     let u: string | null = null, live = true
     void savedReelUrl(uid, saved.id).then(x => { if (live) { u = x; setUrl(x) } else if (x) URL.revokeObjectURL(x) })
     return () => { live = false; if (u) URL.revokeObjectURL(u); setUrl(null) }
-  }, [uid, saved.id, near])
-  useEffect(() => { const el = v.current; if (!el) return; if (active) void el.play().catch(() => {}); else el.pause() }, [active, url])
+  }, [uid, saved.id, saved.hls, near])
+  const [el, setEl] = useState<HTMLVideoElement | null>(null)
+  const setV = useCallback((x: HTMLVideoElement | null) => { v.current = x; setEl(x) }, [])
+  useHlsAttach(el, near ? saved.hls?.url ?? null : null, false, () => {})
+  useEffect(() => { const el = v.current; if (!el) return; if (active) void el.play().catch(() => {}); else el.pause() }, [active, url, el])
   const p = saved.post as Post & { profiles?: { username?: string; display_name?: string } }
   const who = p.profiles?.display_name || p.profiles?.username || ''
   return (
     <article className="reel" aria-label={who ? `Reel by ${who}` : 'Reel'}>
-      {url ? <video ref={v} className="reel-video" src={url} playsInline loop preload="auto" onClick={e => { const el = e.currentTarget; if (el.paused) void el.play(); else el.pause() }} aria-label="Reel video" />
+      {url || (near && saved.hls) ? <video ref={setV} className="reel-video" src={url ?? undefined} playsInline loop preload="auto" onClick={e => { const el = e.currentTarget; if (el.paused) void el.play(); else el.pause() }} aria-label="Reel video" />
         : <div className="reel-video" aria-hidden />}
       <div className="reel-shade" aria-hidden />
       <div className="reel-info">{who && <b className="reel-author">{who}</b>}{saved.post.body && <p className="reel-caption clamp-2">{saved.post.body}</p>}</div>
     </article>
   )
+}
+
+/** The single file this phone kept of a reel (lib/offlineReels), as an address to play, or null. */
+function useSavedCopy(uid: string | null | undefined, id: string, on: boolean) {
+  const [s, set] = useState<{ of: string | null; url: string | null }>({ of: null, url: null })
+  useEffect(() => {
+    if (!on || !uid) return
+    let live = true, u: string | null = null
+    void savedReelUrl(uid, id).catch(() => null).then(x => { if (!live) { if (x) URL.revokeObjectURL(x); return } u = x; set({ of: id, url: x }) })
+    return () => { live = false; if (u) URL.revokeObjectURL(u); set({ of: null, url: null }) }
+  }, [uid, id, on])
+  const mine = on && s.of === id
+  return { url: mine ? s.url : null, checking: on && Boolean(uid) && !mine, drop: () => set({ of: id, url: null }) }
 }
 
 function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onBlocked, onChange, onComments, onMore, onEnded }: { post: Post; startAt: number; active: boolean; near: boolean; onStarted: () => void; muted: boolean; setMuted: (m: boolean) => void; onBlocked: () => void; onChange: (p: Post) => void; onComments: () => void; onMore: () => void; onEnded: () => void; onRemoved: () => void }) {
@@ -273,18 +319,21 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onBlock
   // The file to play: the original, or its smaller copy (lib/videoQuality: Auto / Original / Data saver).
   const reelPolicy = usePolicy()
   const quality = useVideoQuality(), stalledLow = useStalledLow(); useBrokenVersion()
-  const pick = media ? pickVideoPath(media, quality, pickContext(reelPolicy, stalledLow)) : null
+  const fix = useBlankFix(media?.path)
+  const pick = media ? pickVideoPath(media, fix.small ? 'small' : quality, pickContext(reelPolicy, stalledLow)) : null
   // Adaptive HLS from Cloudflare Stream when its copy is ready (lib/stream); otherwise the stored file, as before.
   const stream = useStreamSource(media?.path, near)
   const hls = stream.hls
   // A reel uploaded straight to Stream has no stored file: its MP4 is fetched only if it must play without HLS.
   const direct = isStreamPath(media?.path)
   const signed = useSignedState(near && !hls && (!direct || (!stream.pending && !stream.processing)) ? pick?.path ?? null : null)
-  const src = hls ?? (signed.forPath === pick?.path ? signed.url : null)   // never the previous file under the new one's name
+  // A reel watched before that this phone holds as one file plays from it, connection or not.
+  const own = useSavedCopy(uid, post.id, near && !hls && !stream.pending)
+  const src = hls ?? own.url ?? (own.checking ? null : signed.forPath === pick?.path ? signed.url : null)   // never the previous file under the new one's name
   const poster = useSigned(media?.poster_path ?? null)
   const v = useRef<HTMLVideoElement | null>(null)
   const [vidEl, setVidEl] = useState<HTMLVideoElement | null>(null)
-  useHlsAttach(vidEl, hls, Boolean(pick?.small), stream.fail)
+  useHlsAttach(vidEl, hls, Boolean(pick?.small) || fix.light, stream.fail)
   const setVideo = useCallback((el: HTMLVideoElement | null) => { v.current = el; setVidEl(el) }, [])
   const art = useRef<HTMLElement>(null)
   const [paused, setPaused] = useState(false)
@@ -341,6 +390,11 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onBlock
   const edit = readReelEdit(post.reel_edit)
   // Expired link → one silent re-sign; offline → waits for the connection; no frame after 12 s → a hint with Retry.
   const rec = useVideoRecovery(signed.refresh, { wanted: active && !paused, src, file: pick?.path })
+  // Sound but no picture (lib/blankVideo): try the other versions, from the same moment, before giving up.
+  useBlankGuard(vidEl, active && !paused, () => {
+    switchFrom.current = v.current?.currentTime ?? 0
+    if (own.url) own.drop(); else void fix.next({ hls: Boolean(hls), fail: stream.fail, rescue: stream.rescue, hasCopy: Boolean(pick?.hasCopy && !pick.small), giveUp: rec.giveUp })
+  })
   // Switching quality continues from the same moment (the element reloads with the other file; one song session).
   const switchFrom = useRef(0), shownFile = useRef(pick?.path)
   if (shownFile.current !== pick?.path) { switchFrom.current = v.current?.currentTime ?? 0; shownFile.current = pick?.path }
@@ -484,7 +538,7 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onBlock
   return (
     <article ref={art} className="reel" aria-label={`Reel by ${author.display_name || author.username}`}>
       <div className="reel-stage" onClick={tap} onPointerDown={press} onPointerMove={move} onPointerUp={release} onPointerCancel={cancel} onContextMenu={e => e.preventDefault()}>
-        {src && !failed && !stream.pending ? <video key={`${rec.attempt}:${hls ? 'hls' : pick?.path}`} ref={setVideo} className={`reel-video${fit === 'contain' ? ' whole' : ''}`} src={hls ? (hlsMode() === 'native' ? hls : undefined) : rec.src ?? src} poster={poster ?? undefined} muted={muted || hasSong && edit.ov === 0} data-keep-muted={hasSong && edit.ov === 0 ? '1' : undefined} loop={!prefs.autoNext} onEnded={finish} playsInline preload={active ? 'auto' : 'metadata'}
+        {src && !failed && !stream.pending ? <video key={`${rec.attempt}:${hls ? `hls${fix.light ? '-light' : ''}` : own.url ? 'own' : pick?.path}`} ref={setVideo} className={`reel-video${fit === 'contain' ? ' whole' : ''}`} src={hls ? (hlsMode() === 'native' ? hls : undefined) : rec.src ?? src} poster={poster ?? undefined} muted={muted || hasSong && edit.ov === 0} data-keep-muted={hasSong && edit.ov === 0 ? '1' : undefined} loop={!prefs.autoNext} onEnded={finish} playsInline preload={active ? 'auto' : 'metadata'}
           onPlaying={() => { setBuffering(false); rec.onPlaying(); onPlaying() }} onWaiting={onWaiting} onPause={() => setBuffering(false)} onCanPlay={() => setBuffering(false)}
           onError={() => { setBuffering(false); if (hls) stream.fail(); else if (pick?.small && media?.display_path) { switchFrom.current = time; markCopyBroken(media.display_path) } else rec.onError() }}
           style={edit.filter ? { filter: filterCss(edit.filter) } : undefined}
@@ -501,7 +555,7 @@ function Reel({ post, startAt, active, near, onStarted, muted, setMuted, onBlock
             rec.mark(el.currentTime)
             if (seen.current && el.duration && el.currentTime / el.duration > 0.9) seen.current.done = true
             // Watched at least half: kept on this phone for offline viewing when the connection and settings allow (lib/offlineReels).
-            if (active && el.duration && pick?.path) { const path = pick.path; noteWatched(uid, post, el.currentTime / el.duration, () => signedUrl(path)) }
+            if (active && el.duration && pick?.path) { const path = pick.path; noteWatched(uid, post, el.currentTime / el.duration, () => signedUrl(path), hls && hlsMode() === 'mse' ? () => import('../lib/segmentCache').then(m => m.keepWhole(el)) : undefined) }
             if (active && !el.paused) { const w = watched.current, d = el.currentTime - w.last; if (w.last >= 0 && d > 0 && d < 1.5) w.s += d; w.last = el.currentTime }
             if (trim && el.currentTime * 1000 >= trim[1] && prefs.autoNext) { el.pause(); finish() }
             else if (trim && (el.currentTime * 1000 >= trim[1] || el.currentTime * 1000 < trim[0] - 300)) el.currentTime = trim[0] / 1000
