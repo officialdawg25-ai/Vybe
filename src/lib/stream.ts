@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useRef } from 'react'
-import { noteThroughput, snapshot } from './velocity/network'
+import { CLEARED, OFFLINE_KEYS, readJson, writeJson } from './offlineMode'
+import { netTier, noteThroughput, snapshot } from './velocity/network'
 import { capIndex, hlsTuning } from './velocity/video'
 import { currentPolicy } from './dataMode'
 import { callFunction } from './functions'
@@ -18,6 +19,15 @@ import { UploadError, backoff, classify, queued, tracked, xhrRequest } from './u
  */
 type Known = { hls: string | null; processing?: boolean; until: number }
 const known = new Map<string, Known>()
+// Addresses still valid from the last visit are used at once, so a reel can start without asking the server first.
+let recalled = false
+if (typeof window !== 'undefined') window.addEventListener(CLEARED, () => known.clear())
+function recall() {
+  if (recalled) return
+  recalled = true
+  for (const [p, k] of readJson<[string, Known][]>(OFFLINE_KEYS.streams) ?? []) if (k?.hls && k.until > Date.now() && !known.has(p)) known.set(p, k)
+}
+const remember = () => writeJson(OFFLINE_KEYS.streams, [...known].filter(([, k]) => k.hls && k.until > Date.now()).slice(-120))
 const broken = new Set<string>()                 // HLS failed for this video in this session: play the stored file
 let queue = new Set<string>()
 const asking = new Set<string>()               // already on its way to the server
@@ -27,7 +37,10 @@ const READY_FOR = 50 * 60_000                    // a signed URL is valid to the
 const NONE_FOR = 2 * 60_000                      // no copy yet: ask again a little later (it may be processing)
 const PROCESSING_FOR = 12_000                    // a fresh upload Stream is still processing: check again soon
 const BATCH = 40
-const ANSWER_MS = 2500                           // how long a player waits for the answer before using the stored file
+// How long a player waits for the answer before using the stored file. On a weak or unmeasured connection it waits longer:
+// the stored file is the full original, the slowest thing to load there, and may be a format this phone can't show.
+const ANSWER_MS = { fast: 2500, slow: 9000 }
+const answerMs = () => (['excellent', 'good'].includes(netTier()) ? ANSWER_MS.fast : ANSWER_MS.slow)
 
 const now = () => Date.now()
 const fresh = (p: string) => { const k = known.get(p); return Boolean(k && k.until > now()) }
@@ -35,6 +48,7 @@ const fresh = (p: string) => { const k = known.get(p); return Boolean(k && k.unt
 /** Ask the server, in batches, which of these videos have a ready Stream copy. Cheap to call repeatedly. */
 export function primeStream(paths: (string | null | undefined)[]) {
   if (unavailable) return
+  recall()
   for (const p of paths) if (p && !fresh(p) && !asking.has(p)) queue.add(p)
   if (!queue.size || scheduled) return
   scheduled = true
@@ -48,15 +62,16 @@ async function flush() {
     const part = all.slice(i, i + BATCH)
     try {
       // A network deadline, not a navigation workaround: past it the stored file plays (never a stuck video).
-      const r = await Promise.race([
-        callFunction<{ videos: Record<string, { hls: string }>; processing?: string[] }>('stream-video', { action: 'play', paths: part }),
-        new Promise<never>((_, no) => window.setTimeout(() => no(new Error('slow')), ANSWER_MS)),
-      ])
-      const busy = new Set(r.processing ?? [])
-      for (const p of part) {
-        const h = r.videos?.[p]?.hls ?? null
-        known.set(p, busy.has(p) ? { hls: null, processing: true, until: now() + PROCESSING_FOR } : { hls: h, until: now() + (h ? READY_FOR : NONE_FOR) })
-      }
+      const answer = callFunction<{ videos: Record<string, { hls: string }>; processing?: string[] }>('stream-video', { action: 'play', paths: part }).then(r => {
+        const busy = new Set(r.processing ?? [])
+        for (const p of part) {
+          const h = r.videos?.[p]?.hls ?? null
+          known.set(p, busy.has(p) ? { hls: null, processing: true, until: now() + PROCESSING_FOR } : { hls: h, until: now() + (h ? READY_FOR : NONE_FOR) })
+        }
+        remember()
+      })
+      answer.catch(() => {})                         // an answer after the deadline still counts for the next player
+      await Promise.race([answer, new Promise<never>((_, no) => window.setTimeout(() => no(new Error('slow')), answerMs()))])
     } catch (e) {
       if (/not set up/i.test(String((e as Error).message))) unavailable = true
       for (const p of part) known.set(p, { hls: null, until: now() + NONE_FOR })
@@ -90,10 +105,11 @@ export const isStreamPath = (p?: string | null): p is string => Boolean(p && /^[
  * `fail()` switches this player to the file itself for good (and every later player in this session): a stored file,
  * or for a Stream upload its MP4 (signed through lib/media).
  */
-export function useStreamSource(path: string | null | undefined, wanted: boolean): { hls: string | null; pending: boolean; processing: boolean; fail: () => void } {
+export function useStreamSource(path: string | null | undefined, wanted: boolean): { hls: string | null; pending: boolean; processing: boolean; fail: () => void; rescue: () => Promise<boolean> } {
   const [, bump] = useReducer((n: number) => n + 1, 0)
   const lock = useRef<{ path: string; hls: string | null } | null>(null)
   const direct = isStreamPath(path)
+  recall()
   useEffect(() => { if (path && (hlsMode() || direct)) primeStream([path]) }, [path, direct])
   useEffect(() => { subs.add(bump); return () => { subs.delete(bump) } }, [])
   const k0 = path ? known.get(path) : undefined
@@ -104,14 +120,23 @@ export function useStreamSource(path: string | null | undefined, wanted: boolean
     const t = window.setTimeout(() => primeStream([path]), Math.max(500, (k0?.until ?? 0) - now()))
     return () => window.clearTimeout(t)
   }, [busy, path, k0?.until])
-  if (!path || unavailable || (!hlsMode() && !direct)) return { hls: null, pending: false, processing: false, fail: () => {} }
+  if (!path || unavailable || (!hlsMode() && !direct)) return { hls: null, pending: false, processing: false, fail: () => {}, rescue: async () => false }
   if (lock.current?.path !== path) lock.current = null
   const k = fresh(path) ? known.get(path) : undefined           // an expired answer (old signed URL) is asked again
+  // The stored file plays without a picture here: move this player to the converted stream if there is one (asked again).
+  const rescue = async () => {
+    if (broken.has(path) || !hlsMode()) return false
+    if (!known.get(path)?.hls) { known.delete(path); queue.add(path); await flush() }
+    const h = known.get(path)?.hls
+    if (!h) return false
+    lock.current = { path, hls: h }; bump()
+    return true
+  }
   const fail = () => { broken.add(path); lock.current = { path, hls: null }; bump() }
-  if (wanted && !lock.current && k?.processing && !broken.has(path)) return { hls: null, pending: false, processing: true, fail }
+  if (wanted && !lock.current && k?.processing && !broken.has(path)) return { hls: null, pending: false, processing: true, fail, rescue }
   if (wanted && !lock.current && (k || broken.has(path))) lock.current = { path, hls: broken.has(path) || !hlsMode() ? null : k?.hls ?? null }
   if (wanted && !lock.current) primeStream([path])
-  return { hls: wanted ? lock.current?.hls ?? null : null, pending: wanted && !lock.current, processing: false, fail }
+  return { hls: wanted ? lock.current?.hls ?? null : null, pending: wanted && !lock.current, processing: false, fail, rescue }
 }
 
 /**
@@ -124,16 +149,22 @@ export function useHlsAttach(video: HTMLVideoElement | null, hls: string | null,
     if (!video || !hls || hlsMode() !== 'mse') return
     let live = true
     let h: import('hls.js').default | null = null
-    void import('hls.js').then(({ default: Hls }) => {
+    void Promise.all([import('hls.js'), import('./segmentCache')]).then(([{ default: Hls }, seg]) => {
       if (!live) return
       if (!Hls.isSupported()) { fatal.current(); return }
       // Where to start and how much to buffer follow the measured connection (velocity/video); data saver caps at 480p.
       const tune = hlsTuning(snapshot(), small, currentPolicy().lowEnd)
-      const player = new Hls(tune.config)
+      // Pieces already watched come from this phone (lib/segmentCache).
+      const loader = seg.keepingLoader(Hls.DefaultConfig.loader as never, () => h?.bandwidthEstimate || 1e6) as never
+      const player = new Hls({ ...tune.config, fLoader: loader, pLoader: loader })
       h = player
+      seg.registerPlayer(video, player, hls)
       let netTries = 0, mediaTries = 0, parsed = false
       player.on(Hls.Events.MANIFEST_PARSED, (_e, d) => {
         parsed = true
+        // A quality that is here from start to end plays from the phone alone, unless a clearly better one can be streamed.
+        const whole = seg.keptFull(seg.parseSigned(hls)?.id ?? ''), at = whole ? d.levels.findIndex(l => l.height === whole) : -1
+        if (at >= 0 && (whole! >= 480 || tune.maxHeight != null || navigator.onLine === false)) { player.currentLevel = at; return }
         const cap = capIndex(d.levels, tune.maxHeight)
         if (cap >= 0) {
           player.autoLevelCapping = cap
@@ -142,7 +173,7 @@ export function useHlsAttach(video: HTMLVideoElement | null, hls: string | null,
         }
       })
       // hls.js's own bandwidth estimate feeds the shared network measurement (no extra traffic).
-      player.on(Hls.Events.FRAG_LOADED, () => { if (player.bandwidthEstimate > 0) noteThroughput(player.bandwidthEstimate) })
+      player.on(Hls.Events.FRAG_LOADED, (_e, d) => { if (!(d.networkDetails == null) && player.bandwidthEstimate > 0) noteThroughput(player.bandwidthEstimate) })
       player.on(Hls.Events.ERROR, (_e, d) => {
         if (!d.fatal) return
         // Before the playlist has loaded there is nothing to resume (hls.js already retried it): use the stored file.
@@ -153,7 +184,7 @@ export function useHlsAttach(video: HTMLVideoElement | null, hls: string | null,
       player.loadSource(hls)
       player.attachMedia(video)
     }).catch(() => { if (live) fatal.current() })
-    return () => { live = false; h?.destroy() }
+    return () => { live = false; h?.destroy(); void import('./segmentCache').then(m => m.unregisterPlayer(video)) }
   }, [video, hls, small])
 }
 
@@ -221,4 +252,4 @@ export async function setStreamPoster(path: string, pct: number) {
 }
 
 /** Tests only. */
-export const _resetStream = () => { streamRefused = false; known.clear(); asking.clear(); broken.clear(); queue = new Set(); scheduled = false; unavailable = false; mode = undefined }
+export const _resetStream = () => { streamRefused = false; known.clear(); asking.clear(); broken.clear(); queue = new Set(); scheduled = false; recalled = false; unavailable = false; mode = undefined }

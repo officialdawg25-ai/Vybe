@@ -178,4 +178,16 @@ describe('stream-video function', () => {
     expect(ready.rows[0].mp4_ready).toBe(true)
     expect(ready.calls.find(c => c.url.includes('media_visible_many'))!.auth).toBe('Bearer good')
   })
+
+  it('play: a stored video with no Stream copy starts one when it is watched, once, and never for a video that is not in a post', async () => {
+    const bare = `${OTHER}/iphone.mov`
+    const w = world({ visible: [bare] })
+    await w.call({ action: 'play', paths: [bare, `${OTHER}/hidden.mp4`] })
+    await w.call({ action: 'play', paths: [bare] })
+    expect(w.calls.filter(c => c.url.endsWith('/stream/copy')).map(c => c.body.meta.name)).toEqual([bare])
+    expect(w.rows).toEqual([expect.objectContaining({ media_path: bare, owner: OTHER, status: 'queued' })])
+    const mine = `${ME}/draft.mp4`, d = world({})                  // visible to its owner, but in no post
+    await d.call({ action: 'play', paths: [mine] })
+    expect(d.calls.some(c => c.url.endsWith('/stream/copy'))).toBe(false)
+  })
 })

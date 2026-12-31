@@ -47,7 +47,8 @@ export default function Search() {
       if (error) throw error; return data as unknown as Post[]
     }
     if (tab === 'plans') {
-      const { data, error } = await supabase.from('events').select('*, profiles:host(id,username,display_name,avatar_path)').eq('status', 'active').or(`title.ilike.%${q}%,location.ilike.%${q}%`).order('starts_at').limit(25)
+      const { data, error } = await supabase.from('events').select('*, profiles:host(id,username,display_name,avatar_path)').eq('status', 'active').or(`title.ilike.%${q}%,location.ilike.%${q}%`)
+        .or(`ends_at.gte.${new Date().toISOString()},and(ends_at.is.null,starts_at.gte.${new Date(Date.now() - 4 * 3600_000).toISOString()})`)       // finished plans are not suggested.order('starts_at').limit(25)
       if (error) throw error; return data as unknown as EventRow[]
     }
     const { data, error } = await supabase.from('communities').select('*').or(`name.ilike.%${q}%,description.ilike.%${q}%`).limit(25)

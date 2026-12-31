@@ -27,6 +27,8 @@ const VIDEO_EXT = /\.(mp4|mov|webm|m4v)$/i
 /** A video uploaded straight to Stream ('<owner>/stream-<uid>'), or its poster ('….jpg'). */
 export const STREAM_PATH = /^([0-9a-f-]{36})\/stream-([0-9a-f]{32})(\.jpg)?$/
 const MAX_PATHS = 40
+const HEAL_MS = 600_000
+const healed = new Map<string, number>()          // when a missing copy was last asked for
 const RECHECK_MS = 20_000
 const MAX_BYTES = 200 * 1024 * 1024                    // the app's video limit: the most Stream's basic (single request) upload takes
 const UPLOADS_PER_HOUR = 30
@@ -93,8 +95,10 @@ export function streamKit(deps: Deps, now: number) {
     const out = (await c.json().catch(() => null)) as { success?: boolean; result?: { uid?: string }; errors?: { message?: string }[] } | null
     const uid = out?.result?.uid
     if (!c.ok || !out?.success || !uid) return { error: out?.errors?.[0]?.message?.slice(0, 300) ?? `Stream refused the copy (${c.status}).` }
-    const ins = await svc.rest('/rest/v1/stream_videos', { method: 'POST', headers: { prefer: 'resolution=ignore-duplicates' }, body: JSON.stringify({ media_path: path, uid, owner, status: 'queued' }) })
-    if (!ins.ok) { await cf(`/${uid}`, { method: 'DELETE' }).catch(() => null); return { error: 'Could not record the video.' } }
+    const ins = await svc.rest('/rest/v1/stream_videos', { method: 'POST', headers: { prefer: 'resolution=ignore-duplicates,return=representation' }, body: JSON.stringify({ media_path: path, uid, owner, status: 'queued' }) })
+    // Nothing recorded: another request copied it at the same moment, so this second copy is removed (it would be paid for).
+    const added = ins.ok ? ((await ins.json().catch(() => null)) as unknown) : null
+    if (!ins.ok || (Array.isArray(added) && !added.length)) { await cf(`/${uid}`, { method: 'DELETE' }).catch(() => null); return { error: 'Could not record the video.' } }
     return { uid }
   }
 
@@ -172,7 +176,13 @@ export async function handleStreamVideo(req: Request, deps: Deps): Promise<Respo
 
   if (body.action === 'play') {
     const see = await visible(paths)
-    const found = (await rows([...see])).filter(r => r.status !== 'error' && r.status !== 'uploading')
+    const all = await rows([...see])
+    // A stored video with no Stream copy plays as uploaded, which some phones can't show (HEVC) and slow links can't carry.
+    // Watching one starts its copy: at most two per request, and one try per video every 10 minutes on this instance.
+    const bare = [...see].filter(p => VIDEO_EXT.test(p) && !all.some(r => r.media_path === p) && now - (healed.get(p) ?? 0) > HEAL_MS).slice(0, 2)
+    if (healed.size > 2000) healed.clear()
+    for (const p of bare.length ? await inPosts(bare) : []) { healed.set(p, now); await ingestOne(p, p.slice(0, 36)).catch(() => null) }
+    const found = all.filter(r => r.status !== 'error' && r.status !== 'uploading')
     const fresh = await Promise.all(found.map(refresh))
     const ready = fresh.filter(r => r.status === 'ready' && r.hls_url)
     const processing = fresh.filter(r => r.status === 'queued' && STREAM_PATH.test(r.media_path)).map(r => r.media_path)

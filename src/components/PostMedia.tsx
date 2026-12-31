@@ -6,6 +6,7 @@ import { MediaViewer } from './MediaViewer'
 import { PostVideoViewer, type ViewerTalk } from './PostVideoViewer'
 import { feedVideoChanged, registerFeedVideo } from '../lib/feedVideos'
 import { Emoji } from './Emoji'
+import { useBlankFix, useBlankGuard } from '../lib/blankVideo'
 import { problemText, useVideoRecovery } from '../lib/mediaRecovery'
 import { markCopyBroken, noteStall, pickContext, pickVideoPath, useBrokenVersion, useStalledLow, useVideoQuality } from '../lib/videoQuality'
 import { usePolicy } from '../lib/dataMode'
@@ -136,7 +137,8 @@ function Slide({ item, first, many, active, onRatio, silent, onVideo, onOpen }: 
   const policy = usePolicy()
   // Photos: the phone-sized copy unless High quality. Videos: the original or its smaller copy (lib/videoQuality).
   const quality = useVideoQuality(), stalledLow = useStalledLow(); useBrokenVersion()
-  const pick = item.type === 'video' ? pickVideoPath(item, quality, pickContext(policy, stalledLow)) : null
+  const fix = useBlankFix(item.path)
+  const pick = item.type === 'video' ? pickVideoPath(item, fix.small ? 'small' : quality, pickContext(policy, stalledLow)) : null
   const [near, setNear] = useState(true)
   const [tapped, setTapped] = useState(false)
   const auto = policy.autoplayFeedVideo || tapped
@@ -162,7 +164,8 @@ function Slide({ item, first, many, active, onRatio, silent, onVideo, onOpen }: 
   const report = useRef(onVideo); report.current = onVideo
   const [vidEl, setVidEl] = useState<HTMLVideoElement | null>(null)
   const setVid = useCallback((v: HTMLVideoElement | null) => { vid.current = v; setVidEl(v); report.current(v) }, [])   // stable, or React would re-attach it every render
-  useHlsAttach(vidEl, hls, Boolean(pick?.small), stream.fail)
+  useHlsAttach(vidEl, hls, Boolean(pick?.small) || fix.light, stream.fail)
+  useBlankGuard(vidEl, onScreen, () => void fix.next({ hls: Boolean(hls), fail: stream.fail, rescue: stream.rescue, hasCopy: Boolean(pick?.hasCopy && !pick.small), giveUp: rec.giveUp }))
   useEffect(() => {
     const el = box.current; if (!el || item.type !== 'video' || typeof IntersectionObserver === 'undefined') return
     const io = new IntersectionObserver(([e]) => setNear(e.isIntersecting), { rootMargin: '200% 0px' })
@@ -185,7 +188,7 @@ function Slide({ item, first, many, active, onRatio, silent, onVideo, onOpen }: 
     <div className="igp-slide" ref={box}>
       {near && auto && !failed && !stream.pending && !stream.processing && url
         ? <>
-            <video key={`${rec.attempt}:${hls ? 'hls' : pick?.path}`} ref={setVid} src={hls ? (hlsMode() === 'native' ? hls : undefined) : item.poster_path ? rec.src ?? url : `${rec.src ?? url}#t=${Math.max(0.1, from)}`} poster={poster ?? undefined} muted={isMuted} loop playsInline preload={auto ? 'metadata' : 'none'}
+            <video key={`${rec.attempt}:${hls ? `hls${fix.light ? '-light' : ''}` : pick?.path}`} ref={setVid} src={hls ? (hlsMode() === 'native' ? hls : undefined) : item.poster_path ? rec.src ?? url : `${rec.src ?? url}#t=${Math.max(0.1, from)}`} poster={poster ?? undefined} muted={isMuted} loop playsInline preload={auto ? 'metadata' : 'none'}
               onPlay={e => claim(e.currentTarget)}
               onWaiting={e => { setBuffering(true); if (e.currentTarget.currentTime > 0) noteStall() }} onPlaying={() => { setBuffering(false); rec.onPlaying() }} onPause={() => setBuffering(false)} onCanPlay={() => setBuffering(false)}
               onError={() => { setBuffering(false); if (hls) stream.fail(); else if (pick?.small && item.display_path) markCopyBroken(item.display_path); else rec.onError() }}

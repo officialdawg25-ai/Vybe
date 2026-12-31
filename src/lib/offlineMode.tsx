@@ -10,7 +10,7 @@ const safe = <T,>(f: () => T, fallback: T): T => { try { return f() } catch { re
 export const isOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false
 
 /** Device-stored keys owned by this module (all removed on sign-out). */
-export const OFFLINE_KEYS = { urls: 'vybe:media-urls:v1', feed: 'vybe:feed:v1', seen: 'vybe:feed-seen:v1', pinned: 'vybe:pinned-pics:v1', me: 'vybe:me:v1', tileArt: 'vybe:tile-art:v1', kept: 'vybe:kept:v1' } as const
+export const OFFLINE_KEYS = { segments: 'vybe:segments:v1', streams: 'vybe:streams:v1', urls: 'vybe:media-urls:v1', feed: 'vybe:feed:v1', seen: 'vybe:feed-seen:v1', pinned: 'vybe:pinned-pics:v1', me: 'vybe:me:v1', tileArt: 'vybe:tile-art:v1', kept: 'vybe:kept:v1' } as const
 
 export function registerServiceWorker() {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator) || !import.meta.env.PROD) return
@@ -18,11 +18,13 @@ export function registerServiceWorker() {
   window.addEventListener('load', () => { void navigator.serviceWorker.register('/sw.js').catch(() => {}) })
 }
 
+export const CLEARED = 'vybe:offline-cleared'
 /** Removes everything kept for offline use: device records here, and the service worker's picture cache. */
 export function clearOfflineData() {
+  safe(() => { window.dispatchEvent(new Event(CLEARED)) }, undefined)          // lib/stream and lib/segmentCache drop what they hold in memory
   safe(() => { for (const k of Object.values(OFFLINE_KEYS)) localStorage.removeItem(k) }, undefined)
   safe(() => navigator.serviceWorker?.controller?.postMessage({ type: 'clear-media' }), undefined)
-  safe(() => { if (typeof caches !== 'undefined') void caches.delete('offline-reels-v1').catch(() => {}) }, undefined)   // lib/offlineReels
+  safe(() => { if (typeof caches !== 'undefined') for (const c of ['offline-reels-v1', 'reel-segments-v1']) void caches.delete(c).catch(() => {}) }, undefined)   // lib/offlineReels
 }
 
 /** Read/write a small JSON record on the device; failures (private mode, full storage) are ignored. */

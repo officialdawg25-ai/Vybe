@@ -9,8 +9,8 @@ import { netTier } from './velocity/network'
  *  - When: on Wi-Fi (or where the phone does not say, on an excellent or good connection), never on data saver, a
  *    constrained device or a weaker connection. One download at a time, after the reel has played, so it never competes
  *    with what is on screen.
- *  - What: the reel's single MP4 file (the same file the app would play without adaptive streaming) and the post's details
- *    needed to show it. Files over MAX_FILE are skipped.
+ *  - What: for an adaptive video, the pieces already played (lib/segmentCache) plus any that are missing, so it is never
+ *    downloaded twice; otherwise its single file. And the post's details needed to show it. Files over MAX_FILE are skipped.
  *  - How much: at most MAX_ITEMS reels and MAX_BYTES (less when the phone reports little free space); the oldest saved go
  *    first.
  *  - Privacy: kept only in this app's storage on this phone, filed under the signed-in account, readable only by that
@@ -24,7 +24,7 @@ export const MAX_BYTES = 300 * 1024 * 1024
 export const MAX_FILE = 60 * 1024 * 1024
 const WATCHED = 0.5
 
-export interface SavedReel { id: string; savedAt: number; bytes: number; type: string; post: Post }
+export interface SavedReel { id: string; savedAt: number; bytes: number; type: string; post: Post; /** An adaptive video, whole in lib/segmentCache under `id`: the address to play it from. */ hls?: { url: string; id: string } }
 const fileKey = (uid: string, id: string) => `https://offline.vybe/${uid}/${id}`
 const metaKey = (uid: string) => `https://offline.vybe/${uid}/index.json`
 const has = () => typeof caches !== 'undefined'
@@ -59,14 +59,14 @@ async function budget(): Promise<number> {
 
 let busy = false
 const asked = new Set<string>()                     // reels already considered this session
-const queue: { uid: string; post: Post; url: () => Promise<string | null> }[] = []
+const queue: { uid: string; post: Post; url: () => Promise<string | null>; whole?: () => Promise<{ hls: string; id: string } | null> }[] = []
 
 /** Called by the player as a reel plays: once `fraction` reaches half, the reel is queued for keeping (if allowed). */
-export function noteWatched(uid: string | null | undefined, post: Post, fraction: number, url: () => Promise<string | null>) {
+export function noteWatched(uid: string | null | undefined, post: Post, fraction: number, url: () => Promise<string | null>, whole?: () => Promise<{ hls: string; id: string } | null>) {
   if (!uid || !has() || fraction < WATCHED || !(post as { is_reel?: boolean }).is_reel) return
   if (asked.has(post.id)) return
   asked.add(post.id)
-  queue.push({ uid, post, url }); void drain()
+  queue.push({ uid, post, url, whole }); void drain()
 }
 
 async function drain() {
@@ -85,6 +85,11 @@ async function drain() {
 }
 
 async function save(job: (typeof queue)[number], list: SavedReel[]) {
+  if (job.whole) {
+    const w = await job.whole()
+    if (w) await writeIndex(job.uid, [{ id: job.post.id, savedAt: Date.now(), bytes: 0, type: 'hls', post: job.post, hls: { url: w.hls, id: w.id } }, ...list].slice(0, MAX_ITEMS))
+    return
+  }
   const url = await job.url(); if (!url) return
   const res = await fetch(url, { mode: 'cors', credentials: 'omit' })
   const size = Number(res.headers.get('content-length') || 0)
@@ -102,7 +107,10 @@ async function save(job: (typeof queue)[number], list: SavedReel[]) {
 }
 
 /** This account's saved reels, newest first. */
-export const savedReels = (uid: string) => readIndex(uid).then(l => l.sort((a, b) => b.savedAt - a.savedAt))
+export const savedReels = async (uid: string) => {
+  const { keptFull } = await import('./segmentCache')
+  return (await readIndex(uid)).filter(r => !r.hls || keptFull(r.hls.id)).sort((a, b) => b.savedAt - a.savedAt)
+}
 /** A playable address for a saved reel (release it with URL.revokeObjectURL when done), or null. */
 export async function savedReelUrl(uid: string, id: string): Promise<string | null> {
   if (!has()) return null
@@ -113,7 +121,8 @@ export async function savedReelUrl(uid: string, id: string): Promise<string | nu
 export async function forget(uid: string, id: string) {
   if (!has()) return
   const list = await readIndex(uid); if (!list.some(r => r.id === id)) return
-  await (await caches.open(CACHE)).delete(fileKey(uid, id))
+  const gone = list.find(r => r.id === id)!
+  if (gone.hls) await (await import('./segmentCache')).dropVideo(gone.hls.id); else await (await caches.open(CACHE)).delete(fileKey(uid, id))
   await writeIndex(uid, list.filter(r => r.id !== id))
 }
 /** Drops saved reels this account can no longer see (deleted, hidden, removed by moderation, visibility changed): asks the
@@ -128,6 +137,6 @@ export async function pruneSaved(uid: string, stillVisible: (ids: string[]) => P
 }
 
 /** Sign-out: every saved reel of every account on this device. */
-export function clearOfflineReels() { if (has()) void caches.delete(CACHE).catch(() => {}) }
+export function clearOfflineReels() { if (has()) for (const c of [CACHE, 'reel-segments-v1']) void caches.delete(c).catch(() => {}) }
 export const _queue = () => queue
 export const _reset = () => { queue.length = 0; asked.clear(); busy = false; pruned = false }

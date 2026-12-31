@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { BadgeCheck, Radio, Wifi } from 'lucide-react'
 import { artStyle, useArtwork } from '../../lib/imgCache'
 import { money } from '../../lib/tickets'
-import { shortDate, type DiscoverEvent } from '../../lib/discover'
+import { onNow, shortDate, type DiscoverEvent } from '../../lib/discover'
 
 /**
  * Poster-style event card: the date sits top-left, and on the artwork the category, title, place and price; only who runs it (@handle) is written
@@ -16,11 +16,11 @@ export function EventPoster({ e, index, rail = false }: { e: DiscoverEvent; inde
   const price = e.price_from_cents ?? (e.price_cents && e.price_cents > 0 ? e.price_cents : null)
   const free = !e.has_tickets && !(e.price_cents && e.price_cents > 0)
   const by = e.org ? `@${e.org.slug}` : e.host ? `@${e.host.username}` : null
-  const at = new Date(e.starts_at)
+  const at = new Date(e.starts_at), now = onNow(e)
   const day = new Intl.DateTimeFormat(undefined, { day: 'numeric', timeZone: e.timezone }).format(at)
   const mon = new Intl.DateTimeFormat(undefined, { month: 'short', timeZone: e.timezone }).format(at)
   return (
-    <Link to={`/app/plans/${e.id}`} className={`poster${rail ? ' rail' : ''}`} aria-label={`${e.title}, ${shortDate(e.starts_at, e.timezone)}, ${where}${e.going ? `, ${e.going} going` : ''}`}>
+    <Link to={`/app/plans/${e.id}`} className={`poster${rail ? ' rail' : ''}`} aria-label={`${e.title}, ${shortDate(e.starts_at, e.timezone)}, ${now ? `${now}, ` : ''}${where}${e.going ? `, ${e.going} going` : ''}`}>
       <div className="poster-art" style={artStyle(signed, ok)}>
         {!cover && <span className="poster-initial" aria-hidden>{e.title.charAt(0).toUpperCase()}</span>}
         <span className="poster-date" aria-hidden><b>{day}</b><span>{mon}</span></span>
@@ -31,6 +31,7 @@ export function EventPoster({ e, index, rail = false }: { e: DiscoverEvent; inde
         <span className="poster-over">
           {e.category_label && <span className="poster-cat">{e.category_label}</span>}
           <span className="poster-title clamp-2">{e.title}</span>
+          {now && <span className="poster-line">{now}</span>}
           <span className="poster-line clamp-1">{where}{e.distance_km != null ? ` · ${e.distance_km < 1 ? '<1' : Math.round(e.distance_km)} km` : ''}</span>
           <span className="poster-foot"><b>{free ? 'Free' : price != null ? `From ${money(price)}` : 'See details'}</b>{e.going > 0 && <span className="poster-going">{e.going} going</span>}</span>
         </span>

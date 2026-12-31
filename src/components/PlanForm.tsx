@@ -151,6 +151,7 @@ export function PlanForm({ initial, communityId, organizationId, onSaved, onCanc
           { id: 'when', phase: 'When & where', title: 'When does it start?', hint: 'Times are shown to everyone in the time zone you pick, daylight saving included.', check: () => (!starts ? 'Choose a start time.' : ends && zonedLocalToUtc(ends, tz) <= zonedLocalToUtc(starts, tz) ? 'The end time must be after the start.' : null), body: <>
             <Field id="p-start" label="Starts"><input id="p-start" type="datetime-local" className="input" value={starts} onChange={e => setStarts(e.target.value)} /></Field>
             <Field id="p-end" label="Ends (optional)"><input id="p-end" type="datetime-local" className="input" value={ends} onChange={e => setEnds(e.target.value)} /></Field>
+            {starts && ends && Date.parse(ends) - Date.parse(starts) > 2 * 864e5 && <p className="t-meta" role="status">This plan runs for {Math.ceil((Date.parse(ends) - Date.parse(starts)) / 864e5)} days, and people see it in Discover until it ends. Check the end date is right.</p>}
             <Collapse title="Time zone" summary={tz}>
               <TimeZonePicker value={tz} zones={ZONES.includes(tz) ? ZONES : [tz, ...ZONES]} onChange={setTz} />
             </Collapse>

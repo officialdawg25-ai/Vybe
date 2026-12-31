@@ -2,6 +2,7 @@ import { isOffline, readJson, writeJson } from './offlineMode'
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { brandFileUrl, supabase } from './supabase'
 import { isMissingSchema } from './tickets'
+import { eventEnd } from './discover'
 import type { Place } from './location'
 
 /** What the Home billboard may show. Sponsored slides are admin-managed rows; trending slides are computed by the database. */
@@ -82,6 +83,27 @@ async function liveSlides(placement: Placement) {
   if (!r.error || !isMissingSchema(r.error)) return r
   return placement === 'home' ? supabase.from('promo_slides').select(BASE_COLS).eq('status', 'live').lte('starts_at', now).or(notEnded).order('priority', { ascending: false }).limit(20) : { data: [], error: null }
 }
+/**
+ * A slide that advertises a plan leaves with the plan: it is dropped once the plan has ended or been cancelled, and an open
+ * billboard drops it at the moment it ends, whatever end date the campaign itself has. A plan the viewer can't read keeps its slide.
+ */
+type PlanTime = { id: string; status: string; starts_at: string; ends_at: string | null }
+const planOf = (url: string) => /\/plans\/([0-9a-f-]{36})/i.exec(url)?.[1].toLowerCase()
+export function withPlanEnds(slides: PromoSlide[], plans: PlanTime[], now = Date.now()): PromoSlide[] {
+  const by = new Map(plans.map(p => [p.id, p]))
+  return slides.flatMap(s => {
+    const p = by.get(planOf(s.cta_url) ?? '')
+    if (!p) return [s]
+    const end = Math.min(eventEnd(p), s.ends_at ? Date.parse(s.ends_at) : Infinity)
+    return p.status === 'cancelled' || p.status === 'completed' || end < now ? [] : [{ ...s, ends_at: new Date(end).toISOString() }]
+  })
+}
+async function dropEnded(slides: PromoSlide[]): Promise<PromoSlide[]> {
+  const ids = [...new Set(slides.map(s => planOf(s.cta_url)).filter((x): x is string => !!x))]
+  if (!ids.length) return slides
+  const { data } = await supabase.from('events').select('id,status,starts_at,ends_at').in('id', ids)
+  return withPlanEnds(slides, (Array.isArray(data) ? data : []) as PlanTime[])
+}
 /** How often an open billboard re-checks for new, changed or withdrawn campaigns (also when the tab comes back). */
 export const BILLBOARD_REVALIDATE_MS = 5 * 60_000
 /** Slides still inside their dates at `now` (a slide that ends while the page is open drops out at its end time). */
@@ -142,7 +164,7 @@ function refresh(place: Place, placement: Placement): Promise<BillboardData | nu
     if (failed && keptFor(placement)) return null
     const out: BillboardData = {
       settings: normaliseSettings(cfg.data),
-      slides: ((slides.data ?? []) as PromoSlide[]).filter(s => !!safeLink(s.cta_url)),
+      slides: await dropEnded(((slides.data ?? []) as PromoSlide[]).filter(s => !!safeLink(s.cta_url))),
       trending: (Array.isArray(trend.data) ? trend.data : []) as TrendingEvent[],
       at: Date.now(),
     }
