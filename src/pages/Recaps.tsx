@@ -8,6 +8,8 @@ import {
 import { useAuth } from '../auth/AuthProvider'
 import { useAsync, useSubmit } from '../lib/hooks'
 import { uploadMedia } from '../lib/media'
+import { problemText } from '../lib/mediaRecovery'
+import { useBlankFix, useBlankGuard } from '../lib/blankVideo'
 import { hlsMode, isStreamPath, useHlsAttach, useStreamSource } from '../lib/stream'
 import {
   MODES, PHOTO_MS, ROLE_LABEL, STATES, VIA_LABEL, VISIBILITY, addAsset, arrange, canContribute, capturedAt, consent, contributorLine, contributors, create, curate,
@@ -577,11 +579,17 @@ function PlayerVideo({ path, paused, onEnded }: { path: string; paused: boolean;
   const hls = stream.hls
   const signed = useSignedState(!hls && !stream.pending && (!isStreamPath(path) || !stream.processing) ? path : null)
   const [el, setEl] = useState<HTMLVideoElement | null>(null)
-  useHlsAttach(el, hls, false, stream.fail)
+  const fix = useBlankFix(path), [blank, setBlank] = useState(false)
+  useEffect(() => setBlank(false), [path])
+  useHlsAttach(el, hls, fix.light, stream.fail)
+  useBlankGuard(el, !paused, () => void fix.next({ hls: Boolean(hls), fail: stream.fail, rescue: stream.rescue, hasCopy: false, giveUp: () => setBlank(true) }))
+  const done = useRef(onEnded); done.current = onEnded
+  useEffect(() => { if (!blank || paused) return; const t = window.setTimeout(() => done.current(), 2500); return () => window.clearTimeout(t) }, [blank, paused])   // the recap goes on
   useEffect(() => { if (el) { if (paused) el.pause(); else void el.play().catch(() => {}) } }, [el, paused])
   const src = hls ? (hlsMode() === 'native' ? hls : undefined) : signed.url ?? undefined
   if (stream.processing && !hls) return <p className="pv-msg" role="status">This video is still processing.</p>
-  return (src || hls) ? <video ref={setEl} src={src} autoPlay playsInline onEnded={onEnded} onError={() => (hls ? stream.fail() : onEnded())} aria-label="Recap video" /> : <div className="skeleton rcp-skel" />
+  if (blank) return <p className="pv-msg" role="alert">{problemText('format')}</p>
+  return (src || hls) ? <video key={hls ? `hls${fix.light ? '-light' : ''}` : 'file'} ref={setEl} src={src} autoPlay playsInline onEnded={onEnded} onError={() => (hls ? stream.fail() : onEnded())} aria-label="Recap video" /> : <div className="skeleton rcp-skel" />
 }
 
 // ---------------------------------------------------------------- timeline
