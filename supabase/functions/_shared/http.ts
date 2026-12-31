@@ -51,3 +51,22 @@ export async function sha256Hex(s: string): Promise<string> {
 }
 
 export const clientIp = (req: Request) => (req.headers.get('cf-connecting-ip') ?? req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim()
+
+/**
+ * Every function runs inside this. A crash is written to the error list in the administration (migration 127), and the caller
+ * gets a plain answer instead of a dropped connection. Reporting never delays an answer by more than 2 seconds and never throws.
+ */
+export async function guard(name: string, deps: Deps, run: () => Promise<Response>): Promise<Response> {
+  const tell = async (message: string, stack = '') => {
+    try { await service({ ...deps, fetch: ((u: string, i: RequestInit) => deps.fetch(u, { ...i, signal: AbortSignal.timeout(2000) })) as typeof fetch }).rpc('report_function_error', { p_name: name, p_message: message, p_stack: stack }) } catch { /* the answer matters more */ }
+  }
+  try {
+    const r = await run()
+    if (r.status === 500) await tell('Answered with 500')
+    return r
+  } catch (e) {
+    console.error(`[${name}] crashed`, e)
+    await tell(String((e as Error)?.message ?? e), String((e as Error)?.stack ?? ''))
+    return json({ error: 'Something went wrong. Try again.' }, 500)
+  }
+}

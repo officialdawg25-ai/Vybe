@@ -2,7 +2,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { readFileSync, readdirSync } from 'node:fs'
 import { beforeAll, describe, expect, it } from 'vitest'
 
-// Migrations 123 to 126 (the administration): who may do what, two-person approval, settings, switches, the audit record, figures, spend, alerts, support, announcements.
+// Migrations 123 to 127 (the administration): who may do what, two-person approval, settings, switches, the audit record, figures, spend, alerts, support, announcements.
 const dir = new URL('../../supabase/migrations/', import.meta.url)
 const STUBS = readFileSync(new URL('./rls.test.ts', import.meta.url), 'utf8').match(/const STUBS = `([\s\S]*?)`/)![1]
 const PEOPLE = ['boss', 'second', 'money', 'infra', 'helper', 'mod', 'ops', 'auditor', 'analyst', 'ann', 'bob', 'cleo'] as const
@@ -32,7 +32,7 @@ beforeAll(async () => {
 }, 120000)
 
 describe('the packaged updates', () => {
-  it.each([131, 132, 133, 134])('update %i runs again and every check is true', async n => {
+  it.each([131, 132, 133, 134, 135])('update %i runs again and every check is true', async n => {
     const rows = (await db.exec(readFileSync(new URL(`../../supabase/manual/update-${n}/run-me.sql`, import.meta.url), 'utf8'))).at(-1)!.rows as { item: string; ok: boolean }[]
     expect(rows.length).toBeGreaterThan(1); expect(rows.filter(r => !r.ok)).toEqual([])
   })
@@ -228,4 +228,82 @@ describe('sign-in rules', () => {
     try { expect((await one(id.boss, 'admin_me()')).session_ok).toBe(false); await expect(one(id.boss, 'admin_config()')).rejects.toThrow(); expect(await one(id.boss, 'is_admin()')).toBe(false) } finally { await root(`update public.app_settings set value = 'false' where key = 'security.require_mfa'`) }
     expect(await one(id.boss, 'is_admin()')).toBe(true)
   })
+})
+
+describe('error tracking', () => {
+  const send = (who: string, m: string, rel = 'b1') => one(who, `report_app_error('/app/messages', ${`'${m.replace(/'/g, "''")}'`}, 'at x (https://v.test/a.js?token=abc:1:2)', '${rel}')`)
+  const list = async (s = 'open') => await one(id.infra, `admin_errors('${s}')`) as Row[]
+  it('groups the same error, and keeps nothing about a person', async () => {
+    await send(id.ann, 'Failed for ann@example.com id 00000000-0000-4000-8000-000000000001 Bearer abc.def +27 82 555 1234 item 7'); await send(id.bob, 'Failed for bob@example.com id 00000000-0000-4000-8000-000000000002 Bearer xyz +27 82 555 9999 item 9')
+    const l = await list(); expect(l).toHaveLength(1); expect(l[0]).toMatchObject({ total: 2, today: 2, place: '/app/messages', source: 'app' })
+    expect(JSON.stringify(l[0])).not.toMatch(/example\.com|0000-4000|abc|555|token/)
+  })
+  it('a fixed error comes back only from a newer release', async () => {
+    const f = (await list())[0].fingerprint, again = 'Failed for x@example.com id 00000000-0000-4000-8000-000000000003 Bearer q +27 82 555 0000 item 1'
+    await expect(one(id.auditor, `admin_error_set('${f}', 'resolved', '')`)).rejects.toThrow(NO); await expect(one(id.helper, 'admin_errors()')).rejects.toThrow(NO)
+    await one(id.infra, `admin_error_set('${f}', 'resolved', 'Fixed')`); await send(id.ann, again); expect(await list()).toHaveLength(0); await send(id.ann, again, 'b2'); expect(await list()).toHaveLength(1)
+  })
+  it('one person can send 20 an hour, a signed-out visitor none, and only the server reports for functions', async () => {
+    for (let i = 0; i < 30; i++) await send(id.cleo, 'Loop'); expect((await list()).find(x => x.message === 'Loop')!.total).toBe(20)
+    await expect(one(id.ann, `report_function_error('maps', 'x', '')`)).rejects.toThrow(/permission denied/)
+    await one(null, `report_function_error('maps', 'Boom', '')`); await root('select public.alerts_tick()'); expect((await one(id.infra, `admin_alerts('live')`)).alerts.some((a: Row) => a.rule_key === 'function_errors')).toBe(true)
+  })
+})
+
+describe('the last 24 hours', () => {
+  it('counts from this time yesterday, with the day before it', async () => {
+    await root(`delete from public.app_error_days`); const n0 = Number((await root(`select count(*)::int n from public.posts where created_at > now() - interval '24 hours'`))[0].n)
+    await root(`insert into public.posts (author, body, visibility, created_at) values ('${id.ann}', 'a', 'public', now() - interval '23 hours'), ('${id.ann}', 'b', 'public', now() - interval '25 hours'), ('${id.ann}', 'c', 'public', now() - interval '47 hours')`)
+    await root('select public.metrics_rolling()'); const r = await one(id.boss, 'admin_metrics_24h()'), m = Object.fromEntries(r.metrics.map((x: Row) => [x.key, x])); expect(r.rolling).toBe(true)
+    expect(m.posts_new).toMatchObject({ value: n0 + 1, previous: 2 }); expect(m.users_total.value).toBe(PEOPLE.length)
+    expect((await one(id.ops, 'admin_metrics_24h()')).metrics.some((x: Row) => x.area === 'finance')).toBe(false); await expect(one(id.ann, 'admin_metrics_24h()')).rejects.toThrow(NO)
+  })
+})
+
+describe('the setup checklist', () => {
+  it('says what is really missing', async () => {
+    await root(`create table if not exists auth.mfa_factors (id uuid primary key default gen_random_uuid(), user_id uuid, status text)`)   // Supabase Auth makes this one
+    const r = await one(id.boss, 'admin_readiness()'), k = Object.fromEntries(r.items.map((x: Row) => [x.key, x.ok])); expect(r.total).toBe(8)
+    expect(k).toMatchObject({ admins: true, authenticator: false, require_mfa: false, cloudflare: false, budget: true, jobs: false }); expect(r.done).toBe(r.items.filter((x: Row) => x.ok).length)
+  })
+})
+
+describe('files someone may not open', () => {
+  it('are refused without looking at every recap photo', async () => {
+    const def = (await root(`select prosrc s from pg_proc where proname = 'media_visible_many'`))[0].s; expect(def).toContain('left(x, -4)'); for (const later of ['video_path', 'image_path']) expect(def).toContain(later)
+    expect((await as(id.ann, `select x from public.media_visible_many(array['${id.bob}/none.jpg', '${id.ann}/mine.jpg']) x`)).map(r => r.x)).toEqual([`${id.ann}/mine.jpg`])
+  })
+})
+
+describe('every alert rule goes off when it should, and stays quiet just below', () => {
+  // Real rows of the kind each rule counts. `g` runs from 1 to n; triggers and links are off only while the rows go in.
+  const u = () => `'${id.bob}'`, R = 'gen_random_uuid()'
+  const rows: Record<string, (n: number) => string> = {
+    service_down: n => `insert into public.health_checks (key, name, area, method, status, checked_at) select 'zz' || g, 'Test', 'x', 'x', 'down', now() from generate_series(1, ${n}) g`,
+    jobs_failing: n => n ? `update public.health_checks set status = 'degraded', checked_at = now() where key = 'jobs'; insert into public.health_checks (key, name, area, method, status, checked_at) select 'jobs', 'Jobs', 'x', 'x', 'degraded', now() where not exists (select 1 from public.health_checks where key = 'jobs')` : 'select 1',
+    push_failures: n => `insert into public.push_outbox (notification_id, user_id, type, status) select ${R}, ${u()}, 'x', 'failed' from generate_series(1, ${n}) g`,
+    email_failures: n => `insert into public.email_outbox (notification_id, user_id, type, status) select ${R}, ${u()}, 'x', 'failed' from generate_series(1, ${n}) g`,
+    payment_notices: n => `insert into public.payment_notifications (provider, provider_txn_id, reported_status, order_ref, outcome) select 'payfast', 'zz' || g, 'x', 'x', 'amount_mismatch' from generate_series(1, ${n}) g`,
+    recon_open: n => `insert into public.reconciliation_exceptions (kind, ref_key) select 'paid_without_ledger', 'zz' || g from generate_series(1, ${n}) g`,
+    ai_failures: n => `insert into public.ai_requests (user_id, feature, model, idem_key, status, held, error) select ${u()}, 'write', 'm', 'zzzzzzzzzzzzzzzz' || g, 'released', 0, 'x' from generate_series(1, ${n}) g`,
+    ai_daily: n => `insert into public.ai_budget_days (day, used) select (now() at time zone 'utc')::date, ceil(daily_cap * ${n} / 100.0)::int from public.ai_settings on conflict (day) do update set used = excluded.used`,
+    reports_spike: n => `insert into public.reports (reporter, entity_type, entity_id, reason) select ${u()}, 'post', ${R}, 'spam' from generate_series(1, ${n}) g`,
+    signups_spike: n => `insert into public.profiles (id, username, display_name) select ${R}, 'zz' || g || '_' || ${n}, 'x' from generate_series(1, ${n}) g`,
+    scan_abuse: n => `insert into public.ticket_scans (event_id, result) select '00000000-0000-4000-8000-0000000000ee', 'invalid' from generate_series(1, ${n}) g`,
+    payments_failing: n => `insert into public.orders select (jsonb_populate_record(null::public.orders, (select jsonb_object_agg(attname, case when atttypid = 'uuid'::regtype then to_jsonb(gen_random_uuid()) when attname = 'status' then '"failed"' when attname = 'currency' then '"ZAR"' when attname = 'provider' then '"payfast"' when atttypid = 'timestamptz'::regtype then to_jsonb(now()) when atttypid in ('int4'::regtype, 'int8'::regtype, 'numeric'::regtype) then '0' when atttypid = 'bool'::regtype then 'false' when atttypid = 'jsonb'::regtype then '{}' else to_jsonb('zzzzzzzz' || g) end) from pg_attribute where attrelid = 'public.orders'::regclass and attnum > 0 and not attisdropped and attnotnull))).* from generate_series(1, ${n}) g`,
+    app_errors_new: n => `select public.error_put('app', '/zz' || g, 'Kind ' || chr(64 + g), '', 'b') from generate_series(1, ${n}) g`,
+    function_errors: n => `select public.error_put('function', 'zz' || g, 'Broke', '', '') from generate_series(1, ${n}) g`,
+  }
+  it('no rule is left out', async () => { expect((await root('select key from public.alert_rules where sql is not null order by 1')).map(r => r.key).sort()).toEqual([...Object.keys(rows), 'database_size'].sort()) })
+  it.each(Object.keys(rows))('%s', async key => {
+    await db.exec('reset role; begin'); try {
+      await db.exec(`set local session_replication_role = replica; delete from public.alerts; delete from public.app_errors; delete from public.health_checks; delete from public.email_outbox; delete from public.push_outbox; delete from public.reports; delete from public.reconciliation_exceptions; delete from public.payment_notifications`)
+      const lim = Number((await db.query<Row>(`select threshold t from public.alert_rules where key = '${key}'`)).rows[0].t), base = key === 'signups_spike' ? PEOPLE.length : 0
+      const open = async () => { await db.query('select public.alerts_tick()'); const r = (await db.query<Row>(`select rule_key, detail from public.alerts where rule_key = '${key}'`)).rows; return r.length }
+      await db.exec(rows[key](Math.max(0, lim - base - 1))); expect(await open(), 'just below the limit').toBe(0)
+      if (key !== 'ai_daily') await db.exec(`delete from public.app_errors; delete from public.health_checks; delete from public.email_outbox; delete from public.push_outbox; delete from public.reports; delete from public.reconciliation_exceptions; delete from public.payment_notifications; delete from public.ai_requests; delete from public.ticket_scans; delete from public.orders where status = 'failed'`)
+      await db.exec(rows[key](lim)); expect(await open(), 'at the limit').toBe(1); expect(await open(), 'and only once').toBe(1)
+    } finally { await db.exec('rollback') }
+  })
+  it('database_size', async () => { await root(`update public.alert_rules set threshold = 0.001 where key = 'database_size'`); await root('select public.alerts_tick()'); expect((await root(`select 1 from public.alerts where rule_key = 'database_size'`)).length).toBe(1) })
 })

@@ -28,6 +28,8 @@ recoverFromStaleCode()
 startNetworkIntelligence()
 startMediaHealth()
 registerServiceWorker()
+// Something breaking on any screen, member app or administration, reaches the error list (lib/errorReport).
+void import('./lib/errorReport').then(m => m.watchErrors(), () => {})
 
 // No video anywhere ever shows the WebView's grey play screen while it loads (lib/videoStill).
 installBlankPosters()

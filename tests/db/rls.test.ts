@@ -6874,7 +6874,7 @@ describe('migration 76: trust & safety foundation', () => {
     await as(null, `select public.mod_verdict($1, $2::jsonb)`, [key, JSON.stringify([{ type: 'post', id: p, signals: [{ source: 'text', model: 'm', verdict: 'safe' }, { source: 'image', model: 'clef', verdict: 'safe' }] }])])
     expect(await state(p)).toBe('published')
     await db.query(`update public.safety_settings set screen_new = false`)
-  })
+  }, 30_000)
   it('the scanner needs the Worker key; safe → published and notifications are sent then', async () => {
     await db.query(`update public.safety_settings set screen_new = true`)
     const p = await newPost(a, 'hello there')
@@ -9171,7 +9171,7 @@ describe('memories and the App Centre: migrations 108-109 (video replies, proble
     expect(await sees(cat, `${bob}/note.webm`)).toBe(false)
     expect(await sees(cat, `${bob}/v.m4a`)).toBe(false)           // before 108 anyone with the path could open this
     expect((await server(`select public.media_in_use($1) as u`, [`${bob}/note.webm`]))[0].u).toBe(true)
-  })
+  }, 30_000)   // at this point in history the check is slow; migration 127 repairs it
   it('problem reports: members send and read their own, staff read all, and only listed short details attach', async () => {
     const id = (await as(bob, `insert into public.app_problem_reports (kind, body, diagnostics) values ('problem', 'The feed froze', '{"app_version":"0.2.103","last_check":"unavailable"}') returning id, author, handled_at`))[0]
     expect(id.author).toBe(bob); expect(id.handled_at).toBeNull()

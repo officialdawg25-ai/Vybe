@@ -1089,7 +1089,18 @@ end $$;`,
       ["signed-out visitors can call none of it", "not exists (select 1 from pg_proc p where p.proname in ('admin_list','admin_search','admin_report','admin_case','campaigns_tick') and has_function_privilege('anon', p.oid, 'execute'))"],
     ],
   },
-  // 135 (migration 127) belongs to the administration branch.
+  {
+    n: 135, file: '20270222000127_command_reliability.sql',
+    title: "VYBE Administration, part 5: error tracking, last 24 hours, setup checklist, slow media check and job time limits repaired",
+    need: ["to_regclass('public.report_definitions') is not null", "run update 134 first"],
+    checks: [
+      ["tables are there and locked", "(select count(*) from pg_tables where schemaname = 'public' and rowsecurity and tablename in ('app_errors','app_error_days','app_error_senders','metric_rolling')) = 4"],
+      ["functions are there", "(select count(*) from pg_proc where proname in ('report_app_error','report_function_error','admin_errors','admin_metrics_24h','admin_readiness')) >= 5"],
+      ["the last 24 hours were measured", "exists (select 1 from public.metric_rolling where key = 'users_new' and error is null)"],
+      ["the media check can use its index", "(select prosrc from pg_proc where proname = 'media_visible_many') !~ 'media_path \\|\\|'"],
+      ["signed-out visitors can call none of it", "not exists (select 1 from pg_proc p where p.proname in ('report_app_error','report_function_error','error_put','admin_errors','admin_readiness') and has_function_privilege('anon', p.oid, 'execute'))"],
+    ],
+  },
   {
     n: 136, file: '20270223000128_booking_clock_live_events.sql',
     title: 'Booking deadlines run inside the database every 10 minutes; finished events leave Live from events',
