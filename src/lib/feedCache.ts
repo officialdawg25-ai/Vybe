@@ -33,7 +33,7 @@ export function writeFeed(key: string | undefined, snap: FeedSnapshot) {
   // One account's Home feed on the device at a time (the signed-in one).
   if (onDisk(key) && snap.posts.length) writeJson(OFFLINE_KEYS.feed, { [key]: { posts: snap.posts.slice(0, DISK_KEPT) } })
 }
-export function clearFeeds() { store.clear(); clearOfflineData(); forgetOfflineUrls(); forgetSeen() }
+export function clearFeeds(uid?: string | null) { store.clear(); clearOfflineData(uid); forgetOfflineUrls(); forgetSeen() }
 
 /**
  * A fresh first page from the server, followed by the older posts we already had that the server says are still visible.

@@ -99,7 +99,7 @@ export default function Settings() {
     if (prompt('This permanently deletes your account and content. Type DELETE to confirm.') !== 'DELETE') return
     const { error } = await supabase.rpc('delete_my_account')
     if (error) return toast(errMsg(error))
-    await supabase.auth.signOut({ scope: 'local' }); nav('/', { replace: true })
+    await supabase.auth.signOut({ scope: 'local' }); (await import('../lib/offlineMode')).clearVideo(); nav('/', { replace: true })   // nobody is coming back for it
   }
 
   const [params, setParams] = useSearchParams()

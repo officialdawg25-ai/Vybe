@@ -1,6 +1,6 @@
 import type Hls from 'hls.js'
 import type { HlsConfig, Loader, LoaderCallbacks, LoaderConfiguration, LoaderContext, LoaderStats } from 'hls.js'
-import { CLEARED, OFFLINE_KEYS, readJson, writeJson } from './offlineMode'
+import { OFFLINE_KEYS, VIDEO_CLEARED, readJson, writeJson } from './offlineMode'
 
 /**
  * Watched video stays on the phone. Every piece of an adaptive video (lib/stream) that has been played is kept, so watching
@@ -11,7 +11,8 @@ import { CLEARED, OFFLINE_KEYS, readJson, writeJson } from './offlineMode'
  *    The signature is not stored; permission to watch is still asked of the server (lib/stream) before anything plays.
  *  - The list of qualities is shown from the phone and refreshed behind the scenes, because Stream adds qualities later.
  *    The list of pieces is kept only once it is final, and pieces never change.
- *  - At most MAX_BYTES, and a quarter of the free space; the videos watched longest ago go first. Deleted on sign-out.
+ *  - At most MAX_BYTES, and a quarter of the free space; the videos watched longest ago go first. After signing out it
+ *    waits on a phone for the same person, and is deleted for anyone else (lib/offlineMode, clearOfflineData).
  * The cache name does not start with "vybe-": the service worker clears those when it updates.
  */
 export const SEGMENTS = 'reel-segments-v1'
@@ -23,7 +24,7 @@ type Index = Record<string, Kept>
 let index: Index | null = null
 const idx = () => (index ??= readJson<Index>(OFFLINE_KEYS.segments) ?? {})
 let saving = 0
-if (typeof window !== 'undefined') window.addEventListener(CLEARED, () => { window.clearTimeout(saving); index = {} })
+if (typeof window !== 'undefined') window.addEventListener(VIDEO_CLEARED, () => { window.clearTimeout(saving); index = {} })
 const save = () => { window.clearTimeout(saving); saving = window.setTimeout(() => writeJson(OFFLINE_KEYS.segments, idx()), 500) }
 const usable = () => typeof caches !== 'undefined'
 

@@ -6,7 +6,7 @@ import { rememberSlot } from '../lib/slot'
 import { publishProfile } from '../lib/liveProfiles'
 import { learnAvatar, resetIdentity } from '../lib/identity'
 import { clearFeeds } from '../lib/feedCache'
-import { OFFLINE_KEYS, readJson, writeJson } from '../lib/offlineMode'
+import { OFFLINE_KEYS, readJson, settleVideo, writeJson } from '../lib/offlineMode'
 import { isOffline } from '../lib/offlineMode'
 import { prefetchLegalPending } from '../lib/legal'
 import type { Profile } from '../lib/types'
@@ -40,7 +40,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // getSession() and the initial auth event both ask for the profile on start-up; share one request per account.
   const inflight = useRef<{ uid: string; p: Promise<void> } | null>(null)
+  const last = useRef<string | null>(null)                 // who was signed in, for the sign-out below
   const load = (uid: string | undefined) => {
+    if (uid) last.current = uid
     if (!uid) { setProfile(null); return Promise.resolve() }
     if (inflight.current?.uid === uid) return inflight.current.p
     // Your own picture from the last visit, at once: the header and composer show it while the profile is asked for again.
@@ -68,6 +70,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!configured) return
     supabase.auth.getSession().then(async ({ data }) => {
+      settleVideo(data.session?.user.id ?? null)
       setSession(data.session)
       // Opening straight onto Home: fetch Home's code and the first page of posts alongside the profile check below,
       // rather than one after the other (the feed used to wait for the profile, then for Home's code).
@@ -91,11 +94,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     document.addEventListener('visibilitychange', resync); window.addEventListener('focus', resync)
     const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
       if (!s && event !== 'SIGNED_OUT' && event !== 'INITIAL_SESSION') return
+      if (s) settleVideo(s.user.id)
       setSession(s)
       if (s) rememberSlot()
       // Defer: calling supabase inside this callback can deadlock the auth lock.
       setTimeout(() => load(s?.user.id), 0)
-      if (event === 'SIGNED_OUT') { setProfile(null); resetIdentity(); clearFeeds(); clearReadyHints() }
+      if (event === 'SIGNED_OUT') { setProfile(null); resetIdentity(); clearFeeds(last.current); last.current = null; clearReadyHints() }
     })
     return () => { sub.subscription.unsubscribe(); document.removeEventListener('visibilitychange', resync); window.removeEventListener('focus', resync) }
   }, [])

@@ -14,7 +14,7 @@ import { netTier } from './velocity/network'
  *  - How much: at most MAX_ITEMS reels and MAX_BYTES (less when the phone reports little free space); the oldest saved go
  *    first.
  *  - Privacy: kept only in this app's storage on this phone, filed under the signed-in account, readable only by that
- *    account, and deleted on sign-out (clearOfflineReels). A reel the member can no longer see online is removed the next
+ *    account; after signing out it waits on a phone for that same account only (lib/offlineMode, clearOfflineData). A reel the member can no longer see online is removed the next
  *    time Reels loads it and finds it gone (forget).
  * Cache name deliberately does not start with "vybe-": the service worker clears those when it updates.
  */

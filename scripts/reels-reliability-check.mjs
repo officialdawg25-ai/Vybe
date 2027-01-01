@@ -61,9 +61,20 @@ const parts = [
     await t.ctx.route('https://mock.supabase.test/rest/v1/posts**', async r => { await new Promise(f => setTimeout(f, 6000)); await r.abort().catch(() => {}) })
     log.length = 0; const t0 = Date.now(); await t.page.reload(); const quick = await until(t, drawing, 5500)
     check('the server slow to answer: the kept reel is already playing', quick, { ms: Date.now() - t0 })
-    // Sign-out empties it.
     check('no page errors (kept)', !t.errors.length, t.errors); await t.ctx.close()
   },
+  // Signing out and in again: the same person's video is still on their phone; anyone else, or a computer, starts empty.
+  ...[['phone, same person', true, null, true], ['phone, somebody else', true, 'cccccccc-0000-4000-8000-000000000003', false], ['computer, same person', false, null, false]].map(([name, phone, other, stays]) => async () => {
+    const log = [], t = await open(b, '/app/reels', { posts: [reel], fn: { 'stream-video': videos }, init: avc + `;{const m=window.matchMedia.bind(window);window.matchMedia=q=>q==='(pointer: coarse)'?{matches:${phone},addEventListener(){},removeEventListener(){}}:m(q)}` })
+    await serve(t.ctx, log); await until(t, drawing); await until(t, () => document.querySelector('.reel video')?.currentTime > 4); await t.page.waitForTimeout(1200)
+    const count = () => t.page.evaluate(async () => (await (await caches.open('reel-segments-v1')).keys()).length), before = await count()
+    await t.page.goto(new URL('/app/settings', t.page.url()).href); await t.page.getByRole('button', { name: /^(Sign|Log) out/ }).first().click()
+    await t.page.waitForFunction(() => !localStorage.getItem('sb-mock-auth-token')); await t.page.waitForTimeout(500); const out = await count(); log.length = 0
+    if (other) await t.ctx.addInitScript(id => { const k = 'sb-mock-auth-token', s = JSON.parse(localStorage.getItem(k)); s.user.id = id; localStorage.setItem(k, JSON.stringify(s)) }, other)
+    await t.page.goto(new URL('/app/reels', t.page.url()).href); await until(t, drawing); await until(t, () => document.querySelector('.reel video')?.currentTime > 4)
+    const asked = log.filter(n => /seg|init/.test(n)).length
+    check(`signed out and in again (${name}): ${stays ? 'no video downloaded' : 'the earlier video is gone'}`, before > 0 && (stays ? out === before && asked === 0 : asked > 0), { before, out, asked }); await t.ctx.close()
+  }),
 ]
 await Promise.all(parts.map(p => p().catch(e => check('ran', false, String(e).slice(0, 300)))))
 await b.close()

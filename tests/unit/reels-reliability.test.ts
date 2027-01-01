@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 vi.mock('../../src/lib/supabase', () => ({ supabase: {}, supabaseUrl: '', supabaseKey: '', configured: false }))
 import { isBlank } from '../../src/lib/blankVideo'
+import { videoFate } from '../../src/lib/offlineMode'
 import { parseSigned, toDrop } from '../../src/lib/segmentCache'
 
 const jwt = (sub: string, exp: number) => `h${exp}.${btoa(JSON.stringify({ sub, exp })).replace(/=+$/, '')}.sig${exp}`
@@ -34,4 +35,12 @@ describe('watched video kept on the phone', () => {
     expect(toDrop(ix, 60, 100, 'now')).toEqual(['old', 'mid'])
     expect(toDrop(ix, 10, 100, 'old')).toEqual(['mid'])
   })
+})
+describe('watched video after signing out', () => {
+  const day = 864e5, left = { uid: 'ann', at: 100 * day }
+  it('waits for the same person, and for nobody else', () => {
+    expect(videoFate(null, 'ann', left.at)).toBe('none'); expect(videoFate(left, null, left.at + day)).toBe('wait')
+    expect(videoFate(left, 'ann', left.at + 29 * day)).toBe('claim'); expect(videoFate(left, 'bob', left.at + 1)).toBe('delete')
+  })
+  it('does not wait longer than 30 days, signed in or not', () => { expect(videoFate(left, null, left.at + 31 * day)).toBe('delete'); expect(videoFate(left, 'ann', left.at + 31 * day)).toBe('delete') })
 })
